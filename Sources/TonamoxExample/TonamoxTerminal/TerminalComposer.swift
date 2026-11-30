@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import TerminalBridgeKit
 
@@ -8,6 +9,11 @@ struct TerminalComposer: View {
     let isFieldEnabled: Bool
     let isBusy: Bool
     let canSend: Bool
+    /// The next turn's image, shown above the field with a remove button.
+    var attachment: ChatAttachment?
+    /// Why the selected engine cannot take `attachment`.
+    var imageRefusal: String?
+    var onRemoveImage: () -> Void = {}
     let onAdd: () -> Void
     let onSend: () -> Void
     let onStop: () -> Void
@@ -16,6 +22,50 @@ struct TerminalComposer: View {
     private var buttonDiameter: CGFloat { min(scaledDiameter, 44) }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let attachment {
+                attachmentRow(attachment)
+            }
+            fieldRow
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(Color(.secondarySystemBackground), in: shape)
+        .overlay(shape.strokeBorder(Color(.separator), lineWidth: 0.5))
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private func attachmentRow(_ attachment: ChatAttachment) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            ChatImageThumbnail(attachment: attachment, side: 56)
+                .overlay(alignment: .topTrailing) {
+                    Button(action: onRemoveImage) {
+                        Image(systemName: ChatImageText.removeSymbol)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color.white, Color.black.opacity(0.7))
+                            .font(.title3)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 10, y: -10)
+                    .accessibilityLabel(Text(verbatim: ChatImageText.removeImage))
+                    .accessibilityIdentifier("terminal.removeImage")
+                }
+            if let imageRefusal {
+                Text(verbatim: imageRefusal)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("terminal.imageRefusal")
+            }
+        }
+        .padding(.top, 12)
+        .padding(.leading, 8)
+    }
+
+    private var fieldRow: some View {
         HStack(alignment: .bottom, spacing: 4) {
             addButton
             CommandInputField(
@@ -35,12 +85,6 @@ struct TerminalComposer: View {
             }
             sendOrStop
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .background(Color(.secondarySystemBackground), in: shape)
-        .overlay(shape.strokeBorder(Color(.separator), lineWidth: 0.5))
-        .padding(.horizontal)
-        .padding(.vertical, 8)
     }
 
     private var shape: RoundedRectangle {
@@ -89,6 +133,8 @@ struct AddToChatSheet: View {
     @Binding var isPresented: Bool
     let onCleanup: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showsCamera = false
 
     var body: some View {
         NavigationStack {
@@ -105,6 +151,7 @@ struct AddToChatSheet: View {
                         .accessibilityRemoveTraits(.isHeader)
                         .accessibilityIdentifier("addToChat.intro")
                 }
+                imageSection
                 ReplySettingsSection(chat: chat)
             }
             .navigationTitle(ChatComposerText.addTitle)
@@ -117,6 +164,56 @@ struct AddToChatSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            // The picker runs out of process and hands over only this item: no photo library permission is asked.
+            chat.attachImage { try? await item.loadTransferable(type: Data.self) }
+            isPresented = false
+        }
+        .fullScreenCover(isPresented: $showsCamera) {
+            CameraPicker { photo in
+                chat.attachPhoto(photo)
+                showsCamera = false
+                isPresented = false
+            } onCancel: {
+                showsCamera = false
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// Why images cannot be added now; nil when both rows are enabled.
+    private var imageBlocker: String? {
+        if chat.isRunningCapabilityTests { return CapabilityText.chatBusy }
+        return chat.imageRefusal
+    }
+
+    private var imageSection: some View {
+        Section {
+            PhotosPicker(selection: $photoItem, matching: .images, preferredItemEncoding: .compatible) {
+                rowText(title: ChatImageText.photosTitle, detail: ChatImageText.photosDetail,
+                        symbol: ChatImageText.photosSymbol)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(imageBlocker != nil || chat.isPreparingImage)
+            .accessibilityIdentifier("addToChat.photos")
+            Button {
+                showsCamera = true
+            } label: {
+                rowText(title: ChatImageText.cameraTitle,
+                        detail: CameraPicker.isAvailable ? ChatImageText.cameraDetail : ChatImageText.cameraUnavailable,
+                        symbol: ChatImageText.cameraSymbol)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(imageBlocker != nil || chat.isPreparingImage || !CameraPicker.isAvailable)
+            .accessibilityIdentifier("addToChat.camera")
+        } footer: {
+            Text(verbatim: imageBlocker ?? ChatImageText.onePerTurn)
+                .accessibilityIdentifier("addToChat.imageFooter")
+        }
     }
 
     /// The system paste control reads the clipboard only on the user's tap and shows no permission alert. Its

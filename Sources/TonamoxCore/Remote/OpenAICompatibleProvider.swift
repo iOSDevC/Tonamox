@@ -168,9 +168,12 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         if let system = req.system {
             messages.insert(["role": "system", "content": system], at: 0)
         }
+        let wireMessages = req.bodyMessages(messages) { text, image in
+            [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": image.dataURL]]]
+        }
         var body: [String: Any] = [
             "model": req.model,
-            "messages": messages,
+            "messages": wireMessages,
             "max_tokens": req.maxTokens,
             "stream": streaming,
         ]

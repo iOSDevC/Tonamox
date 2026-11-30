@@ -359,6 +359,24 @@ public final class Tonamox {
         }
     }
     
+    /// Awaitable form of ``streamVision(_:image:maxTokens:)``: hands each new piece to `onPiece` and returns only after
+    /// the backend stopped, cancellation included, like ``generate(_:systemPrompt:maxTokens:reasoning:onPiece:)``.
+    /// The image path takes no system prompt and no reasoning options. Only a model whose ``Model/capabilities``
+    /// contain ``ModelCapabilities/vision`` sees the image; the others drop it.
+    public func generateVision(
+        _ prompt: String,
+        image: PlatformImage?,
+        maxTokens: Int = 800,
+        onPiece: @escaping @MainActor (String) -> Void
+    ) async throws {
+        var lastLength = 0
+        _ = try await engine.generate(prompt: prompt, image: image, maxTokens: maxTokens) { @MainActor partial in
+            let newText = String(partial.dropFirst(lastLength))
+            lastLength = partial.count
+            if !newText.isEmpty { onPiece(newText) }
+        }
+    }
+
     // MARK: - Specialized API
     
     /// Extract structured data from a document/receipt image using the model's default prompt.

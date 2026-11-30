@@ -164,7 +164,7 @@ import Testing
     @Test func headerNamesTheCountAndTheAnswerLength() {
         #expect(CapabilityText.header(level: .basico, answerTokens: 800)
             .hasPrefix("6 pruebas con respuesta fija · temperatura 0,2 · hasta 800 tokens por respuesta"))
-        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("75 pruebas"))
+        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("81 pruebas"))
         #expect(CapabilityText.levelProgress(current: 2, total: 3) == "Nivel 2 de 3")
         #expect(CapabilityText.probesSection(.avanzado) == "Pruebas · Nivel 3")
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The exact request an escalation sends: built once by ``HybridEscalator/preparePayload(for:systemPrompt:context:question:maxTokens:keepRatio:redactPII:)``,
+/// The exact request an escalation sends: built once by ``HybridEscalator/preparePayload(for:systemPrompt:context:question:maxTokens:keepRatio:redactPII:image:)``,
 /// shown to the ``ConsentGate`` and then sent unchanged by ``HybridEscalator/escalate(_:to:temperature:onToken:)``.
 public struct EscalationPayload: Sendable, Equatable {
     /// Sent as the system message, verbatim: never compressed or redacted.
@@ -16,6 +16,8 @@ public struct EscalationPayload: Sendable, Equatable {
     public let redactedPIICount: Int
     /// The compression receipt. Its `keptText` is the context as sent; redaction runs before compression.
     public let compression: CompressionResult
+    /// Sent with the user message, unchanged; nil sends text only. Never redacted, compressed or cached.
+    public var image: RemoteImage? = nil
 
     /// The messages in `role`/`content` form, the system message first when there is one.
     /// OpenAI-compatible providers send them as is; Anthropic sends the system message as its top-level `system`.
@@ -28,5 +30,6 @@ public struct EscalationPayload: Sendable, Equatable {
     /// The system prompt and the user message at ~4 characters per token: what `routeAndEscalate` prices.
     public var estimatedInputTokens: Int {
         ContextCompressor.estimateTokens((systemPrompt ?? "") + userMessage)
+            + (image == nil ? 0 : RemoteImage.estimatedInputTokens)
     }
 }

@@ -4,9 +4,9 @@ import Testing
 
 @Suite struct CapabilityBatteryTests {
     @Test func levelsHoldTheirProbeCountsWithUniqueIDs() {
-        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12, 12, 14, 12])
+        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12, 12, 14, 12, 6])
         let ids = CapabilityBattery.allProbes.map(\.id)
-        #expect(ids.count == 75 && Set(ids).count == 75)
+        #expect(ids.count == 81 && Set(ids).count == 81)
         for level in CapabilityLevel.allCases {
             #expect(level.probes.allSatisfy { $0.level == level }, "\(level)")
         }
@@ -60,8 +60,8 @@ import Testing
     /// Raw values of the SDK's `Model.Domain`, which this package cannot import.
     @Test func areasNameTheirCatalogueDomain() {
         let mapped = Capability.allCases.compactMap { area in area.catalogueDomain.map { (area, $0) } }
-        #expect(mapped.map(\.0) == [.codigo, .sql, .redes, .agentes])
-        #expect(mapped.map(\.1) == ["code", "sql", "networking", "agents"])
+        #expect(mapped.map(\.0) == [.codigo, .sql, .redes, .agentes, .ocr])
+        #expect(mapped.map(\.1) == ["code", "sql", "networking", "agents", "ocr"])
     }
 
     @Test func permissionProbeAsksForTheCommandBeforeTheCause() throws {
@@ -94,7 +94,7 @@ import Testing
         #expect(CapabilityLevelChoice.allCases.map(\.title)
             == ["Nivel 1 · Básico (6)", "Nivel 2 · Terminal (19)", "Nivel 3 · Avanzado (12)",
                 "Nivel 4 · Código y SQL (12)", "Nivel 5 · Redes y agentes (14)",
-                "Nivel 6 · Comprensión y matemáticas (12)", "Todos (75)"])
+                "Nivel 6 · Comprensión y matemáticas (12)", "Nivel 7 · OCR (6)", "Todos (81)"])
         #expect(CapabilityLevelChoice.all.levels == CapabilityLevel.allCases)
         #expect(CapabilityLevel.avanzado.label == "Nivel 3 · Avanzado")
     }
@@ -139,7 +139,7 @@ import Testing
     }
 
     @Test func plainPromptsAreTheRequestItself() {
-        for probe in CapabilityBattery.allProbes where probe.pastedOutputBytes == nil {
+        for probe in CapabilityBattery.allProbes where probe.pastedOutputBytes == nil && !probe.needsImage {
             #expect(probe.turnPrompt == probe.request)
             #expect(!probe.turnPrompt.contains("SALIDA-"))
         }

@@ -75,17 +75,28 @@ public enum CardDownloadState: Hashable, Sendable {
         case .failed(_, let canResume): canResume
         }
     }
+
+    /// «Reintentar» starts again from zero: the attempt failed before anything reached the disk.
+    public var canRetry: Bool {
+        if case .failed(_, let canResume) = self { return !canResume }
+        return false
+    }
 }
 
 public enum ModelCardDownloadText {
     public static let pause = "Pausar"
     public static let resume = "Reanudar"
+    public static let retry = "Reintentar"
     public static let cancel = "Cancelar"
     public static let pauseSymbol = "pause.fill"
     public static let resumeSymbol = "play.fill"
+    public static let retrySymbol = "arrow.clockwise"
     public static let cancelSymbol = "xmark"
     public static let cancelRefusalTitle = "No se puede cancelar"
     public static let resumeBlockedHint = "Otra descarga está en curso; reanuda esta cuando termine."
+    public static let retryBlockedHint = "Otra descarga está en curso; reinténtalo cuando termine."
+    /// The file is downloading, but from another screen of the app that owns its controls.
+    public static let downloadingElsewhere = "Se está descargando desde otra pantalla de la app."
 
     /// «42 %» with a no-break space, rounded down so a nearly finished download never reads «100 %».
     public static func percent(_ fraction: Double) -> String {
@@ -122,6 +133,7 @@ public enum ModelCardDownloadText {
 
     public static func pauseLabel(name: String) -> String { "Pausar la descarga de " + name }
     public static func resumeLabel(name: String) -> String { "Reanudar la descarga de " + name }
+    public static func retryLabel(name: String) -> String { "Reintentar la descarga de " + name }
     public static func cancelLabel(name: String) -> String { "Cancelar la descarga de " + name }
 }
 

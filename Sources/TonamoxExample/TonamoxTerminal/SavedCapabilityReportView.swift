@@ -342,7 +342,7 @@ struct CapabilitySummaryLines: View {
         if showsTallies {
             CapabilityExpertiseLines(areas: CapabilityExpertise.areas(report), identifierPrefix: identifierPrefix)
             ForEach(report.tallies, id: \.area) { tally in
-                Text(verbatim: CapabilityText.tallyLine(tally))
+                Text(verbatim: CapabilityText.tallyLine(tally, in: report))
                     .accessibilityIdentifier(identifierPrefix + ".tally." + tally.area.rawValue)
             }
         }

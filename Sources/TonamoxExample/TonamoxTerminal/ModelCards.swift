@@ -147,8 +147,10 @@ struct ModelCardDelete {
 /// A download in progress, paused or failed, with its controls.
 struct ModelCardDownload {
     let state: CardDownloadState
-    /// Another download runs, so «Reanudar» would do nothing.
+    /// Another download runs, so «Reanudar» or «Reintentar» would do nothing.
     var resumeBlocked = false
+    /// The download center runs this transfer, so «Pausar» and «Cancelar» stop it; another writer's has neither here.
+    var controlsTransfer = true
     let onPause: () -> Void
     let onResume: () -> Void
     let onCancel: () -> Void
@@ -320,7 +322,7 @@ private struct ModelCardDeleteButton: View {
     }
 }
 
-/// Progress bar with its percentage, then «Pausar» or «Reanudar», and «Cancelar».
+/// Progress bar with its percentage, then «Pausar», «Reanudar» or «Reintentar», and «Cancelar».
 struct ModelCardDownloadControls: View {
     let name: String
     let download: ModelCardDownload
@@ -334,10 +336,21 @@ struct ModelCardDownloadControls: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                if download.state.isTransferring {
+                if download.state.isTransferring, !download.controlsTransfer {
+                    Text(verbatim: ModelCardDownloadText.downloadingElsewhere)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if download.state.isTransferring {
                     control(ModelCardDownloadText.pause, symbol: ModelCardDownloadText.pauseSymbol,
                             label: ModelCardDownloadText.pauseLabel(name: name), id: "pause",
                             perform: download.onPause)
+                } else if download.state.canRetry {
+                    control(ModelCardDownloadText.retry, symbol: ModelCardDownloadText.retrySymbol,
+                            label: ModelCardDownloadText.retryLabel(name: name), id: "retry",
+                            perform: download.onResume)
+                        .disabled(download.resumeBlocked)
+                        .accessibilityHint(Text(verbatim: download.resumeBlocked
+                            ? ModelCardDownloadText.retryBlockedHint : ""))
                 } else if download.state.canResume {
                     control(ModelCardDownloadText.resume, symbol: ModelCardDownloadText.resumeSymbol,
                             label: ModelCardDownloadText.resumeLabel(name: name), id: "resume",
@@ -346,7 +359,7 @@ struct ModelCardDownloadControls: View {
                         .accessibilityHint(Text(verbatim: download.resumeBlocked
                             ? ModelCardDownloadText.resumeBlockedHint : ""))
                 }
-                if download.state.canCancel {
+                if download.state.canCancel, download.controlsTransfer || !download.state.isTransferring {
                     control(ModelCardDownloadText.cancel, symbol: ModelCardDownloadText.cancelSymbol,
                             label: ModelCardDownloadText.cancelLabel(name: name), id: "cancel",
                             perform: { confirmsCancel = true })

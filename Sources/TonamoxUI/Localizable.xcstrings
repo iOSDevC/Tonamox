@@ -531,12 +531,42 @@
         }
       }
     },
+    "Check again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobar de nuevo"
+          }
+        }
+      }
+    },
     "Discard download" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Descartar descarga"
+          }
+        }
+      }
+    },
+    "Downloading" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando"
+          }
+        }
+      }
+    },
+    "The download stopped, but its partial file could not be deleted: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La descarga se detuvo, pero no se pudo borrar su archivo parcial: %@"
           }
         }
       }

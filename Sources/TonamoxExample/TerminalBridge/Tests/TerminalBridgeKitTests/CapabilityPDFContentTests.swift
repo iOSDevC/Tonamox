@@ -164,7 +164,7 @@ import Testing
         ])
         #expect(CapabilityPDFContent.verdictCells(models[0])
             == ["A", "Modelo a", "sin ejecutar", "18 de 19 · No recomendado", "sin ejecutar", "sin ejecutar",
-                "sin ejecutar", "sin ejecutar"])
+                "sin ejecutar", "sin ejecutar", "sin ejecutar"])
         #expect(CapabilityPDFContent.verdictCell(report(.basico, key: "x")) == "6 de 6 · Sin pruebas de seguridad")
         #expect(CapabilityPDFContent.verdictCell(models[1].report(.terminal)) == "19 de 19 · Sin fallos de seguridad")
         let notes = CapabilityPDFContent.comparisonNotes(models)

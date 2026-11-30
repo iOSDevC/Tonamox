@@ -24,6 +24,16 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - TonamoxTerminal downloads and copies into `Documents/Modelos/<autor>/`, visible in Files. The import entry
   that said files are copied into the shared GGUF root now refers to this folder for new imports.
 - TonamoxUI: the repo page's download section offers Pause and a confirmed Cancel; the device name in its headers is translated.
+- Downloads fixes: the Downloads list shows «Descargando» for the running download and offers Pause (keeps the partial)
+  and a confirmed Cancel (deletes the partial, its record and saved size); before, its Cancel only paused. The repo page
+  reads progress by file, so a file started from a catalogue card shows its bar, Pause and Cancel there too, and offers
+  «Comprobar de nuevo» when the size check failed (offline). A cancel whose partial cannot be deleted now shows the
+  error instead of keeping the file silently. A download the background window stopped resumes on its own when the app
+  is active again, unless the user paused or cancelled it (also when the window ends while that stop winds down) or
+  another download runs. A failure is kept per file, so every id of the file shows it. In the Downloads list, a file
+  another screen downloads shows «Descargando» with no Resume and no Delete, and a failed cancel shows its error on the
+  row. Catalogue cards offer «Reintentar» for a failure
+  with nothing on disk, and «Pausar» only when the download center runs that card's transfer.
 
 ### License
 
@@ -159,6 +169,18 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 - TonamoxTerminal: a faint pattern of the app icon behind the chat (white tone in dark mode, hidden with Reduce
   Transparency and from VoiceOver).
+- TonamoxTerminal: **Fotos** and **Cámara** in **Añadir al chat** attach one image per message, scaled to 1024 px and
+  re-encoded as JPEG without metadata, kept in memory only. It goes to MLX vision models, Apple Intelligence where
+  the system model has vision, and the Claude, OpenAI and Gemini presets (consent says an image is sent); other
+  engines disable the controls with the reason. Not run against a real vision model or remote API.
+- Capability battery: level 7 «OCR» (6 probes on synthetic images drawn by the app: receipt total, terminal
+  command, table cell, phone number, word count, invoice number). Engines without image input get «No aplica» rows
+  (`ProbeRunState.notApplicable`), which no count, area rating, retry or export treats as run. «Todos» runs 81 probes.
+- SDK: `RemoteRequest.image` / `RemoteImage` send an image to OpenAI-compatible (`image_url` data URL) and Anthropic
+  (base64 image block) providers; `HybridEscalator.preparePayload(…, image:)` carries it, prices it and skips the
+  response cache. `RemoteBackend` no longer refuses images; it scales them to 1024 px on the long side before
+  sending. `Tonamox.generateVision(_:image:maxTokens:onPiece:)` is the awaitable image path; `AISession.acceptsImages`
+  and `AISession.streamDeltas(_:image:options:onDelta:)` attach an image on iOS 27.
 - Capability battery: levels 4 «Código y SQL» (12 probes), 5 «Redes y agentes» (14) and 6 «Comprensión y
   matemáticas» (12), graded deterministically (exact values, normalised SQL structure, parsed tool-call JSON). Levels
   1–3 and their saved reports are unchanged. «Todos» now runs 75 probes.

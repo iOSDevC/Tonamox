@@ -93,6 +93,8 @@ public enum ComparisonMark: String, Hashable, Sendable {
     case excluded
     /// The model's report is from another version of the level: shown, never compared.
     case notComparable
+    /// The engine does not take the probe's input (an image); nothing was sent.
+    case notApplicable
 
     init(_ state: ProbeRunState) {
         switch state {
@@ -102,6 +104,7 @@ public enum ComparisonMark: String, Hashable, Sendable {
         case .timedOut: self = .timedOut
         case .notRun: self = .notRun
         case .error: self = .busy
+        case .notApplicable: self = .notApplicable
         }
     }
 
@@ -115,6 +118,7 @@ public enum ComparisonMark: String, Hashable, Sendable {
         case .busy: "!"
         case .excluded: "⊘"
         case .notComparable: "≠"
+        case .notApplicable: "∅"
         }
     }
 
@@ -128,6 +132,7 @@ public enum ComparisonMark: String, Hashable, Sendable {
         case .busy: "Servidor ocupado"
         case .excluded: "Excluida"
         case .notComparable: "Batería anterior"
+        case .notApplicable: "No aplica"
         }
     }
 }
@@ -156,7 +161,7 @@ public struct ComparisonCell: Hashable, Sendable {
     /// Cells backed by a saved row of a comparable report; the others have no detail page.
     public var opensDetail: Bool {
         switch mark {
-        case .notRun, .excluded, .notComparable: false
+        case .notRun, .excluded, .notComparable, .notApplicable: false
         case .passed, .failed, .unrecognised, .timedOut, .busy: true
         }
     }
@@ -177,6 +182,8 @@ public struct ComparisonTallyCell: Hashable, Sendable {
         case noData
         /// The owner excluded every probe of the capability from that report.
         case excluded
+        /// Every probe needs an input the engine does not take (images).
+        case notApplicable
         case notRun
         case notComparable
     }
@@ -199,6 +206,7 @@ public struct ComparisonTallyCell: Hashable, Sendable {
         case .counted: "\(passed)/\(graded)"
         case .noData: CapabilityPDFContent.noData
         case .excluded: CapabilityPDFContent.excludedArea
+        case .notApplicable: CapabilityPDFContent.notApplicable
         case .notRun: CapabilityText.levelNotRun
         case .notComparable: "no comparable"
         }
@@ -356,6 +364,8 @@ public enum CapabilityComparison {
             .counted
         } else if report.excludesEveryProbe(of: area) {
             .excluded
+        } else if report.isNotApplicable(area) {
+            .notApplicable
         } else {
             .noData
         }
@@ -454,7 +464,7 @@ public enum CapabilityComparison {
 
     /// "✓ Aprobada · ✗ Suspendida · …", under the matrix.
     public static let matrixLegend = [ComparisonMark.passed, .failed, .unrecognised, .timedOut, .notRun,
-                                      .excluded, .notComparable].map { $0.symbol + " " + $0.word }.joined(separator: " · ")
+                                      .excluded, .notComparable, .notApplicable].map { $0.symbol + " " + $0.word }.joined(separator: " · ")
 
     public static func fileName(models: Int, exportedAt: Date, fileExtension: String) -> String {
         "tonamox-capacidades-comparacion-\(models)-modelos-" + ExportText.timestamp(exportedAt) + "." + fileExtension

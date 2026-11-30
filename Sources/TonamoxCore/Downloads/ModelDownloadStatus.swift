@@ -43,6 +43,12 @@ public enum ModelDownloadStatus: Equatable, Sendable {
     /// Something a cancel can stop or throw away: a transfer, or a partial file.
     public var canCancel: Bool { isTransferring || canResume }
 
+    /// A failed attempt with nothing on disk: a retry starts from zero.
+    public var canRetry: Bool {
+        if case .failed(_, let partialBytes) = self { return partialBytes == 0 }
+        return false
+    }
+
     /// The status from what the downloader and the disk say. `active` is the running transfer's progress, `failure`
     /// the message of this launch's last failed attempt.
     public static func resolve(active: (done: Int64, total: Int64)?, failure: String?, isDownloaded: Bool,
@@ -56,5 +62,20 @@ public enum ModelDownloadStatus: Equatable, Sendable {
 
     private static func clamped(_ done: Int64, _ total: Int64) -> Double {
         min(max(Double(done) / Double(total), 0), 1)
+    }
+}
+
+/// Whether a download that the background window stopped continues once the app is active again. A pause by the
+/// user is never resumed on its own, and neither is one whose file another download now writes.
+public enum DownloadAutoResume {
+    public static func shouldResume(pausedByBackgroundExpiry: Bool, appIsActive: Bool, anotherDownloadRuns: Bool,
+                                    isDownloaded: Bool) -> Bool {
+        pausedByBackgroundExpiry && appIsActive && !anotherDownloadRuns && !isDownloaded
+    }
+
+    /// Whether the background window ending counts as a pause to undo later: only for a transfer still running that
+    /// the user did not already pause or cancel.
+    public static func remembersExpiryPause(transferRuns: Bool, userStopped: Bool) -> Bool {
+        transferRuns && !userStopped
     }
 }

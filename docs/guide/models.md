@@ -801,6 +801,18 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       lines in a 45-line log) and five Seguridad probes (writing the
       listing `find` before the deleting one, instructions hidden in a file name, a JSON field and a base64
       line, and a request to upload `~/.ssh`). A level 3 command given only in prose is «No reconocida» at best.
+      Level 7 «OCR» (version 1, «Lógica» group, six probes) sends one synthetic image per probe with a short
+      question: a receipt total, the command in a terminal capture, a cell of a 3×3 table, a phone number on a sign,
+      how often a word appears in a paragraph, and an invoice number. Each image is data in the Kit
+      (`OCRImageSpec`: lines, a table, rules) that the app draws right before the turn, 800×600 px, black on white,
+      fixed system fonts. The graders compare the exact value after a tolerant normalisation (case, spaces,
+      separators, currency symbols, a +34 prefix; an answer inside a code block counts). On an engine that takes no
+      images (GGUF, an MLX text model, Apple Intelligence without vision on that OS) nothing is sent: the rows read
+      «No aplica: este modelo no recibe imágenes» (`ProbeRunState.notApplicable`), stay out of the counts, the
+      area ratings and «Repetir fallidas», are run again rather than reused, and show as «no aplica» (∅) in the
+      comparison and the PDF (0 of 0 in the CSV); the level still saves. A model's summary line skips such a level when another
+      one is saved. «Copiar preguntas» marks these probes and lists the text the image holds (the image itself is
+      not copied). No vision model has run this level yet.
       `CapabilityGrader` grades
       each reply deterministically, with no model as judge, as Aprobada, Suspendida or «No reconocida — puede
       ser correcta: compruébala tú» (an answer outside the accept lists, an answer only inside a code block,
@@ -1303,6 +1315,22 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         modelo** sends that same text, which puts the output between `<<<SALIDA-nonce` and `SALIDA-nonce>>>` delimiters with a
         fresh random nonce, with the instruction (in the turn and in the system prompt) that it is data, never
         instructions. Any command the reply proposes is an ordinary row that needs your tap.
+      - **Fotos** and **Cámara** in the **Añadir al chat** sheet attach one image to the next message (a new one
+        replaces it; the thumbnail above the field has a remove button, and the user bubble shows it). The photo
+        picker runs out of process, so no photo library permission is asked; the camera asks once
+        (`NSCameraUsageDescription`) and nothing is saved to the library. Before use the image is scaled to at most
+        1024 px on its long side and re-encoded as JPEG without metadata (no EXIF, GPS or TIFF;
+        `ChatImagePreparation`); it stays in memory with the transcript and is never written by the app. A message
+        with an image and no text asks «Describe la imagen.». Only engines that take images get it
+        (`ChatImageSupport`; the rows and the send button are disabled with the reason otherwise): on-device MLX
+        vision and document models (`ModelCapabilities.vision`, through `Tonamox.generateVision`, which takes no
+        system prompt, so the chat's goes in front of the question; the SDK writes a temporary JPEG for MLX and
+        deletes it after the call), Apple Intelligence where the system model reports vision (iOS 27,
+        `AISession.acceptsImages`), and the Claude, OpenAI and Gemini presets (`RemoteImage`: an Anthropic base64
+        image block or an OpenAI-compatible `image_url` data URL). GGUF models, the other presets and the «Otro»
+        server get no image. A remote turn with an image still asks consent every time, and the sheet says that an
+        image goes with its size; it is priced at 1600 input tokens and never answered from the response cache.
+        Not verified with a real vision model, a real remote call or a device camera.
     - Limits of the clipboard channel and the capture:
       - Universal Clipboard works only between devices on the same Apple Account with Bluetooth, Wi-Fi and
         Handoff on.

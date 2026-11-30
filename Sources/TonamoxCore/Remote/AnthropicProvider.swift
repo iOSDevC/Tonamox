@@ -66,13 +66,18 @@ public struct AnthropicProvider: RemoteLLMProvider {
 
     // MARK: - Request
 
-    private func makeRequest(_ req: RemoteRequest) throws -> URLRequest {
+    func makeRequest(_ req: RemoteRequest) throws -> URLRequest {
         // Anthropic keeps `system` at the top level; messages carry only user/assistant.
         let messages = req.messages.filter { $0["role"] != "system" }
+        let wireMessages = req.bodyMessages(messages) { text, image in
+            [["type": "image",
+              "source": ["type": "base64", "media_type": image.mediaType, "data": image.data.base64EncodedString()]],
+             ["type": "text", "text": text]]
+        }
         var body: [String: Any] = [
             "model": req.model,
             "max_tokens": req.maxTokens,
-            "messages": messages,
+            "messages": wireMessages,
             "stream": true,
         ]
         // Current Claude models (5.5 family and later) reject sampling parameters with a 400.

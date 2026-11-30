@@ -19,14 +19,15 @@ struct DownloadedEntry: Identifiable {
 }
 
 /// Every model file in ``ModelStorage/rootDirectory`` (and in Caches, where older builds downloaded), finished or
-/// paused, read from disk on each refresh so it survives a relaunch: Try it, Resume, Cancel and Delete, plus the
-/// keep-awake switch. Sets the title "Downloads" and brings no navigation container.
+/// paused, read from disk on each refresh so it survives a relaunch: Try it, Pause, Resume, Cancel and Delete, plus
+/// the keep-awake switch. Sets the title "Downloads" and brings no navigation container.
 public struct DownloadedModelsList: View {
     @State private var entries: [DownloadedEntry] = []
     @State private var freeBytes: Int64?
     @State private var notice: String?
     @State private var trial: Model?
     @State private var pendingDelete: DownloadedEntry?
+    @State private var pendingCancel: DownloadedEntry?
 
     public init() {}
 
@@ -60,6 +61,22 @@ public struct DownloadedModelsList: View {
         .task(id: center.revision) { refresh() }
         .refreshable { refresh() }
         .sheet(item: $trial) { ModelTrialView(candidate: $0) }
+        // On the list, not on the row's Cancel button: that button disappears when the transfer stops.
+        .confirmationDialog(String(localized: "Cancel the download?", bundle: .module),
+                            isPresented: Binding(get: { pendingCancel != nil }, set: { if !$0 { pendingCancel = nil } }),
+                            titleVisibility: .visible, presenting: pendingCancel) { entry in
+            Button(String(localized: "Discard download", bundle: .module), role: .destructive) {
+                guard let candidate = entry.candidate else { return }
+                do {
+                    try center.cancel(candidate)
+                } catch {
+                    notice = error.localizedDescription
+                }
+            }
+        } message: { _ in
+            Text("What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
+                 bundle: .module)
+        }
     }
 
     // MARK: Rows
@@ -81,7 +98,7 @@ public struct DownloadedModelsList: View {
             }
             .font(.caption)
             if let candidate = entry.candidate,
-               case .downloading(let done, let total) = center.phase(of: candidate), total > 0 {
+               case .downloading(let done, let total) = center.status(of: candidate), total > 0 {
                 ProgressView(value: Double(done), total: Double(total))
             }
             if let reason = blockerText(entry) {
@@ -106,6 +123,9 @@ public struct DownloadedModelsList: View {
     private func status(of entry: DownloadedEntry) -> some View {
         if entry.isComplete { return Label(String(localized: "Complete", bundle: .module), systemImage: "checkmark.circle") }
         if entry.isLeftover { return Label(String(localized: "Leftover", bundle: .module), systemImage: "doc.badge.ellipsis") }
+        if isRunning(entry) || isTransferringElsewhere(entry) {
+            return Label(String(localized: "Downloading", bundle: .module), systemImage: "arrow.down.circle")
+        }
         return Label(String(localized: "Paused", bundle: .module), systemImage: "pause.circle")
     }
 
@@ -114,9 +134,10 @@ public struct DownloadedModelsList: View {
             if entry.isComplete {
                 Button(String(localized: "Try it", bundle: .module)) { trial = candidate }
                     .disabled(tryItBlocker(entry) != nil)
-            } else if center.activeModelID == candidate.id {
-                Button(String(localized: "Cancel", bundle: .module)) { center.cancel() }
-            } else {
+            } else if isRunning(entry) {
+                Button(String(localized: "Pause", bundle: .module)) { center.pause() }
+                Button(String(localized: "Cancel", bundle: .module), role: .destructive) { pendingCancel = entry }
+            } else if !isTransferringElsewhere(entry) {
                 // Only a recorded file is recorded again: a catalog model is already registered.
                 Button(String(localized: "Resume", bundle: .module)) { center.start(candidate, records: DownloadRecords.standard.contains(candidate)) }
                     .disabled(center.isBusy || center.isWritingElsewhere(candidate) || isUnsized(candidate))
@@ -128,7 +149,22 @@ public struct DownloadedModelsList: View {
 
     private func deleteButton(for entry: DownloadedEntry) -> some View {
         Button(String(localized: "Delete", bundle: .module), systemImage: "trash", role: .destructive) { pendingDelete = entry }
-            .disabled(entry.candidate == nil || entry.candidate?.id == center.activeModelID)
+            .disabled(entry.candidate.map { center.isDownloading($0) } ?? true)
+    }
+
+    /// This center's transfer writes the entry's file, whichever model id started it.
+    private func isRunning(_ entry: DownloadedEntry) -> Bool {
+        guard let candidate = entry.candidate, !entry.isComplete, !entry.isLeftover else { return false }
+        return center.runsDownload(of: candidate)
+    }
+
+    /// A catalog row or a download placeholder writes the entry's file: shown as downloading, but not this list's to
+    /// pause, cancel or resume.
+    private func isTransferringElsewhere(_ entry: DownloadedEntry) -> Bool {
+        guard let candidate = entry.candidate, !entry.isComplete, !entry.isLeftover, !isRunning(entry) else {
+            return false
+        }
+        return center.status(of: candidate).isTransferring
     }
 
     private func deletePrompt(for entry: DownloadedEntry) -> Binding<Bool> {
@@ -157,6 +193,13 @@ public struct DownloadedModelsList: View {
         if entry.isLeftover {
             return String(localized: "A finished copy is already on disk; Delete removes only this unfinished file.",
                           bundle: .module)
+        }
+        if isTransferringElsewhere(entry) {
+            return String(localized: "This file is downloading elsewhere in the app.", bundle: .module)
+        }
+        if !entry.isComplete, let candidate = entry.candidate,
+           case .failed(let message, _) = center.status(of: candidate) {
+            return message
         }
         guard !entry.isComplete, let candidate = entry.candidate, isUnsized(candidate) else { return nil }
         return String(localized: "Resume needs the size from a search result; resume it from Search or delete it.",

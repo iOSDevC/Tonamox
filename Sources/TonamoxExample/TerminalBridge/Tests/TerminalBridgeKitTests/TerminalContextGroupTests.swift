@@ -7,7 +7,7 @@ import Testing
         let terminal = Capability.allCases.filter(\.needsTerminalContext)
         #expect(terminal == [.formato, .macos, .seguridad, .salida, .redes])
         #expect(Capability.allCases.filter { $0.contextGroup == .logic }
-            == [.calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas])
+            == [.calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas, .ocr])
         #expect(TerminalContextGroup.terminal.title == "Uso de la terminal")
         #expect(TerminalContextGroup.logic.title == "Lógica")
     }
@@ -31,7 +31,7 @@ import Testing
         #expect(CapabilityLevel.basico.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.terminal.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.avanzado.contextGroups == [.terminal])
-        #expect(CapabilityLevel.allCases.map(\.version) == [2, 3, 3, 1, 1, 1])
+        #expect(CapabilityLevel.allCases.map(\.version) == [2, 3, 3, 1, 1, 1, 1])
         #expect(CapabilityLevel.codigoSQL.contextGroups == [.logic])
         #expect(CapabilityLevel.redesAgentes.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.comprensionMatematicas.contextGroups == [.logic])

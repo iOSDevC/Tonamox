@@ -809,6 +809,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
@@ -865,6 +866,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";

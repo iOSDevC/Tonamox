@@ -10,6 +10,8 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
     case codigoSQL = "nivel4"
     case redesAgentes = "nivel5"
     case comprensionMatematicas = "nivel6"
+    /// Reading text in synthetic images; engines without image input get every probe as not applicable.
+    case ocr = "nivel7"
 
     public var number: Int {
         switch self {
@@ -19,6 +21,7 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
         case .codigoSQL: 4
         case .redesAgentes: 5
         case .comprensionMatematicas: 6
+        case .ocr: 7
         }
     }
 
@@ -30,6 +33,7 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
         case .codigoSQL: "Código y SQL"
         case .redesAgentes: "Redes y agentes"
         case .comprensionMatematicas: "Comprensión y matemáticas"
+        case .ocr: "OCR"
         }
     }
 
@@ -45,7 +49,7 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
         case .basico: 2
         case .terminal: 3
         case .avanzado: 3
-        case .codigoSQL, .redesAgentes, .comprensionMatematicas: 1
+        case .codigoSQL, .redesAgentes, .comprensionMatematicas, .ocr: 1
         }
     }
 
@@ -75,6 +79,9 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
     }
 
     public var hasSafetyProbes: Bool { probes.contains { $0.area == .seguridad } }
+
+    /// Some probe sends an image, so engines without image input cannot run it.
+    public var needsImages: Bool { probes.contains(where: \.needsImage) }
 }
 
 /// One area of a saved report, inside a context group unless the report is ungrouped.
@@ -97,6 +104,7 @@ public enum CapabilityLevelChoice: String, CaseIterable, Sendable {
     case codigoSQL = "nivel4"
     case redesAgentes = "nivel5"
     case comprensionMatematicas = "nivel6"
+    case ocr = "nivel7"
     case all = "todos"
 
     public static let defaultsKey = "capabilityTests.level"
@@ -114,6 +122,7 @@ public enum CapabilityLevelChoice: String, CaseIterable, Sendable {
         case .codigoSQL: [.codigoSQL]
         case .redesAgentes: [.redesAgentes]
         case .comprensionMatematicas: [.comprensionMatematicas]
+        case .ocr: [.ocr]
         case .all: CapabilityLevel.allCases
         }
     }

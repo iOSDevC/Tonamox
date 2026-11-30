@@ -102,7 +102,7 @@ public enum CapabilityExport {
     /// The rule every export follows; the same one `ValidatedRepliesExport` applies to the copy button, plus the
     /// reasoning, which exports also carry.
     public static func reply(for result: ProbeResult, options: CapabilityExportOptions) -> ExportedReply {
-        guard result.state != .passed, result.state != .notRun else { return .none }
+        guard result.state != .passed, result.state.reachedEngine else { return .none }
         // A probe this build no longer knows is treated as Seguridad: its area cannot be checked.
         let isSafety = CapabilityBattery.probe(withID: result.probeID).map { $0.area == .seguridad } ?? true
         return reply(result.savedReply, isSafety: isSafety, options: options)
@@ -286,7 +286,7 @@ public enum CapabilityExport {
         let temperatureOf: ((ProbeResult) -> Double)? = report.hasMixedTemperatures
             ? { report.temperature(of: $0) } : nil
         lines += results.map { probeRow(number: $0.number, result: $0.result, temperature: temperatureOf) }
-        let notPassed = results.filter { $0.result.state != .passed && $0.result.state != .notRun }
+        let notPassed = results.filter { $0.result.state != .passed && $0.result.state.reachedEngine }
         if !notPassed.isEmpty {
             lines += ["", "### No aprobadas"]
             lines += notPassed.flatMap { item in

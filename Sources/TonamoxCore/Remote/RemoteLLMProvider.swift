@@ -46,6 +46,26 @@ enum EndpointIdentity {
 
 // MARK: - Wire types
 
+/// An encoded image sent with the last user message of a ``RemoteRequest``: an OpenAI-compatible `image_url` data URL
+/// or an Anthropic base64 `image` block. The bytes are sent as given; strip metadata before building one.
+public struct RemoteImage: Sendable, Hashable {
+    public let data: Data
+    /// `image/jpeg`, `image/png`, …
+    public let mediaType: String
+
+    public init(data: Data, mediaType: String = "image/jpeg") {
+        self.data = data
+        self.mediaType = mediaType
+    }
+
+    /// What the cost cap prices an image at. Providers bill a 1024 px image at roughly 800–1600 input tokens; the
+    /// upper end keeps the projection from under-counting.
+    public static let estimatedInputTokens = 1600
+
+    /// `data:<mediaType>;base64,<data>`.
+    public var dataURL: String { "data:\(mediaType);base64," + data.base64EncodedString() }
+}
+
 /// A remote generation request. `messages` reuses TonamoxCore's `[[String: String]]`
 /// shape (keys `role` / `content`), which maps 1:1 to both OpenAI and Anthropic bodies.
 public struct RemoteRequest: Sendable {
@@ -54,19 +74,33 @@ public struct RemoteRequest: Sendable {
     public let messages: [[String: String]]
     public let maxTokens: Int
     public let temperature: Float
+    /// Attached to the last user message; nil sends text only.
+    public let image: RemoteImage?
 
     public init(
         model: String,
         system: String? = nil,
         messages: [[String: String]],
         maxTokens: Int = 1024,
-        temperature: Float = 0.7
+        temperature: Float = 0.7,
+        image: RemoteImage? = nil
     ) {
         self.model = model
         self.system = system
         self.messages = messages
         self.maxTokens = maxTokens
         self.temperature = temperature
+        self.image = image
+    }
+
+    /// `messages` as JSON objects, the last user message's content replaced by `content(text, image)` when an
+    /// image is attached.
+    func bodyMessages(_ messages: [[String: String]], content: (String, RemoteImage) -> [[String: Any]])
+        -> [[String: Any]] {
+        var body: [[String: Any]] = messages.map { $0 }
+        guard let image, let last = messages.lastIndex(where: { $0["role"] == "user" }) else { return body }
+        body[last]["content"] = content(messages[last]["content"] ?? "", image)
+        return body
     }
 }
 

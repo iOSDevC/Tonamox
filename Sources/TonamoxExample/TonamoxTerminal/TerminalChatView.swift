@@ -296,6 +296,9 @@ struct TerminalChatView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
+                    if let image = entry.image {
+                        ChatImageThumbnail(attachment: image, side: 120)
+                    }
                     Text(verbatim: entry.text)
                 }
                 .padding(10)
@@ -478,15 +481,20 @@ struct TerminalChatView: View {
             isFieldEnabled: chat.selectedChoice != nil,
             isBusy: chat.isBusy,
             canSend: canSend,
+            attachment: chat.pendingImage,
+            imageRefusal: chat.pendingImage == nil ? nil : chat.imageRefusal,
+            onRemoveImage: { chat.removePendingImage() },
             onAdd: { showsAddToChat = true },
             onSend: submit,
             onStop: { chat.stop() }
         )
     }
 
+    /// An attached image can go without text, but never to an engine that cannot take it.
     private var canSend: Bool {
-        chat.selectedChoice != nil && !chat.isRunningCapabilityTests
-            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard chat.selectedChoice != nil, !chat.isRunningCapabilityTests, !chat.isPreparingImage else { return false }
+        if chat.pendingImage != nil { return chat.imageRefusal == nil }
+        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func submit() {

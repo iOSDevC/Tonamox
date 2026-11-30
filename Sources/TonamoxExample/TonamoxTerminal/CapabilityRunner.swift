@@ -634,6 +634,20 @@ final class CapabilityRunner: ObservableObject {
 
     private func attemptProbe(at index: Int, engine: any ReplyEngine) async -> AttemptOutcome {
         let probe = rows[index].probe
+        var image: PreparedChatImage?
+        if let spec = probe.image {
+            guard let runChoice, ChatImageSupport.accepts(runChoice.imageEngine) else {
+                finishNotApplicable(at: index)
+                return .done
+            }
+            guard let drawn = OCRImageRenderer.prepared(spec) else {
+                rows[index].phase = .finished(.error)
+                rows[index].reason = CapabilityText.imageNotDrawnReason
+                lastEstimateSample = nil
+                return .done
+            }
+            image = drawn
+        }
         rows[index].phase = .generating
         rows[index].reply = ""
         rows[index].savedReply = nil
@@ -650,7 +664,7 @@ final class CapabilityRunner: ObservableObject {
         attemptTimedOut = false
         attemptSkipped = false
         let turn = ReplyTurn(prompt: probe.turnPrompt, pastedOutputBytes: probe.pastedOutputBytes,
-                             systemPrompt: probe.systemPrompt)
+                             systemPrompt: probe.systemPrompt, image: image)
         let consumer = makeConsumer(index: index, turn: turn, engine: engine)
         currentAttempt = consumer
         let watchdog = makeWatchdog(consumer: consumer, engine: engine)
@@ -697,6 +711,21 @@ final class CapabilityRunner: ObservableObject {
         case .failure(let error):
             return finishFailed(at: index, error: error, engine: engine, seconds: seconds)
         }
+    }
+
+    /// Nothing is sent: the row records why, without a reply, a time or a temperature.
+    private func finishNotApplicable(at index: Int) {
+        rows[index].reply = ""
+        rows[index].progress = ""
+        rows[index].finish(.notApplicable)
+        rows[index].savedReply = nil
+        rows[index].reason = CapabilityText.notApplicableReason
+        rows[index].notes = []
+        rows[index].seconds = nil
+        rows[index].temperature = nil
+        rows[index].isReused = false
+        rows[index].attemptID = UUID()
+        lastEstimateSample = nil
     }
 
     private func finishFailed(at index: Int, error: any Error, engine: any ReplyEngine, seconds: Double)

@@ -46,6 +46,8 @@ struct TerminalEntry: Identifiable {
     var testGrade: TestModeGrade?
     /// The Test Mode generation that recorded `testGrade`; nil when the session ignored it, so no override applies.
     var testGeneration: Int?
+    /// The image sent with a user turn; in memory only, like the rest of the transcript.
+    var image: ChatAttachment?
 }
 
 /// Single-turn chat: each prompt goes alone to the engine, nothing is stored on disk.
@@ -66,6 +68,10 @@ final class TerminalChatViewModel: ObservableObject {
     @Published private(set) var captureRefusals: [UUID: String] = [:]
     /// Captured lines a channel finished sending, oldest first. Session only, never on disk.
     @Published private(set) var capturedHistory: [CaptureLines] = []
+    /// The image the next typed turn sends; one per turn, replaced by a newer one.
+    @Published private(set) var pendingImage: ChatAttachment?
+    @Published private(set) var isPreparingImage = false
+    private var attachmentTask: Task<Void, Never>?
     /// Sanitised paste waiting in the preview; nothing reaches the model until the user sends it.
     @Published private(set) var pendingPaste: PastedOutput?
     /// Where `pendingPaste` came from; a network output carries its provenance into the preview.
@@ -162,10 +168,62 @@ final class TerminalChatViewModel: ObservableObject {
 
     // MARK: Sending
 
+    /// With an image attached, an empty prompt sends ``ChatImageText/defaultQuestion``.
     func send(_ prompt: String) {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isBusy, !isRunningCapabilityTests, selectedChoice != nil else { return }
+        var trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isBusy, !isRunningCapabilityTests, selectedChoice != nil else { return }
+        if let pendingImage {
+            if let imageRefusal {
+                appendNotice(imageRefusal, isError: true)
+                return
+            }
+            if trimmed.isEmpty { trimmed = ChatImageText.defaultQuestion }
+            var entry = TerminalEntry(role: .user, text: trimmed)
+            entry.image = pendingImage
+            if start(prompt: trimmed, userEntry: entry) { self.pendingImage = nil }
+            return
+        }
+        guard !trimmed.isEmpty else { return }
         start(prompt: trimmed, userEntry: TerminalEntry(role: .user, text: trimmed))
+    }
+
+    // MARK: Images
+
+    /// Why the selected engine cannot take an image; nil when it can.
+    var imageRefusal: String? {
+        ChatImageSupport.refusal(for: selectedChoice?.imageEngine)
+    }
+
+    /// Loads (from the photo picker) and prepares an image as the next turn's; nil data reports it unreadable.
+    func attachImage(loading load: @escaping () async -> Data?) {
+        prepareAttachment {
+            guard let data = await load() else { return nil }
+            return await ChatAttachment.prepare(imageData: data)
+        }
+    }
+
+    func attachPhoto(_ photo: UIImage) {
+        prepareAttachment { await ChatAttachment.prepare(photo: photo) }
+    }
+
+    func removePendingImage() {
+        pendingImage = nil
+    }
+
+    /// A newer pick replaces one still being prepared, so the last pick wins rather than the last to finish.
+    private func prepareAttachment(_ make: @escaping () async -> ChatAttachment?) {
+        attachmentTask?.cancel()
+        isPreparingImage = true
+        attachmentTask = Task {
+            let attachment = await make()
+            guard !Task.isCancelled else { return }
+            isPreparingImage = false
+            guard let attachment else {
+                appendNotice(ChatImageText.unreadable, isError: true)
+                return
+            }
+            pendingImage = attachment
+        }
     }
 
     /// Sends a Test Mode question exactly as a typed message; its chip goes away while the turn runs.
@@ -234,7 +292,8 @@ final class TerminalChatViewModel: ObservableObject {
         let turn = ReplyTurn(
             prompt: prompt, pastedOutputBytes: userEntry.pasteDetail?.byteCount,
             includesCapturedCommand: userEntry.pasteDetail?.includesCommand ?? false,
-            systemPrompt: userEntry.testQuestionID.flatMap(TestModeQuestions.question(id:))?.systemPrompt)
+            systemPrompt: userEntry.testQuestionID.flatMap(TestModeQuestions.question(id:))?.systemPrompt,
+            image: userEntry.image?.prepared)
         work = Task {
             await self.run(turn, engine: engine)
             self.isBusy = false

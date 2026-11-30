@@ -36,7 +36,7 @@ enum RemoteEscalation {
 
     /// Builds the payload (no context, so compression keeps `question` whole), decides, and asks consent when
     /// the decision or `consentRule` requires it. Throws `Failure`, or `CancellationError` when the awaiting
-    /// task was cancelled.
+    /// task was cancelled. `image` is sent with the question and priced; say so in `disclosures`.
     static func authorize(
         target: RemoteTarget,
         systemPrompt: String?,
@@ -45,6 +45,7 @@ enum RemoteEscalation {
         consentRule: ConsentRule = .policy,
         disclosures: [String] = [],
         temperature: Float? = nil,
+        image: RemoteImage? = nil,
         settings: HybridSettings? = nil,
         ledger: CostLedger? = nil
     ) async throws -> Authorized {
@@ -54,7 +55,7 @@ enum RemoteEscalation {
         let policy = settings.policy
         let payload = HybridEscalator(ledger: ledger).preparePayload(
             for: target, systemPrompt: systemPrompt, context: "", question: question, maxTokens: maxTokens,
-            keepRatio: policy.keepRatio, redactPII: policy.redactsPII(for: target))
+            keepRatio: policy.keepRatio, redactPII: policy.redactsPII(for: target), image: image)
         let projected = ledger.projectedCost(
             target: target, inputTokens: payload.estimatedInputTokens, maxOutput: payload.maxTokens)
         let input = RoutingInput(

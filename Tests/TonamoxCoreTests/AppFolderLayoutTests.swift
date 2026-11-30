@@ -159,8 +159,57 @@ import Testing
                                             savedTotal: 9) == .notDownloaded)
     }
 
+    @Test func onlyAFailureWithNothingOnDiskRetriesFromZero() {
+        let empty = ModelDownloadStatus.resolve(active: nil, failure: "offline", isDownloaded: false, partialBytes: 0,
+                                                savedTotal: nil)
+        let withPartial = ModelDownloadStatus.resolve(active: nil, failure: "offline", isDownloaded: false,
+                                                      partialBytes: 10, savedTotal: nil)
+        #expect(empty.canRetry && !empty.canResume)
+        #expect(!withPartial.canRetry && withPartial.canResume)
+        #expect(!ModelDownloadStatus.paused(done: 10, total: nil).canRetry)
+        #expect(!ModelDownloadStatus.notDownloaded.canRetry)
+    }
+
+    @Test func aFailureWithAPartialStillResumesAndCancels() {
+        let status = ModelDownloadStatus.resolve(active: nil, failure: "could not delete", isDownloaded: false,
+                                                 partialBytes: 40, savedTotal: 100)
+        #expect(status == .failed(message: "could not delete", partialBytes: 40))
+        #expect(status.canCancel && status.canResume)
+    }
+
     @Test func overshootingProgressIsClampedToOne() {
         #expect(ModelDownloadStatus.downloading(done: 300, total: 200).fraction == 1)
         #expect(ModelDownloadStatus.downloading(done: 30, total: 0).fraction == nil)
+    }
+}
+
+/// When a download the background window stopped continues on its own.
+@Suite struct DownloadAutoResumeTests {
+    @Test func resumesOnlyWhatTheBackgroundExpiryPausedOnceActiveAndIdle() {
+        #expect(DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: true, appIsActive: true,
+                                                anotherDownloadRuns: false, isDownloaded: false))
+    }
+
+    @Test func aUserPauseIsNeverResumed() {
+        #expect(!DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: false, appIsActive: true,
+                                                 anotherDownloadRuns: false, isDownloaded: false))
+    }
+
+    @Test func waitsForTheAppAndForOtherDownloads() {
+        #expect(!DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: true, appIsActive: false,
+                                                 anotherDownloadRuns: false, isDownloaded: false))
+        #expect(!DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: true, appIsActive: true,
+                                                 anotherDownloadRuns: true, isDownloaded: false))
+    }
+
+    @Test func aFileFinishedMeanwhileIsNotFetchedAgain() {
+        #expect(!DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: true, appIsActive: true,
+                                                 anotherDownloadRuns: false, isDownloaded: true))
+    }
+
+    @Test func anExpiryAfterTheUserPausedOrCancelledIsNotRemembered() {
+        #expect(DownloadAutoResume.remembersExpiryPause(transferRuns: true, userStopped: false))
+        #expect(!DownloadAutoResume.remembersExpiryPause(transferRuns: true, userStopped: true))
+        #expect(!DownloadAutoResume.remembersExpiryPause(transferRuns: false, userStopped: false))
     }
 }

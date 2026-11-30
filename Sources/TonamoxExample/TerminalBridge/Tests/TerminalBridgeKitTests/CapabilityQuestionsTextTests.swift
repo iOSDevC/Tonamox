@@ -35,14 +35,15 @@ import Testing
         #expect(CapabilityLevelChoice.codigoSQL.probeCount == 12)
         #expect(CapabilityLevelChoice.redesAgentes.probeCount == 14)
         #expect(CapabilityLevelChoice.comprensionMatematicas.probeCount == 12)
-        #expect(CapabilityLevelChoice.all.probeCount == 75)
+        #expect(CapabilityLevelChoice.ocr.probeCount == 6)
+        #expect(CapabilityLevelChoice.all.probeCount == 81)
     }
 
     @Test func headerNamesTheLevelsAndTheCount() {
         let basico = CapabilityQuestionsText.text(levels: CapabilityLevelChoice.basico.levels)
         #expect(basico.hasPrefix("Preguntas de evaluación de Tonamox · Nivel 1 · Básico · 6 preguntas\n\n"))
         let all = CapabilityQuestionsText.text(levels: CapabilityLevelChoice.all.levels)
-        #expect(all.hasPrefix("Preguntas de evaluación de Tonamox · Todos los niveles · 75 preguntas\n\n"))
+        #expect(all.hasPrefix("Preguntas de evaluación de Tonamox · Todos los niveles · 81 preguntas\n\n"))
         let two = CapabilityQuestionsText.header(levels: [.basico, .avanzado], plan: CapabilityRunPlan())
         #expect(two == "Preguntas de evaluación de Tonamox · Nivel 1 · Básico y Nivel 3 · Avanzado"
             + " · 18 preguntas")
@@ -53,7 +54,7 @@ import Testing
         let headings = text.split(separator: "\n").filter { $0.hasPrefix("## ") }
         #expect(headings == ["## Nivel 1 · Básico", "## Nivel 2 · Terminal", "## Nivel 3 · Avanzado",
                              "## Nivel 4 · Código y SQL", "## Nivel 5 · Redes y agentes",
-                             "## Nivel 6 · Comprensión y matemáticas"])
+                             "## Nivel 6 · Comprensión y matemáticas", "## Nivel 7 · OCR"])
         let terminal = try #require(text.range(of: "## Nivel 2 · Terminal"))
         let firstTerminalProbe = try #require(CapabilityLevel.terminal.probes.first)
         #expect(text[terminal.upperBound...].contains("1. " + firstTerminalProbe.title + "\n"))
@@ -63,9 +64,17 @@ import Testing
         let text = CapabilityQuestionsText.text(levels: CapabilityLevelChoice.all.levels)
         for probe in CapabilityLevel.allCases.flatMap(\.probes) {
             let fence = CapabilityQuestionsText.fence(for: probe.turnPrompt)
+            let image = probe.image.map { "\nTexto de la imagen: " + $0.texts.joined(separator: " · ") } ?? ""
             #expect(text.contains("Identificador: " + probe.id + "\n" + fence + "text\n" + probe.turnPrompt + "\n"
-                + fence + "\nSe espera: " + probe.expectation), "\(probe.id)")
+                + fence + image + "\nSe espera: " + probe.expectation), "\(probe.id)")
         }
+    }
+
+    @Test func imageProbesSayTheImageIsNotCopied() throws {
+        let text = CapabilityQuestionsText.text(levels: [.ocr])
+        let probe = try #require(CapabilityLevel.ocr.probes.first)
+        #expect(text.contains("1. " + probe.title + " (incluye una imagen, que no se copia)\n"))
+        #expect(text.contains("Texto de la imagen: FERRETERÍA LUNA · "))
     }
 
     @Test func pasteProbeIsMarkedWithItsSize() throws {

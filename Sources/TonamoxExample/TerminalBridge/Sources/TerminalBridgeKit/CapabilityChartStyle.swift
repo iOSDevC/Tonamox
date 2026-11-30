@@ -75,7 +75,7 @@ public enum DonutSliceKind: String, CaseIterable, Sendable {
         case .unrecognised: self = .unrecognised
         case .failed: self = .failed
         case .timedOut: self = .timedOut
-        case .notRun, .error: return nil
+        case .notRun, .error, .notApplicable: return nil
         }
     }
 
@@ -116,6 +116,8 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
         case noData
         /// The owner excluded every probe of the capability from that report.
         case excluded
+        /// Every probe needs an input the engine does not take (images).
+        case notApplicable
         case notRun
         case notComparable
     }
@@ -159,12 +161,13 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
     /// "83 %" in the hole; "—" when there is nothing to chart.
     public var centreText: String { passedPercent.map { "\($0) %" } ?? "—" }
 
-    /// "5/6", "sin datos", "excluida", "sin ejecutar", "no comparable".
+    /// "5/6", "sin datos", "excluida", "no aplica", "sin ejecutar", "no comparable".
     public var countText: String {
         switch status {
         case .counted: "\(passed)/\(graded)"
         case .noData: CapabilityPDFContent.noData
         case .excluded: CapabilityPDFContent.excludedArea
+        case .notApplicable: CapabilityPDFContent.notApplicable
         case .notRun: CapabilityText.levelNotRun
         case .notComparable: "no comparable"
         }
@@ -276,6 +279,8 @@ public enum CapabilityDonuts {
             .counted
         } else if report.excludesEveryProbe(of: area) {
             .excluded
+        } else if report.isNotApplicable(area) {
+            .notApplicable
         } else {
             .noData
         }
@@ -297,7 +302,8 @@ public enum CapabilityDonuts {
 
     private static func status(_ report: CapabilityReport, slices: [DonutSlice]) -> CapabilityDonut.Coverage {
         guard report.isComparable else { return .notComparable }
-        return slices.isEmpty ? .noData : .counted
+        guard slices.isEmpty else { return .counted }
+        return report.isNotApplicable ? .notApplicable : .noData
     }
 }
 

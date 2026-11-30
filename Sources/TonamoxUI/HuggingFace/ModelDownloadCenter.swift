@@ -56,9 +56,10 @@ public enum ModelDeleteRefusal: LocalizedError, Equatable {
 ///
 /// Pause stops the transfer and keeps its `.partial` file, which survives a relaunch: ``status(of:)`` then reports
 /// it paused, and ``resume(_:)`` continues with HTTP range requests. The background window ending, or iOS
-/// suspending the app, leaves the download paused the same way. The total size of a paused download is saved, so
-/// a relaunch still shows its fraction. This is not a background `URLSession`: nothing transfers while the app is
-/// suspended.
+/// suspending the app, leaves the download paused the same way; one the background window paused continues on its
+/// own when the app is active again, if nothing else downloads by then. The total size of a paused download is
+/// saved, so a relaunch still shows its fraction. This is not a background `URLSession`: nothing transfers while
+/// the app is suspended.
 @MainActor
 @Observable
 public final class ModelDownloadCenter {
@@ -79,12 +80,21 @@ public final class ModelDownloadCenter {
     private var activeKey: String?
     /// The file key whose partial a ``cancel(_:)`` throws away once the running transfer stops.
     private var discardKey: String?
+    /// Per file key, why the last attempt failed or a cancel could not throw the partial away; keyed by file so
+    /// every id of it shows the same failure.
+    private var failures: [String: String] = [:]
+    /// The user paused or cancelled the running transfer; a background expiry while it winds down is not remembered.
+    private var stopRequested = false
     /// Total bytes per file key of downloads that were started, so a paused one keeps its fraction across launches.
     private var savedTotals: [String: Int64] = ModelDownloadCenter.loadSavedTotals()
     private static let savedTotalsKey = "dev.tonamox.downloadCenter.totals"
     /// File keys that a catalog row (``ModelSection``) is downloading.
     private var claimedKeys: Set<String> = []
     private var job: Task<Void, Never>?
+    /// The running download and whether it records its model, so a background-expiry pause can start it again.
+    private var activeStart: (candidate: Model, records: Bool)?
+    /// The download the background window stopped; cleared by any other start, pause or cancel.
+    private var pausedByExpiry: (candidate: Model, records: Bool)?
     #if canImport(UIKit)
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     #endif
@@ -96,6 +106,12 @@ public final class ModelDownloadCenter {
             guard TonamoxSharedStorage.change(of: notification) == .models else { return }
             MainActor.assumeIsolated { self?.reloadSharedState() }
         }
+        #if canImport(UIKit)
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
+                                                   queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resumeIfPausedByExpiry() }
+        }
+        #endif
     }
 
     /// Re-reads the download records after another app of the group, or this one, changed models: registers what
@@ -107,10 +123,6 @@ public final class ModelDownloadCenter {
         records.registerDownloaded()
         records.unregisterVanished()
         changes += 1
-    }
-
-    func phase(of candidate: Model) -> DownloadPhase {
-        phases[candidate.id] ?? .idle
     }
 
     /// Whether another download writes `candidate`'s file: this center's, a catalog row's or a download placeholder's.
@@ -131,6 +143,10 @@ public final class ModelDownloadCenter {
         guard job == nil, !claimedKeys.contains(key), !OnDemandDownloads.shared.isDownloading(candidate) else { return }
         let records = records && candidate.approximateSizeMB > 0
         if records { DownloadRecords.standard.remember(candidate) }
+        pausedByExpiry = nil
+        stopRequested = false
+        failures[key] = nil
+        activeStart = (candidate, records)
         activeModelID = candidate.id
         activeKey = key
         phases[candidate.id] = .downloading(done: ModelDownloads.bytesOnDisk(for: candidate), total: 0)
@@ -155,8 +171,22 @@ public final class ModelDownloadCenter {
             finish(id: id, outcome: outcome)
             if discardKey == key {
                 discardKey = nil
-                if case .finished = outcome {} else { try? delete(candidate) }
+                if case .finished = outcome {} else { discardPartial(of: candidate) }
             }
+            resumeIfPausedByExpiry()
+        }
+    }
+
+    /// Throws away what a cancelled download left; a failure shows on the model instead of keeping the file silently.
+    private func discardPartial(of candidate: Model) {
+        do {
+            try delete(candidate)
+        } catch {
+            let reason = error.localizedDescription
+            failures[DownloadRecords.key(for: candidate)] =
+                String(localized: "The download stopped, but its partial file could not be deleted: \(reason)",
+                       bundle: .module)
+            changes += 1
         }
     }
 
@@ -173,16 +203,23 @@ public final class ModelDownloadCenter {
         } else if isWritingElsewhere(candidate) {
             active = (ModelDownloads.bytesOnDisk(for: candidate), savedTotals[key] ?? 0)
         }
-        var failure: String?
-        if case .failed(let message)? = phases[candidate.id] { failure = message }
+        let failure = failures[key]
         let isDownloaded = active == nil && candidate.isDownloaded
         let partial = active == nil && !isDownloaded ? ModelDownloads.bytesOnDisk(for: candidate) : 0
         return ModelDownloadStatus.resolve(active: active, failure: failure, isDownloaded: isDownloaded,
                                            partialBytes: partial, savedTotal: savedTotals[key])
     }
 
+    /// Whether this center's own transfer writes `candidate`'s file, whichever model id started it. Only then do
+    /// ``pause()`` and ``cancel(_:)`` stop it; a catalog row's or a placeholder's download is not this center's.
+    public func runsDownload(of candidate: Model) -> Bool {
+        job != nil && activeKey == DownloadRecords.key(for: candidate)
+    }
+
     /// Stops the running download and keeps its `.partial` file for ``resume(_:)``, in this launch or a later one.
     public func pause() {
+        pausedByExpiry = nil
+        if job != nil { stopRequested = true }
         job?.cancel()
     }
 
@@ -197,8 +234,10 @@ public final class ModelDownloadCenter {
     /// Throws ``ModelDeleteRefusal/downloading(name:)`` while another writer holds the file.
     public func cancel(_ candidate: Model) throws {
         let key = DownloadRecords.key(for: candidate)
+        if let paused = pausedByExpiry, DownloadRecords.key(for: paused.candidate) == key { pausedByExpiry = nil }
         if activeKey == key, job != nil {
             discardKey = key
+            stopRequested = true
             job?.cancel()
             return
         }
@@ -258,6 +297,7 @@ public final class ModelDownloadCenter {
                 DownloadRecords.standard.remove(stale)
             }
             phases[model.id] = nil
+            failures[DownloadRecords.key(for: model)] = nil
             forgetTotal(DownloadRecords.key(for: model))
             changes += 1
             return bytes
@@ -269,11 +309,6 @@ public final class ModelDownloadCenter {
         let manager = ModelManager.shared
         return manager.isLoaded(candidate)
             || ModelRegistry.shared.models.contains { DownloadRecords.key(for: $0) == key && manager.isLoaded($0) }
-    }
-
-    /// Stops the transfer; the `.partial` file stays for Resume.
-    func cancel() {
-        job?.cancel()
     }
 
     /// Whether a download writes `candidate`'s file now: this center's, a ``ModelSection`` row's or a
@@ -293,6 +328,7 @@ public final class ModelDownloadCenter {
         try ModelDownloads.delete(candidate)
         DownloadRecords.standard.remove(candidate)
         phases[candidate.id] = nil
+        failures[DownloadRecords.key(for: candidate)] = nil
         forgetTotal(DownloadRecords.key(for: candidate))
         changes += 1
     }
@@ -365,9 +401,12 @@ public final class ModelDownloadCenter {
 
     private func finish(id: String, outcome: DownloadPhase) {
         if case .finished = outcome, let key = activeKey { forgetTotal(key) }
+        if case .failed(let message) = outcome, let key = activeKey { failures[key] = message }
+        if case .idle = outcome {} else { pausedByExpiry = nil }
         phases[id] = outcome
         activeModelID = nil
         activeKey = nil
+        activeStart = nil
         job = nil
         changes += 1
         endBackgroundWindow()
@@ -381,11 +420,37 @@ public final class ModelDownloadCenter {
         #if canImport(UIKit)
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Model download") { [weak self] in
             MainActor.assumeIsolated {
-                self?.job?.cancel()
-                self?.endBackgroundWindow()
+                guard let self else { return }
+                if DownloadAutoResume.remembersExpiryPause(transferRuns: self.job != nil,
+                                                           userStopped: self.stopRequested) {
+                    self.pausedByExpiry = self.activeStart
+                }
+                self.job?.cancel()
+                self.endBackgroundWindow()
             }
         }
         #endif
+    }
+
+    /// Starts again the download the background window stopped, once the app is active and nothing else downloads.
+    /// Runs when the app becomes active and when a stopped transfer finishes winding down.
+    private func resumeIfPausedByExpiry() {
+        guard let paused = pausedByExpiry else { return }
+        #if canImport(UIKit)
+        let appIsActive = UIApplication.shared.applicationState == .active
+        #else
+        let appIsActive = true
+        #endif
+        let candidate = paused.candidate
+        let otherRuns = isBusy || !claimedKeys.isEmpty || OnDemandDownloads.shared.isBusy
+        guard DownloadAutoResume.shouldResume(pausedByBackgroundExpiry: true, appIsActive: appIsActive,
+                                              anotherDownloadRuns: otherRuns,
+                                              isDownloaded: candidate.isDownloaded) else {
+            // The stopped transfer may still be winding down; otherwise the user resumes it by hand.
+            if appIsActive, !runsDownload(of: candidate) { pausedByExpiry = nil }
+            return
+        }
+        start(candidate, records: paused.records)
     }
 
     private func endBackgroundWindow() {

@@ -283,7 +283,7 @@ extension CapabilityBattery {
                 + "el número.",
              "120 como último número.")
         default:
-            ("", "", "")
+            ocrProbeText(identifier)
         }
     }
 }

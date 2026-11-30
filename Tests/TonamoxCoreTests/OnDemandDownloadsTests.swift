@@ -41,6 +41,19 @@ struct OnDemandDownloadsTests {
         #expect(await fake.started == [catalog.id])
     }
 
+    @Test("Busy while any model is queued or transferring")
+    func busyWhileAnyRuns() async throws {
+        let fake = FakeTransfers(holds: true)
+        let downloads = OnDemandDownloads(io: fake.io)
+        #expect(!downloads.isBusy)
+
+        downloads.download([.qwen35_2b_slim_text])
+
+        #expect(downloads.isBusy)
+        downloads.cancel([.qwen35_2b_slim_text])
+        try await waitUntil { !downloads.isBusy }
+    }
+
     @Test("Progress reports reach the phase")
     func reportsProgress() async throws {
         let fake = FakeTransfers(progress: (5, 10), holds: true)

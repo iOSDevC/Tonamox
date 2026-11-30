@@ -8,6 +8,7 @@ extension CapabilityGrader {
         .loopOutput: 10, .structCopy: 1, .stringLength: 14, .evenCondition: 0, .sqlRowCount: 3, .usableHosts: 30,
         .dnsPort: 53, .bgpPort: 179, .mailDate: 19, .mailAmount: 4250, .logErrorCount: 3, .changeDue: 10.1,
         .discount: 68, .speedConversion: 1500, .daysBetween: 6, .billSplit: 30, .downloadTime: 120,
+        .receiptTotal: 23.45, .tableCell: 250, .wordCount: 3,
     ]
 
     /// A first line that is only a number decides; otherwise the last number of the prose that is not one of the

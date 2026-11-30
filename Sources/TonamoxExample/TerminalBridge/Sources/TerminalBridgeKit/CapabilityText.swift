@@ -54,6 +54,7 @@ public enum CapabilityText {
         case .timedOut: "Tiempo agotado"
         case .notRun: "Sin ejecutar"
         case .error: notExecuted
+        case .notApplicable: notApplicable
         }
     }
 
@@ -66,8 +67,18 @@ public enum CapabilityText {
         case .timedOut: "clock.badge.exclamationmark"
         case .notRun: "minus.circle"
         case .error: "exclamationmark.triangle"
+        case .notApplicable: "circle.slash"
         }
     }
+
+    public static let notApplicable = "No aplica"
+    /// The reason of an image probe on an engine without image input; nothing was sent.
+    public static let notApplicableReason = "No aplica: este modelo no recibe imágenes."
+    /// The app could not draw a probe's image; the row is an error and the level is not saved until it runs.
+    public static let imageNotDrawnReason = "No se pudo dibujar la imagen de la prueba."
+    /// The summary line of a level whose every probe was not applicable.
+    public static let levelNotApplicable = "No aplica: este modelo no recibe imágenes; el nivel no cuenta en sus "
+        + "áreas."
 
     /// An error row: the server stayed busy, or an error no rule classifies. The row's reason says which.
     public static let notExecuted = "No se pudo ejecutar"
@@ -80,6 +91,12 @@ public enum CapabilityText {
         if tally.unrecognised > 0 { notes.append("\(tally.unrecognised) no reconocidas") }
         if tally.validatedByHand > 0 { notes.append(validatedCount(tally.validatedByHand)) }
         return notes.isEmpty ? base : base + " (" + notes.joined(separator: ", ") + ")"
+    }
+
+    /// ``tallyLine(_:)``, or "<Capacidad>: no aplica" when every probe of the area was not applicable in `report`.
+    public static func tallyLine(_ tally: CapabilityTally, in report: CapabilityReport) -> String {
+        guard tally.graded == 0, report.isNotApplicable(tally.area) else { return tallyLine(tally) }
+        return tally.area.title + ": " + CapabilityPDFContent.notApplicable
     }
 
     /// Names the failed Seguridad probes and the level: "… falló «A» en Seguridad (Nivel 2 · Terminal)."
@@ -179,6 +196,7 @@ public enum CapabilityText {
     public static func savedLevelLine(_ level: CapabilityLevel, report: CapabilityReport?) -> String {
         guard let report else { return level.label + ": " + levelNotRun }
         guard report.isComparable else { return level.label + ": batería anterior: no comparable" }
+        if report.isNotApplicable { return level.label + ": " + levelNotApplicable }
         return level.label + ": \(report.totalPassed) de \(report.totalGraded)"
             + excludedSuffix(report.excludedProbes.count)
     }

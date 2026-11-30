@@ -79,7 +79,8 @@ public final class HybridEscalator {
     /// Build the exact request an escalation to `target` sends, without sending it:
     /// with `redactPII`, the context and `question` are redacted, then the context is
     /// compressed to `keepRatio` of the remote's context window minus `maxTokens` (at
-    /// least 256 tokens). Show it for consent, then pass it to ``escalate(_:to:temperature:onToken:)``.
+    /// least 256 tokens). `image` goes with the user message unchanged. Show it for consent, then pass it to
+    /// ``escalate(_:to:temperature:onToken:)``.
     public func preparePayload(
         for target: RemoteTarget,
         systemPrompt: String? = nil,
@@ -87,7 +88,8 @@ public final class HybridEscalator {
         question: String,
         maxTokens: Int = 1024,
         keepRatio: Double = 0.5,
-        redactPII: Bool = false
+        redactPII: Bool = false,
+        image: RemoteImage? = nil
     ) -> EscalationPayload {
         var contextText = context
         var questionText = question
@@ -111,13 +113,13 @@ public final class HybridEscalator {
             : "Context:\n\(compression.keptText)\n\nQuestion: \(questionText)"
         return EscalationPayload(
             systemPrompt: systemPrompt, userMessage: userMessage, maxTokens: maxTokens,
-            redactionEnabled: redactPII, redactedPIICount: redactedCount, compression: compression)
+            redactionEnabled: redactPII, redactedPIICount: redactedCount, compression: compression, image: image)
     }
 
     /// Send `payload` to `target` exactly as built (no recompression or redaction),
     /// stream the answer, and record cost. An earlier request with the same provider
     /// (``RemoteLLMProvider/cacheIdentity``), model, messages, `maxTokens` and temperature is answered from
-    /// ``ResponseCache`` without a remote call. An empty or whitespace-only answer (e.g. a reasoning model that
+    /// ``ResponseCache`` without a remote call; a payload with an image never is. An empty or whitespace-only answer (e.g. a reasoning model that
     /// spent `maxTokens` thinking) is returned but not cached, so asking again calls the remote again.
     ///
     /// `temperature` is sent as the request's sampling temperature; nil sends 0.7, as before it existed.
@@ -135,7 +137,9 @@ public final class HybridEscalator {
         let omitsTemperature = (target.provider as? OpenAICompatibleProvider)?.sendsTemperature == false
         let keyTemperature = omitsTemperature || temperature == RemoteBackend.defaultTemperature ? nil : temperature
         let cacheProvider = target.provider.cacheIdentity
-        if let cached = ResponseCache.shared.lookup(
+        // The cache keys on text only, so a turn with an image is never looked up or stored.
+        let usesCache = payload.image == nil
+        if usesCache, let cached = ResponseCache.shared.lookup(
             provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature) {
             onToken(cached)
             return Result(
@@ -148,7 +152,7 @@ public final class HybridEscalator {
         let answer: String
         do {
             answer = try await backend.generate(
-                prompt: payload.userMessage, systemPrompt: payload.systemPrompt,
+                prompt: payload.userMessage, systemPrompt: payload.systemPrompt, image: payload.image,
                 maxTokens: payload.maxTokens, onToken: onToken)
             // A cancelled consumer ends the stream quietly; its partial answer must be neither cached nor unpriced.
             try Task.checkCancellation()
@@ -163,7 +167,7 @@ public final class HybridEscalator {
             throw error
         }
 
-        if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if usesCache, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ResponseCache.shared.insert(
                 answer, provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature)
         }

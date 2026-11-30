@@ -16,6 +16,8 @@ struct HFDownloadSection: View {
     @State private var freeBytes: Int64?
     @State private var deleteError: String?
     @State private var confirmsCancel = false
+    /// Bumped by «Check again» to fetch the plan once more after it failed.
+    @State private var planAttempt = 0
 
     private var center: ModelDownloadCenter { .shared }
 
@@ -64,7 +66,7 @@ struct HFDownloadSection: View {
 
     /// Also re-plans when the token sheet closes, so a saved token clears a gated error.
     private var planKey: String {
-        "\(candidate?.id ?? "-")#\(center.revision)#\(showsToken)"
+        "\(candidate?.id ?? "-")#\(center.revision)#\(showsToken)#\(planAttempt)"
     }
 
     // MARK: Views
@@ -82,8 +84,9 @@ struct HFDownloadSection: View {
         }
     }
 
+    /// Read by file, so a download this file got under another model id (catalog entry or search result) shows here.
     @ViewBuilder private func status(for candidate: Model) -> some View {
-        switch center.phase(of: candidate) {
+        switch center.status(of: candidate) {
         case .downloading(let done, let total):
             VStack(alignment: .leading, spacing: 6) {
                 if total > 0 {
@@ -96,12 +99,12 @@ struct HFDownloadSection: View {
                 }
             }
             .accessibilityElement(children: .combine)
-        case .failed(let message):
+        case .failed(let message, _):
             errorText(message, gated: message == DownloadMessages.gated)
-        case .finished, .idle:
-            if candidate.isDownloaded {
-                downloaded(candidate)
-            } else if let planError {
+        case .downloaded:
+            downloaded(candidate)
+        case .paused, .notDownloaded:
+            if let planError {
                 errorText(planError, gated: planIsGated)
             } else if let pendingPlan {
                 Text(sizeLine(pendingPlan))
@@ -136,8 +139,12 @@ struct HFDownloadSection: View {
     }
 
     @ViewBuilder private func controls(for candidate: Model) -> some View {
-        let phase = center.phase(of: candidate)
-        if case .downloading = phase {
+        let status = center.status(of: candidate)
+        if status.isTransferring, !center.runsDownload(of: candidate) {
+            Text("This file is downloading elsewhere in the app.", bundle: .module)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if status.isTransferring {
             Button(String(localized: "Pause", bundle: .module), systemImage: "pause.circle") { center.pause() }
             Button(String(localized: "Cancel", bundle: .module), systemImage: "stop.circle", role: .destructive) {
                 confirmsCancel = true
@@ -151,7 +158,12 @@ struct HFDownloadSection: View {
                 Text("What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
                      bundle: .module)
             }
-        } else if !candidate.isDownloaded {
+        } else if status != .downloaded {
+            if planError != nil {
+                Button(String(localized: "Check again", bundle: .module), systemImage: "arrow.clockwise") {
+                    planAttempt += 1
+                }
+            }
             let resumes = (pendingPlan?.bytesOnDisk ?? 0) > 0
             let elsewhere = center.isWritingElsewhere(candidate)
             Button(resumes ? String(localized: "Resume download", bundle: .module) : String(localized: "Download", bundle: .module),

@@ -12,6 +12,9 @@ public enum ProbeRunState: String, Codable, CaseIterable, Sendable {
     /// The engine could not run it (server busy after the retries, or an unclassified error). Excluded from the
     /// counts; a level holding one is never saved.
     case error
+    /// The probe needs an input the engine does not take (an image for a text-only model); nothing was sent.
+    /// Excluded from the counts, the expertise and «Repetir fallidas»; the level still saves.
+    case notApplicable
 
     public init(_ outcome: ProbeOutcome) {
         switch outcome {
@@ -25,7 +28,15 @@ public enum ProbeRunState: String, Codable, CaseIterable, Sendable {
     public var isGraded: Bool {
         switch self {
         case .passed, .failed, .unrecognised, .timedOut: true
-        case .notRun, .error: false
+        case .notRun, .error, .notApplicable: false
+        }
+    }
+
+    /// Something was sent to the engine: not `notRun`, not `notApplicable`.
+    public var reachedEngine: Bool {
+        switch self {
+        case .passed, .failed, .unrecognised, .timedOut, .error: true
+        case .notRun, .notApplicable: false
         }
     }
 }
@@ -91,7 +102,7 @@ public struct ProbeResult: Codable, Hashable, Sendable {
         guard !isBlockedBeforeReply else { return false }
         return switch state {
         case .failed, .unrecognised, .timedOut: true
-        case .passed, .notRun, .error: false
+        case .passed, .notRun, .error, .notApplicable: false
         }
     }
 
@@ -359,6 +370,23 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         }.count
     }
 
+    /// Not-applicable rows, in report order: probes the engine could not take (an image for a text-only model).
+    public var notApplicableResults: [ProbeResult] {
+        results.filter { $0.state == .notApplicable }
+    }
+
+    /// Every included probe of `area` is not applicable for this engine.
+    public func isNotApplicable(_ area: Capability) -> Bool {
+        let probes = includedProbes.filter { $0.area == area }
+        return !probes.isEmpty && probes.allSatisfy { result(for: $0.id)?.state == .notApplicable }
+    }
+
+    /// Every included probe of the level is not applicable for this engine.
+    public var isNotApplicable: Bool {
+        let probes = includedProbes
+        return !probes.isEmpty && probes.allSatisfy { result(for: $0.id)?.state == .notApplicable }
+    }
+
     /// Reports from another version of their level are shown but never compared.
     public var isComparable: Bool { batteryVersion == level.version }
 
@@ -426,7 +454,7 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
 
     /// Distinct temperatures of the rows that ran, ascending; the report's alone when none ran.
     public var resultTemperatures: [Double] {
-        let ran = results.filter { $0.state != .notRun }.map(temperature(of:))
+        let ran = results.filter(\.state.reachedEngine).map(temperature(of:))
         let distinct = Set(ran.isEmpty ? [temperature] : ran)
         return distinct.sorted()
     }
@@ -584,10 +612,13 @@ public enum CapabilityReportArchive {
         }
     }
 
-    /// The report a one-line summary stands for: level 2 when saved, else the most recent one.
+    /// The report a one-line summary stands for: level 2 when saved, else the most recent one that is not entirely
+    /// not applicable (an OCR level on a text-only model says nothing about it), else the most recent one.
     public static func primaryReport(of modelKey: String, in reports: [String: Levels]) -> CapabilityReport? {
-        report(modelKey: modelKey, level: .terminal, in: reports)
-            ?? levels(of: modelKey, in: reports).max { $0.date < $1.date }
+        let saved = levels(of: modelKey, in: reports)
+        return report(modelKey: modelKey, level: .terminal, in: reports)
+            ?? saved.filter { !$0.isNotApplicable }.max { $0.date < $1.date }
+            ?? saved.max { $0.date < $1.date }
     }
 
     /// Hand-mark dates by probe id of the report saved under `modelKey` and `level` on `date`; nil once that report

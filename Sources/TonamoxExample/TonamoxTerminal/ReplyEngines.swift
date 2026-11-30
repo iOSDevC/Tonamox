@@ -3,6 +3,7 @@ import TerminalBridgeKit
 import TonamoxAppleIntelligence
 import TonamoxCore
 import TonamoxServer
+import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -17,6 +18,8 @@ struct ReplyTurn {
     var includesCapturedCommand = false
     /// Set by the battery and Modo Test; nil uses the chat's «Contexto de terminal» setting.
     var systemPrompt: String?
+    /// One image per turn, already scaled and stripped of metadata. Engines that cannot take it refuse the turn.
+    var image: PreparedChatImage?
 
     /// Read once per turn, so the budget and the decode agree even if the setting changes meanwhile.
     var resolvedSystemPrompt: String { systemPrompt ?? TerminalSystemPrompt.current }
@@ -188,6 +191,11 @@ final class TonamoxReplyEngine: ReplyEngine {
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
         let weights = try LocalModelCatalog.readyModel(for: choiceID)
+        if turn.image != nil, let refusal = ChatImageSupport.refusal(for: .localModel(
+            acceptsImages: weights.capabilities.contains(.vision), isGGUF: weights.format == .gguf)) {
+            throw ImageNotAccepted(message: refusal)
+        }
+        let image = turn.image
         let turnstile = self.turnstile
         let prompt = turn.prompt
         let systemPrompt = turn.resolvedSystemPrompt
@@ -219,6 +227,16 @@ final class TonamoxReplyEngine: ReplyEngine {
                         }
                         // A cancelled load can still return an instance; don't generate with it.
                         try Task.checkCancellation()
+                        if let image {
+                            try await Self.generateVision(llm, image: image, prompt: prompt,
+                                                          systemPrompt: systemPrompt, answerTokens: answerTokens) {
+                                continuation.yield($0)
+                            }
+                            MeasuredDecodeStore.record(
+                                llm.lastGenerationStats, for: choiceID, reasoningCounts: false,
+                                contextWindow: llm.contextWindow, thinks: false)
+                            return
+                        }
                         let (budget, options) = Self.budget(for: llm, prompt: prompt, systemPrompt: systemPrompt,
                                                             reasoning: reasoning, answerTokens: answerTokens)
                         self?.lastReplyLimit = budget.limit
@@ -260,6 +278,17 @@ final class TonamoxReplyEngine: ReplyEngine {
     func cancelLoad() {
         guard let loading else { return }
         ModelManager.shared.cancelLoad(loading)
+    }
+
+    /// The SDK's image path takes no system prompt and no reasoning options, so the system prompt goes in front of
+    /// the question and the answer limit is the plain one.
+    static func generateVision(_ llm: Tonamox, image: PreparedChatImage, prompt: String, systemPrompt: String,
+                               answerTokens: Int, onPiece: @escaping @MainActor (String) -> Void) async throws {
+        guard let picture = UIImage(data: image.jpegData) else {
+            throw ImageNotAccepted(message: ChatImageText.unreadable)
+        }
+        let text = systemPrompt.isEmpty ? prompt : systemPrompt + "\n\n" + prompt
+        try await llm.generateVision(text, image: picture, maxTokens: answerTokens, onPiece: onPiece)
     }
 }
 
@@ -309,6 +338,7 @@ final class AppleReplyEngine: ReplyEngine {
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
+        let image = try turn.image.map(Self.cgImage)
         let session = try AISession(instructions: turn.resolvedSystemPrompt)
         let prompt = turn.prompt
         // `streamDeltas` returns only once the model stopped, so a stopped turn frees the turnstile after its decode.
@@ -317,8 +347,12 @@ final class AppleReplyEngine: ReplyEngine {
             temperature: Double(temperature),
             maximumResponseTokens: answerTokens
         )
-        let generate: (@Sendable (String) -> Void) async throws -> Void = {
-            try await session.streamDeltas(prompt, options: options, onDelta: $0)
+        let generate: (@Sendable (String) -> Void) async throws -> Void = { onDelta in
+            if let image {
+                try await session.streamDeltas(prompt, image: image, options: options, onDelta: onDelta)
+            } else {
+                try await session.streamDeltas(prompt, options: options, onDelta: onDelta)
+            }
         }
         #else
         let generate: (@Sendable (String) -> Void) async throws -> Void = {
@@ -344,6 +378,17 @@ final class AppleReplyEngine: ReplyEngine {
         }
     }
 
+    /// Refuses before a session exists when the system model takes no images on this OS.
+    private static func cgImage(_ image: PreparedChatImage) throws -> CGImage {
+        if let refusal = ChatImageSupport.refusal(for: .appleIntelligence(acceptsImages: AISession.acceptsImages)) {
+            throw ImageNotAccepted(message: refusal)
+        }
+        guard let picture = UIImage(data: image.jpegData)?.cgImage else {
+            throw ImageNotAccepted(message: ChatImageText.unreadable)
+        }
+        return picture
+    }
+
     func cancelLoad() {}
 }
 
@@ -363,6 +408,9 @@ final class RemoteReplyEngine: ReplyEngine {
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
+        if turn.image != nil, let refusal = ChatImageSupport.refusal(for: Self.imageEngine(kind)) {
+            throw ImageNotAccepted(message: refusal)
+        }
         let target = try RemoteTargets.target(for: kind)
         progress("Esperando tu confirmación…")
         let authorized: RemoteEscalation.Authorized
@@ -375,8 +423,9 @@ final class RemoteReplyEngine: ReplyEngine {
                 consentRule: .always,
                 disclosures: RemoteTurnDisclosure.lines(
                     pastedOutputBytes: turn.pastedOutputBytes, isCloud: !target.isLocalNetwork,
-                    includesCapturedCommand: turn.includesCapturedCommand),
-                temperature: temperature
+                    includesCapturedCommand: turn.includesCapturedCommand, image: turn.image),
+                temperature: temperature,
+                image: turn.image.map { RemoteImage(data: $0.jpegData, mediaType: "image/jpeg") }
             )
         } catch let failure as RemoteEscalation.Failure {
             throw RemoteReplyError(failure)
@@ -402,6 +451,13 @@ final class RemoteReplyEngine: ReplyEngine {
 
     func cancelLoad() {
         HybridSettings.shared.consent.declinePending()
+    }
+
+    private static func imageEngine(_ kind: RemoteEngineKind) -> ChatImageEngine {
+        switch kind {
+        case .preset(let id): .remotePreset(id)
+        case .compatibleServer: .compatibleServer
+        }
     }
 }
 

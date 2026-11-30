@@ -282,7 +282,7 @@ struct ModelBrowserView: View {
         let center = ModelDownloadCenter.shared
         let target = card.downloadTarget
         return ModelCardDownload(
-            state: state, resumeBlocked: center.isBusy,
+            state: state, resumeBlocked: center.isBusy, controlsTransfer: center.runsDownload(of: target),
             onPause: { center.pause() },
             onResume: { center.resume(target) },
             onCancel: {

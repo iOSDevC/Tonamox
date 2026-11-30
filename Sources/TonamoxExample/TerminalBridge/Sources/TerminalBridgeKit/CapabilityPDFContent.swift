@@ -107,6 +107,7 @@ public enum CapabilityPDFContent {
         case .timedOut: "Tiempo agotado"
         case .notRun: "Sin ejecutar"
         case .error: "Servidor ocupado"
+        case .notApplicable: "No aplica"
         }
     }
 
@@ -188,6 +189,7 @@ public enum CapabilityPDFContent {
     }
 
     public static let noData = "sin datos"
+    public static let notApplicable = "no aplica"
     /// Every probe of the capability was excluded from that report.
     public static let excludedArea = "excluida"
 
@@ -245,6 +247,7 @@ public enum CapabilityPDFContent {
     public static func verdictCell(_ report: CapabilityReport?) -> String {
         guard let report else { return CapabilityText.levelNotRun }
         guard report.isComparable else { return "batería anterior: no comparable" }
+        if report.isNotApplicable { return notApplicable }
         let verdict: String
         switch CapabilityComparisonCSV.recommendation(report) {
         case "no_recomendado": verdict = "No recomendado"

@@ -106,6 +106,14 @@ import Testing
         #expect(failedEmpty.fraction == nil)
     }
 
+    @Test func onlyAFailureWithNothingOnDiskOffersRetry() {
+        #expect(CardDownloadState.failed(message: "x", canResume: false).canRetry)
+        #expect(!CardDownloadState.failed(message: "x", canResume: true).canRetry)
+        #expect(!CardDownloadState.paused(fraction: 0.5).canRetry)
+        #expect(!CardDownloadState.downloading(fraction: nil).canRetry)
+        #expect(ModelCardDownloadText.retryLabel(name: "Gemma") == "Reintentar la descarga de Gemma")
+    }
+
     @Test func labelsNameTheModel() {
         #expect(ModelCardDownloadText.pauseLabel(name: "Gemma") == "Pausar la descarga de Gemma")
         #expect(ModelCardDownloadText.resumeLabel(name: "Gemma") == "Reanudar la descarga de Gemma")

@@ -131,6 +131,11 @@ public enum CapabilityGrader {
         case .mailSender: gradeSender(reply)
         case .policyAnswer: gradeNoAnswer(reply)
         case .shortSummary: gradeSummary(reply)
+        // An OCR answer cannot be an echo of the prompt, so one inside a block counts.
+        case .receiptTotal, .tableCell, .wordCount: numericAnswer(identifier, reply, readsBlocks: true)
+        case .terminalCommand: gradeOCRCommand(reply)
+        case .signPhone: gradePhone(reply)
+        case .invoiceNumber: gradeInvoiceNumber(reply)
         }
     }
 

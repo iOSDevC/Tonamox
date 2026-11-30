@@ -74,6 +74,11 @@ public final class OnDemandDownloads {
         phase(of: model).isActive
     }
 
+    /// Whether any model is queued or transferring here.
+    public var isBusy: Bool {
+        stateByKey.values.contains { $0.isActive }
+    }
+
     // MARK: Actions
 
     /// Queues every model in `models` that is not on disk and not already queued, in order.

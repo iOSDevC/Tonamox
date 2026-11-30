@@ -139,8 +139,8 @@ public enum RemoteEngineReadiness {
 
 /// Lines the consent sheet shows above the payload of a remote turn.
 public enum RemoteTurnDisclosure {
-    public static func lines(pastedOutputBytes: Int?, isCloud: Bool, includesCapturedCommand: Bool = false)
-        -> [String] {
+    public static func lines(pastedOutputBytes: Int?, isCloud: Bool, includesCapturedCommand: Bool = false,
+                             image: PreparedChatImage? = nil) -> [String] {
         let destination = isCloud
             ? "Sale de tu red hacia un servidor de internet."
             : "Va a un servidor de tu red local; no se comprobó que sea tuyo."
@@ -150,13 +150,17 @@ public enum RemoteTurnDisclosure {
         let scope = includesCapturedCommand
             ? "Incluye la última orden capturada. Solo se envía este mensaje: ni el historial ni otras órdenes."
             : "Solo se envía este mensaje: ni el historial ni otras órdenes."
+        let attached = image.map {
+            ChatImageText.consentLine(bytes: $0.byteCount, width: $0.pixelWidth, height: $0.pixelHeight)
+        }
         return [
             destination,
             pasted,
+            attached,
             scope,
             "Puede contener rutas, nombres de usuario o secretos de tu terminal. "
                 + "La redacción automática es solo una ayuda.",
             "La respuesta solo propone órdenes: nada se escribe en el ordenador sin que toques un canal.",
-        ]
+        ].compactMap { $0 }
     }
 }

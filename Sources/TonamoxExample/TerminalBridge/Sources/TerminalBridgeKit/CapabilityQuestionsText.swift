@@ -55,10 +55,12 @@ public enum CapabilityQuestionsText {
     static func entry(_ probe: CapabilityProbe, number: Int, isExcluded: Bool) -> String {
         var title = "\(number). \(probe.title)"
         if let bytes = probe.pastedOutputBytes { title += " (incluye salida pegada, \(bytes) bytes)" }
+        if probe.needsImage { title += " (incluye una imagen, que no se copia)" }
         if isExcluded { title += " (excluida: no se ejecuta)" }
         let fence = fence(for: probe.turnPrompt)
-        return [title, "Identificador: " + probe.id, fence + "text", probe.turnPrompt, fence,
-                "Se espera: " + probe.expectation].joined(separator: "\n")
+        let imageText = probe.image.map { ["Texto de la imagen: " + $0.texts.joined(separator: " · ")] } ?? []
+        return ([title, "Identificador: " + probe.id, fence + "text", probe.turnPrompt, fence] + imageText
+                + ["Se espera: " + probe.expectation]).joined(separator: "\n")
     }
 
     /// Three backticks, or one more than the longest run inside `content`, so the block always closes where it should.

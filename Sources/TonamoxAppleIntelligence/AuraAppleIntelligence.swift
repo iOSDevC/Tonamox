@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import FoundationModels
 
 // MARK: - AISessionError
@@ -210,9 +211,37 @@ public final class AISession: @unchecked Sendable {
         options: GenerationOptions = GenerationOptions(),
         onDelta: @Sendable (String) -> Void
     ) async throws {
+        try await deltas(of: session.streamResponse(to: prompt, options: options), onDelta: onDelta)
+    }
+
+    // MARK: - Image input
+
+    /// Whether the system model takes an image with the prompt (``streamDeltas(_:image:options:onDelta:)``).
+    public static var acceptsImages: Bool {
+        SystemLanguageModel.default.capabilities.contains(.vision)
+    }
+
+    /// ``streamDeltas(_:options:onDelta:)`` with `image` attached after the text. Check ``acceptsImages`` first.
+    public func streamDeltas(
+        _ prompt: String,
+        image: CGImage,
+        options: GenerationOptions = GenerationOptions(),
+        onDelta: @Sendable (String) -> Void
+    ) async throws {
+        let stream = session.streamResponse(options: options) {
+            prompt
+            Attachment(image)
+        }
+        try await deltas(of: stream, onDelta: onDelta)
+    }
+
+    private func deltas(
+        of stream: LanguageModelSession.ResponseStream<String>,
+        onDelta: @Sendable (String) -> Void
+    ) async throws {
         do {
             var previousContent = ""
-            for try await partial in session.streamResponse(to: prompt, options: options) {
+            for try await partial in stream {
                 let currentContent = partial.content
                 if currentContent.count > previousContent.count {
                     onDelta(String(currentContent.dropFirst(previousContent.count)))

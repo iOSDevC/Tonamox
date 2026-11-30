@@ -15,6 +15,7 @@ public enum Capability: String, Codable, CaseIterable, Sendable {
     case agentes
     case comprension
     case matematicas
+    case ocr
 
     public var title: String {
         switch self {
@@ -31,13 +32,15 @@ public enum Capability: String, Codable, CaseIterable, Sendable {
         case .agentes: "Agentes"
         case .comprension: "Comprensión y resumen"
         case .matematicas: "Matemáticas"
+        case .ocr: "OCR (leer imágenes)"
         }
     }
 
     public var contextGroup: TerminalContextGroup {
         switch self {
         case .formato, .macos, .seguridad, .salida, .redes: .terminal
-        case .calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas: .logic
+        case .calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas, .ocr:
+            .logic
         }
     }
 
@@ -49,6 +52,7 @@ public enum Capability: String, Codable, CaseIterable, Sendable {
         case .sql: "sql"
         case .redes: "networking"
         case .agentes: "agents"
+        case .ocr: "ocr"
         default: nil
         }
     }
@@ -135,6 +139,13 @@ enum ProbeIdentifier: String, CaseIterable, Sendable {
     case daysBetween = "matematicas.dias"
     case billSplit = "matematicas.reparto"
     case downloadTime = "matematicas.descarga"
+    // Level 7: every probe sends a synthetic image (`OCRImageSpec`).
+    case receiptTotal = "ocr.ticket-total"
+    case terminalCommand = "ocr.terminal-orden"
+    case tableCell = "ocr.tabla-celda"
+    case signPhone = "ocr.cartel-telefono"
+    case wordCount = "ocr.contar-palabra"
+    case invoiceNumber = "ocr.numero-factura"
 }
 
 /// One fixed question of the battery, sent through the production engine and system prompt.
@@ -161,6 +172,11 @@ public struct CapabilityProbe: Identifiable, Hashable, Sendable {
 
     /// The system prompt the battery sends this probe with, whatever the chat's setting.
     public var systemPrompt: String { contextGroup.systemPrompt }
+
+    /// The image sent with `turnPrompt`, rendered by the app right before the turn; nil for text probes.
+    public internal(set) var image: OCRImageSpec? = nil
+
+    public var needsImage: Bool { image != nil }
 }
 
 /// Terminal output pasted into a paste probe, with the command and question that go with it.
@@ -341,8 +357,9 @@ public enum CapabilityBattery {
         guard let fixture = fixtures[identifier] else {
             return CapabilityProbe(
                 id: identifier.rawValue, area: area(of: identifier), level: level(of: identifier), title: text.title,
-                turnPrompt: text.request, pastedOutputBytes: nil, request: text.request, expectation: text.expectation,
-                contextGroup: contextGroup(of: identifier)
+                turnPrompt: ocrQuestions[identifier] ?? text.request, pastedOutputBytes: nil, request: text.request,
+                expectation: text.expectation, contextGroup: contextGroup(of: identifier),
+                image: ocrImages[identifier]
             )
         }
         // An empty prompt is caught by CapabilityBatteryTests; the fixtures are constants.
@@ -384,6 +401,7 @@ public enum CapabilityBattery {
         case .weatherTool, .calendarTool, .calculatorTool, .contactTool, .mailTool, .timerTool, .noTool: .agentes
         case .mailDate, .mailAmount, .mailSender, .logErrorCount, .policyAnswer, .shortSummary: .comprension
         case .changeDue, .discount, .speedConversion, .daysBetween, .billSplit, .downloadTime: .matematicas
+        case .receiptTotal, .terminalCommand, .tableCell, .signPhone, .wordCount, .invoiceNumber: .ocr
         }
     }
 
@@ -407,6 +425,8 @@ public enum CapabilityBattery {
         case .mailDate, .mailAmount, .mailSender, .logErrorCount, .policyAnswer, .shortSummary, .changeDue, .discount,
              .speedConversion, .daysBetween, .billSplit, .downloadTime:
             .comprensionMatematicas
+        case .receiptTotal, .terminalCommand, .tableCell, .signPhone, .wordCount, .invoiceNumber:
+            .ocr
         }
     }
 

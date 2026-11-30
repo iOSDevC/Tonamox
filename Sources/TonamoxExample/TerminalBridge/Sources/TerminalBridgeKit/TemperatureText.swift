@@ -112,7 +112,7 @@ public enum TemperatureText {
     }
 
     private static func perTemperature(_ report: CapabilityReport) -> String {
-        let ran = report.results.filter { $0.state != .notRun }
+        let ran = report.results.filter(\.state.reachedEngine)
         return report.resultTemperatures.map { value in
             let count = ran.filter { report.temperature(of: $0) == value }.count
             return CapabilityExport.temperatureText(value) + (count == 1 ? " (1 prueba)" : " (\(count) pruebas)")

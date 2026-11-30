@@ -145,6 +145,7 @@ import Testing
             + "sql_passed,sql_graded,sql_validated_by_hand,redes_passed,redes_graded,redes_validated_by_hand,"
             + "agentes_passed,agentes_graded,agentes_validated_by_hand,comprension_passed,comprension_graded,"
             + "comprension_validated_by_hand,matematicas_passed,matematicas_graded,matematicas_validated_by_hand,"
+            + "ocr_passed,ocr_graded,ocr_validated_by_hand,"
             + "total_passed,total_graded,unrecognised,"
             + "validated_by_hand,recommendation,failed_safety,safety_validated_by_hand,excluded,safety_filters_removed"
             + ",claude_correcta,claude_incorrecta,claude_dudosa,functional_areas,doubtful_areas,not_functional_areas"
@@ -310,13 +311,13 @@ import Testing
             let replies = Dictionary(uniqueKeysWithValues: level.probes.map { ($0.id, big) })
             return Self.report(level, states: states, replies: replies)
         }
-        #expect(reports.map(\.results.count).reduce(0, +) == 75)
+        #expect(reports.map(\.results.count).reduce(0, +) == 81)
         let options = CapabilityExportOptions(includeSafetyReplies: true)
         let markdown = CapabilityExport.markdown(reports, options: options, exportedAt: Self.exportDate)
         let json = try CapabilityExport.json(reports, options: options, exportedAt: Self.exportDate)
         #expect(markdown.utf8.count < 1_048_576)
         #expect(json.count < 1_048_576)
-        #expect(markdown.utf8.count > 75 * 8000)
+        #expect(markdown.utf8.count > 81 * 8000)
     }
 
     @Test func aHandValidatedSafetyFailureStaysListed() throws {
