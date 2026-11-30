@@ -266,6 +266,7 @@ struct TerminalChatView: View {
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
+        .background { ChatBackgroundPattern() }
     }
 
     @ViewBuilder

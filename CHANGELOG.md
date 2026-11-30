@@ -157,6 +157,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Added
 
+- TonamoxTerminal: a faint pattern of the app icon behind the chat (white tone in dark mode, hidden with Reduce
+  Transparency and from VoiceOver).
 - Capability battery: levels 4 «Código y SQL» (12 probes), 5 «Redes y agentes» (14) and 6 «Comprensión y
   matemáticas» (12), graded deterministically (exact values, normalised SQL structure, parsed tool-call JSON). Levels
   1–3 and their saved reports are unchanged. «Todos» now runs 75 probes.
