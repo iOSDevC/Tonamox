@@ -267,7 +267,7 @@ func configureIfNeeded(embeddingProvider: any EmbeddingProvider, llm: Tonamox,
 Drop-in SwiftUI tab over `DocumentLibrary.shared`. Includes a file picker, per-document progress,
 swipe to export (leading) or delete (trailing), and a chat sheet with source citations.
 
-It needs `DocsTab.neededModels`: `.qwen3_1_7b` answers, `.fastVLM_0_5b_fp16` reads images. When both are on
+It needs `DocsTab.neededModels`: a text model answers, an OCR model reads images. When both are on
 disk it loads them through `ModelManager` on first appearance. When one is missing it shows a
 `ModelDownloadPlaceholder` (both models with their purpose and size, the free space, **Download**) and downloads
 nothing until the user taps it; once both are on disk it loads them and opens the library. `DocsTab(autoDownload:

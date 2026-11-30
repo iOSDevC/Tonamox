@@ -12,7 +12,7 @@ description: "Tonamox performance benchmarks — tokens per second, RAM usage, a
 Illustrative performance figures for on-device LLM inference across Apple devices.
 
 {: .note }
-> The per-device tables below are carried over from the first version of these docs (2026-03-31) and have not been re-measured on the current release, so treat them as illustrative. They assume Q4_K_M quantization for GGUF and 4-bit for MLX; results vary by prompt complexity and thermal state. Measured figures are in [Measured on an M1 Pro](#measured-on-an-m1-pro).
+> The per-device tables below are carried over from the first version of these docs (2026-03-31) and have not been re-measured on the current release, so treat them as illustrative. Their models left the bundled catalog on 2026-11-26. They assume Q4_K_M quantization for GGUF and 4-bit for MLX; results vary by prompt complexity and thermal state. Measured figures are in [Measured on an M1 Pro](#measured-on-an-m1-pro).
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -167,7 +167,7 @@ import Foundation
 import TonamoxCore
 
 let start = ContinuousClock.now
-let llm = try await ModelManager.shared.load(.qwen3_1_7b)
+let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text)
 print("Load: \(ContinuousClock.now - start)")
 
 for try await token in llm.stream("Write a haiku about Swift programming.") {

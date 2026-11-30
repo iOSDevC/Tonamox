@@ -369,7 +369,8 @@ invisible characters and variation selectors removed, random boundary lines). Ea
   `records`. The Example app's Hybrid settings show these totals and a **Start new session** button.
 - **`ResponseCache`** avoids paying twice for a repeated request. `HybridEscalator` keys it on
   the provider's `cacheIdentity` (for `OpenAICompatibleProvider` and `AnthropicProvider`, the id plus
-  the base URL's scheme, host, port and path, never the key), model id, the whole payload: the system
+  the base URL's scheme, host, port and path, never the key; plus an `OpenAICompatibleProvider`'s
+  `extraBodyFields` when it has any), model id, the whole payload: the system
   prompt, the user message (context + question) and `maxTokens`, and a non-default `temperature`.
   Pass `temperature:` to `escalate` or `routeAndEscalate` to sample at other than 0.7. It is held in memory (64 entries, FIFO, cleared on relaunch). An empty
   or whitespace-only answer, such as a reasoning model's that spent `maxTokens` thinking, is not

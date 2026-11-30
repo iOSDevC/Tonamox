@@ -34,7 +34,7 @@ output as well (see
 [Generation Stats]({{ '/api/core' | relative_url }}#generation-stats)).
 
 {: .warning }
-> The API is identical, the behaviour is not. **Tools** (`ModelManager.shared.load(_:tools:temperature:topP:onProgress:)`, `TonamoxProfile.tools`) run on the GGUF backends and on MLX text models; with an MLX vision or document model `ModelManager.load` and `TonamoxSession` throw `ModelConfigurationError.toolsUnsupported(.mlx)` before loading anything. The llama.cpp backends are text-only (an `image:` argument is ignored). Both families pass a multi-turn history with its roles; the llama.cpp backends render it with the GGUF's own chat template (see [Multi-turn conversations](#multi-turn-conversations-gguf)). A `constraint:` on `chat`/`stream` is enforced only by `LlamaCppBackend`; MLX, layer-streaming and remote throw `GenerationConstraintError.unsupportedBackend` (see [Constrained generation](#constrained-generation-gguf-only)). `TonamoxSession` enforces `TonamoxProfile.outputSchema` on every backend by validating each reply and re-prompting; on `LlamaCppBackend`, for a profile without tools, it also decodes each reply under a grammar built from the schema (see [Schema grammars](#schema-grammars)); other APIs ignore it (see [Structured output]({{ '/api/core' | relative_url }}#structured-output)). `TonamoxSession` loads the model with `TonamoxProfile.sampling`'s `temperature` and `topP` and uses its `maxTokens` per turn; `topK` and `contextOverride` are not applied (see [Sampling](#sampling-temperature-and-top-p)).
+> The API is identical, the behaviour is not. **Tools** (`ModelManager.shared.load(_:tools:temperature:topP:experts:onProgress:)`, `TonamoxProfile.tools`) run on the GGUF backends and on MLX text models; with an MLX vision or document model `ModelManager.load` and `TonamoxSession` throw `ModelConfigurationError.toolsUnsupported(.mlx)` before loading anything. The llama.cpp backends are text-only (an `image:` argument is ignored). Both families pass a multi-turn history with its roles; the llama.cpp backends render it with the GGUF's own chat template (see [Multi-turn conversations](#multi-turn-conversations-gguf)). A `constraint:` on `chat`/`stream` is enforced only by `LlamaCppBackend`; MLX, layer-streaming and remote throw `GenerationConstraintError.unsupportedBackend` (see [Constrained generation](#constrained-generation-gguf-only)). `TonamoxSession` enforces `TonamoxProfile.outputSchema` on every backend by validating each reply and re-prompting; on `LlamaCppBackend`, for a profile without tools, it also decodes each reply under a grammar built from the schema (see [Schema grammars](#schema-grammars)); other APIs ignore it (see [Structured output]({{ '/api/core' | relative_url }}#structured-output)). `TonamoxSession` loads the model with `TonamoxProfile.sampling`'s `temperature` and `topP` and uses its `maxTokens` per turn; `topK` and `contextOverride` are not applied (see [Sampling](#sampling-temperature-and-top-p)).
 
 `BackendKind` also declares `.remote` and `.hybrid`, but no TonamoxCore API returns them; remote inference goes through `HybridEscalator` (see [Hybrid inference]({{ '/guide/hybrid' | relative_url }})).
 
@@ -74,9 +74,9 @@ To check which backend a model will use on the current device:
 ```swift
 import TonamoxCore
 
-let kind = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf)
-// → .llamaCpp        on Mac with 16 GB RAM
-// → .layerStreaming  on a 6 GB iPhone (~3 GB app budget with the entitlement)
+let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
+// → .llamaCpp        when the whole file fits the device budget
+// → .layerStreaming  when only streaming fits
 ```
 
 `recommendedBackend` answers only *which engine*, not *whether it fits*: a `.tooLarge` GGUF still reports `.llamaCpp`. Check `HardwareAnalyzer.assess(model).fitLevel.isRunnable` first.
@@ -85,13 +85,13 @@ let kind = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf)
 
 ## Sampling (temperature and top-p)
 
-`ModelManager.shared.load(_:tools:temperature:topP:onProgress:)` and the factories
+`ModelManager.shared.load(_:tools:temperature:topP:experts:onProgress:)` and the factories
 (`Tonamox.text(_:temperature:topP:onProgress:)`, `.vision`, `.specialized`) take a temperature and a top-p. They
 hold for the instance's lifetime; there is no per-call setting.
 
 ```swift
 // Repeatable extraction: temperature 0 is greedy on both backends.
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf, temperature: 0)
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf, temperature: 0)
 let total = try await llm.chat("Coffee 3.50, bagel 2.25. Reply with the total only.", maxTokens: 16)
 ```
 
@@ -120,7 +120,7 @@ let total = try await llm.chat("Coffee 3.50, bagel 2.25. Reply with the total on
 
 ## MLX Backend
 
-Used for all `.mlx` format models, from Granite Docling 258M up to Ornith 1.5 35B A3B in the catalog. The 12B-and-larger entries exceed every iPhone budget preset and fit only on a Mac; check `HardwareAnalyzer.assess(_:)`.
+Used for all `.mlx` format models: in the catalog, from Qwen3.5 2B Slim (Text) (~1.0 GB) up to Gemma 4 E2B (UD 4-bit) (~4.3 GB). Whether one fits a given device is `HardwareAnalyzer.assess(_:)`'s call.
 
 **Characteristics:**
 - Runs entirely on the Apple Silicon GPU via Metal
@@ -135,7 +135,7 @@ Used for all `.mlx` format models, from Granite Docling 258M up to Ornith 1.5 35
 - A text model keeps the KV cache of its last generation and prefills only the part of the next prompt it does
   not hold (see [Prompt cache and tool rounds](#prompt-cache-and-tool-rounds-mlx))
 
-**When it's used:** Any model case without `_gguf` suffix — Qwen3, Llama 3.2, Gemma 3, Phi-3.5, SmolVLM, FastVLM, Granite Docling.
+**When it's used:** Any catalog entry with `format` `.mlx` — Qwen3.5 (text, vision, OCR, coder, Heretic), MiniCPM5, Granite 4.2, Gemma 4 E2B, MedGemma 1.5.
 
 ### Prompt cache and tool rounds (MLX)
 
@@ -204,8 +204,8 @@ Used for `.gguf` models when the full file fits in available RAM.
 **When it's used:** GGUF models that fit the app's memory budget: 7B–70B on a Mac depending on RAM, and 1.2B–3B models on a 6 GB iPhone with the entitlement.
 
 ```swift
-// On a Mac with 32 GB RAM, Llama 3.1 8B uses this backend
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+// On a Mac, Qwen3.5 4B (GGUF, ~2.9 GB) loads in full with this backend
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 ```
 
 ### Multi-turn conversations (GGUF)
@@ -328,7 +328,7 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
 `chat` and `stream` take an optional `constraint:` that llama.cpp's sampler enforces token by token:
 
 ```swift
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 
 let json = try await llm.chat(
     "Return a JSON object with name and age for: Ana, 31.",
@@ -484,12 +484,12 @@ Total peak footprint: small and roughly constant, whatever the model's size
 
 Modern models use Grouped-Query Attention (GQA), which dramatically reduces KV cache size compared to naive full-attention estimates:
 
-| Model | Q heads | KV heads | KV cache (2048 ctx, FP16) |
-|-------|---------|---------|--------------------------|
-| Llama 3.1 8B | 32 | 8 | ~256 MB |
-| Qwen 2.5 7B | 28 | 4 | ~112 MB |
-| Mistral 7B | 32 | 8 | ~256 MB |
-| Gemma 2 9B | 16 | 8 | ~672 MB |
+| Model | Layers | KV heads | Head dim | KV cache (2048 ctx, FP16) |
+|-------|--------|----------|----------|--------------------------|
+| Qwen3.5 4B (GGUF) | 33 | 4 | 256 | ~264 MB |
+| Granite 4.2 3B (GGUF) | 40 | 8 | 64 | ~160 MB |
+| MiniCPM5 2B | 42 | 2 | 128 | ~84 MB |
+| Security SLM 1.5B | 28 | 2 | 128 | ~56 MB |
 
 `model.estimatedKVCacheGB(contextLength:)` applies this formula (`4 × layers × KV heads × head dim × context` bytes) to the catalog's metadata and returns the figures above; an entry with `kvLayers` is summed per layer type (see [Models › KV cache per layer type]({{ '/guide/models' | relative_url }}#kv-cache-per-layer-type-and-mixtures-of-experts)).
 

@@ -28,7 +28,7 @@ let store = ConversationStore.shared
 
 // Create a conversation
 let conv = try await store.createConversation(
-    model: .qwen3_1_7b,
+    model: .qwen35_2b_slim_text,
     title: "Finance assistant"
 )
 
@@ -82,7 +82,7 @@ which the `tonamox` CLI and every other non-sandboxed process of the user alread
 Pass a `conversationID` to any `chat` or `stream` call — context is loaded automatically:
 
 ```swift
-let llm = try await Tonamox.text(.qwen3_1_7b)
+let llm = try await Tonamox.text(.qwen35_2b_slim_text)
 
 let reply1 = try await llm.chat("What is 2+2?", in: conv.id)
 let reply2 = try await llm.chat("Why?", in: conv.id)  // has full context
@@ -150,7 +150,7 @@ Nothing calls it for you: `chat(_:in:)`, `stream(_:in:)` and `ModelManager` neve
 // Creates a new conversation automatically, returns the ID
 let (reply, conversationID) = try await Tonamox.chat(
     "Hello",
-    model: .qwen3_1_7b
+    model: .qwen35_2b_slim_text
 )
 ```
 
@@ -172,7 +172,7 @@ struct ChatView: View {
             Text(turn.content)
         }
         .task {
-            llm = try? await Tonamox.text(.qwen3_1_7b)
+            llm = try? await Tonamox.text(.qwen35_2b_slim_text)
             messages = (try? await ConversationStore.shared.turns(for: conversationID)) ?? []
         }
     }

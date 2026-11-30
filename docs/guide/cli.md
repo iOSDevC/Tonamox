@@ -164,7 +164,7 @@ Training is reproducible: the same CSV and `--seed` give the same split, accurac
 
 ## Model compatibility (`tonamox models`)
 
-Checks Hugging Face repos against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12407) and a
+Checks Hugging Face repos against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12655) and a
 device budget — see [Finding compatible models]({{ '/guide/models' | relative_url }}#finding-compatible-models).
 
 ```
@@ -187,8 +187,8 @@ whole top-level quant.
 `--device` defaults to `this-device` (see `tonamox models devices`); `--limit` defaults to 15 (1–100).
 `search` and `check` query huggingface.co, so they need a network connection.
 
-A local `.gguf` that llama.cpp b12407 fails to load (`bench --gguf`, `receipt --model`) is checked against the same
-`gguf.architecture` rule offline: when it blocks it, the error names that blocker (an architecture b12407 does not
+A local `.gguf` that llama.cpp b12655 fails to load (`bench --gguf`, `receipt --model`) is checked against the same
+`gguf.architecture` rule offline: when it blocks it, the error names that blocker (an architecture b12655 does not
 list) and ends with the original "Failed to load model from file".
 `gguf.architecture`'s "not a chat model" blocker is left out, since llama.cpp loads those architectures, so such a file
 keeps the original error ([details]({{ '/guide/models' | relative_url }}#what-it-checks)).
@@ -235,7 +235,7 @@ row and counts as a miss on every model field; the run goes on. A receipt image 
 miss on every field for the baseline and the model, and the run still finishes, but then exits with status 2, as it
 does when it cannot run at all (a bad CSV, a model that does not load). Status 1 always means a failed gate.
 
-`--model` takes a catalog id (`qwen35_2b_text`, `qwen3_4b`), an `https` URL to a `.gguf` (Hugging Face or direct),
+`--model` takes a catalog id (`qwen35_2b_slim_text`, `qwen35_4b`), an `https` URL to a `.gguf` (Hugging Face or direct),
 or a local `.gguf`: any argument ending in `.gguf` that is not an `http(s)` or `file` URL is read as a path,
 relative to the current directory unless absolute. The model is loaded once for the whole run.
 
@@ -252,7 +252,7 @@ tonamox bench [--gguf <path | catalog id | URL>]... [--mlx <catalog id | repo id
 
 ```sh
 tonamox bench --gguf ~/models/Qwen3-4B-Q4_K_M.gguf --server llama-server --server ollama:qwen3:4b
-tonamox bench --mlx qwen3_4b --all-servers --workload long --json > bench.json
+tonamox bench --mlx qwen35_4b --all-servers --workload long --json > bench.json
 ```
 
 - **Engines.** `--gguf` takes a `.gguf` path or URL, or a GGUF catalog id; `--mlx` a catalog MLX model (id or

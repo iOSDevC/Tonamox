@@ -26,7 +26,7 @@ The main entry point. All methods are `@MainActor`.
 ```swift
 // Load a text-generation model
 static func text(
-    _ model: Model = .qwen3_1_7b,
+    _ model: Model = .qwen35_2b_slim_text,
     temperature: Float? = nil,            // nil: backend default; 0 is greedy
     topP: Float? = nil,                   // nil: backend default; 0 < topP <= 1
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -34,7 +34,7 @@ static func text(
 
 // Load a vision model
 static func vision(
-    _ model: Model = .qwen35_0_8b,
+    _ model: Model = .qwen35_2b,
     temperature: Float? = nil,
     topP: Float? = nil,
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -42,7 +42,7 @@ static func vision(
 
 // Load an OCR/document-specialized model
 static func specialized(
-    _ model: Model = .fastVLM_0_5b_fp16,
+    _ model: Model = .qwen35_2b_ocr,
     temperature: Float? = nil,
     topP: Float? = nil,
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -62,7 +62,7 @@ downloads, caches and applies the guard, or fetch the file first with [`ModelDow
 // Static chat — loads the model on each call, returns the reply
 static func chat(
     _ prompt: String,
-    model: Model = .qwen3_1_7b,
+    model: Model = .qwen35_2b_slim_text,
     systemPrompt: String? = nil,
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
 ) async throws -> String
@@ -72,7 +72,7 @@ static func chat(
 static func chat(
     _ prompt: String,
     in conversationID: UUID? = nil,
-    model: Model = .qwen3_1_7b,
+    model: Model = .qwen35_2b_slim_text,
     systemPrompt: String? = nil,
     store: ConversationStore = .shared,
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -81,11 +81,11 @@ static func chat(
 // Static receipt/document extraction
 static func extractDocument(
     _ image: PlatformImage,
-    model: Model = .fastVLM_0_5b_fp16,
+    model: Model = .qwen35_2b_ocr,
     onProgress: @escaping @MainActor (String) -> Void = { _ in }
 ) async throws -> String
 
-// Parse DocTags output from Granite Docling
+// Parse DocTags output (models whose entry sets docTags; none in the bundled catalog)
 static func parseDocTags(_ raw: String) -> String
 ```
 
@@ -213,7 +213,7 @@ public struct ToolTurnSummary: Sendable, Equatable {
 ```
 
 ```swift
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf, tools: [WeatherTool()])
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf, tools: [WeatherTool()])
 llm.toolLoop = ToolLoopOptions(maxToolRounds: 3)
 llm.onToolEvent = { event in
     switch event {
@@ -371,7 +371,7 @@ on this device. `tonamox bench` is its command-line front end, and TonamoxExampl
 
 ```swift
 let statuses = await LocalProviderDetector.detectAll()
-var candidates: [BenchmarkCandidate] = [.inProcess(.qwen3_4b)]
+var candidates: [BenchmarkCandidate] = [.inProcess(.qwen35_4b)]
 if let server = statuses.first(where: \.isAvailable), let model = server.models.first(where: \.runsLocally) {
     candidates.append(.server(server, model: model))
 }
@@ -384,7 +384,7 @@ print(report.fastestDecode(in: "chat")?.label ?? "no result", report.modelsDiffe
 ```
 
 - **Candidates.** `.inProcess(_ model:)` has `ModelManager` load an instance of its own: weights not on disk are
-  downloaded and the memory budget applies, as in `ModelManager.load(_:tools:temperature:topP:onProgress:)`, but
+  downloaded and the memory budget applies, as in `ModelManager.load(_:tools:temperature:topP:experts:onProgress:)`, but
   the instance never comes from or goes into the cache. `BenchmarkCandidate(label:weights:load:)` takes any loader
   that returns a `Tonamox` for the benchmark's temperature. `.server(_:model:)` uses
   `OpenAICompatibleProvider.from(_:)`; `BenchmarkCandidate(label:weights:provider:modelID:kind:)` takes any
@@ -449,8 +449,16 @@ func load(
     tools: [any LLMTool] = [],            // GGUF or MLX text models; instances with tools are never cached
     temperature: Float? = nil,            // nil: backend default; 0 is greedy
     topP: Float? = nil,                   // nil: backend default; 0 < topP <= 1
+    experts: GGUFExpertPlacement = .automatic,  // GGUF MoE: routed experts mapped from the file when only the rest fits
     onProgress: (@MainActor (String) -> Void)? = nil
 ) async throws -> Tonamox
+
+public enum GGUFExpertPlacement: Sendable, Hashable {
+    case automatic                        // .cpu when ModelCompatibility.expertOffload is set, else .gpu
+    case gpu                              // the routing before expert offload: full load or layer streaming
+    case cpu                              // every routed-expert tensor on the CPU (llama.cpp --cpu-moe)
+    case cpuFirstLayers(Int)              // the first n blocks' experts on the CPU (--n-cpu-moe n)
+}
 
 public enum ModelConfigurationError: LocalizedError, Equatable, Sendable {
     case toolsUnsupported(BackendKind)    // tools with an MLX vision or document model
@@ -540,7 +548,28 @@ func evictAllButMostRecent()             // also runs on memory pressure or a me
 func release(_ instance: Tonamox)      // unloads one instance; drops the cache entry only if it is the shared one
 private(set) var memoryBudget: Int       // max instances kept loaded (1–4; one per model and sampling setting),
                                          // sized once from available memory
+
+// Evict like evictAll() / evictAllButMostRecent(), then wait until the evicted models' memory is freed
+@discardableResult func evictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
+@discardableResult func evictAllButMostRecentAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
+
+public enum ModelRelease: Sendable, Equatable {
+    case released    // nothing of the evicted models is left in memory
+    case timedOut    // a decode still held one when the wait ran out; it is freed when that decode ends
+    case cancelled   // the waiting task was cancelled; the release goes on in the background
+}
 ```
+
+The synchronous `evict…` calls return before the memory is free: a GGUF engine is freed once no decode holds it (a
+stream cut or cancelled mid-decode can leave its decode finishing in the background, and with tools LocalLLMClient's
+decode runs to the end of generation or of the context), and an MLX container while a generation still runs on it.
+Call `evictAllAndWait(timeout:)` before loading a different model in its place, so the two never overlap in memory;
+the wait shares one deadline across every evicted instance and polls every millisecond. It also waits for the
+dedicated client of a cancelled JSON or grammar call. On MLX a release that completes also calls
+`MLX.Memory.clearCache()`; a tool instance that shares the weights (see `load(_:tools:…)`) keeps them until it is
+released too, so the wait reports `.timedOut`. In-flight loads are not cancelled. `InferenceBackend` gained
+`func awaitRelease(timeout: Duration) async -> ModelRelease` (default `.released`, for backends that free everything
+in `unload()`) and an extension method `unloadAndAwaitRelease(timeout:)`.
 
 ### GGUF Download Progress
 
@@ -738,7 +767,7 @@ Without a schema, `stream` yields deltas as they are generated.
 let profile = TonamoxProfile(
     id: "extract", displayName: "Extract",
     instructions: "Extract the person mentioned in the text.",
-    model: .qwen3_1_7b,
+    model: .qwen35_2b_slim_text,
     sampling: .precise,
     outputSchema: .json(#"""
         {"type": "object",
@@ -924,7 +953,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
 - History is trimmed to keep `maxTokens` free for the reply, plus the budget only when the prompt itself opens a
   reasoning block; a model that opens one on its own may then fill the window, which ends its reply. Under memory
   pressure layer streaming caps the answer at 256 tokens and the budget at a quarter of that cap.
-- The forced close happens in Tonamox's own turn engine, token by token on the `Context`. llama.cpp b12407's
+- The forced close happens in Tonamox's own turn engine, token by token on the `Context`. llama.cpp b12655's
   `common/reasoning-budget` sampler is C++ in `common/` and LocalLLMClient's sampler chain does not include it, so it
   is not reachable without changing the fork. A GGUF loaded with tools whose calls are not `<tool_call>` JSON decodes
   through LocalLLMClient's `LlamaClient`, which cannot be interrupted mid-reply: there the budget is ignored, the
@@ -1057,9 +1086,22 @@ public struct ModelCompatibility: Sendable {
     let estimatedDecodeTokensPerSecond: Double?  // nil when chip bandwidth is unknown; see Benchmarks › Speed estimate.
                                                  // For a mixture of experts, the low end of the range below
     let estimatedDecodeTokensPerSecondRange: ClosedRange<Double>?  // mixture of experts only; nil for dense
+    let expertOffload: ExpertOffloadPlan?        // GGUF MoE that fits only with expert offload; fitLevel is .marginal
     var utilizationPercent: Double               // % of available memory consumed
     var speedLevel: SpeedLevel
 }
+
+public struct ExpertOffloadPlan: Sendable, Equatable {
+    let residentGB: Double            // residentWeightsGB + cacheGB + 0.5 GB of buffers; = requiredMemoryGB
+    let residentWeightsGB: Double     // every tensor but the routed experts and token_embd
+    let mappedExpertsGB: Double       // routed experts, mapped from the file and read per token
+    let cacheGB: Double               // KV cache and state at contextLength
+    let contextLength: Int            // 1,024–2,048 tokens
+}
+
+// HardwareAnalyzer
+static func expertOffloadPlan(for model: Model, availableGB: Double) -> ExpertOffloadPlan?
+static func offloadContextWindow(for model: Model, availableGB: Double? = nil) -> Int
 
 // The estimated memory footprints are properties on `Model`, not on ModelCompatibility:
 //   model.estimatedRuntimeMemoryGB    // full-load (monolithic) footprint in GB
@@ -1171,6 +1213,7 @@ public struct CompatibilityReport: Sendable {
 
 public struct ArtifactClassification: Sendable, Equatable {
     let kind: ModelArtifactKind              // .standaloneModel, .adapter(base: String?), .auxiliary(AuxiliaryArtifact)
+                                             // AuxiliaryArtifact: .visionProjector, .importanceMatrix, .draftHead
     let signal: ArtifactSignal?              // the strongest signal that decided; nil for a plain model
     let evidence: String?                    // the key, tag, file or word behind it
     let excludedFiles: [ExcludedArtifactFile]  // GGUF files not offered as versions (path, kind, sizeBytes)
@@ -1191,7 +1234,8 @@ public struct FitEstimate: Sendable, Equatable {
     let budgetGB: Double
     let tokensPerSecond: Double?             // nil when the device's bandwidth is unknown; MoE: the range's low end
     let tokensPerSecondRange: ClosedRange<Double>?  // mixture of experts only; nil for dense
-    var summary: String                      // "Good · 12.0 of 20.0 GB"
+    let expertOffload: ExpertOffloadPlan?    // set when it fits only with expert offload
+    var summary: String                      // "Good · 12.0 of 20.0 GB", "Expert offload · 1.9 of 6.4 GB (+5.1 GB mapped)"
     var decodeText: String?                  // "~18 tok/s", or "~37–75 tok/s (uncalibrated MoE range)"
 }
 ```
@@ -1266,7 +1310,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
 ## Model
 
 `Model` is a value type backed by a JSON model registry (not a `String` enum — there is
-no `rawValue` initializer). Named models like `.qwen3_1_7b` are static factory properties.
+no `rawValue` initializer). Named models like `.qwen35_2b_slim_text` are static factory properties.
 
 ```swift
 public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible
@@ -1287,6 +1331,8 @@ static func models(in domain: Domain) -> [Model]
 // Unavailable (a compile error that gives the reason): the catalog was checked against Hugging Face
 // and these repos hold no loadable weights or do not exist:
 // graniteVision_3_3, granite4_compact, gemma4_1b, gemma4_4b, lfm25_3_2b, ministral_3b
+// The constants of the models removed from the bundled catalog on 2026-11-26 (qwen3_1_7b, llama3_1_8b_gguf,
+// fastVLM_0_5b_fp16, …) are unavailable too, each renamed to its nearest replacement.
 
 // Metadata
 var displayName: String
@@ -1302,8 +1348,12 @@ var isDownloaded: Bool                 // in ModelStorage.rootDirectory, or a co
 var cacheDirectory: URL                // GGUF download folder: <root>/models/<repoID> (not in Caches, despite the name)
 var resolvedFileURL: URL?              // GGUF: local file, else the finished download (root, then Caches), else its destination
 var kvLayers: KVCacheLayout?           // cache per layer type (sliding, recurrent); nil = all full attention
-var experts: ExpertRouting?            // mixture of experts: routedExperts, expertsPerToken, activeSizeMB; nil = dense
+var experts: ExpertRouting?            // mixture of experts: routedExperts, expertsPerToken, activeSizeMB, and for a
+                                       // GGUF expertSizeMB / offloadResidentSizeMB (expert offload); nil = dense
 var maxContextLength: Int?             // a ceiling the weights impose below the memory budget; nil = none
+var recommendedTemperature: Double?    // the model card's chat temperature; nil = not recorded
+var recommendedTopP: Double?           // the model card's chat top_p; nil = not recorded
+var thinkingByDefault: Bool?           // the chat template reasons (<think>) unless told not to; nil = not recorded
 var capabilities: ModelCapabilities    // see below
 ```
 
@@ -1442,8 +1492,12 @@ public struct ModelFilesInUseError: LocalizedError, Equatable, Sendable {
 Only single-file GGUF quants at the top level of a repo download; a split or subfolder quant, or a model
 backed by a local file, throws `.unsupported`. `DownloadedModels.scan()`, `scanSnapshots()` and
 `partialFiles()` list the GGUF files, MLX snapshots and `.partial` files on disk, in the storage root and in
-Caches; `DownloadedModels.modelsDirectory` is the GGUF root downloads write to and `modelsDirectories` every GGUF
-root that is read. `GGUFModelDownloader` (the GGUF path of `ModelManager.load`) and
+Caches; `DownloadedModels.modelsDirectory` is the shared GGUF root and `modelsDirectories` every GGUF root that is
+read. `DownloadedModels.useAppDownloadsFolder(_:)` sends one app's new GGUF downloads to its own folder
+(`appDownloadsFolder`; `downloadsDirectory` is where new downloads and copies land), see
+[Per-app downloads folder]({{ '/guide/models' | relative_url }}#per-app-downloads-folder).
+`ModelDownloads.deleteFile(at:extraFolders:)` deletes one installed GGUF and returns the bytes freed (throws
+`ModelFilesInUseError` or `ModelFileOutsideStorageError`); `ModelDownloadStatus` describes a download for a card. `GGUFModelDownloader` (the GGUF path of `ModelManager.load`) and
 `ChunkedDownloader.download(from:to:fileName:expectedSHA256:onProgress:)` throw `ModelIntegrityError` too; the
 latter checks only a hash you pass. `GGUFModelDownloader` and the MLX load path throw `DownloadConflictError` too.
 `ChunkedDownloader` waits for another download to the same destination. It returns the file there without a
@@ -1514,7 +1568,7 @@ extension Model { var approximateSizeBytes: Int64 }  // approximateSizeMB × 1,0
 
 ```swift
 struct LibraryScreen: View {
-    let needed = [RequiredModel(.qwen3_1_7b, purpose: "Answers questions about your documents")]
+    let needed = [RequiredModel(.qwen35_2b_slim_text, purpose: "Answers questions about your documents")]
     @State private var isReady = false
 
     var body: some View {
@@ -2039,7 +2093,15 @@ public enum RemoteEvent: Sendable {
 
 public struct OpenAICompatibleProvider: RemoteLLMProvider {
     init(id: String, displayName: String, baseURL: URL, apiKey: String? = nil,
-         streaming: Bool = true, retentionNote: String = "Sent to an OpenAI-compatible endpoint.")
+         streaming: Bool = true, sendsTemperature: Bool = true, extraBodyFields: [String: String] = [:],
+         retentionNote: String = "Sent to an OpenAI-compatible endpoint.")
+    // false leaves `temperature` out of the body (Gemini's preset sets it); the cache then ignores temperature.
+    internal(set) var sendsTemperature: Bool
+    // Extra top-level string fields, e.g. ["reasoning_effort": "none"]. Keys in reservedBodyFields are dropped at
+    // init, so they never override model, messages, max_tokens, stream, stream_options or temperature. A
+    // non-empty set is appended to cacheIdentity as "+key=value&…" (sorted).
+    let extraBodyFields: [String: String]
+    static let reservedBodyFields: Set<String>
     // Build from a detected local llama-server / Ollama / Magnitude endpoint, named "<kind> (local)"
     // (Ollama requests go to <root>/v1; the others use the detected base URL as is).
     static func from(_ status: LocalProviderStatus) -> OpenAICompatibleProvider

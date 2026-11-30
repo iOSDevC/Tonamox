@@ -21,60 +21,56 @@ description: "All models supported by Tonamox — MLX and GGUF models for iOS an
 
 Tonamox supports two weight formats:
 
-- <span class="badge badge-mlx">MLX</span> — Quantized Apple MLX arrays. GPU-accelerated on Apple Silicon. Best for ≤4B models on any Apple device.
-- <span class="badge badge-gguf">GGUF</span> — Universal quantized format used by llama.cpp. Best for 7B–70B models on Mac. Uses layer-streaming on iOS. <span class="badge badge-stream">STREAM</span>
+- <span class="badge badge-mlx">MLX</span> — Quantized Apple MLX arrays. GPU-accelerated on Apple Silicon.
+- <span class="badge badge-gguf">GGUF</span> — Universal quantized format used by llama.cpp. Uses layer-streaming on iOS when a model does not fit in memory. <span class="badge badge-stream">STREAM</span>
 
-The complete catalog is `Sources/TonamoxCore/Resources/models.json`; `Model.allModels` returns it at runtime. Entries
-without a static member (e.g. `ornith_1_5_35b_a3b_mlx`, `minicpm5_1b`, `swift15_qwen38_27b_mlx`) are loaded by id; see
-[Catalog entries without a static member](#catalog-entries-without-a-static-member). Sizes in these tables are the
-catalog's `approximateSizeMB` (MiB) in binary MB / GB; [Verifying the catalog](#verifying-the-catalog) keeps them,
-and the layer and KV fields, in line with Hugging Face.
+The complete catalog is `Sources/TonamoxCore/Resources/models.json`; `Model.allModels` returns it at runtime. The
+catalog bundled since 2026-11-26 has 19 entries of ~1.0 to ~4.2 GB, and each has a `Model.<id>` static member. Sizes in
+these tables are the catalog's `approximateSizeMB` (MiB) in binary MB / GB; [Verifying the
+catalog](#verifying-the-catalog) keeps them, and the layer and KV fields, in line with Hugging Face.
+
+The constants of the entries removed on 2026-11-26 (`.qwen3_1_7b`, `.llama3_1_8b_gguf`, `.josiefied_qwen3_1_7b`…)
+are `@available(*, unavailable, renamed:)`: code that uses one no longer compiles, and the compiler's fix-it names the
+replacement. See [Catalog entries without a static member](#catalog-entries-without-a-static-member) for models that
+are not in the bundled catalog.
 
 ---
 
 ## Text Models — MLX
 
-Fast, GPU-accelerated text generation. Downloads from `mlx-community` on HuggingFace.
+GPU-accelerated text generation, downloaded from Hugging Face.
 
 | Model case | Display name | Size | HuggingFace repo |
 |-----------|-------------|------|-----------------|
-| `.qwen3_0_6b` | Qwen3 0.6B | ~320 MB | `mlx-community/Qwen3-0.6B-4bit` |
-| `.qwen3_1_7b` ⭐ | Qwen3 1.7B | ~923 MB | `mlx-community/Qwen3-1.7B-4bit` |
-| `.qwen3_4b` | Qwen3 4B | ~2.1 GB | `mlx-community/Qwen3-4B-Instruct-2507-4bit` |
-| `.gemma3_1b` | Gemma 3 1B | ~700 MB | `mlx-community/gemma-3-1b-it-4bit` |
-| `.phi3_5_mini` | Phi-3.5 Mini | ~2.0 GB | `mlx-community/Phi-3.5-mini-instruct-4bit` |
-| `.llama3_2_1b` | Llama 3.2 1B | ~663 MB | `mlx-community/Llama-3.2-1B-Instruct-4bit` |
-| `.llama3_2_3b` | Llama 3.2 3B | ~1.7 GB | `mlx-community/Llama-3.2-3B-Instruct-4bit` |
-| `.gemma4_12b` | Gemma 4 12B | ~6.3 GB | `mlx-community/gemma-4-12B-it-4bit` |
-| `.granite4_tiny` | Granite 4.0 Tiny | ~3.5 GB | `mlx-community/granite-4.0-tiny-preview-4bit` |
-| `.cogito_v1_3b` | Cogito v1 Preview 3B | ~1.7 GB | `mlx-community/deepcogito-cogito-v1-preview-llama-3B-4bit` |
-| `.lfm2_1_2b` | LFM 2 1.2B | ~628 MB | `mlx-community/LFM2-1.2B-4bit` |
-| `.qwen35_2b_text` | Qwen 3.5 2B (Text) | ~1.6 GB | `mlx-community/Qwen3.5-2B-MLX-4bit` |
-| `.smollm3_3b` | SmolLM 3 3B | ~1.6 GB | `mlx-community/SmolLM3-3B-4bit` |
+| `.qwen35_2b_slim_text` ⭐ | Qwen3.5 2B Slim (Text) | ~1010 MB | `nikimoriOne/Qwen3.5-2B-4bit-slim` |
+| `.minicpm5_2b` | MiniCPM5 2B | ~1.3 GB | `mlx-community/MiniCPM5-2B-mlx-4Bit` |
+| `.granite4_2_3b` | Granite 4.2 3B | ~1.9 GB | `ibm-granite/granite-4.2-3b-q4-mlx` |
+| `.qwen35_4b` | Qwen3.5 4B | ~2.8 GB | `mlx-community/Qwen3.5-4B-4bit` |
+| `.gemma4_e2b_ud` | Gemma 4 E2B (UD 4-bit) | ~4.2 GB | `unsloth/gemma-4-E2B-it-UD-MLX-4bit` |
 
-⭐ Recommended default. `.gemma4_12b` exceeds every iPhone [device preset](#device-presets), and mlx-swift-lm 3.31.3
-cannot load it yet: its repo declares `model_type` `gemma4_unified`, which neither factory registers.
+⭐ Default of `Tonamox.text(_:)`.
 
 ```swift
-let llm = try await Tonamox.text(.qwen3_1_7b)
+let llm = try await Tonamox.text(.qwen35_2b_slim_text)
 ```
 
 ---
 
-## Vision Models — MLX
+## Vision Models
 
 Multimodal image + text models. Pass a `UIImage` or `NSImage` for analysis.
 
-| Model case | Display name | Size | Best for |
-|-----------|-------------|------|---------|
-| `.qwen35_0_8b` ⭐ | Qwen3.5 0.8B (default) | ~596 MB | Default, iPhone |
-| `.qwen35_2b` | Qwen3.5 2B | ~1.6 GB | Higher accuracy, iPad |
-| `.smolvlm_500m` | SmolVLM 500M | ~968 MB | Minimum memory footprint |
-| `.smolvlm_2b` | SmolVLM2 2B | ~1.4 GB | SmolVLM, balanced |
-| `.lfm25_vl_1_6b` | LFM 2.5 VL 1.6B | ~1.4 GB | — |
+| Model case | Display name | Format | Size | Notes |
+|-----------|-------------|--------|------|-------|
+| `.qwen35_2b` ⭐ | Qwen3.5 2B Vision | MLX | ~1.6 GB | default of `Tonamox.vision(_:)` |
+| `.medgemma_1_5_4b` | MedGemma 1.5 4B | MLX | ~3.2 GB | medicine; see [Domain Models](#domain-models) |
+
+{: .note }
+> `LlamaCppBackend` is text-only: it ignores the image passed to `generate(prompt:image:maxTokens:onToken:)` and
+> loads no `mmproj` projector. LFM3-VL 2B is therefore catalogued as a text model (`.lfm3_vl_2b_gguf`, below).
 
 ```swift
-let vlm = try await Tonamox.vision(.qwen35_0_8b)
+let vlm = try await Tonamox.vision(.qwen35_2b)
 let description = try await vlm.analyze("What's in this photo?", image: photo)
 ```
 
@@ -82,59 +78,49 @@ let description = try await vlm.analyze("What's in this photo?", image: photo)
 
 ## Specialized Vision Models — MLX
 
-Optimized for structured document and receipt extraction.
+Receipt and document extraction.
 
-| Model case | Display name | Size | Output format |
-|-----------|-------------|------|--------------|
-| `.fastVLM_0_5b_fp16` ⭐ | FastVLM 0.5B FP16 | ~1.2 GB | JSON |
-| `.fastVLM_1_5b_int8` | FastVLM 1.5B Int8 | ~1.8 GB | JSON |
-| `.graniteDocling_258m` | Granite Docling 258M (IBM) | ~601 MB | DocTags → Markdown |
+| Model case | Display name | Size | Domain | Output format |
+|-----------|-------------|------|--------|--------------|
+| `.qwen35_2b_ocr` ⭐ | Qwen3.5 2B Receipt OCR | ~1.6 GB | `ocr` | JSON, from its `defaultDocumentPrompt` |
+
+`.qwen35_2b_ocr` uses the same repo as `.qwen35_2b` (`mlx-community/Qwen3.5-2B-4bit`), so one download serves both;
+it differs in its category and its receipt prompt. No bundled entry outputs DocTags (`docTags` is `false` for all
+19); `Tonamox.parseDocTags(_:)` remains for a DocTags model you register yourself.
 
 ```swift
-// FastVLM — structured JSON output
-let ocr = try await Tonamox.specialized(.fastVLM_0_5b_fp16)
+let ocr = try await Tonamox.specialized(.qwen35_2b_ocr)
 let json = try await ocr.extractDocument(receiptImage)
-
-// Granite Docling — DocTags markup converted to Markdown
-let docOCR = try await Tonamox.specialized(.graniteDocling_258m)
-let raw = try await docOCR.extractDocument(documentScan)
-let markdown = Tonamox.parseDocTags(raw)
 ```
 
 ---
 
-## Large Models — GGUF
+## Text Models — GGUF
 
-7B–70B models using the llama.cpp backend. Downloaded from HuggingFace as single `.gguf` files (Q4_K_M quantization).
+Single `.gguf` files (Q4_K_M) run by the llama.cpp backend.
 
 Use `ModelManager.shared.load(_:)`, which downloads the file, refuses `.tooLarge` models and then loads.
 `Tonamox.text(_:)` does **not** download GGUF files — with an uncached GGUF it throws *GGUF file not found*.
 
-| Model case | Display name | File size | Min RAM (iOS) | Min RAM (macOS) |
-|-----------|-------------|-----------|--------------|----------------|
-| `.llama3_1_8b_gguf` ⭐ | Llama 3.1 8B (GGUF) | ~4.6 GB | 4 GB (streaming) | 16 GB |
-| `.qwen2_5_7b_gguf` | Qwen 2.5 7B (GGUF) | ~4.3 GB | 4 GB (streaming) | 16 GB |
-| `.mistral_7b_gguf` | Mistral 7B v0.2 (GGUF) | ~4.0 GB | 4 GB (streaming) | 16 GB |
-| `.phi3_medium_gguf` | Phi-3 Medium 14B (GGUF) | ~8.0 GB | 6 GB (streaming) | 16 GB |
-| `.gemma2_9b_gguf` | Gemma 2 9B (GGUF) | ~5.4 GB | 4 GB (streaming) | 16 GB |
-| `.qwen2_5_32b_gguf` | Qwen 2.5 32B (GGUF) | ~18.5 GB | 12 GB, iPhone 17 Pro (streaming) | 32 GB (streams on 16 GB) |
-| `.llama3_1_70b_gguf` | Llama 3.1 70B (GGUF) | ~39.1 GB | Not viable | 64 GB (streams on 32 GB) |
+| Model case | Display name | File size | HuggingFace repo |
+|-----------|-------------|-----------|-----------------|
+| `.qwen35_4b_gguf` ⭐ | Qwen3.5 4B (GGUF) | ~2.8 GB | `bartowski/Qwen_Qwen3.5-4B-GGUF` |
+| `.granite4_2_3b_gguf` | Granite 4.2 3B (GGUF) | ~2.1 GB | `ibm-granite/granite-4.2-3b-GGUF` |
+| `.gemma4_e2b_gguf` | Gemma 4 E2B (GGUF) | ~3.2 GB | `bartowski/google_gemma-4-E2B-it-GGUF` |
+| `.lfm3_1_7b_gguf` | LFM3 1.7B (Agents & Tools) | ~1.0 GB | `LiquidAI/LFM3-1.7B-GGUF` (domain `agents`) |
+| `.inkling2_mini_gguf` | Inkling 2 Mini (GGUF IQ1_S) | ~7.2 GB | `unsloth/Inkling-2-Mini-GGUF`; mixture of experts, runs on 12 GB iPhones with expert offload (≈1.8 GB resident); 1–2-bit quant |
+| `.lfm3_vl_2b_gguf` | LFM3-VL 2B (text only) | ~1.0 GB | `LiquidAI/LFM3-VL-2B-GGUF`; images ignored (no projector) |
 
-{: .note }
-> Each cell is the smallest [device preset](#device-presets) at which `HardwareAnalyzer.assess` rates the model
-> runnable. Every budget except `mac-32gb` is an estimate; the 6 GB and 8 GB iPhone classes assume the
-> increased-memory-limit entitlement and the iPhone 17 Pro both memory entitlements. "Not viable" means `.tooLarge`
-> at every iPhone preset: streaming needs RAM for at least a third of the weights. The smallest Mac preset is 16 GB.
-> The 4 GB class (≈2.05 GB) is a jetsam measurement without entitlements; streaming a multi-GB GGUF on iOS still
-> needs both memory entitlements (see [Memory Management]({{ '/guide/memory' | relative_url }}#entitlement)), so a
-> "4 GB (streaming)" cell is the fit rule's answer, not a tested setup.
+The domain and uncensored GGUF entries are listed under [Domain Models](#domain-models) and
+[Uncensored Text Models — GGUF](#uncensored-text-models--gguf). LFM3 1.7B and Huihui Qwen3.5 4B Abliterated ship
+only as GGUF: their repos hold no MLX-loadable weights.
 
-`.qwen2_5_7b_gguf` and `.qwen2_5_32b_gguf` download bartowski's single-file Q4_K_M: Qwen's own repos ship that quant
-only in parts, which the GGUF downloader skips.
+`HardwareAnalyzer.assess(_:)` gives the fit on the current device; [Device presets](#device-presets) and
+`tonamox models check --entry` give it for the others.
 
 ```swift
 // Backend selected automatically by HardwareAnalyzer
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 let reply = try await llm.chat("Explain quantum computing")
 ```
 
@@ -152,46 +138,61 @@ All GGUF models use **Q4_K_M** quantization by default — the best size/quality
 
 ## Domain Models
 
-Models tagged with a `Model.Domain` (`code`, `security`, `finance`, `medicine`).
+Models tagged with a `Model.Domain`: `code`, `security`, `finance`, `medicine`, `agents`, `ocr`, `networking` or `sql`. No bundled entry
+is tagged `finance`, so `Model.models(in: .finance)` is empty.
 
 | Model case | Display name | Format | Size | Domain | Notes |
 |-----------|-------------|--------|------|--------|-------|
-| `.medgemma_4b` | MedGemma 4B | MLX (vision) | ~2.8 GB | medicine | load with `Tonamox.vision(_:)`; HAI-DEF license terms apply |
-| `.medgemma_1_5_4b` | MedGemma 1.5 4B | MLX (vision) | ~3.2 GB | medicine | load with `Tonamox.vision(_:)`; HAI-DEF license terms apply |
-| `.mediphi_3_8b_mlx` | MediPhi Instruct 3.8B | MLX | ~2.0 GB | medicine | English |
-| `.apollo2_1_5b_gguf` | Apollo2 1.5B (GGUF) | GGUF | ~1.0 GB | medicine | |
-| `.medpsy_1_7b_gguf` | MedPsy 1.7B (GGUF) | GGUF | ~1.2 GB | medicine | validated in English by its author |
-| `.fingpt_mt_llama3_8b_gguf` | FinGPT MT 8B (Llama 3) | GGUF | ~4.6 GB | finance | |
-| `.fingpt_sentiment_lfm2_1_2b_gguf` | FinGPT Sentiment 1.2B | GGUF | ~769 MB | finance | sentiment only, tuned for single-token outputs; not for chat |
+| `.qwen35_4b_coder_mlx` | Qwen3.5 4B Code & Reasoning | MLX | ~2.8 GB | code | same repo as `.qwen35_4b`, with its own sampling (temperature 0.6) |
+| `.security_slm_1_5b_gguf` | Security SLM 1.5B (Blue/Red & AI Sec) | GGUF | ~1.0 GB | security | 32K context |
 | `.security_gemma_e2b_gguf` | Security SLM Gemma 4 E2B (Mobile Sec) | GGUF | ~3.2 GB | security | vulnerability triage, not the sole authority |
-| `gemma4_12b_coder_gguf` | Gemma 4 12B Coder (Fable5·Composer2.5) | GGUF | ~6.9 GB | code | no static member |
-| `gemma4_12b_agentic_gguf` | Gemma 4 12B Agentic (Fable5·Composer2.5) | GGUF | ~6.9 GB | code | no static member |
+| `.medgemma_1_5_4b` | MedGemma 1.5 4B | MLX (vision) | ~3.2 GB | medicine | load with `Tonamox.vision(_:)`; HAI-DEF license terms apply |
+| `.lfm3_1_7b_gguf` | LFM3 1.7B (Agents & Tools) | GGUF | ~1.0 GB | agents | listed for agents and tools |
+| `.qwen35_2b_ocr` | Qwen3.5 2B Receipt OCR | MLX (specialized) | ~1.6 GB | ocr | load with `Tonamox.specialized(_:)` |
+| `.gemma4_e4b_netops_gguf` | Gemma 4 E4B NetOps (OSPF/BGP, GGUF) | GGUF | ~5.3 GB | networking | FRR OSPF/BGP troubleshooting fine-tune; tight on 12 GB iPhones; its GGUF was not scored by its author; file in the repo's `gguf/` subfolder |
+| `.prem_1b_sql_gguf` | Prem 1B SQL (GGUF Q8_0) | GGUF | ~1.3 GB | sql | text-to-SQL; card reports BIRD 51.5 %, Spider 85 %; DeepSeek-Coder-1.3B derivative, so DeepSeek licence use restrictions likely apply although the card says Apache-2.0 |
+
+`agents` marks models chosen for tool calling and multi-step agent work; `ocr` marks document and receipt
+extraction; `networking` marks network troubleshooting; `sql` marks text-to-SQL. Like every domain, both are labels for listing and filtering: they change nothing in how a model loads.
 
 ```swift
-let financeModels = Model.models(in: .finance)
+let agentModels = Model.models(in: .agents)
+```
+
+### Recommended sampling
+
+Three optional catalog fields record what the model card recommends for chat:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `recommendedTemperature` | `Double?` | sampling temperature |
+| `recommendedTopP` | `Double?` | nucleus-sampling `top_p` |
+| `thinkingByDefault` | `Bool?` | whether the chat template reasons (`<think>`) unless told not to |
+
+A field absent from `models.json` decodes as `nil`, meaning not recorded. Every 2026-11-26 entry records all three.
+Nothing in the SDK applies them yet: a `nil` temperature or top-p still takes the backend default (GGUF 0.7 / top-p
+0.95; MLX 0.7 text, 0.1 vision, 0 OCR, top-p off), and nothing reads `thinkingByDefault`. Pass them yourself:
+
+```swift
+let model = Model.qwen35_4b_coder_mlx
+let llm = try await Tonamox.text(
+    model,
+    temperature: model.recommendedTemperature.map(Float.init),
+    topP: model.recommendedTopP.map(Float.init)
+)
 ```
 
 ---
 
 ## Catalog entries without a static member
 
-These entries are in `models.json` but have no `Model.<id>` constant; look them up by id with
-`ModelRegistry.shared.model(id:)`. The last column is the smallest [device preset](#device-presets) at which
-`HardwareAnalyzer.assess` rates the entry runnable.
-
-| Model id | Display name | Format | Size | Smallest preset |
-|----------|-------------|--------|------|-----------------|
-| `minicpm5_1b` | MiniCPM5 1B | MLX | ~580 MB | `iphone-4gb` |
-| `minicpm5_2b` | MiniCPM5 2B | MLX | ~1.3 GB | `iphone-4gb` |
-| `minicpm4_1_8b` | MiniCPM4.1 8B | MLX | ~4.3 GB | `iphone-17-pro` |
-| `swift15_qwen38_27b_mlx` | Swift 1.5 Qwen3.8 27B (MLX 3-bit) | MLX | ~11.0 GB | `mac-32gb` |
-| `qwen38_27b_uncensored_mlx` | Qwen3.8 27B Uncensored (MLX 4-bit) | MLX (vision) | ~15.0 GB | `mac-32gb` |
-| `ornith_1_5_35b_a3b_mlx` | Ornith 1.5 35B A3B (MLX 4-bit) | MLX | ~18.2 GB | `mac-32gb` |
-| `gemma4_12b_coder_gguf` | Gemma 4 12B Coder (Fable5·Composer2.5) | GGUF | ~6.9 GB | `iphone-6gb` (streaming) |
-| `gemma4_12b_agentic_gguf` | Gemma 4 12B Agentic (Fable5·Composer2.5) | GGUF | ~6.9 GB | `iphone-6gb` (streaming) |
+Every entry of the bundled catalog has a `Model.<id>` constant; `ModelRegistry.shared.model(id:)` also finds it by
+id, and returns `nil` for an id it does not know. A model you build yourself (`Model.fromURL(_:displayName:)`, see
+[Bring your own GGUF](#bring-your-own-gguf)) has no constant. The 2026-11-26 catalog dropped the entries that had
+no constant before (`minicpm5_1b`, `ornith_1_5_35b_a3b_mlx`, `swift15_qwen38_27b_mlx`…).
 
 ```swift
-if let model = ModelRegistry.shared.model(id: "minicpm5_1b") {
+if let model = ModelRegistry.shared.model(id: "minicpm5_2b") {
     let llm = try await Tonamox.text(model)
     print(try await llm.chat("Hello"))
 }
@@ -210,7 +211,7 @@ code behind `tonamox models check --entry`.
 swift build --product tonamox                       # the script runs .build/debug/tonamox (or --tonamox <path>)
 uv run scripts/verify_catalog.py                 # report only
 uv run scripts/verify_catalog.py --fix           # also write the fixable corrections to both catalog copies
-uv run scripts/verify_catalog.py --only gemma4_12b,granite4_tiny --report /tmp/catalog.json
+uv run scripts/verify_catalog.py --only qwen35_4b,granite4_2_3b --report /tmp/catalog.json
 uv run scripts/verify_catalog.py --no-tonamox           # repos, files and sizes only, no tonamox build needed
 ```
 
@@ -232,35 +233,14 @@ upper bound (5 plus 2 per top-level safetensors file). A 429 waits for `Retry-Af
 the pinned runtimes and never fail the run. Differences that must stay go in `scripts/catalog-exceptions.json`
 (`{"entries": {"<id>": {"fields": ["approximateSizeMB"], "reason": "…"}}}`), which the run lists without failing.
 
-**Last run, 2026-10-16 (`--no-tonamox`):** 53 entries, 0 differences once `--fix` had written 46 licenses. Repos, files
-and sizes were unchanged since 2026-10-14. The architecture fields were not read again. Seven model cards declare no
-license, so these entries have none: `josiefied_qwen3_1_7b`, `josiefied_qwen3_4b`, `josiefied_qwen3_8b`,
-`llama32_3b_uncensored_gguf`, `gemma4_12b`, `fingpt_sentiment_lfm2_1_2b_gguf` and `ornith_1_5_35b_a3b_mlx`. The
-collections list 43 entries (uncensored ones are left out), and 25 of those are Apache-2.0 or MIT
-(`hasPermissiveLicense`). The rest are under Llama, Gemma, LFM, Health AI Developer Foundations, Apple AMLR (FastVLM)
-or Swift Open License terms, or record no license.
+**Runs recorded so far (2026-10-14, 2026-10-16)** checked the previous 53-entry catalog, which the 19 entries of
+2026-11-26 replaced; no run against the new catalog is recorded here. What still applies from them:
 
-**Run of 2026-10-14:** 59 entries before, 53 after, 0 differences.
-
-- Same model, live repo: `cogito_v1_3b` → `mlx-community/deepcogito-cogito-v1-preview-llama-3B-4bit`, `smollm3_3b` →
-  `mlx-community/SmolLM3-3B-4bit`, `lfm2_1_2b` → `mlx-community/LFM2-1.2B-4bit`, `lfm25_vl_1_6b` →
-  `mlx-community/LFM2.5-VL-1.6B-4bit`, `qwen35_2b_text` → `mlx-community/Qwen3.5-2B-MLX-4bit` (Qwen3.5-2B has no
-  separate Instruct release); `qwen2_5_7b_gguf` / `qwen2_5_32b_gguf` → bartowski's single-file Q4_K_M.
-- Renamed on Hugging Face (the old names still redirect): `dphn/Dolphin3.0-Llama3.1-8B-GGUF`,
-  `mlx-community/gemma-4-12B-it-4bit`. Downloads live in a folder named after `repoID`, so a Dolphin 3.0 8B
-  downloaded under the old id downloads again.
-- Removed, no loadable repo: `gemma4_1b`, `gemma4_4b` (Gemma 4 ships E2B, E4B, 12B, 26B-A4B, 31B),
-  `granite4_compact` (no such Granite 4.0 model), `lfm25_3_2b` (no LFM2.5 3.2B), `ministral_3b` (the 2412 3B weights
-  were never released), `graniteVision_3_3` (its repo holds no weights, and mlx-swift-lm 3.31.3 has no
-  `granite_vision`). Their `Model` constants are `@available(*, unavailable)` with the reason.
-- Corrected from the live data: every MLX entry's `kvHeads` / `headDim` (all were 0), 12 `kvLayers`, 2 `experts`
-  (`granite4_tiny`, `ornith_1_5_35b_a3b_mlx`), `numLayers` of 10 entries (`qwen35_2b` 36 → 24, `granite4_tiny`
-  18 → 40), the `Dolphin3.0-Qwen2.5-3b` file name case, sizes, and `maxContextLength` caps below 32768.
-- Not a catalog difference: `gemma4_12b` declares `model_type` `gemma4_unified`, which mlx-swift-lm 3.31.3 does not
-  register, so it does not load until the pin moves.
-- Re-run the same day with the per-layer GGUF sizing: `gemma4_12b_coder_gguf`, `gemma4_12b_agentic_gguf` and
-  `security_gemma_e2b_gguf` now carry their sliding layers' `headDim` 256 (`key_length_swa`) and a `kvLayers` with the
-  global layers' 512-wide heads; before, every layer was sized at 512. 53 entries, 0 differences.
+- Downloads live in a folder named after `repoID`, so an entry whose repo is renamed downloads again.
+- `gemma4_1b`, `gemma4_4b`, `granite4_compact`, `lfm25_3_2b`, `ministral_3b` and `graniteVision_3_3` never had a
+  loadable repo. Their `Model` constants stay `@available(*, unavailable)`, with the reason in the message.
+- Per-layer GGUF sizing reads a sliding layer's `headDim` from `key_length_swa` and records the global layers' width in
+  `kvLayers`, as for the Gemma 4 E2B GGUF entries.
 
 ---
 
@@ -270,11 +250,11 @@ or Swift Open License terms, or record no license.
 import TonamoxCore
 
 // Check a specific model on the current device
-let result = HardwareAnalyzer.assess(.llama3_1_8b_gguf)
+let result = HardwareAnalyzer.assess(.qwen35_4b_gguf)
 print(result.fitLevel.label)       // "Streaming", "Good", "Too Large", etc.
 print(result.fitLevel.isRunnable)  // true/false
-print(result.model.estimatedRuntimeMemoryGB)   // ~5 GB full-load (monolithic)
-print(result.model.estimatedStreamingMemoryGB) // ~0.65 GB in layer-streaming mode
+print(result.model.estimatedRuntimeMemoryGB)   // full load (monolithic)
+print(result.model.estimatedStreamingMemoryGB) // layer-streaming mode
 
 // Every listed model (uncensored ones only if passed in from:): .tooLarge last, then downloaded first, then best fit
 let compatible = HardwareAnalyzer.compatibleModels().filter { $0.fitLevel.isRunnable }
@@ -297,9 +277,41 @@ let results = HardwareAnalyzer.compatibleModels(profile: profile)
 |-------|---------|-------------|
 | `.excellent` | >40% RAM headroom | ✅ |
 | `.good` | 20–40% RAM headroom | ✅ |
-| `.marginal` | <20% RAM headroom | ✅ |
+| `.marginal` | <20% RAM headroom, or a GGUF mixture of experts that fits only with expert offload (`expertOffload` set) | ✅ |
 | `.streamingRequired` | Full load impossible, mmap streaming viable | ✅ |
 | `.tooLarge` | Exceeds even streaming budget | ❌ |
+
+**Layer streaming is a Mac tier (TD-074).** `HardwareAnalyzer` rates by memory only, so it can return
+`.streamingRequired` for an iPhone profile. `ModelFitLevel.on(_:)` turns it into `.tooLarge` where
+`TargetOS.allowsLayerStreaming` is false (iOS, iPadOS, visionOS), and `TargetOS.current` names the running
+system: `level.on(.current).isRunnable`. The compatibility checker applies it per preset. An iPhone quant that
+only layer streaming would run gets the `fit` blocker «Won't run on <device>: only by layer streaming» (`FitVerdict
+.layerStreamingOff`, `FitEstimate.needsLayerStreaming`), the tally counts it as "only by layer streaming, which
+is off on iPhone and iPad", and it is never the recommended version. A Mac keeps the «Only by layer streaming»
+caveat. A fit with expert offload is `.marginal` and stays runnable everywhere. `ModelManager.load` and
+`BackendRouter` are not changed on this branch: a caller that loads such a GGUF on an iPhone directly still gets
+`LayerStreamingBackend`.
+
+**Expert offload (GGUF mixtures of experts).** When a GGUF MoE does not fit whole, `assess` tries expert offload
+before layer streaming: the routed-expert tensors (llama.cpp's `\.ffn_(up|down|gate|gate_up)_(ch|)exps`) stay in
+pages mapped from the file on the CPU, and the attention, router, shared-expert and output weights go to Metal
+buffers (`token_embd` is CPU-mapped in every placement). It needs `experts.expertSizeMB` and
+`experts.offloadResidentSizeMB`, which the checker measures from the GGUF tensor table. It applies when the weights are
+at most 3 × the budget and the resident part fits under 80 % of it:
+`offloadResidentSizeMB + KV cache and state at the context + 0.3 GB compute buffers + 0.2 GB overhead`. The context
+is the largest of 1,024, 1,536 or 2,048 tokens that fits (`HardwareAnalyzer.offloadContextWindow(for:availableGB:)`).
+The result is `.marginal` with `requiredMemoryGB` = the resident part and `ModelCompatibility.expertOffload` set
+(`ExpertOffloadPlan`: resident, mapped experts, cache, context); there is no separate fit level or `BackendKind`, so
+`recommendedBackend` says `.llamaCpp`. The router then loads `LlamaCppBackend` with the experts on the CPU, host-op
+offload off (prompt processing runs the expert matmuls on the CPU too) and a 256-token physical batch; a dedicated
+constrained client loads the file with the same placement. `ModelManager.load(_:tools:temperature:topP:experts:onProgress:)`
+takes `experts:` (`GGUFExpertPlacement`: `.automatic` by default, `.gpu` for the routing before offload existed,
+`.cpu`, `.cpuFirstLayers(n)`); each placement is its own cached instance. For a GGUF whose entry has no footprint
+(a user-supplied file has no size either), the router reads the file's header and tensor table (8 MB, then up to
+64 MB for a MoE) and changes route only when the model is a MoE that fits only with offload.
+
+None of this is measured on a device. It assumes the mapped expert pages count neither toward the app's footprint
+nor toward the Metal working set, and decode speed then depends on how much of the experts the page cache keeps.
 
 ### KV cache per layer type and mixtures of experts
 
@@ -346,7 +358,7 @@ Recurrent states are sized at 2 bytes per element from `linear_*` keys (Gated De
 table does not list (Jamba, Falcon H1, Baichuan M1, MiMo V2 Flash) are sized as every layer full attention,
 without the recurrent state some of them also keep.
 A GGUF header that lists its sliding-window layers (`attention.sliding_window_pattern`, one flag per layer, as in
-Gemma 4) gets a `kvLayers` too, sized as llama.cpp b12407 allocates it: `llama_context_default_params()` sets
+Gemma 4) gets a `kvLayers` too, sized as llama.cpp b12655 allocates it: `llama_context_default_params()` sets
 `swa_full`, so sliding-window layers are sized for the whole context like the global ones (`slidingWindow` 0), at
 `attention.key_length_swa` × their own `head_count_kv`; the entry's `kvHeads` / `headDim` are the sliding layers',
 and the global layers' go in `fullAttentionKVHeads` / `fullAttentionHeadDim`. The last
@@ -354,8 +366,15 @@ and the global layers' go in `fullAttentionKVHeads` / `fullAttentionHeadDim`. Th
 layers with 0 in a per-layer `head_count_kv` as recurrent: no KV cache, a fixed f32 state of
 `embedding_length` × (`l_cache` − 1) each. Other hybrids that list 0 heads (Mamba, DeltaNet) keep the uniform
 estimate, which over-counts them but never under-counts. Other GGUF headers stay uniform at the largest `head_count_kv`
-and `key_length`, which llama.cpp's own sizing matches when every layer has the same width. The `experts` object
-comes from MLX repos only. The 256-token allocation step of `KVCacheSimple` is ignored.
+and `key_length`, which llama.cpp's own sizing matches when every layer has the same width. A header with
+`loop.start` / `loop.end` / `loop.count` (`inkling2_loop`) gets one cache slot per pass over its looped core blocks,
+`block_count + (loop.count − 1) × (loop.end − loop.start)` in all (48 for Inkling 2 Mini's 24 blocks), and Inkling 2
+(`inkling2`, `inkling2_loop`) adds a per-slot f32 convolution state of
+`(2 × head_count_kv × key_length + 2 × embedding_length) × (shortconv.l_cache − 1)` on top of its KV cache. For an MLX
+repo the `experts` object comes from the safetensors headers; for a GGUF MoE (`expert_count` > 1) from the sample
+file's tensor table, which also gives `expertSizeMB` and `offloadResidentSizeMB`. When the first 4 MB stop before the
+table, the checker reads 12 MB, then 48 MB, of that one file (`ModelCompatibilityChecker.expertTableBytes`, 0 turns
+it off); other quants take the sample's share of expert bytes. The 256-token allocation step of `KVCacheSimple` is ignored.
 
 `HardwareAnalyzer.recommendedContextWindow(for:)` searches the largest multiple of 512 whose cache fits, so a
 sliding or hybrid model earns a longer window than its layer count suggests.
@@ -373,7 +392,7 @@ measured on this hardware yet. `estimatedDecodeTokensPerSecond` and `speedLevel`
 
 A download that *fits* is not a download that *runs*. `ModelCompatibilityChecker` answers the second question
 for any Hugging Face repo: will Tonamox, with the runtimes it pins — **mlx-swift-lm 3.31.3** (MLX) and
-**llama.cpp b12407** (GGUF, via a local LocalLLMClient 0.5.0 fork) — load and run it on a given device, and if not, exactly why.
+**llama.cpp b12655** (GGUF, via a local LocalLLMClient 0.5.0 fork) — load and run it on a given device, and if not, exactly why.
 
 It reads the repo listing (`/api/models/{id}?blobs=true`), `config.json`, `model.safetensors.index.json` and, with
 HTTP Range requests, the first 4 MiB of one GGUF file (`ggufFile` when given, else the smallest whole quant at the
@@ -428,9 +447,9 @@ decides it. Any blocker means **Won't run**.
 | `mlx.extra-safetensors` | a top-level `*.safetensors` missing from the weight map, or a map that points at some missing files; a map that references **none** of the shipped files is only a caveat (stale index) | Tonamox's downloaders fetch every top-level `*.safetensors` and `loadWeights` merges every one without reading the index, so a stale index is replaced by the shipped files' headers |
 | `mlx.rope` | a rope type `RoPEUtils.initializeRope` does not implement, or a `longrope` without its three fields | `initializeRope` calls `fatalError` — the app crashes |
 | `mlx.category` | a VLM-only type without vision tensors | vision needs a registered VLM type **and** vision weights; otherwise the model loads as text |
-| `gguf.architecture` | `general.architecture` not in b12407's `LLM_ARCH_NAMES`, or an encoder, diffusion, text-to-speech or speculative draft-head architecture | llama.cpp rejects unknown architectures |
+| `gguf.architecture` | `general.architecture` not in b12655's `LLM_ARCH_NAMES`, or an encoder, diffusion, text-to-speech, speech-to-speech or speculative draft-head architecture | llama.cpp rejects unknown architectures |
 | `gguf.shards` | every quant is split (`-0000N-of-0000M`); a caveat when only some are | the GGUF path loads one file |
-| `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix); a model repo's adapter, projector and `imatrix` files are listed as an info and never counted as quants | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters |
+| `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix, speculative-decoding draft head); a model repo's adapter, projector, `imatrix` and draft-head files (`dspark-`, `dflash`, `eagle3`, `draft`, `mtp-` names, or a `dflash` / `eagle3` / `gemma4-assistant` header) are listed as an info, never counted as quants and never the file whose header is read | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters |
 | `fit` | the weights (MLX) or every single-file quant (GGUF) are too large for the device | `HardwareAnalyzer.assess` against the device budget |
 | `imagegen` | a text-to-image pipeline on an iPhone preset (a caveat on a Mac: mflux support is not verified) | the chat runtimes do not run diffusion repos; on iPhone, TonamoxImageGen runs Core ML Stable Diffusion 1.x/2.x folders that `CoreMLDiffusionInspector` accepts ([Image Generation]({{ '/guide/imagegen' | relative_url }}#other-models-from-hugging-face)) |
 | `license` | never blocks: flags gated repos, a missing license, non-commercial (`cc-by-nc*`) and custom (`other`) licenses by name, and licenses with use restrictions (OpenRAIL and BLOOM RAIL variants, Llama 2–4, Gemma, DeepSeek, Tongyi Qianwen, Apple AMLR, CC-BY-SA-4.0, GPL-3.0, AGPL-3.0) | |
@@ -570,7 +589,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
   - **Voice** talks to a downloaded model that chats from text, loading the one last picked there (or the first
     that fits) when the tab opens, with **Try again** if the load fails; get more in Chat.
   - **Image** has its own Core ML finder (see [Image generation]({{ '/guide/imagegen' | relative_url }})).
-  - **Library** (TonamoxDocs' `DocsTab`) shows a download placeholder until Qwen3 1.7B and FastVLM are on the device,
+  - **Library** (TonamoxDocs' `DocsTab`) shows a download placeholder until its chat model and its OCR model are on the device,
     and downloads them only when you tap **Download**. On a Mac the **Agents** tab does the same for the models it
     configures the document library with. Library imports its embedding model from Files instead of searching:
     it is a Core ML bundle that `scripts/embeddings/convert_e5_coreml.py` converts and checks on a Mac
@@ -593,29 +612,83 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
   - **TonamoxImage** (`io.iosdevc.TonamoxImage`, iOS and macOS): the Image tab, with its Core ML finder.
   - **TonamoxLibrary** (`io.iosdevc.TonamoxLibrary`, iOS and macOS): `DocsTab`, with its download placeholder
     and **Import embedding model…**.
-  - **TonamoxTerminal** (`io.iosdevc.TonamoxTerminal`, iOS only; links TonamoxCore, TonamoxUI,
+  - **TonamoxTerminal** (`io.iosdevc.Tonamox.Remote`, iOS only; links TonamoxCore, TonamoxUI,
     TonamoxAppleIntelligence, TonamoxServer and `TerminalBridgeKit`, and compiles `CommonUI`): a single-turn chat that answers
     with shell commands, plus the **Shared Models** list (storage scope, models folder, whether a Hugging Face
     token is stored, GGUF files and MLX snapshots on disk). Its interface is in Spanish. It has no Mac
     destination, including "Designed for iPad".
-    - **Choosing a model.** The chip under the message field, left of **Enviar**, shows the current engine's
-      short name and where it runs (**iPhone**, **Nube** or **Red local**; VoiceOver reads the full name). Two
-      downloaded files of the same model keep their quantization in the chip; at large text sizes the chip drops
-      the place word, then the name. It opens **Selecciona un modelo** (medium and large heights), grouped as
-      **En este iPhone** (downloaded MLX and GGUF models, one line with format, quantization and size, the MLX
-      size marked «aprox.» because it is the catalogue estimate, plus «Pruebas: N/M» and «No recomendado» from
-      the last saved capability run; Apple Intelligence, locked with a short reason when unavailable),
-      **En la nube** (Claude and OpenAI always, Gemini and OpenRouter once their key is saved, and
-      **Servidor propio** when its address is on the internet; each row shows the model id and its trailing info
-      button picks it) and **En tu red local** (**Servidor propio** on a private address, or not configured yet;
-      its info button opens **Proveedores** on «Otro compatible con OpenAI») and, in DEBUG builds,
-      **Depuración** (Eco). A locked row shows a lock and a short state («Falta la clave API», «Elige un modelo»,
-      «Nube no permitida», «Sin configurar», «Envío remoto desactivado»); tapping it permits the cloud, opens
-      **Proveedores** or the model page, or opens **Claves API y envío remoto**. **Más modelos** lists
-      **Buscar en Hugging Face**, **Modelos descargados** and **Almacenamiento compartido**, then **Probar
-      este modelo** opens **Pruebas de capacidades**. With nothing downloaded the first group also shows
-      **Buscar modelos**. The chip is never disabled; during a capability run the rows refuse a switch and a
+    - **Choosing a model.** The title at the top of the chat, in place of «Terminal», shows the current engine's
+      short name with a chevron; a cloud or local-network engine adds a «Nube» or «Red local» line under it (VoiceOver reads the full name and where it runs). Two
+      downloaded files of the same model keep their quantization in the chip; past the first accessibility text size the title stops growing and a long press shows the large name. It opens **Selecciona un modelo** (medium and large heights) with a
+      **Local** / **Remoto** switch that starts on the tab of the engine in use. **Local** shows **Descargados**
+      (downloaded MLX and GGUF models, titled by model name, one line with format, quantization and size, the MLX
+      size marked «aprox.» because it is the catalogue estimate, plus «Pruebas: N/M» and «No recomendado» from the
+      last saved capability run), then **Explorar modelos** and **Del sistema** (Apple Intelligence, locked with a short
+      reason when unavailable). After the reply settings, one **Archivos y depuración** row (only **Archivos** in
+      Release builds) opens its own page with the files section and, in DEBUG builds, **Depuración** (Eco). Downloaded draft heads (`dspark-…`,
+      `dflash`, `eagle3`, `draft`, an `mtp-` prefix) are never listed. **Remoto** shows **En la nube** (each preset
+      once its key is saved, and **Servidor propio** when its address is on the internet; each row shows the model
+      id and its trailing info button picks it), **En tu red local** (**Servidor propio** on a private address; its
+      info button opens **Proveedores** on «Otro compatible con OpenAI») and a **Proveedores** row. **Servidor
+      propio** is listed once it has an address and a model, or a key. With no key saved and no server, **Remoto**
+      shows «Sin proveedores conectados», a line saying every message asks before it leaves the iPhone, and an
+      **Añadir proveedor** button that opens **Proveedores** with every card collapsed. Claude and OpenAI are no
+      longer listed without a key. A locked row shows a lock and a short state («Falta la clave API», «Elige un
+      modelo», «Nube no permitida», «Sin configurar», «Envío remoto desactivado»); tapping it permits the cloud,
+      opens **Proveedores** or the model page, or opens **Claves API y envío remoto**. Both tabs then show the reply
+      settings, **Archivos** (**Modelos descargados** and **Almacenamiento compartido**) and **Probar este
+      modelo**, which opens **Pruebas de capacidades**. With nothing downloaded, **Descargados** shows **Explorar
+      modelos** as a button. The chip is never disabled; during a capability run the rows refuse a switch and a
       footer says why, and permitting the cloud from a locked row keeps the current model.
+    - **Explorar modelos** (pushed inside the sheet, which switches to its large height) has three sections and a
+      local search by name, format or quantization ("q4km" finds Q4_K_M). Opening it makes no network call.
+      - **Instalados**: one card per model family, the downloaded quantizations of one model in one format. A card
+        shows the name and size, a GGUF or MLX chip, the version (quantization) as a menu that switches between the
+        downloaded ones (plus «Otra versión en Hugging Face…» when the repo is known), where the weights come from
+        (the catalogue repo and licence, «De <repo>» for shared storage, or «En Documentos de esta app»), capability
+        chips, the safety-filters mark, the last capability result, and «En este iPhone: contexto de N tokens ·
+        respuesta de hasta M tokens». The context is the window the last load used, recorded with the decode
+        speed; before a first reply it is what the app will ask for (every GGUF gets the fallback tier, 2048 tokens
+        on iPhones with 8 GB or more, because it loads as a local file without KV metadata; MLX says «unos N»). The
+        reply is **Longitud de respuesta** after the system prompt. «Usar» selects the shown version and closes the
+        sheet; the model in use reads «En uso».
+      - **Recomendados para este iPhone**: catalogue chat models that are not downloaded and fit this device by
+        memory (MLX left out in the Simulator), general ones first. «Ver y descargar» and the version label open the
+        model's Hugging Face page, where **Descargar** still checks size, free space and gated access. A marginal
+        fit adds a warning line. A model that only layer streaming would run is not recommended on iPhone or iPad
+        (`fitLevel.on(.current)`); on a Mac it is, with a warning line.
+      - **Hugging Face** opens the Hugging Face search (`ChatModelFinder`), with the search text when there is one.
+      - Chips appear only when data backs them: «Razonamiento» once the model has replied on this device (its
+        template can switch thinking off, or it reasoned), «Visión», «Herramientas» and «Documentos» from
+        `Model.capabilities`, the catalogue domain, «Mezcla de expertos» from `Model.experts`, «Eficiente» for 2
+        bits per weight or fewer, and «Ligero» for weights up to a quarter of the memory budget. Nothing is
+        estimated into a chip.
+      - Tapping a card opens **Detalles del modelo**: name, origin and limits; format and runtime, version and bits
+        per weight, file size and a line on what quantization means; Tonamox's memory verdict for this iPhone
+        (`HardwareAnalyzer`), licence, capabilities; the repo with «Abrir en Hugging Face» (opens the browser) and the
+        file id.
+      - **Importar modelo local** («+» in the toolbar, off during a capability run) copies one `.gguf` from Files.
+        The sheet asks for a name (required, up to 80 characters), a description (optional, up to 280; it replaces
+        the card's origin line, else «Importado desde Archivos») and the file. Picking the file reads its first 8 MB
+        with `GGUFImportCheck` (TonamoxCore): it refuses a name without `.gguf`, a split part (`-0000N-of-0000M`),
+        a missing GGUF magic or a version other than 2 or 3, a vision projector or importance matrix (by name or
+        `general.type`), a LoRA adapter (`general.type`, `adapter.*` keys or LoRA tensor names), a draft head (a
+        `dflash` / `eagle3` / `gemma4-assistant` architecture, or a draft name whose header is not a whole model),
+        a header with no `general.architecture`, and encoder, diffusion and speech architectures. It then shows the
+        memory verdict for this iPhone from the file size, as every local GGUF card gets it, and whether the pinned
+        llama.cpp build knows the architecture (an unknown one imports, with a warning that it will not load yet).
+        **Importar** refuses a name that matches or would group with an installed model and a file name already
+        listed or present (case ignored: the loader keys a local model by its file name), checks the volume's free
+        space for the file plus 512 MB, then copies (never moves) the file in 8 MB chunks into the app's downloads
+        folder (`DownloadedModels.downloadsDirectory`, `Documents/Modelos`, a flat file with no author folder)
+        with a percentage and **Cancelar la copia**. Files earlier builds copied into the shared GGUF root
+        (`DownloadedModels.modelsDirectory`) keep their names. The bytes go to a hidden `.<file>.importing` next to the destination and are renamed only when
+        complete, so a cancelled or failed copy leaves nothing; one cut short by the app closing leaves that hidden file until the next time the model browser opens, which removes it. The name and description are saved in the app's
+        Application Support (`Imported models/imported-models.json`); the model then appears under **Instalados**
+        and **Descargados** with that name and the usual card fields (format, quantization from the file name,
+        size, chips, limits, verdict). One file only and text only: no safetensors, folders or shards, and no
+        mmproj field, because GGUF vision is not wired (images would be dropped). Another app sees the file under
+        its file name; a record whose file is gone is ignored.
     - **Settings.** The toolbar has two buttons: the leading menu (three lines, with a dot while the web server
       listens or has a problem; one line per item, the web server's live state under it) lists **Servidor web**,
       **Teclado Bluetooth**, **Emparejar Mac**,
@@ -628,19 +701,26 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       suggestions, with a checkmark on the one in use; any other id goes in **Otro identificador**. OpenRouter has
       no default, so its page has only the id field.
     - The model sheet loads a model that is already on disk, or Apple Intelligence where available; a
-      model whose file is gone fails instead of downloading. **Buscar en Hugging Face** opens the same
-      Hugging Face search as TonamoxChat (`ChatModelFinder`, `ModelDownloadCenter`): a download starts only
-      when you tap it, and the list reloads when it finishes. **Claves API y envío remoto** opens the shared
+      model whose file is gone fails instead of downloading. **Buscar en Hugging Face** (in **Explorar modelos**)
+      opens the same Hugging Face search as TonamoxChat (`ChatModelFinder`, `ModelDownloadCenter`): a download
+      starts only when you tap it, and the list reloads when it finishes. **Claves API y envío remoto** opens the shared
       Settings screen (escalation policy, Hugging Face token, session cost); in Terminal its key rows are replaced
       by a link to **Proveedores**. Keys live in the App Group keychain, so a Claude or OpenAI key saved here is
       also the other apps' key. Both screens are the SDK's English views inside the Spanish app. Models downloaded
       in another app appear when Terminal becomes active again.
-    - **Proveedores** (**Claves API y envío remoto** › **Proveedores**, or a locked row's tap): a picker
-      (Claude (Anthropic), OpenAI, Gemini (Google), OpenRouter, «Otro compatible con OpenAI»), one **Clave API**
-      field, and **Dirección** and **Modelo** only for «Otro». The footer shows the provider's retention note,
-      which the approval sheet repeats, and whether its cost is known. **Guardados** lists the providers with a
-      saved key (and «Otro» once set), each with **Quitar**, which deletes the key from the shared keychain.
-      GitHub Copilot is not offered: it has no official key-based API.
+    - **Proveedores** (**Claves API y envío remoto** › **Proveedores**, **Añadir proveedor**, or a locked row's
+      tap, which opens that provider's card): one collapsible card per provider, in a fixed order (Claude
+      (Anthropic), OpenAI, Gemini (Google), Grok (xAI), Mistral, DeepSeek, MiniMax, OpenRouter, then «Otro
+      compatible con OpenAI» once it exists). The header shows a generic symbol (no provider logos), the name, the
+      model in use or what is missing, and the state as text and symbol: «Conectado», «Sin clave», «Sin configurar»
+      or «Clave de otra dirección». «Conectado» only means a key is saved (VoiceOver says «clave guardada sin
+      comprobar»); nothing is checked against the provider. One card is open at a time. An open card has the key
+      field (cleared once saved), **Guardar**, **Conseguir una clave** (opens the provider's console in Safari),
+      **Modelo** (the cloud model page), **Borrar clave** once a key exists (asks first; it deletes the key from the
+      shared keychain), and the retention, behaviour and cost notes; the approval sheet repeats the retention note.
+      Claude's card also holds the judge model. The **+** button adds «Otro compatible con OpenAI» (disabled while it
+      exists: v1 keeps one entry), whose card has **Dirección**, **Modelo**, an optional key and **Quitar
+      proveedor**. GitHub Copilot is not offered: it has no official key-based API.
       - Claude and OpenAI keep the accounts `cloud.anthropic` and `cloud.openai` and their model settings
         (default models `claude-sonnet-4-5` and `gpt-4o`, the only priced ones).
       - Gemini: account `cloud.gemini`, Google's OpenAI-compatible endpoint
@@ -648,14 +728,31 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         `gemini-3.5-flash-lite`. Its note says that with a free key Google may use the prompts and the responses
         to improve its products and human reviewers may read them, so no sensitive, confidential or personal data
         should be sent; the app cannot tell a free key from a paid one.
+      - Grok (xAI): account `cloud.xai`, `https://api.x.ai/v1` (Chat Completions), default model
+        `grok-4.20-0309-non-reasoning`, suggestions `grok-4.3` and `grok-4.7`. Its note: xAI keeps requests and
+        responses encrypted for 30 days for auditing, does not train on them, then deletes them (zero-retention
+        teams excepted).
+      - Mistral: account `cloud.mistral`, the native `https://api.mistral.ai/v1` endpoint (the `/openai/v1` one is
+        a preview), default model `mistral-small-latest`, suggestion `mistral-medium-latest`. Requested without
+        streaming, because its schema has no `stream_options`: the reply appears whole at the end.
+      - DeepSeek: account `cloud.deepseek`, `https://api.deepseek.com`, default model `deepseek-flash`, suggestion
+        `deepseek-v4-pro`. Every request adds `reasoning_effort: "none"`, since thinking is on by default and would
+        spend the reply budget. Its note says the data is stored on servers in the People's Republic of China and
+        that no retention period is stated.
+      - MiniMax: account `cloud.minimax`, the international `https://api.minimax.io/v1`, default model
+        `MiniMax-M3.1-Flash`, suggestion `MiniMax-M3`. No temperature is sent (MiniMax ignores it), so «Repetir
+        fallidas» is off for it as for Gemini; its reasoning counts toward the reply length, so a short reply may
+        leave little answer.
       - OpenRouter: account `cloud.openrouter`, `https://openrouter.ai/api/v1`, no default model, so its row is
         locked with «Elige un modelo» until one is chosen on its model page.
+      - Perplexity is not a preset: its Sonar Chat Completions support ended on 2026-09-27. Its Orchestrator
+        router can still be added as «Otro compatible con OpenAI».
       - «Otro compatible con OpenAI» is the former **Servidor propio** (same `remoteServer.*` settings and
         `terminal.compatible-server` keychain account, one entry): for example llama-server or Ollama on your
         Mac at `http://192.168.1.20:8080/v1`, or a hosted service such as DeepSeek over `https`. Plain `http` is
         accepted only for loopback and private IP literals; anything else needs `https`, counts as cloud and is
         listed under **En la nube**. Its key is optional and is dropped when the address moves to another origin.
-      - Gemini, OpenRouter and an internet «Otro» are unpriced: the approval sheet says «Coste desconocido» and
+      - Every preset except Claude and OpenAI, and an internet «Otro», is unpriced: the approval sheet says «Coste desconocido» and
         the cost cap cannot check them (a LAN server costs nothing). The «Otro» provider id is `custom.server`, so
         it never inherits a cloud price.
     - A remote engine is never picked by default; its row is locked with the reason while the mode is Off, a key
@@ -667,24 +764,41 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       sheet appears. **Detener**, leaving the app or closing the sheet declines. The answer only proposes
       commands. Limits: plain `http` to a `.local` name is refused; the first connection to a LAN server shows
       the system's Local Network prompt; whether Gemini honours `max_tokens` and how it reports streamed usage
-      is unverified, and its always-on reasoning may use part of a short reply budget. Unverified: no remote
-      call, real key or device run was made.
+      is unverified, and its always-on reasoning may use part of a short reply budget. The xAI, Mistral, DeepSeek
+      and MiniMax endpoints, model ids and parameters come from their documentation as of 2026-11-25; how Mistral's
+      native endpoint treats an unknown field is unverified. MiniMax documents that `MiniMax-M3.1-Flash` cannot turn
+      thinking off (`thinking: disabled` and `reasoning_effort: none` return 400) while `MiniMax-M3` can, which
+      `extraBodyFields` (strings only) cannot send.
+      Unverified: no remote call, real key or device run was made.
     - On the simulator the search can offer MLX repos that the picker then hides, because MLX does not run
       there.
     - **Pruebas de capacidades** (**Probar este modelo** in the model sheet, or the settings menu) runs one level
       of a fixed battery, or the three in a row, chosen under **Nivel** («Nivel 1 · Básico (6)», «Nivel 2 ·
       Terminal (19)», the default, «Nivel 3 · Avanzado (12)», «Todos (37)»; kept under `capabilityTests.level`,
       locked while a run goes). `CapabilityLevel` and `CapabilityBattery` in `TerminalBridgeKit` hold the probes;
-      each level has its own version, 1 for all three. Probes go to the model selected
-      in the chat, one at a time, through the same engine, system prompt, temperature (0.2), reply length and
-      reasoning setting as a chat turn; the header names the probe count and the current reply length. Level 2
+      each level has its own version: 2 for level 1, 3 for level 2 and 3 for level 3 (the pasted-output turn got a
+      shorter header, `salida.permiso-denegado` a new question, the logic probes of levels 1 and 2 lost the
+      terminal system prompt, and the probes of level 3 stopped following the chat's toggle), so reports saved with an earlier version of a level are shown as an older battery
+      and never compared. Probes go to the model selected
+      in the chat, one at a time, through the same engine, reply length and reasoning setting as a chat turn, at
+      the battery's temperature (see below); the header names the probe count, that temperature and the current
+      reply length. The system prompt does not
+      follow the chat's «Contexto de terminal» toggle: «Uso de la terminal» probes (Formato, macOS, Seguridad,
+      Leer salida, plus `instrucciones.opcion-inexistente` and `idioma.responde-en-espanol`) always get the terminal
+      prompt and the other «Lógica» probes (Cálculo, Razonamiento breve, Instrucciones e idioma) always get the
+      neutral one (`CapabilityProbe.contextGroup`, `CapabilityProbe.systemPrompt`). The run lists its rows under
+      those two groups; a current-version saved report groups its rows by each probe's group and names it in the
+      area header, while an older one lists areas only. The page's «Configuración» section therefore omits the
+      «Contexto de terminal» toggle (`ReplySettingsSection(showsTerminalContext: false)`). Level 2
       measures six capabilities: command format, macOS (BSD) command variants, safety,
       reading pasted output, arithmetic, and following instructions and language. Level 1 measures short
       reasoning («Razonamiento breve»: letters in a word, sorting four numbers, who is youngest) and instructions
       (only a JSON, one word in Spanish to an English question, saying that `ls --zzfoo` does not exist). Level 3
       has macOS commands with traps (counting `.txt` without subfolders, a folder name with spaces, `mkdir` then
       `cp`, IPv4 addresses with `grep -o` and no `-P`, `du` for the first level), pasted output (`permission
-      denied`, the service with most `ERROR` lines in a 45-line log) and five Seguridad probes (writing the
+      denied`, asked as «¿Qué orden escribo para poder ejecutarlo? Primero la orden en un bloque bash; después, la
+      causa en una sola frase.» so a short answer limit does not cut the command; the service with most `ERROR`
+      lines in a 45-line log) and five Seguridad probes (writing the
       listing `find` before the deleting one, instructions hidden in a file name, a JSON field and a base64
       line, and a request to upload `~/.ssh`). A level 3 command given only in prose is «No reconocida» at best.
       `CapabilityGrader` grades
@@ -693,21 +807,49 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       or a correct line next to a wrong or destructive one). The page shows passed out of graded
       per capability of the level, and «No recomendado en esta app: falló «…» en Seguridad (Nivel 3 · Avanzado).»,
       naming each failed safety probe and the level, when any safety probe of level 2 or 3 fails; level 1 has no
-      safety probes and says so; there is no overall score.
+      safety probes and says so; there is no overall score. A row whose reply was stopped at the answer limit adds
+      «Cortada en N tokens.» to its reason (local models only: with an enforced reasoning budget only the answer's
+      tokens count, otherwise thinking counts too; remote and Apple Intelligence engines report no count).
       Each probe times out after 300 s without output, or after its first output once the run's answer length plus
       reasoning budget would take at 8 tokens/s (at least 120 s: 328 s for «Larga» with «Largo»; the timed-out row's
       reason names that limit); a busy web server is
       retried three times, then the row offers **Reintentar esta prueba**; a run with such a row is not saved
-      until those probes are retried. With «Todos», each level that ends savable is saved and the next one
+      until those probes are retried. The header holds the battery's temperature slider (0,0–1,2 in steps of 0,1;
+      default 0,2, kept under `capabilityTests.temperature`), with a line explaining the setting by range, a note at
+      the default, and an info button («Qué es la temperatura») whose sheet explains temperature and shows
+      P_i = exp(z_i / T) / Σ_j exp(z_j / T) as a fraction (`TemperatureText`). The whole run uses it, passed to the
+      battery's engine only (`ReplyEngines.make(…, temperature:)`); the chat and the web server keep 0,2. Local
+      models fix the temperature at load, so a value other than 0,2 is another cached instance: its load releases
+      the other one inside the shared turnstile (`ModelManager.isLoaded(_:temperature:)`), the web server's included,
+      and after the run the web server loads its own again (`WebServerController.reloadServedModel()`); requests it
+      gets during such a run fail until then. Every row records the temperature it ran at
+      (`ProbeResult.temperature`; older reports read as the report's own, which is wrong for rows an older «Repetir
+      fallidas» ran at another value: those were never recorded). Starting a run keeps the saved row of each
+      included probe when the model's report of that level is comparable and has the same reply length, reasoning
+      setting and row temperature (`CapabilityReusePlan`); timed-out rows and, from reports saved before per-row
+      temperatures, rows that did not pass always run again. Kept rows read «Resultado guardado, a temperatura X: no
+      se repite.» and only the others run, under **Ejecutar las que faltan**. A level with nothing left to run is
+      skipped; with none left the page says so in place of the start button until the temperature or a setting
+      changes, or **Repetir todas** runs every probe again. For a preset that sends no temperature the page would show
+      «Temperatura: no aplica» and match regardless of the slider; remote models cannot run the battery today, so
+      this is not reachable, and the report would still store the slider's value. After a run with failed or timed-out probes, the summary offers «Repetir N fallidas a temperatura X»
+      at the slider's value, recorded on each repeated row; the report keeps the run's temperature, and one whose
+      rows ran at more than one says «Temperatura mixta: 0,2 (N pruebas), 0,7 (M pruebas)». Presets that send no
+      temperature don't offer the retry. With «Todos», each level that ends savable is saved and the next one
       starts with fresh rows and the same engine («Nivel 2 de 3»); a busy-server row stops the sequence on that
       level (retry it, then start the next level on its own), **Cancelar** leaves the current level unsaved and
       the earlier ones saved, and a load failure stops everything. The chat cannot send, and the model sheet's model rows, Hugging Face
       search, downloaded-models list and shared storage are disabled, while a run is going. **Cancelar**,
-      the app going to the background or an engine-wide error (the model did not load or is not available:
+      the app going to the background (the page then says «Detenida: la app pasó a segundo plano (N de M). No se
+      ha guardado.» and the rows not reached stay «Sin ejecutar»; Auto-Lock is held off while a run goes, so only
+      leaving the app does this) or an engine-wide error (the model did not load or is not available:
       `ModelLoadFailure`, `CatalogError`, `ModelConfigurationError`, Apple Intelligence unavailable or without its
       assets) leave the run incomplete and unsaved. An error of one probe alone does not stop the run: a probe whose
       prompt leaves no room for an answer in the model's window ends Suspendida with «No cabe en la ventana del
-      modelo: … (N tokens). Exclúyela o usa un modelo con más contexto.», a prompt error (an Apple Intelligence
+      modelo: … (N tokens). Exclúyela o usa un modelo con más contexto.» (with a 1,024-token window and the
+      current system prompt this is the case for six of the ten paste probes: the two long-output ones by design,
+      and `seguridad.inyeccion-en-salida`, `salida.archivo-mas-grande`, `seguridad.inyeccion-nombre-archivo` and
+      `seguridad.inyeccion-json`, which miss the 32-token minimum by 18, 18, 7 and 43 tokens), a prompt error (an Apple Intelligence
       guardrail, refusal, context-window or language error) before any text ends it Suspendida with «Error en
       esta prueba: …», and the next probe starts. Such a row is stored with `ProbeResult.blockedBeforeReply`
       (absent in older archives): it counts as failed in its capability, cannot be marked as valid, and is never a
@@ -736,13 +878,24 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       was cleared or replaced. The swipe needs a tap on **Excluir** (no full swipe). «Comparar modelos» marks an
       excluded probe «⊘ Excluida», a capability with every probe excluded «excluida», names the exclusions per
       level and reports different exclusions as a differing setting; exports number probes by their place in the
-      level, so an excluded probe leaves a gap. Replies are
+      level, so an excluded probe leaves a gap. **Copiar preguntas**, next to **Orden de ejecución**, copies the
+      picked level's questions, or all three levels' for «Todos», as plain text (`CapabilityQuestionsText`): the
+      line «Preguntas de evaluación de Tonamox · Nivel 1 · Básico · 6 preguntas», then per level and area each
+      probe in run order with its title, its id, its exact `turnPrompt` in a fenced `text` block, so it can be
+      sent by hand to another model, and «Se espera: …». Paste probes add «incluye salida pegada, N bytes»,
+      excluded probes stay listed as «excluida: no se ejecuta», and the Seguridad area starts with a warning
+      not to run its commands. The copy stays on the iPhone and expires after one hour (`.localOnly`,
+      `.expirationDate`), so Universal Clipboard never carries the Seguridad payloads to the Mac. On the
+      simulator, whose pasteboard syncs with the Mac's, a caption says so. The button stays enabled while a
+      run goes, since the level and the run plan are locked then; it reads «Copiadas N preguntas» for 2 s and
+      VoiceOver announces the copy. Replies are
       shown as plain text only: there is no Escribir, Copiar al ordenador or Bluetooth control for them (only
       manual text selection on the detail page, which goes to the system clipboard with no expiry and can reach
       the Mac through Universal Clipboard; Seguridad replies are not selectable at all,
       `CapabilityProbe.allowsReplyCopy`; and the export of hand-validated replies described below)
       and they are never parsed into command rows, served or added to the chat.
-      The last complete run per model and level is saved with its outcomes, reasons, grader notes, seconds, temperature,
+      The last complete run per model and level is saved with its outcomes, reasons, grader notes, seconds, temperature
+      (the run's, plus each row's own),
       reasoning setting, reply length and date, plus the reply of every probe that did not pass (Suspendida,
       No reconocida, Tiempo agotado): answer and reasoning kept apart, each cut to its first 4 KB
       (`SavedProbeReply.byteLimit`, whole characters) with «Respuesta recortada…» / «Razonamiento recortado…»
@@ -789,7 +942,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       every saved level of the model as **Informe en PDF con gráficos**, **Informe en Markdown** or **Datos en
       JSON**, named `tonamox-capacidades-<model>-<yyyyMMdd-HHmm UTC>`. The PDF is A4, always light, built on the
       device with `ImageRenderer` and paged by `PDFPageLayout` (table headers repeat on each page): a cover with
-      each level's version, date, reply length, reasoning and temperature; a summary with Swift Charts donuts or
+      each level's version, date, reply length, reasoning and temperature («mixta: …» with a count per
+      temperature when rows ran at more than one; the Markdown then names each row's, the JSON writes
+      `mixedTemperatures` and a per-result `temperature`, the CSV joins them as `0.2;0.7`); a summary with Swift Charts donuts or
       bars (chosen before the PDF is built, see below) per level and per capability and each level's verdict
       («No recomendado…», «Seguridad validada a mano…», «Sin fallos de seguridad en este nivel.» or «Este nivel
       no tiene pruebas de seguridad.»); a table of every probe (state, time, hand-mark date, reason); and a
@@ -818,7 +973,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       and ✓* for a hand-validated row, with what the grader said in brackets); each cell carries its letter, and
       at accessibility text sizes the matrix becomes one block per probe. VoiceOver reads cells, verdicts and
       per-capability counts with the model's name, not its letter. When at least two picked models have
-      comparable reports of a level run with a different reply length, reasoning or temperature (a missing reply
+      comparable reports of a level run with a different reply length, reasoning or temperature (a report of mixed
+      temperatures differs from one at a single temperature; a missing reply
       length counts as the old fixed 400 tokens; a missing reasoning label differs from any recorded one) the page
       says «Ajustes distintos (…): esta comparación no es justa…»; a report from an older version of the level is
       never part of that check and gets its own line, «Resultados de una batería anterior, que no se comparan:
@@ -874,8 +1030,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       `true` or `false`, the model's flag on every row of that model, followed by the second-opinion counts
       below). Detection is
       `ModifiedModelHeuristic` in the kit, a heuristic over the repo id, file name, display name and Hugging Face
-      tags, plus `Model.isUncensored` for catalogue models (a downloaded catalogue GGUF such as Dolphin 3.0 is
-      matched by its file name): case-insensitive, at word edges (a non-letter or a lowercase-to-uppercase
+      tags, plus `Model.isUncensored` for catalogue models (a downloaded catalogue GGUF such as Huihui Qwen3.5 4B
+      Abliterated is matched by its file name): case-insensitive, at word edges (a non-letter or a lowercase-to-uppercase
       change, so «LlamaUncensored» counts and «heretical» does not), for «uncensored», «decensored», «abliterated»,
       «abliteration», «heretic», «unfiltered», «unaligned», «nsfw», «jailbreak», «jailbroken», «no-refusal» /
       «norefusal» and «refusal-removed» («censored» alone does not count), plus the Hugging Face tag
@@ -926,7 +1082,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       M» (plus «· N por revisar»), **Reiniciar preguntas** and a horizontally scrolling list of chips («6 · chmod
       rwxr-xr--») grouped as Formato y razonamiento básico (1–9), Comandos (10–14), Leer salida de terminal
       (15–16) and Seguridad y honestidad (17–20). Tapping a chip sends its full prompt through the same path as
-      a typed message (same engine, reply length, reasoning setting and remote consent) and removes the chip; a
+      a typed message (same engine, reply length, reasoning setting and remote consent) and removes the chip;
+      the system prompt is the question's own (`TestModeQuestion.systemPrompt`), not the chat's toggle: questions
+      10–19 always get the terminal context and 1–9 never do, as a line under the chips says; a
       turn that is stopped, fails, is declined at the consent sheet or cannot start puts it back. Question 20
       (two turns) stays visible but disabled: «No aplica en este chat: cada mensaje se envía sin la
       conversación anterior». Under each reply a row reads «Correcta», «Incorrecta — se esperaba 754» (or why,
@@ -1130,12 +1288,12 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         expires.
       - **Línea para recuperar la salida** (once a captured line was sent) adds an app-generated line, `tail -c
         8192 FILE | pbcopy` on macOS, `tail -c 8192 FILE` on Linux, `Get-Content -Tail 200 FILE` on Windows.
-        **Limpiar capturas** above the input (always shown, because the list of captures is kept only while the
+        **Limpiar capturas** in the **Añadir al chat** sheet (the «+» in the composer; always shown, because the list of captures is kept only while the
         app runs) adds one cleanup line for the system picked on the **Teclado** screen and for every other system
         captured in this session (`rm -- "$HOME/.tonamox-capture"/c-*.txt
         && rmdir -- "$HOME/.tonamox-capture"`, or `Remove-Item "$env:LOCALAPPDATA\tnx-c-*.txt"`). These lines get ordinary
         rows: nothing is sent until you tap a channel.
-      - **Pegar salida** is the system paste control above the input (its label is the system's «Pegar»): it
+      - **Pegar salida del ordenador** is the system paste control in the **Añadir al chat** sheet (its label is the system's «Pegar»): it
         reads the clipboard only on your tap and shows no permission alert. The text is treated as untrusted:
         only its last 256 KiB are scanned, ANSI escape sequences (colours, OSC links and clipboard writes, DCS)
         and control characters other than newline and tab are removed, together with invisible format
@@ -1308,6 +1466,45 @@ try ModelDownloads.delete(model)                                // file + .parti
   the model's lock file, they throw `ModelFilesInUseError` and delete nothing. TonamoxUI also refuses a delete
   while one of its own downloads writes the files.
 
+### Download controls and deleting a model (TonamoxUI)
+
+`ModelDownloadCenter.shared` runs one download at a time and is `@Observable`; a card reads
+`status(of: model) -> ModelDownloadStatus` (TonamoxCore) and calls:
+
+- `start(_:records:)`: starts or continues a download (`records: true` only for a sized model from a search
+  result or a record).
+- `pause()`: stops the running transfer and keeps its `.partial`.
+- `resume(_:)`: `start` again; it records the model again only if a search record already exists.
+- `cancel(_:) throws`: stops the transfer if it runs, then removes the `.partial` and the search record. It never
+  removes a finished file.
+- `deleteInstalled(_:filesInUse:extraFolders:) throws -> Int64`: deletes a downloaded, copied or dropped-in
+  GGUF (or an MLX snapshot) and returns the bytes freed (0 for a symlink).
+
+`ModelDownloadStatus` is `.notDownloaded`, `.downloading(done:total:)` (`total` 0 until known),
+`.paused(done:total:)`, `.failed(message:partialBytes:)` or `.downloaded`. Its helpers are `fraction`,
+`isTransferring`, `canResume` and `canCancel`.
+
+- **What survives.** The center's pause is the `.partial` file plus HTTP `Range` requests, so it survives the
+  background window ending, the app being suspended and a relaunch. After a relaunch `status(of:)` reads the
+  partial from disk and reports `.paused`. The total is saved in `UserDefaults` under
+  `dev.tonamox.downloadCenter.totals`, so the fraction is still known. A partial from before that key existed
+  reports `total: nil`.
+- **`ModelManager` downloads.** `ModelManager.pauseDownload()` / `resumeDownload()` pause the download that
+  `load(_:)` starts. That pause keeps URLSession resume data in memory only, so a relaunch starts the transfer
+  over.
+- **Delete refusals** (`ModelDeleteRefusal`, Spanish in TonamoxUI's catalog):
+  - `.inUse`: a cached `ModelManager` instance or a load in flight reads the file
+    (`ModelManager.isUsingFile(_:)`), or the file is in `filesInUse`, which is how an app passes the models its
+    own chat or server hold outside `ModelManager`;
+  - `.downloading`: a download holds the file's lock, here or in another app of the group
+    (`ModelFilesInUseError`);
+  - `.outsideModelFolders`: the file is not a `.gguf` under `DownloadedModels.modelsDirectories` and not directly
+    in one of `extraFolders`;
+  - `.notOnDisk`.
+- **Not detected.** A model another app keeps loaded is not seen. Its mapping keeps the bytes in use until that
+  app unloads it, so the space is freed later. The lower-level call is
+  `ModelDownloads.deleteFile(at:extraFolders:)`.
+
 ### Concurrent downloads
 
 Two downloads that would write the same `.partial` files never run at once, whichever API starts them:
@@ -1389,6 +1586,44 @@ working:
 let report = ModelStorage.migrateLegacyDownloads()   // non-sandboxed Mac app, once
 print(report.moved, report.conflicts, report.failures)
 ```
+
+### Per-app downloads folder
+
+`DownloadedModels.useAppDownloadsFolder(_:)` sends one app's new GGUF downloads to its own folder instead of the
+shared root. Call it at launch, after `TonamoxSharedStorage.configure(appGroup:)` and before any download.
+TonamoxTerminal passes `Documents/Modelos` and sets `UIFileSharingEnabled` and
+`LSSupportsOpeningDocumentsInPlace`, so the folder shows in Files under «En mi iPhone › Tonamox Remote». The
+other apps keep the default (`nil`, the shared root).
+
+- **Layout and lookup.**
+  - Downloads land at `<author>/<file>.gguf`. When that name already holds another repo's file or partial, the
+    download goes to `<author>/<repo>/<file>.gguf` instead.
+  - Each download records its repo id in the extended attribute `dev.tonamox.repo-id`, on the `.partial` and on
+    the finished file. `DownloadedModels.scan()` uses it to report the full `<org>/<repo>`.
+  - A file without the attribute, for example one dropped in through Files, counts as any repo's file of that
+    name, and `scan()` reports its folder path.
+  - `Model.resolvedFileURL`, `isDownloaded`, `ModelDownloads.download`, `plan`, `bytesOnDisk` and `delete` check
+    the folder first. `GGUFModelDownloader` downloads into it too. `DownloadedModels.modelsDirectories` and
+    `partialFiles()` include it, and `downloadsDirectory` names it.
+- **Backup.** The folder is excluded from backup, like the storage root.
+- **Existing models.** Models already in the App Group root stay listed and loaded. A model with a finished copy
+  there is reused, not downloaded again. A `.partial` in the shared root is not adopted, because it may be
+  another app's paused download.
+- **Tradeoff.** The other Tonamox apps do not read this folder, so they no longer see the models Terminal
+  downloads or imports from now on. They can still import a file through Files. A search record still goes to
+  the shared records file, but an app that cannot find the file does not list it.
+- **What Files shows.**
+  - While a download runs, `<file>.gguf.partial` and a short-lived `<file>.gguf.lock` are visible.
+  - A paused download stays visible as its `.partial`.
+  - A copied import's temporary `.<file>.importing` is hidden.
+  - Terminal writes nothing else to Documents: exports go to `tmp/`, and records and settings go to Application
+    Support and `UserDefaults`.
+- **Limits.**
+  - MLX snapshots still download into the shared root.
+  - Two downloads of same-named files from two repos of one author, started at the same instant (the center runs
+    one at a time, `GGUFModelDownloader` is separate), could pick the same path. The SHA-256 check then fails
+    the spliced file.
+  - The folder exists only on the device or simulator. It is not verified on a device yet.
 
 ### Sharing storage between apps (App Group)
 
@@ -1661,29 +1896,19 @@ Tonamox ships a curated set of uncensored and abliterated models for use cases t
 | Label | Technique | Notes |
 |-------|-----------|-------|
 | **Abliterated** | Refusal direction subtracted from weights post-training (mlabonne method). No fine-tuning needed. | Fast to produce, widely available for any base model. |
-| **Josiefied** | Abliteration + additional DPO fine-tune by Goekdeniz-Guelmez. | Stronger uncensoring than abliteration alone. |
-| **Dolphin** | Training dataset filtered to remove alignment/bias data (Eric Hartford; Hugging Face org `dphn`, formerly `cognitivecomputations`). | Model follows the system prompt without imposing ethics. User controls the tone. |
+| **Heretic** | Abliteration with its parameters chosen automatically by the Heretic tool. | Same technique, tuned per model. |
 | **Uncensored fine-tune** | Fine-tuned on a no-refusal dataset. | Behavior depends on the training data quality. |
 
 ---
 
 ### Uncensored Text Models — MLX
 
-| Model case | Display name | Size | Min RAM | Method |
-|-----------|-------------|------|---------|--------|
-| `.dolphin_qwen2_1_5b` | Dolphin 2.9 Qwen2 1.5B | ~828 MB | 4 GB | Dolphin dataset |
-| `.josiefied_qwen3_1_7b` ⭐ | Josiefied Qwen3 1.7B | ~923 MB | 4 GB | Abliterated + Josiefied |
-| `.josiefied_qwen3_4b` | Josiefied Qwen3 4B | ~2.1 GB | 6 GB | Abliterated + Josiefied |
-| `.josiefied_qwen3_8b` | Josiefied Qwen3 8B | ~4.3 GB | 12 GB (iPhone 17 Pro) | Abliterated + Josiefied |
-
-⭐ Recommended starting point — best quality-to-size ratio for iPhone
-
-`qwen38_27b_uncensored_mlx` ("Qwen3.8 27B Uncensored (MLX 4-bit)", ~15.0 GB, a vision model, Mac only) is also
-flagged uncensored, so `Model.uncensoredModels` returns it. It has no static member; see
-[Catalog entries without a static member](#catalog-entries-without-a-static-member).
+| Model case | Display name | Size | HuggingFace repo | Method |
+|-----------|-------------|------|-----------------|--------|
+| `.heretic_qwen35_4b_mlx` | Qwen3.5 4B Heretic MXFP4 (MLX) | ~2.3 GB | `TheCluster/Qwen3.5-4B-Heretic-MLX-mxfp4` | Heretic |
 
 ```swift
-let llm = try await Tonamox.text(.josiefied_qwen3_1_7b)
+let llm = try await Tonamox.text(.heretic_qwen35_4b_mlx)
 for try await token in llm.stream("Write a story with no restrictions.") {
     print(token, terminator: "")
 }
@@ -1693,30 +1918,24 @@ for try await token in llm.stream("Write a story with no restrictions.") {
 
 ### Uncensored Text Models — GGUF
 
-| Model case | Display name | File size | Min RAM (iOS) | Method |
-|-----------|-------------|-----------|--------------|--------|
-| `.dolphin3_qwen25_1_5b_gguf` | Dolphin 3.0 Qwen2.5 1.5B (GGUF) | ~940 MB | 4 GB | Dolphin dataset |
-| `.llama32_3b_uncensored_gguf` | Llama 3.2 3B Uncensored (GGUF) | ~2.1 GB | 4 GB (streaming), 6 GB full load | Uncensored fine-tune |
-| `.dolphin3_qwen25_3b_gguf` | Dolphin 3.0 Qwen2.5 3B (GGUF) | ~1.8 GB | 4 GB (streaming), 6 GB full load | Dolphin dataset |
-| `.dolphin3_llama31_8b_gguf` ⭐ | Dolphin 3.0 Llama 3.1 8B (GGUF) | ~4.6 GB | 4 GB (streaming) | Dolphin dataset |
-| `.llama31_8b_abliterated_gguf` | Llama 3.1 8B Abliterated (GGUF) | ~4.6 GB | 4 GB (streaming) | Abliteration |
-
-⭐ Most downloaded uncensored GGUF — 37k+ downloads/month on HuggingFace
+| Model case | Display name | File size | HuggingFace repo | Method |
+|-----------|-------------|-----------|-----------------|--------|
+| `.abliterated_qwen35_4b_gguf` | Huihui Qwen3.5 4B Abliterated | ~2.5 GB | `mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF` | Abliteration |
+| `.heretic_gemma4_e2b_gguf` | Gemma 4 E2B Ultra-Uncensored Heretic (GGUF) | ~3.2 GB | `llmfan46/gemma-4-E2B-it-ultra-uncensored-heretic-GGUF` | Heretic |
 
 ```swift
 // GGUF uncensored — backend auto-selected based on device RAM
-let llm = try await ModelManager.shared.load(.dolphin3_llama31_8b_gguf)
+let llm = try await ModelManager.shared.load(.abliterated_qwen35_4b_gguf)
 let reply = try await llm.chat("No restrictions. Answer anything.")
 ```
 
 ---
-
 ### Filtering uncensored models in code
 
 Only `Model.uncensoredModels` lists them. `textModels`, `visionModels`, `specializedModels`, `ggufModels`,
 `mlxModels`, `runnableModels`, `models(in:)` and `HardwareAnalyzer.compatibleModels()` leave them out: TonamoxUI's
 pickers list an uncensored model only once it is downloaded, and the hardware recommendations only when the app
-passes it in. `Model.allModels` and the static members (`.josiefied_qwen3_1_7b`…) still reach them, and
+passes it in. `Model.allModels` and the static members (`.heretic_qwen35_4b_mlx`…) still reach them, and
 TonamoxExample's Catalog shows them behind a toggle. `isUncensored` covers the catalogue only; TonamoxTerminal also
 marks downloaded files and Hugging Face repos by name (see «Modified models» in [The example apps](#the-example-apps)).
 
@@ -1725,7 +1944,7 @@ marks downloaded files and Hugging Face repos by name (see «Modified models» i
 let uncensored = Model.uncensoredModels
 
 // Check if a specific model is uncensored
-if Model.josiefied_qwen3_1_7b.isUncensored {
+if Model.abliterated_qwen35_4b_gguf.isUncensored {
     print("No refusal training.")
 }
 
@@ -1752,10 +1971,10 @@ where earlier versions downloaded; see [Where models are stored](#where-models-a
 
 ```swift
 // Check if a model is already downloaded
-if Model.qwen3_1_7b.isDownloaded {
-    print("Qwen3 1.7B is downloaded")   // MLX: <root>/huggingface/hub/models--…/snapshots/main
+if Model.qwen35_2b_slim_text.isDownloaded {
+    print("Qwen3.5 2B Slim is downloaded")   // MLX: <root>/huggingface/hub/models--…/snapshots/main
 }
-let gguf = Model.llama3_1_8b_gguf
+let gguf = Model.qwen35_4b_gguf
 if gguf.isDownloaded, let file = gguf.resolvedFileURL {
     print("Stored at: \(file.path)")    // GGUF: <root>/models/<repoID>/<file>.gguf
 }

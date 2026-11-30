@@ -6,7 +6,7 @@
 
 > TONAMOX was published as AuraLocal until October 2026. On-disk folders keep the `AuraLocal` name (`<Application Support>/AuraLocal/…`, `Caches/AuraLocal/…`) so models, conversations and caches downloaded by earlier builds stay readable.
 
-Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3, Llama 3, Mistral, Gemma, SmolVLM and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming for memory-constrained devices).
+Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming for memory-constrained devices).
 
 **Documentation:** [TONAMOX documentation](https://iosdevc.github.io/Tonamox/) — installation, hybrid inference, RAG, the CLI and the other guides.
 Research notes, not a shipped feature: [Distributed inference](docs/guide/distributed.md).
@@ -18,7 +18,7 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 - **Dual-backend inference** — MLX for GPU inference (≤4B on most iPhones, 8B at the iPhone 17 Pro budget, up to 35B on a Mac); llama.cpp/GGUF for 1B–70B, with full Metal acceleration or layer-streaming when a model doesn't fit.
 - **Layer-streaming mode** — Run 7B–14B models on entitled 6–8 GB iPhones at ~2–6 tok/s. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free. Without both memory entitlements an 8B is refused outright.
 - **`InferenceBackend` protocol** — Clean abstraction over all backends; `BackendRouter` selects the optimal engine automatically based on model format and device RAM.
-- **GGUF model catalog** — 7 large models (Llama 3.1 8B and 70B, Qwen 2.5 7B and 32B, Mistral 7B, Phi-3 Medium, Gemma 2 9B; see [the GGUF table](#text-models--gguf-llamacpp)), each a single-file Q4_K_M, with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
+- **GGUF model catalog** — 9 single-file GGUF entries of 1.0–3.3 GB (Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B and LFM3-VL 2B, two security models, two uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
 - **GQA-aware memory estimates** — KV cache calculations account for Grouped-Query Attention (Llama 3.1 8B: 256 MB at FP16/2048 ctx vs ~1 GB with naive full-attention assumption). Entries can also declare `kvLayers` (sliding-window and recurrent layers, sized as mlx-swift-lm allocates them) and `experts`: a mixture of experts' decode speed is estimated from the bytes a token reads, an uncalibrated range, while fit still uses the whole download. See [KV cache per layer type](docs/guide/models.md#kv-cache-per-layer-type-and-mixtures-of-experts).
 - **Unified model management** — `ModelManager.shared.load()` provides LRU caching, in-flight deduplication, automatic memory-pressure eviction, and backend-aware GGUF downloading.
 - **Swift 6 concurrency** — All public APIs are `@MainActor`-isolated or `Sendable`, with `actor`-based stores for data-race safety.
@@ -29,7 +29,7 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 - **Agent orchestration (Architect-step escalation)** — `AgentCrew` (Extractor → Reviewer → Architect → Reporter) escalates the Architect's local draft to a bigger model when it looks weak, reusing the same compression + consent + cost machinery.
 - **On-device ML tools, not just LLMs** — Typed, availability-checked wrappers over Apple's ML frameworks, using models that ship with the OS and no extra dependencies: Vision (OCR lines, image classification, barcodes & QR, face detection), NaturalLanguage (language ID, named entities, sentiment, embeddings), SoundAnalysis (303 everyday sounds), a runner for **your own Core ML models**, and **on-device Create ML training** of text classifiers. `SystemToolRegistry` reports which built-in tools run on each device. See [On-device ML tools](#on-device-ml-tools).
 - **`tonamox` CLI & binaries** — A headless integration harness (`tonamox providers | tools | ask | ocr | ml | models | bench | imagegen`) plus build scripts for a release CLI and a drag-to-Applications `.dmg`. See [CLI & Binaries](#cli--binaries).
-- **Will this Hugging Face model run here?** — `ModelCompatibilityChecker` reads a repo's config and GGUF/safetensors headers and reports, for a device preset, whether Tonamox's pinned runtimes (mlx-swift-lm 3.31.3, llama.cpp b12407) can load it, why not, and its `models.json` entry. Also `tonamox models search|check|devices` and the Model Finder example app.
+- **Will this Hugging Face model run here?** — `ModelCompatibilityChecker` reads a repo's config and GGUF/safetensors headers and reports, for a device preset, whether Tonamox's pinned runtimes (mlx-swift-lm 3.31.3, llama.cpp b12655) can load it, why not, and its `models.json` entry. Also `tonamox models search|check|devices` and the Model Finder example app.
 - **Multilingual dense RAG (opt-in)** — `AutoEmbeddingProvider(embeddingModelAt:)` swaps TF-IDF for multilingual-e5-small via Core ML; the index re-embeds itself when the provider changes.
 - **On-device image generation** — `CoreMLDiffusionEngine` (TonamoxImageGen) runs Core ML Stable Diffusion 2.1 base on iPhone and Mac after a one-time ~1.07 GB download, or a Core ML SD 1.x/2.x folder from Hugging Face that `CoreMLDiffusionInspector` judges runnable; FLUX + LoRA via mflux on macOS. See [Image Generation](#image-generation).
 - **Stops when an iOS app backgrounds** — running MLX, llama.cpp and Core ML generations are cancelled and throw `GenerationInterrupted` with the text so far; an opt-in `DeviceConditions` guard stops on critical heat. See [Background Lifecycle](#background-lifecycle-ios).
@@ -117,8 +117,8 @@ model.format == .gguf + streamingRequired →  LayerStreamingBackend  (mmap; in 
 
 | Backend | Platform | Model Size | Peak RAM | Tokens/sec |
 |---------|----------|-----------|---------|------------|
-| MLX | iOS + macOS | 258M–35B in the catalog (≤4B on most iPhones) | ~1 – 20 GB | 20–45 (≤4B) |
-| llama.cpp (standard) | iOS + macOS, when the model fits | 1.2B–70B | ~1 – 40 GB | 8–20 (Mac) |
+| MLX | iOS + macOS | 2B–4B in the catalog (≤4B on most iPhones) | ~1 – 20 GB | 20–45 (≤4B) |
+| llama.cpp (standard) | iOS + macOS, when the model fits | 1.5B–4B in the catalog (any GGUF file up to 70B) | ~1 – 40 GB | 8–20 (Mac) |
 | Layer-streaming | iOS, when it does not fit | 7B–14B (32B at the iPhone 17 Pro budget) | ~1 GB for a 7B–8B | 2–6 |
 
 The backends differ in what they honour:
@@ -135,11 +135,11 @@ You can inspect which backend a model will use:
 ```swift
 import TonamoxCore
 
-let backend = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf)
-// → .llamaCpp      (Mac with 16 GB)
-// → .layerStreaming (entitled 6 GB iPhone — ~3 GB budget)
+let backend = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
+// → .llamaCpp       when the whole file fits the device budget
+// → .layerStreaming when only streaming fits
 // → still .llamaCpp when not even streaming fits: recommendedBackend never reports a refusal.
-//   Check HardwareAnalyzer.assess(.llama3_1_8b_gguf).fitLevel == .tooLarge (ModelManager.load throws TonamoxError.modelTooLarge)
+//   Check HardwareAnalyzer.assess(.qwen35_4b_gguf).fitLevel == .tooLarge (ModelManager.load throws TonamoxError.modelTooLarge)
 ```
 
 ---
@@ -517,7 +517,7 @@ apps built from the Example's feature folders. Each app has its own shared schem
 | `TonamoxChat` | `io.iosdevc.TonamoxChat` | iOS, macOS | Chat and Voice (+ Settings on iOS) |
 | `TonamoxImage` | `io.iosdevc.TonamoxImage` | iOS, macOS | Image (+ Settings on iOS) |
 | `TonamoxLibrary` | `io.iosdevc.TonamoxLibrary` | iOS, macOS | Library, `DocsTab` (+ Settings on iOS) |
-| `TonamoxTerminal` | `io.iosdevc.TonamoxTerminal` | iOS only | terminal assistant: a model on disk (or Apple Intelligence, or — only when you pick it and approve each turn — Claude, OpenAI or your own OpenAI-compatible server) proposes shell commands — the **Modelo** sheet also opens the Hugging Face search (downloads only on a tap) and the shared API-key settings — and a paired Mac helper types them into a GNU `screen` session without pressing Enter; or, per command, the iPhone types it as a Bluetooth keyboard into whichever window has focus, also without Enter (verified on hardware only for one probe line on macOS Español - ISO and one test line on macOS U.S.); or copies it for Universal Clipboard to paste on the Mac yourself, optionally wrapped to save its output to a private file (and, on macOS, copy it back), and **Pegar salida** brings pasted output to the model as sanitised, capped, delimited data (clipboard and capture unverified on hardware; see [limits](docs/guide/models.md#the-example-apps)); **Servidor web** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on 127.0.0.1 or, chosen at each start, one Wi-Fi, hotspot or cable network without encryption, with browser pairing, API keys and opt-in output ingest (unverified on a device) |
+| `TonamoxTerminal` | `io.iosdevc.Tonamox.Remote` | iOS only | terminal assistant: a model on disk (or Apple Intelligence, or — only when you pick it and approve each turn — Claude, OpenAI or your own OpenAI-compatible server) proposes shell commands — the **Modelo** sheet also opens the Hugging Face search (downloads only on a tap) and the shared API-key settings — and a paired Mac helper types them into a GNU `screen` session without pressing Enter; or, per command, the iPhone types it as a Bluetooth keyboard into whichever window has focus, also without Enter (verified on hardware only for one probe line on macOS Español - ISO and one test line on macOS U.S.); or copies it for Universal Clipboard to paste on the Mac yourself, optionally wrapped to save its output to a private file (and, on macOS, copy it back), and **Pegar salida** brings pasted output to the model as sanitised, capped, delimited data (clipboard and capture unverified on hardware; see [limits](docs/guide/models.md#the-example-apps)); **Servidor web** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on 127.0.0.1 or, chosen at each start, one Wi-Fi, hotspot or cable network without encryption, with browser pairing, API keys and opt-in output ingest (unverified on a device) |
 
 Each app calls `TonamoxSharedStorage.configure(appGroup: "group.io.iosdevc.tonamox")` first. Their iOS builds
 carry that App Group, so on one iPhone they share models, records, conversations, the document library and the
@@ -557,8 +557,8 @@ import TonamoxCore
 let reply = try await Tonamox.chat("How much did I spend this week?")
 
 // Reusable instance (loads model once — preferred for multiple calls)
-let llm = try await Tonamox.text(.qwen3_1_7b) { progress in
-    print(progress) // "Downloading Qwen3 1.7B: 42%"
+let llm = try await Tonamox.text(.qwen35_2b_slim_text) { progress in
+    print(progress) // "Downloading Qwen3.5 2B Slim (Text): 42%"
 }
 let summary = try await llm.chat("Summarize my expenses")
 
@@ -574,7 +574,7 @@ let answer = try await llm.chat(
 )
 
 // Repeatable output: temperature 0 is greedy on MLX and GGUF alike
-let extractor = try await Tonamox.text(.qwen3_1_7b, temperature: 0)
+let extractor = try await Tonamox.text(.qwen35_2b_slim_text, temperature: 0)
 ```
 
 `temperature` and `topP` (also on `ModelManager.shared.load`) hold for the instance's lifetime; `nil` keeps the
@@ -593,12 +593,12 @@ GGUF models are downloaded automatically from HuggingFace on first use. Use `Mod
 import TonamoxCore
 
 // Load via ModelManager — handles GGUF download + backend selection automatically
-let llm = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 
 // Observe download progress (in a SwiftUI view: @ObservedObject var manager = ModelManager.shared)
 let manager = ModelManager.shared
 
-switch manager.state(for: .llama3_1_8b_gguf) {
+switch manager.state(for: .qwen35_4b_gguf) {
 case .idle: break                                   // not started
 case .downloading(let progress): print(progress)    // human-readable progress text
 case .loading: break                                // downloaded, loading into memory
@@ -631,29 +631,32 @@ empty KV cache; see [Multi-turn conversations (GGUF)](docs/guide/backends.md#mul
 
 | Model | Size | Best for |
 |-------|------|----------|
-| `.qwen3_0_6b` | ~320 MB | Ultra-fast responses |
-| `.qwen3_1_7b` ⭐ | ~923 MB | Balanced (default) |
-| `.qwen3_4b` | ~2.1 GB | Higher quality |
-| `.gemma3_1b` | ~700 MB | Google alternative |
-| `.phi3_5_mini` | ~2.0 GB | Microsoft alternative |
-| `.llama3_2_1b` | ~663 MB | Meta, lightweight |
-| `.llama3_2_3b` | ~1.7 GB | Meta, higher quality |
+| `.qwen35_2b_slim_text` ⭐ | ~1.0 GB | Balanced (default) |
+| `.minicpm5_2b` | ~1.4 GB | OpenBMB alternative |
+| `.granite4_2_3b` | ~2.0 GB | IBM alternative |
+| `.qwen35_4b` | ~2.9 GB | Higher quality |
+| `.qwen35_4b_coder_mlx` | ~2.9 GB | Code and reasoning (domain `.code`) |
+| `.heretic_qwen35_4b_mlx` | ~2.3 GB | Uncensored Qwen3.5 4B (MXFP4) |
+| `.gemma4_e2b_ud` | ~4.3 GB | Google Gemma 4 E2B |
 
 ### Text Models — GGUF (llama.cpp)
 
-| Model | Disk Size | Smallest iOS preset | Smallest Mac preset | Notes |
-|-------|-----------|---------------------|---------------------|-------|
-| `.llama3_1_8b_gguf` ⭐ | ~4.6 GB | 4 GB (streaming) | 16 GB | Primary large model |
-| `.qwen2_5_7b_gguf` | ~4.3 GB | 4 GB (streaming) | 16 GB | bartowski's single-file Q4_K_M |
-| `.mistral_7b_gguf` | ~4.0 GB | 4 GB (streaming) | 16 GB | Fast, efficient |
-| `.phi3_medium_gguf` | ~8.0 GB | 6 GB (streaming) | 16 GB | High quality |
-| `.gemma2_9b_gguf` | ~5.4 GB | 4 GB (streaming) | 16 GB | Google Gemma 2 |
-| `.qwen2_5_32b_gguf` | ~18.5 GB | 12 GB iPhone 17 Pro (streaming) | 32 GB (streams on 16 GB) | bartowski's single-file Q4_K_M |
-| `.llama3_1_70b_gguf` | ~39.1 GB | Not viable | 64 GB (streams on 32 GB) | Largest in the catalog |
+| Model | Disk Size | Notes |
+|-------|-----------|-------|
+| `.qwen35_4b_gguf` ⭐ | ~2.9 GB | Qwen3.5 4B, Q4_K_M |
+| `.gemma4_e2b_gguf` | ~3.3 GB | Google Gemma 4 E2B |
+| `.granite4_2_3b_gguf` | ~2.1 GB | IBM Granite 4.2 3B |
+| `.lfm3_1_7b_gguf` | ~1.0 GB | Agents and tool calling (domain `.agents`) |
+| `.lfm3_vl_2b_gguf` | ~1.0 GB | LFM3-VL 2B as text only (no projector) |
+| `.security_slm_1_5b_gguf` | ~1.1 GB | Blue/red team and AI security (domain `.security`) |
+| `.security_gemma_e2b_gguf` | ~3.3 GB | Mobile security (domain `.security`) |
+| `.gemma4_e4b_netops_gguf` | ~5.3 GB | OSPF/BGP troubleshooting (domain `.networking`) |
+| `.prem_1b_sql_gguf` | ~1.3 GB | Text-to-SQL (domain `.sql`) |
+| `.abliterated_qwen35_4b_gguf` | ~2.6 GB | Uncensored Qwen3.5 4B |
+| `.heretic_gemma4_e2b_gguf` | ~3.3 GB | Uncensored Gemma 4 E2B |
 
-Each cell is the smallest device preset at which `HardwareAnalyzer.assess` rates the model runnable. The
-budgets are estimates (except the measured 32 GB Mac), and the iPhone cells assume the memory
-entitlements; see [Large Models — GGUF](docs/guide/models.md#large-models--gguf).
+`.lfm3_vl_2b_gguf` (~1.0 GB) is a vision model, but llama.cpp here loads no projector, so it is listed as text and
+ignores images. Whether a model runs on a device is `HardwareAnalyzer.assess`'s call; see [Large Models — GGUF](docs/guide/models.md#large-models--gguf).
 
 > **Tip:** Use `HardwareAnalyzer.compatibleModels()` to get a device-specific list sorted by fit level.
 
@@ -669,7 +672,7 @@ let json = try await Tonamox.extractDocument(receiptImage)
 // → {"store":"OXXO","date":"2026-03-06","items":[...],"total":125.50,"currency":"MXN"}
 
 // Reusable instance
-let vlm = try await Tonamox.vision(.qwen35_0_8b) { print($0) }
+let vlm = try await Tonamox.vision(.qwen35_2b) { print($0) }
 
 // Free-form image analysis
 let description = try await vlm.analyze("What items are on this receipt?", image: photo)
@@ -684,10 +687,8 @@ for try await token in vlm.streamVision("Describe this image", image: photo) {
 
 | Model | Size | Best for |
 |-------|------|----------|
-| `.qwen35_0_8b` ⭐ | ~596 MB | Default, iPhone |
-| `.qwen35_2b` | ~1.6 GB | iPad, higher accuracy |
-| `.smolvlm_500m` | ~968 MB | Minimum memory |
-| `.smolvlm_2b` | ~1.4 GB | SmolVLM, balanced |
+| `.qwen35_2b` ⭐ | ~1.6 GB | Default |
+| `.medgemma_1_5_4b` | ~3.2 GB | Medical text and images (domain `.medicine`) |
 
 ---
 
@@ -698,23 +699,19 @@ Specialized models optimized for receipts, invoices, and structured documents.
 ```swift
 import TonamoxCore
 
-// FastVLM — outputs structured JSON
-let ocr = try await Tonamox.specialized(.fastVLM_0_5b_fp16) { print($0) }
+// Qwen3.5 2B Receipt OCR — outputs structured JSON
+let ocr = try await Tonamox.specialized(.qwen35_2b_ocr) { print($0) }
 let json = try await ocr.extractDocument(receiptImage)
-
-// Granite Docling — outputs DocTags, converted to Markdown
-let docOCR = try await Tonamox.specialized(.graniteDocling_258m)
-let raw = try await docOCR.extractDocument(documentImage)
-let markdown = Tonamox.parseDocTags(raw)
 ```
+
+`Tonamox.parseDocTags(_:)` converts DocTags markup to Markdown for a model whose entry sets `docTags`; no model
+in the bundled catalog does.
 
 ### Specialized Models
 
 | Model | Size | Output |
 |-------|------|--------|
-| `.fastVLM_0_5b_fp16` ⭐ | ~1.2 GB | JSON (receipts) |
-| `.fastVLM_1_5b_int8` | ~1.8 GB | JSON (receipts) |
-| `.graniteDocling_258m` | ~601 MB | DocTags → Markdown |
+| `.qwen35_2b_ocr` ⭐ | ~1.6 GB | JSON (receipts, domain `.ocr`) |
 
 ---
 
@@ -724,7 +721,7 @@ let markdown = Tonamox.parseDocTags(raw)
 import TonamoxCore
 
 // Check fit for the current device
-let result = HardwareAnalyzer.assess(.llama3_1_8b_gguf)
+let result = HardwareAnalyzer.assess(.qwen35_4b_gguf)
 
 switch result.fitLevel {
 case .excellent:         break  // runs comfortably
@@ -829,10 +826,10 @@ import TonamoxCore
 let store = ConversationStore.shared
 
 // Create a conversation
-let conv = try await store.createConversation(model: .qwen3_1_7b, title: "Finance assistant")
+let conv = try await store.createConversation(model: .qwen35_2b_slim_text, title: "Finance assistant")
 
 // Chat with automatic history — context window managed automatically
-let llm = try await Tonamox.text(.qwen3_1_7b)
+let llm = try await Tonamox.text(.qwen35_2b_slim_text)
 let reply  = try await llm.chat("What is 2+2?", in: conv.id)
 let reply2 = try await llm.chat("Why?", in: conv.id) // includes previous exchange
 
@@ -842,7 +839,7 @@ for try await token in llm.stream("Tell me more", in: conv.id) {
 }
 
 // One-liner (creates conversation automatically)
-let (greeting, convID) = try await Tonamox.chat("Hello", model: .qwen3_1_7b)
+let (greeting, convID) = try await Tonamox.chat("Hello", model: .qwen35_2b_slim_text)
 
 // List all conversations
 let conversations = try await store.allConversations()
@@ -1009,7 +1006,7 @@ import TonamoxCore
 import TonamoxDocs
 
 // 1. Configure once (e.g. in app startup)
-let llm      = try await Tonamox.text(.qwen3_1_7b)
+let llm      = try await Tonamox.text(.qwen35_2b_slim_text)
 let embedder = AutoEmbeddingProvider()
 
 let library = DocumentLibrary.shared
@@ -1095,7 +1092,7 @@ TabView {
 }
 ```
 
-Until Qwen3 1.7B and FastVLM are on the device, the tab shows a placeholder with their size, the free space and a
+Until its text and OCR models are on the device, the tab shows a placeholder with their size, the free space and a
 **Download** button; nothing downloads before the user taps it. `DocsTab(autoDownload: true)` downloads them on
 first appearance instead.
 
@@ -1158,13 +1155,13 @@ import TonamoxCore
 
 // Load from anywhere — returns cached instance if already loaded
 // For GGUF models, downloads the file from HuggingFace first
-let llm = try await ModelManager.shared.load(.qwen3_1_7b)
-let largeLLM = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text)
+let largeLLM = try await ModelManager.shared.load(.qwen35_4b_gguf)
 
 // Observe per-model state (in a SwiftUI view: @ObservedObject var manager = ModelManager.shared)
 let manager = ModelManager.shared
 
-switch manager.state(for: .llama3_1_8b_gguf) {
+switch manager.state(for: .qwen35_4b_gguf) {
 case .idle: break                                // not loaded
 case .downloading(let progress): print(progress) // human-readable progress text
 case .loading: break                             // file downloaded, loading into memory
@@ -1173,11 +1170,11 @@ case .failed(let error): print(error)            // download or load error
 }
 
 // Check which backend a model will use
-let backend = manager.recommendedBackend(for: .llama3_1_8b_gguf)
+let backend = manager.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp or .layerStreaming depending on device
 
 // Manual eviction
-ModelManager.shared.evict(.llama3_1_8b_gguf)
+ModelManager.shared.evict(.qwen35_4b_gguf)
 ModelManager.shared.evictAll()
 ```
 

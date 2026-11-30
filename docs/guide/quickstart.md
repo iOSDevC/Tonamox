@@ -68,7 +68,7 @@ let reply = try await Tonamox.chat("Hello, what can you do?")
 print(reply)
 ```
 
-The first call downloads `Qwen3 1.7B` (~1 GB) automatically and caches it for subsequent launches.
+The first call downloads `Qwen3.5 2B Slim (Text)` (~1 GB) automatically and caches it for subsequent launches.
 
 {: .note }
 > The default model is MLX, and MLX needs a Metal GPU. In the iOS Simulator the load fails with *MLX models can't run on the iOS Simulator*. Run on a device or a Mac, or in the Simulator load a GGUF model with `ModelManager.shared.load(_:)`, which downloads it first and runs it on the CPU there.
@@ -89,8 +89,8 @@ class MyViewModel: ObservableObject {
     private var llm: Tonamox?
 
     func setup() async throws {
-        llm = try await Tonamox.text(.qwen3_1_7b) { progress in
-            print(progress)  // "Downloading Qwen3 1.7B: 42%"
+        llm = try await Tonamox.text(.qwen35_2b_slim_text) { progress in
+            print(progress)  // "Downloading Qwen3.5 2B Slim (Text): 42%"
         }
     }
 

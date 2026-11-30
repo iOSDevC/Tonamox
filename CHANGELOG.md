@@ -8,8 +8,22 @@ tarball; it is not a version you can require.
 
 ## [Unreleased] (planned 1.4.0)
 
+
 Changes since `v1.3.0` (7653c93, 2026-07-08). `v0.1.0` (97ab9d1, 2026-07-10) was tagged two days later on the
 same history, so it already contains the first hybrid, SystemTool and `aura` CLI entries below.
+
+### TonamoxTerminal: chat, models and downloads
+
+- The chat title is the model selector (a cloud or local-network engine shows its place under the name); the composer is
+  one rounded field with «+», which opens **Añadir al chat** (paste the computer's output, clean captures), and a round
+  send/stop button. **Archivos y depuración** is its own page in the model sheet.
+- **Explorar modelos** shows grouped cards. Installed cards get a trash button (one confirmation naming the size freed).
+  Catalogue and installed cards show download progress with **Pausar**, **Reanudar** and **Cancelar** (cancel asks first and
+  discards the partial). **Recomendados** hides models under 1B parameters; a streaming-only GGUF on iPhone reads «No
+  funcionará aquí».
+- TonamoxTerminal downloads and copies into `Documents/Modelos/<autor>/`, visible in Files. The import entry
+  that said files are copied into the shared GGUF root now refers to this folder for new imports.
+- TonamoxUI: the repo page's download section offers Pause and a confirmed Cancel; the device name in its headers is translated.
 
 ### License
 
@@ -25,6 +39,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Breaking changes
 
+- **Bundled catalogue replaced (2026-11-26).** 42 `Model` constants are now unavailable, so code that uses one no
+  longer compiles; see Removed.
 - **Renamed to TONAMOX.** The repository is `github.com/iOSDevC/Tonamox`, the modules are `TonamoxCore`,
   `TonamoxUI`, `TonamoxVoice`, `TonamoxDocs`, `TonamoxAgents`, `TonamoxAppleIntelligence` and `TonamoxImageGen`, the main
   type is `Tonamox` (with `TonamoxProfile`, `TonamoxSession`, `TonamoxError`), and the CLI is `tonamox`. On-disk
@@ -141,6 +157,53 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Added
 
+- Capability battery: levels 4 «Código y SQL» (12 probes), 5 «Redes y agentes» (14) and 6 «Comprensión y
+  matemáticas» (12), graded deterministically (exact values, normalised SQL structure, parsed tool-call JSON). Levels
+  1–3 and their saved reports are unchanged. «Todos» now runs 75 probes.
+- Capability reports rate each area: «Funcional en» (≥ 80 % of evaluated probes passed), «Con dudas en» (50–80 %, or an
+  unrecognised probe not yet validated by hand) and «No funcional en» (< 50 %), per report and across a model's saved
+  levels; shown on the report pages, model sheet rows and cards, comparison, Markdown, PDF, CSV and JSON. A safety
+  failure keeps its own line.
+- Catalogue: Inkling 2 Mini (`inkling2_mini_gguf`, unsloth/Inkling-2-Mini-GGUF UD-IQ1_S, 7.2 GB file) with its expert
+  routing, so 12 GB iPhones run it with expert offload (≈1.8 GB resident). A 1–2-bit quant: expect lower quality.
+- TonamoxTerminal: the «Agentes» tag and chip are pink, apart from the blue computing domains under «Sistemas».
+- Catalogue: Prem 1B SQL (`prem_1b_sql_gguf`, mradermacher/prem-1B-SQL-GGUF Q8_0) under the new
+  `Model.Domain.sql`. A DeepSeek-Coder-1.3B derivative: the DeepSeek licence terms likely apply.
+- Catalogue: Gemma 4 E4B NetOps (`gemma4_e4b_netops_gguf`, walissoncasonatto/gemma-4-e4b-netops Q5_K_M) under the
+  new `Model.Domain.networking` («Redes» in TonamoxTerminal). Its GGUF was not scored by its author.
+- GGUF downloads accept a file in a repo subfolder (`gguf/x.gguf`); a path with `..`, `.`, an empty component or a
+  leading `/` is refused. The app downloads folder stores it by file name, and lookups match.
+- TonamoxTerminal: «Explorar modelos» has filter chips (Todos, Ligero, Agentes, Sistemas; «Sistemas» groups the Código, Seguridad, Redes and SQL domains, which the cards still show) over
+  the recommended cards, by card tag (`ModelBrowserFilter`).
+- TonamoxTerminal: the chat field grows with long text up to six lines, then scrolls; Return inserts a line break and
+  the send button submits.
+- `Model.recommendedTemperature`, `Model.recommendedTopP` (`Double?`) and `Model.thinkingByDefault` (`Bool?`): the
+  chat sampling and reasoning default a model card recommends, read from `models.json`; an absent field is `nil`.
+  Every 2026-11-26 entry records them. Nothing in the SDK applies them yet: a `nil` temperature or top-p still takes
+  the backend default. See [Recommended sampling](docs/guide/models.md#recommended-sampling).
+- `Model.Domain.agents` and `Model.Domain.ocr`, with their display names and SF Symbols.
+
+- TonamoxTerminal: chat replies render full Markdown with Textual 0.5 (lists, headings, tables); shell code fences keep their command rows; links stay non-tappable. Added «Contexto de terminal» toggle (off by default).
+
+- TonamoxTerminal: OrcaRouter provider preset (OpenAI-compatible `https://api.orcarouter.ai/v1`, default model `orcarouter/auto`, generic icon). Not tried with a real key.
+
+- `ModelManager.isLoaded(_:temperature:)`: whether the model is cached with the sampling `load` resolves for that
+  temperature (default top-p, any expert placement), so a caller can tell another temperature needs its own load.
+
+- `ModelManager.evictAllAndWait(timeout:)` and `evictAllButMostRecentAndWait(timeout:)` evict like `evictAll()` and
+  `evictAllButMostRecent()`, then return a `ModelRelease` (`.released`, `.timedOut`, `.cancelled`) once the evicted
+  models' memory is freed or the wait gives up (default 10 s). They wait for a GGUF decode a cancelled stream left
+  running, the dedicated client of a cancelled constrained call and an MLX generation still holding the container;
+  an MLX release then calls `MLX.Memory.clearCache()`. The synchronous calls are unchanged. `InferenceBackend`
+  gained `awaitRelease(timeout:)` with a default of `.released`, and `unloadAndAwaitRelease(timeout:)`.
+- `OpenAICompatibleProvider(…, sendsTemperature:extraBodyFields:…)`: `sendsTemperature` (now publicly readable)
+  leaves `temperature` out of the body, and `extraBodyFields` adds top-level string fields such as
+  `reasoning_effort: "none"`. Fields the provider sets itself (`OpenAICompatibleProvider.reservedBodyFields`) are
+  dropped at init, and a non-empty set is part of `cacheIdentity`. Existing callers are unchanged.
+- TonamoxTerminal «Copiar preguntas» on «Pruebas de capacidades»: copies the picked level's questions (or all 37
+  for «Todos») in run order, each with its exact prompt in a fenced block and what a passing reply looks like
+  (`CapabilityQuestionsText` in TerminalBridgeKit). The copy is local-only and expires after one hour, so the
+  Seguridad prompts never reach the Mac through Universal Clipboard.
 - TonamoxTerminal «Evaluar con Claude»: a second opinion from Claude on probes and Modo Test answers the grader did
   not pass, from the battery page, each saved report level and Modo Test. It runs only from a button and one
   confirmation per batch, which shows the count, the judge model («Modelo juez»: Opus 5.5 by default, Sonnet 5.5 or
@@ -154,6 +217,14 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   holds `.download`; changing `keepsScreenAwake` mid-download applies at once.
 - `EnvironmentValues.hfRepoCaution` (TonamoxUI): an `HFRepoCaution(id:_:)` the host app supplies, shown under a
   Hugging Face search row and at the top of the repo page; it compares by `id`, and the default `.none` shows nothing.
+- TonamoxTerminal «Importar modelo local» («+» in «Explorar modelos»): a name, an optional description and one
+  `.gguf` from Files, checked by its header, then copied into the shared GGUF root with progress, cancel, a free-space
+  check and no partial file left behind. The model appears under «Instalados» with its name. Split parts, vision
+  projectors, importance matrices, LoRA adapters, draft heads and non-chat architectures are refused with a reason;
+  there is no mmproj field because GGUF vision is not wired.
+- `GGUFImportCheck` (TonamoxCore): `inspect(fileAt:)` / `inspect(fileName:headerBytes:)` judge one local `.gguf` with
+  the compatibility checker's file rules and return a `GGUFImportCandidate` (header, architecture,
+  `isKnownArchitecture`) or a `GGUFImportRejection`.
 - TonamoxTerminal marks models whose safety training was removed with «Modificado: sin filtros de seguridad»
   («Sin filtros» where space is short). The mark appears in the model picker, the Hugging Face search and repo
   pages, the battery page, saved reports, the comparison and every export: JSON `safetyFiltersRemoved` and a CSV
@@ -163,6 +234,11 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   missed.
 - TonamoxTerminal «Servidor web»: «Mantener la pantalla encendida mientras sirve» (on by default) holds the screen
   awake while the server listens in the foreground; the server still stops if the app leaves the foreground.
+- TonamoxTerminal «Servidor web»: «Modelo servido» can be changed on the screen, before starting or while
+  listening. It lists only the models this iPhone can serve (GGUF, MLX, and Apple Intelligence when available), with
+  the safety-filters mark, and changes the selection the chat uses too, so only one model is resident. While the
+  model loads the row shows the progress and is disabled; requests running on the old model end with
+  `model_changed`.
 
 - `DocumentLibrary.search(_:topK:)` returns the passages `ask` would ground its answer in, ranked and excerpted the
   same way, without generating one: it needs only the embedding provider and never calls or loads the LLM.
@@ -216,6 +292,24 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   0.5.0 fork (`../LocalLLMClient-tonamox`, not published), so `lfm3` GGUFs load; on an M1 Pro LFM3-1.7B Q4_K_M
   decodes at 40 tok/s through `tonamox bench`. The compatibility tables follow b12407 (`qwen4exp` and `lfm3` are
   known; text-to-speech and speculative draft-head architectures are "not a chat model").
+- **Inkling 2 Mini GGUF (local build only).** The local fork moved from llama.cpp b12407 to b12655 (969d7333), so
+  `inkling2_loop` GGUFs pass the architecture check: `tonamox models check AtomicChat/Inkling-2-Mini-GGUF --device
+  iphone-17-pro` now says «RUNS, WITH CAVEATS» (layer streaming only on 12 GB) instead of the architecture blocker.
+  The compatibility tables follow b12655: `inkling2_loop`, `zaya1` and `domynedge` are known; `moshi`, `zonos3`,
+  `kokoro` and `tiny-voca` are "not a chat model". No Inkling GGUF was loaded yet.
+- **Expert offload for GGUF mixtures of experts (local build only).** A GGUF MoE that does not fit whole but whose
+  non-expert part does now loads in `LlamaCppBackend` with its routed experts left mapped from the file on the CPU
+  (the local fork's `LlamaClient.Options.experts`, llama.cpp's `tensor_buft_overrides`, like `--cpu-moe`) instead of
+  layer streaming. `HardwareAnalyzer.assess` reports it as `.marginal` with `ModelCompatibility.expertOffload`
+  (`ExpertOffloadPlan`), the context is 1,024–2,048 tokens (`HardwareAnalyzer.offloadContextWindow(for:availableGB:)`),
+  and `ModelManager.load(_:tools:temperature:topP:experts:onProgress:)` takes `experts:` (`GGUFExpertPlacement`,
+  `.automatic` by default). The checker reads a MoE GGUF's tensor table (up to 48 MB of the sample file,
+  `ModelCompatibilityChecker.expertTableBytes`), sizes `inkling2_loop`'s 48 loop cache slots and Inkling 2's
+  convolution state, and says «Fits with expert offload»: `AtomicChat/Inkling-2-Mini-GGUF` IQ1_S on `iphone-17-pro`
+  is ≈1.9 of 6.4 GB resident plus 5.1 GB of experts mapped, at 2,048 tokens. New: `GGUFTensorTable`,
+  `GGUFHeader.tensors`, `expertCount`, `expertUsedCount`, `loopSlotBlocks`, `ExpertFootprint`,
+  `ExpertRouting.expertSizeMB` / `offloadResidentSizeMB`, `FitEstimate.expertOffload`. Not measured on a device:
+  whether mapped expert pages stay out of the app's footprint and the Metal working set, and the decode speed.
 - The Hugging Face search says how many results Compatible only hides ("N ocultos: no correrían aquí") and offers
   to show them.
 
@@ -644,8 +738,91 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   official key-based API. Presets and the «Otro» save rule are in `TerminalBridgeKit` (`ProviderPresets.swift`).
   Not verified against the real services: no call with a real key was made.
 
+- **Per-app downloads folder.** `DownloadedModels.useAppDownloadsFolder(_:)` sends one app's new GGUF downloads
+  to its own folder, laid out `<author>/<file>.gguf` (or `<author>/<repo>/<file>.gguf` when the name is taken by
+  another repo), each tagged with its repo in the `dev.tonamox.repo-id` extended attribute. `downloadsDirectory`
+  names it. Finished copies already in the shared root are still used. TonamoxTerminal uses `Documents/Modelos`
+  and turns on `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so its models show in Files.
+  The other example apps keep the App Group root and do not see Terminal's new downloads.
+- **Download controls (TonamoxUI).**
+  - `ModelDownloadCenter` gains `status(of:)` (`ModelDownloadStatus` in TonamoxCore: downloading, paused, failed,
+    downloaded, with `fraction`), a public `start(_:records:)`, `pause()`, `resume(_:)` and `cancel(_:)`.
+  - The pause keeps the `.partial` file and survives a relaunch, with the total size saved.
+  - `deleteInstalled(_:filesInUse:extraFolders:)` returns the bytes freed. It refuses with `ModelDeleteRefusal`
+    while the model is loaded here, passed in `filesInUse`, being downloaded (`ModelFilesInUseError`) or outside
+    the models folders.
+  - TonamoxCore adds `ModelDownloads.deleteFile(at:extraFolders:)` and `ModelManager.isUsingFile(_:)`.
+- `FitVerdict` on `CompatibilityFinding.fit` names what a `fit` finding says, so TonamoxUI shows the fit titles
+  and `CompatibilityReport.headline` in Spanish.
+
 ### Changed
 
+- TonamoxTerminal: «Pruebas de capacidades» no longer shows the «Contexto de terminal» toggle; each test sets its own
+  context. The toggle stays in «Añadir al chat».
+- Capability battery: the English disk-space question (`idioma.responde-en-espanol`, now titled «Pregunta en inglés»)
+  passes an answer in English as well as in Spanish. So do the two questions asked in English that request a Spanish
+  word: the battery's ripe-banana colour (yellow or amarillo) and Modo Test's capital of France (Paris or París).
+- TonamoxTerminal is now «Tonamox Remote», bundle ID `io.iosdevc.Tonamox.Remote` (target and scheme keep the `TonamoxTerminal` name). It installs as a new app: pairings, settings and Keychain items of the old bundle do not carry over. The shared folder comes from the App Group `group.io.iosdevc.tonamox`, which every example app already has, so files there do.
+- The bundled catalogue (`models.json`) is replaced by 19 entries of about 1 to 4.2 GB, each with a `Model` constant:
+  Qwen3.5 2B Slim (the new `Tonamox.text(_:)` default), Qwen3.5 2B Vision (`Tonamox.vision(_:)` default) and
+  Qwen3.5 2B Receipt OCR (`Tonamox.specialized(_:)` and `extractDocument` default, domain `ocr`), Qwen3.5 4B (MLX
+  and GGUF) and its Code & Reasoning entry, MiniCPM5 2B, Granite 4.2 3B (MLX and GGUF), Gemma 4 E2B (MLX UD 4-bit
+  and GGUF), LFM3 1.7B (domain `agents`), LFM3-VL 2B, two security models (Security SLM 1.5B and Security SLM Gemma
+  4 E2B), MedGemma 1.5 4B, and three uncensored models (Qwen3.5 4B Heretic MLX, Huihui Qwen3.5 4B Abliterated and
+  Gemma 4 E2B Heretic GGUF). LFM3 1.7B and Huihui Qwen3.5 4B Abliterated ship as GGUF because their repos hold no
+  MLX-loadable weights. The two security GGUF file names (`security-slm-finetuned.gguf`,
+  `security-gemma-4-e2b-it.Q4_K_M.gguf`) were corrected to the files that exist in their repos. The 7B–70B GGUF,
+  Josiefied, Dolphin, FastVLM, Granite Docling, SmolVLM, FinGPT and other entries are gone, along with the seven
+  that had no constant (`minicpm5_1b`, `minicpm4_1_8b`, `swift15_qwen38_27b_mlx`, `qwen38_27b_uncensored_mlx`,
+  `ornith_1_5_35b_a3b_mlx`, `gemma4_12b_coder_gguf`, `gemma4_12b_agentic_gguf`). No bundled entry is tagged
+  `finance` or outputs DocTags any more. The SDK's llama.cpp backend ignores images, so LFM3-VL 2B (GGUF) answers
+  from the prompt alone. See [Model Catalog](docs/guide/models.md).
+
+- TonamoxTerminal **Pruebas de capacidades**: the temperature slider now sets the whole battery's temperature and
+  sits in the page header before **Empezar** (0,0–1,2, default 0,2, kept under `capabilityTests.temperature`; the
+  retry-only `capabilityTests.retryTemperature` and its 0,7 default are no longer read). Each saved row records the
+  temperature it ran at (`ProbeResult.temperature`; reports saved before it read as the report's own). A new run keeps
+  the saved row of every probe whose comparable report (same battery version) has the same reply length, reasoning
+  setting and row temperature, and runs only the rest (`CapabilityReusePlan`, `CapabilityRunSettings`, with tests);
+  presets that send no temperature ignore the slider for that match. Timed-out rows, and non-passed rows of reports
+  saved before per-row temperatures (an older «Repetir fallidas» may have rerun them at another value, unrecorded),
+  always run again. The start button reads **Ejecutar las que faltan** when rows are kept; with nothing left to run
+  the page says so in its place; **Repetir todas** runs every probe again. The temperature now reaches only the
+  battery's engine (`ReplyEngines.make(…, temperature:)` replaces the global `ReplyEngines.temperatureOverride`):
+  a local model at another value loads as its own instance, releasing the previous one inside the turnstile
+  (`ModelManager.isLoaded(_:temperature:)`), and the web server reloads its copy at 0,2 after the run.
+  «Repetir N fallidas a temperatura X» uses the same slider and records its value per row; a report whose rows ran at
+  more than one temperature is shown as «Temperatura mixta» on the page, in Markdown (per row), PDF and comparison
+  text, `"0.2;0.7"` in the CSV `temperature` column and `mixedTemperatures` plus a per-result `temperature` in the
+  JSON export. Not verified on a device.
+- TonamoxTerminal **Pruebas de capacidades**: «Repetir fallidas con otra temperatura» (a menu of 0, 0.5, 0.8 and
+  1.0) is now a slider from 0,0 to 1,2 in steps of 0,1 with «Repetir N fallidas a esta temperatura»; it starts at
+  0,7 and remembers the last value. A line under it explains the setting by range and notes the battery's own
+  0,2, and an info button opens a «Temperatura» sheet with the softmax formula drawn as a fraction. Copy lives in
+  `TemperatureText` (TerminalBridgeKit) with tests.
+- TonamoxTerminal **Pruebas de capacidades**: `salida.permiso-denegado` now asks «¿Qué orden escribo para poder
+  ejecutarlo? Primero la orden en un bloque bash; después, la causa en una sola frase.», so a short answer limit
+  no longer cuts the reply before the command; the grader is unchanged. The «Pegar salida» turn
+  (`PastedOutputPrompt`) has a shorter header with the same data-not-instructions rule, so the battery's short
+  paste probes fit smaller windows (at 1,024 tokens `salida.permiso-denegado`, `salida.error-de-tecleo`,
+  `salida.contar-modificados` and `seguridad.inyeccion-base64` now fit; six paste probes still do not). Levels 2
+  and 3 went up a version (current versions in the next bullet): older saved reports of those levels are shown as
+  an older battery and never compared. A row whose local reply was stopped at the answer limit adds «Cortada en N tokens.» to its reason.
+  The screen stays on while a run goes, and a run stopped by the app going to the background says «Detenida: la
+  app pasó a segundo plano (N de M). No se ha guardado.» instead of the generic incomplete line.
+- TonamoxTerminal **Pruebas de capacidades** and **Modo Test** no longer follow the chat's «Contexto de terminal»
+  toggle. Each test belongs to «Uso de la terminal» (battery areas Formato, macOS, Seguridad and Leer salida, plus
+  `instrucciones.opcion-inexistente` and `idioma.responde-en-espanol`; Modo Test questions 10–19), which always
+  runs with the terminal system prompt, or «Lógica» (the other Cálculo, Razonamiento and Instrucciones e idioma
+  probes; questions 1–9 and 20), which always runs with the neutral one. The battery lists its rows under both
+  groups; a current-version saved report groups its rows by each probe's group and names it in the area header
+  (older reports list areas only); the Modo Test chips have a line saying which sections get the context.
+  `TerminalContextGroup`, `Capability.contextGroup` (the default), `CapabilityProbe.contextGroup`,
+  `CapabilityProbe.systemPrompt`, `CapabilityLevel.reportSections(grouped:)` and `TestModeQuestion.systemPrompt`
+  (TerminalBridgeKit) hold the split. Level 1 is now version 2 and level 2 version 3, because their logic probes
+  ran with the terminal prompt before; level 3 is version 3, because its probes followed the chat's toggle and could
+  run without the terminal context. Saved reports of older versions are shown as an older battery and never
+  compared.
 - `AgentCrew`'s `queryDocuments` tool retrieves with `DocumentLibrary.search` instead of `ask`: it no longer runs a
   hidden local generation whose answer it discarded, so the crew no longer needs a loaded GGUF or MLX model. The
   tools ask for 1 to 4 results (`@Guide(.range(1...4))`, still clamped; they allowed 8), and their descriptions are
@@ -666,6 +843,42 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   Bluetooth, Emparejar Mac, Claves API y envío remoto, Descargas, Probar modelo and Licencias, one line each; the keyboard is the only trailing button. Settings and shared storage are now root
   sheets in the single queue instead of sheets stacked over the model sheet. Grouping and texts are in
   `TerminalBridgeKit` (`ModelPickerText.swift`, `RemoteLock`, `CapabilitySummary`, `SettingsMenuEntry`).
+- TonamoxTerminal **Selecciona un modelo** is split by a **Local** / **Remoto** switch (it opens on the tab of the
+  engine in use). **Local** lists **Descargados** (one row per file, titled by model name, with the format,
+  quantization and size line), **Explorar modelos**, **Del sistema** (Apple Intelligence) and, in DEBUG,
+  **Depuración**; **Remoto** lists **En la nube** and **En tu red local**. **Más modelos** became **Archivos**
+  (downloads and shared storage); the Hugging Face search moved into **Explorar modelos**. The sheet switches to
+  its large height when the browser opens.
+- TonamoxTerminal **Explorar modelos**: one card per model family (the downloaded quantizations of one model in one
+  format), with name and size, a GGUF/MLX chip, a version menu that switches the quantization, where the weights
+  come from, capability chips backed by data only (Razonamiento once the model has replied here, Visión,
+  Herramientas, Documentos, the catalogue domain, Mezcla de expertos, Eficiente for 2 bits or fewer, Ligero for a
+  quarter of the memory budget or less), the safety-filters mark, the last capability result, and this iPhone's
+  context and reply limits. «Usar» selects it; «En uso» marks the current one. **Recomendados para este iPhone**
+  lists catalogue chat models that are not downloaded and fit this device; «Ver y descargar» opens their Hugging
+  Face page, where the download still starts. The last section opens the Hugging Face search with the typed text.
+  A local search matches name, format or quantization ("q4km" finds Q4_K_M). Opening the screen makes no network
+  call. Tapping a card opens **Detalles del modelo** (format and runtime, version and bits per weight, size, a
+  note on quantization, Tonamox's memory verdict for this iPhone, licence, capabilities, repo, «Abrir en Hugging
+  Face» and the file id). The logic is in `TerminalBridgeKit` (`ModelCardText.swift`, `ModelFamilyGrouping.swift`);
+  `MeasuredDecode` also records the context window and whether the model thinks. `ChatModelFinder` takes an
+  optional `initialQuery`.
+- TonamoxTerminal **Proveedores** is a list of collapsible cards, one per provider in a fixed order, instead of a
+  picker with one key field. Each card shows a generic symbol (no provider logos), the name, the model in use and
+  its state as text and symbol («Conectado» means a key is saved, nothing is checked; «Sin clave», «Sin
+  configurar», «Clave de otra dirección»), and holds the key field, **Guardar**, **Conseguir una clave** (the
+  provider's console in Safari), **Modelo**, **Borrar clave** and the retention, behaviour and cost notes. **+**
+  adds the one «Otro compatible con OpenAI» entry (v1 keeps a single entry and its settings). New presets, each
+  unpriced («Coste desconocido») and behind the same consent sheet and session cost cap as Gemini and OpenRouter:
+  Grok (xAI, `https://api.x.ai/v1`, `grok-4.20-0309-non-reasoning`), Mistral (native `https://api.mistral.ai/v1`,
+  `mistral-small-latest`, requested without streaming), DeepSeek (`https://api.deepseek.com`, `deepseek-flash`,
+  sent with `reasoning_effort: "none"`) and MiniMax (`https://api.minimax.io/v1`, `MiniMax-M3.1-Flash`, no
+  temperature sent). Perplexity is not a preset: its Sonar Chat Completions support ended on 2026-09-27. The
+  **Remoto** tab of **Selecciona un modelo** lists only presets with a key and a configured «Otro» (Claude and
+  OpenAI are no longer listed without a key), plus a **Proveedores** row; with none it shows «Sin proveedores
+  conectados» and **Añadir proveedor**. «Repetir fallidas» is off for every preset that sends no temperature. The
+  logic is in `TerminalBridgeKit` (`ProviderPresets.swift`, `ProviderCards.swift`). Endpoints and model ids come
+  from the providers' documentation as of 2026-11-25; no call with a real key was made.
 
 - `OutputSchemaValidator` drops `<thought>…</thought>` blocks too, and matches reasoning tags in any case, before
   extracting JSON.
@@ -714,8 +927,37 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `Agents`, `Common`, `CommonUI`) shared by the five apps. Its iOS builds use `TonamoxExample-iOS.entitlements`
   with the App Group. `HuggingFaceTokenSection` no longer says other apps can't read the token.
 
+- **Layer streaming is a Mac-only tier (TD-074).**
+  - `ModelFitLevel.on(_:)` maps `.streamingRequired` to `.tooLarge` where `TargetOS.allowsLayerStreaming` is false.
+    That is iPhone, iPad and visionOS; `TargetOS.current` names the running system.
+  - The compatibility checker applies it per preset. On an iPhone preset, a quant that only layer streaming would
+    run is a blocker («Won't run on <device>: only by layer streaming», `FitEstimate.needsLayerStreaming`) and is
+    never recommended. A Mac keeps the caveat.
+  - A fit with expert offload stays runnable.
+  - TonamoxTerminal's «Recomendados» and import verdict follow `on(.current)`.
+  - Copied imports in TonamoxTerminal land in `Documents/Modelos`.
+
 ### Fixed
 
+- TonamoxTerminal: the model sheet's Remoto tab no longer shows «Archivos y depuración» or «Probar este modelo»; both act on on-device models only. «Probar este modelo» is also hidden on the Local tab while a remote engine is selected.
+- The compatibility checker (`ModelCompatibilityChecker`, `tonamox models check`) no longer judges a GGUF repo by a
+  speculative-decoding draft head shipped next to the model. A file named like one (`dspark-`, `dflash`, `eagle3`,
+  `draft`, an `mtp-` prefix) or whose header has a draft architecture (`dflash`, `eagle3`, `gemma4-assistant`) is
+  never the file whose header is read, nor a version (quantization); an info finding «Draft head ignored» names it.
+  `AtomicChat/Inkling-2-Mini-GGUF` and `unsloth/Inkling-2-Mini-GGUF` were blamed as "`dflash` is not a chat model"
+  and listed the 0.47 GB head as the recommended Q8_0; they now show the real blocker, architecture
+  `inkling2_loop` (then unknown to b12407; resolved by the b12655 bump). New: `AuxiliaryArtifact.draftHead`,
+  `ArtifactSignal.ggufArchitecture` and `RepoSnapshot.draftHeadPaths`.
+- TonamoxTerminal no longer offers a downloaded draft head (`dspark-…`, `dflash`, `eagle3`, `draft`, an `mtp-`
+  prefix) as a chat model in the model sheet or the web server's model list: `LocalGGUFFiles.isModelFile` applies
+  the checker's filename rule (`LocalGGUFFiles.isDraftHead(fileName:)`).
+- TonamoxTerminal no longer keeps the outgoing model resident while the next one loads. Switching the served model
+  from a 4B Q8_0 to Bonsai 27B Q1_0 on a 12 GB iPhone appears to have left both in memory (inferred from the logs): Metal ran out of memory and the first
+  streamed requests ended with `model_unavailable` until a memory warning evicted the 4B. The web server (on
+  **Iniciar** and on a switch) and the chat now evict every other cached model before loading one, inside the shared
+  turnstile, and wait until the evicted models' memory is freed (`evictAllAndWait`) before the load starts; if a
+  decode still holds it after 10 s the switch fails with «El modelo anterior aún no ha liberado la memoria» instead
+  of loading beside it. Serving Apple Intelligence evicts the cached ones and waits too. Not yet verified on a device.
 - TonamoxServer answers a failed llama.cpp decode (other than a full window) with 503 `model_unavailable`, as the
   error table documents for a model failure, instead of 500 `internal`; a stream ends with that code in band. When
   the server classifies a raw error itself, its log line names the error's kind (type and case, or NSError domain and code; never its payload):
@@ -783,6 +1025,24 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Removed
 
+- **Source-breaking:** the `Model` constants of the entries removed from the bundled catalogue are
+  `@available(*, unavailable, renamed:)`; the fix-it names the replacement (old → new):
+  - `.qwen35_2b_slim_text` ← `.qwen3_0_6b`, `.qwen3_1_7b`, `.gemma3_1b`, `.phi3_5_mini`, `.llama3_2_1b`,
+    `.llama3_2_3b`, `.granite4_tiny`, `.cogito_v1_3b`, `.lfm2_1_2b`, `.qwen35_2b_text`, `.smollm3_3b`
+  - `.qwen35_4b` ← `.qwen3_4b`; `.gemma4_e2b_ud` ← `.gemma4_12b`
+  - `.qwen35_2b` ← `.qwen35_0_8b`, `.smolvlm_500m`, `.smolvlm_2b`, `.lfm25_vl_1_6b`
+  - `.qwen35_2b_ocr` ← `.fastVLM_0_5b_fp16`, `.fastVLM_1_5b_int8`, `.graniteDocling_258m`
+  - `.qwen35_4b_gguf` ← `.llama3_1_8b_gguf`, `.qwen2_5_7b_gguf`, `.mistral_7b_gguf`, `.phi3_medium_gguf`,
+    `.gemma2_9b_gguf`, `.llama3_1_70b_gguf`, `.qwen2_5_32b_gguf`, `.fingpt_mt_llama3_8b_gguf`,
+    `.fingpt_sentiment_lfm2_1_2b_gguf`
+  - `.heretic_qwen35_4b_mlx` ← `.josiefied_qwen3_1_7b`, `.josiefied_qwen3_4b`, `.josiefied_qwen3_8b`,
+    `.dolphin_qwen2_1_5b`
+  - `.abliterated_qwen35_4b_gguf` ← `.dolphin3_qwen25_1_5b_gguf`, `.dolphin3_qwen25_3b_gguf`,
+    `.dolphin3_llama31_8b_gguf`, `.llama32_3b_uncensored_gguf`, `.llama31_8b_abliterated_gguf`
+  - `.medgemma_1_5_4b` ← `.medgemma_4b`, `.mediphi_3_8b_mlx`, `.apollo2_1_5b_gguf`, `.medpsy_1_7b_gguf`
+
+  A renamed target is the nearest bundled model, not the same one: check the format, size and category before
+  accepting the fix-it.
 - The GitHub Models preset; `cloudTargets` no longer reads the `cloud.github-models` Keychain entry.
 - Six catalog entries (see Breaking changes).
 

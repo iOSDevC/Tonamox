@@ -41,9 +41,9 @@ This release (plan phases 1 to 4) is deliberately narrow:
 import TonamoxCore
 import TonamoxServer
 
-let llm = try await ModelManager.shared.load(.qwen3_1_7b)          // no tools
+let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text)          // no tools
 let turnstile = GenerationTurnstile()                               // share it with your own chat UI
-let served = try LocalServedModel(llm, id: "qwen3-1.7b", displayName: "Qwen3 1.7B", turnstile: turnstile)
+let served = try LocalServedModel(llm, id: "qwen3.5-2b", displayName: "Qwen3.5 2B", turnstile: turnstile)
 
 let server = TonamoxServer(configuration: ServerConfiguration(serverName: "My app"),
                            models: [served.served])
@@ -519,7 +519,10 @@ The Terminal example app (`Sources/TonamoxExample/TonamoxTerminal`, `WebServerCo
 connection dot; a dot on the button shows while the server listens, or will reopen after a trip to the background.
 
 - **Model.** It serves the chat's selected on-device model (GGUF or MLX) as `LocalServedModel`, using ModelManager's
-  cached tool-free instance with the chat's sampling, so no second copy of the weights is loaded. With Apple
+  cached tool-free instance with the chat's sampling, so no second copy of the weights is loaded. At most one model
+  stays resident: before a model is loaded, for the server or a chat turn, every other cached instance is unloaded
+  before the load starts (`TerminalBridgeKit`'s `SingleResidentLoad`; the backend frees the weights asynchronously); a model that is already cached is kept and the others are evicted
+  after. Serving Apple Intelligence evicts every cached model. With Apple
   Intelligence selected it serves `AppleIntelligenceServedModel` (id `apple-intelligence`, the chat's temperature)
   on iOS 27 when the model is available on this iPhone; before iOS 27, or with the model unavailable, it refuses
   with the reason. The chat's own turns, Apple
@@ -528,6 +531,16 @@ connection dot; a dot on the button shows while the server listens, or will reop
   never generate at once; a chat turn that finds the queue full says so in Spanish. Remote engines
   and the DEBUG echo engine are refused with a message pointing to **Modelo**. Changing the model while listening
   calls `setModels`; back from the background the instance (evicted with the others) is taken again.
+- **Modelo servido.** The row under the status (titled **Modelo que se servirá** while stopped) opens a list of the
+  models this iPhone can serve: GGUF and MLX on disk, and Apple Intelligence only on iOS 27 with the model available;
+  remote engines and the DEBUG echo engine are left out (`TerminalBridgeKit`'s `WebServerModelPicker`). Rows show
+  «Modificado: sin filtros de seguridad» as in the model sheet, and so does the row itself. A tap changes the app's
+  one selection, so the chat switches too (the footer says so): two selections would keep two models resident.
+  Stopped, it chooses what **Iniciar** serves; listening, it switches through the same path as a change from the
+  chat (serve nothing, evict and await the release, load), and a request running on the old model ends with
+  `model_changed`. While a start or switch loads, the row shows the progress and cannot be tapped; it is also locked
+  while the capability battery runs. Verified on the simulator only before a start (list, selection, chat chip
+  following it); a switch while listening is not verified on a device.
 - **Start.** Only **Iniciar** starts it, in this launch; nothing is saved, so the next launch starts stopped on
   127.0.0.1 with the default options. Port 47830 by default, 1024–65535. **Dónde escucha** offers "Solo este iPhone y
   cable USB (127.0.0.1)" or each `ServerInterface.available()` entry by name (Wi-Fi, punto de acceso personal, cable)
@@ -561,7 +574,7 @@ connection dot; a dot on the button shows while the server listens, or will reop
   before the model loads and when the new server's own read fails (`credentialLoadFailure`); **Revocar todas** clears
   it. The probe refuses a default group that is an App Group (`OwnKeychainGroup.isOwn`), so a build signed without
   the application-identifier entitlement falls back to memory instead of the shared group; the chosen group is logged
-  (subsystem `io.iosdevc.TonamoxTerminal`, category `pairing`). The stored metadata includes the address of the last
+  (subsystem `io.iosdevc.Tonamox.Remote`, category `pairing`). The stored metadata includes the address of the last
   computer that used each key, and the footer says so. At most 20 unexpired keys; expired ones are removed on the next issue. The section lists stored
   keys before any start and revokes them, one or all (with a confirmation), with the server stopped; creating a key
   needs a listening server. The secret is shown once with a copy
@@ -592,7 +605,7 @@ connection dot; a dot on the button shows while the server listens, or will reop
   warning when the server refused another post with the same ticket (`ingest.refusals`; raised even after the
   preview opened); the command offered as context is the line that carried the ticket. Nothing goes to the model until **Enviar al
   modelo**. An output opens at once only when no sheet or confirmation is showing and nothing else waits; otherwise it
-  waits behind an orange **N salidas recibidas: revisar** button above **Pegar salida** (also listed on the server
+  waits behind an orange **N salidas recibidas: revisar** button above the composer (also listed on the server
   screen with **Revisar** and **Descartar**), oldest first, at most 16 (past that the oldest is dropped and the badge
   says so). Waiting outputs stay in memory after **Detener**; every ticket ends.
 - **Activity.** Paired browsers and keys counted, and the newest 20 of the server's content-free activity entries.

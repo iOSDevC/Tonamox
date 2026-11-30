@@ -19,7 +19,7 @@ train → ship → classify walkthrough, and how to run your own Core ML model.
 ## Will this Hugging Face model run?
 
 [Finding compatible models]({{ '/guide/models' | relative_url }}#finding-compatible-models) checks any Hugging
-Face repo against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12407) and a device's memory
+Face repo against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12655) and a device's memory
 budget without downloading the weights: from Swift (`ModelCompatibilityChecker`), the CLI (`tonamox models`) or
 the Model Finder example app.
 

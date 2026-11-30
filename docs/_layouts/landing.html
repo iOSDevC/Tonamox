@@ -935,7 +935,7 @@
       </h1>
 
       <p class="hero-sub">
-        Run Llama, Qwen, Mistral, and Gemma entirely on iPhone, iPad, and Mac.
+        Run Qwen3.5, Gemma 4, LFM3 and Granite entirely on iPhone, iPad, and Mac.
         MLX on the Apple Silicon GPU. llama.cpp/GGUF for models up to 70B.
         Your data stays on the device unless you opt into hybrid escalation or, from OS 27,
         present Apple's Image Playground sheet, which runs on Private Cloud Compute.
@@ -1237,8 +1237,8 @@
 <span class="k">let</span> reply = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">chat</span>(<span class="s">"Summarize my expenses"</span>)
 
 <span class="c">// Reusable instance — model loaded once</span>
-<span class="k">let</span> llm = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">text</span>(.<span class="n">qwen3_1_7b</span>) { progress <span class="k">in</span>
-    print(progress)  <span class="c">// "Downloading Qwen3 1.7B: 42%"</span>
+<span class="k">let</span> llm = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">text</span>(.<span class="n">qwen35_2b_slim_text</span>) { progress <span class="k">in</span>
+    print(progress)  <span class="c">// "Downloading Qwen3.5 2B Slim (Text): 42%"</span>
 }
 
 <span class="c">// Streaming</span>
@@ -1266,14 +1266,14 @@
               <pre><code><span class="k">import</span> <span class="t">TonamoxCore</span>
 
 <span class="c">// ModelManager handles download + backend selection</span>
-<span class="k">let</span> llm = <span class="k">try</span> <span class="k">await</span> <span class="t">ModelManager</span>.shared.<span class="f">load</span>(.<span class="n">llama3_1_8b_gguf</span>)
+<span class="k">let</span> llm = <span class="k">try</span> <span class="k">await</span> <span class="t">ModelManager</span>.shared.<span class="f">load</span>(.<span class="n">qwen35_4b_gguf</span>)
 
 <span class="c">// Observe state (in a SwiftUI view: @ObservedObject var manager = ModelManager.shared)</span>
 <span class="k">let</span> manager = <span class="t">ModelManager</span>.shared
 
-<span class="k">switch</span> manager.<span class="f">state</span>(for: .<span class="n">llama3_1_8b_gguf</span>) {
+<span class="k">switch</span> manager.<span class="f">state</span>(for: .<span class="n">qwen35_4b_gguf</span>) {
 <span class="k">case</span> .idle: <span class="k">break</span>                                 <span class="c">// not started</span>
-<span class="k">case</span> .downloading(<span class="k">let</span> progress): print(progress)  <span class="c">// "Downloading Llama 3.1 8B (GGUF): 62% (… MB)"</span>
+<span class="k">case</span> .downloading(<span class="k">let</span> progress): print(progress)  <span class="c">// "Downloading Qwen3.5 4B (GGUF): 62% (… MB)"</span>
 <span class="k">case</span> .loading: <span class="k">break</span>                              <span class="c">// initializing session</span>
 <span class="k">case</span> .ready: <span class="k">break</span>                                <span class="c">// ready for inference</span>
 <span class="k">case</span> .failed(<span class="k">let</span> error): print(error)             <span class="c">// handle error</span>
@@ -1298,11 +1298,11 @@
               <pre><code><span class="k">import</span> <span class="t">TonamoxCore</span>
 
 <span class="c">// Vision model — free-form analysis</span>
-<span class="k">let</span> vlm = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">vision</span>(.<span class="n">qwen35_0_8b</span>)
+<span class="k">let</span> vlm = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">vision</span>(.<span class="n">qwen35_2b</span>)
 <span class="k">let</span> desc = <span class="k">try</span> <span class="k">await</span> vlm.<span class="f">analyze</span>(<span class="s">"What's in this photo?"</span>, image: photo)
 
 <span class="c">// Receipt extraction — the default prompt asks for JSON (not validated)</span>
-<span class="k">let</span> ocr = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">specialized</span>(.<span class="n">fastVLM_0_5b_fp16</span>)
+<span class="k">let</span> ocr = <span class="k">try</span> <span class="k">await</span> <span class="t">Tonamox</span>.<span class="f">specialized</span>(.<span class="n">qwen35_2b_ocr</span>)
 <span class="k">let</span> json = <span class="k">try</span> <span class="k">await</span> ocr.<span class="f">extractDocument</span>(receiptImage)
 <span class="c">// → e.g. {"store":"OXXO","total":125.50,"items":[...]}</span>
 
@@ -1402,52 +1402,46 @@ print(answer.text)
           </thead>
           <tbody>
             <tr>
-              <td>.qwen3_1_7b<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b_slim_text<span class="star" aria-label="recommended">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
-              <td>923 MB</td>
+              <td>1.0 GB</td>
               <td>Default text, balanced</td>
             </tr>
             <tr>
-              <td>.qwen3_0_6b</td>
+              <td>.qwen35_4b</td>
               <td><span class="tag tag-mlx">MLX</span></td>
-              <td>320 MB</td>
-              <td>Ultra-fast responses</td>
-            </tr>
-            <tr>
-              <td>.qwen3_4b</td>
-              <td><span class="tag tag-mlx">MLX</span></td>
-              <td>2.1 GB</td>
+              <td>2.9 GB</td>
               <td>Higher quality text</td>
             </tr>
             <tr>
-              <td>.qwen35_0_8b<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b<span class="star" aria-label="recommended">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
-              <td>596 MB</td>
-              <td>Default vision, iPhone</td>
+              <td>1.6 GB</td>
+              <td>Default vision</td>
             </tr>
             <tr>
-              <td>.fastVLM_0_5b_fp16<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b_ocr<span class="star" aria-label="recommended">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
-              <td>1.2 GB</td>
+              <td>1.6 GB</td>
               <td>Receipt / document OCR</td>
             </tr>
             <tr>
-              <td>.llama3_1_8b_gguf<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_4b_gguf<span class="star" aria-label="recommended">&#9733;</span></td>
               <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
-              <td>4.6 GB</td>
-              <td>Large model &mdash; Mac and iOS</td>
+              <td>2.9 GB</td>
+              <td>GGUF text &mdash; Mac and iOS</td>
             </tr>
             <tr>
-              <td>.mistral_7b_gguf</td>
+              <td>.lfm3_1_7b_gguf</td>
               <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
-              <td>4.0 GB</td>
-              <td>Fast, efficient</td>
+              <td>1.0 GB</td>
+              <td>Agents and tool calling</td>
             </tr>
             <tr>
-              <td>.llama3_1_70b_gguf</td>
+              <td>.gemma4_e2b_gguf</td>
               <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
-              <td>39 GB</td>
-              <td>Macs with 64 GB (streams on 32 GB)</td>
+              <td>3.3 GB</td>
+              <td>Google Gemma 4 E2B</td>
             </tr>
           </tbody>
         </table>

@@ -103,7 +103,7 @@ Tonamox pulls in six dependencies automatically — you do not need to add them 
 
 | Package | Purpose |
 |---------|---------|
-| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) 0.5.0 | Swift wrapper for llama.cpp: GGUF inference. Upstream 0.5.0 bundles build b8851; this branch builds against a local, unpublished fork on b12407 (`../LocalLLMClient-tonamox`), so it does not resolve outside the maintainer's machine yet |
+| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) 0.5.0 | Swift wrapper for llama.cpp: GGUF inference. Upstream 0.5.0 bundles build b8851; this branch builds against a local, unpublished fork on b12655 (`../LocalLLMClient-tonamox`), so it does not resolve outside the maintainer's machine yet |
 | [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) 3.31.3 or later | MLX GPU inference for `.mlx` models |
 | [mlx-swift](https://github.com/ml-explore/mlx-swift) 0.31.3 up to, not including, 0.31.5 | The MLX arrays and Metal kernels under mlx-swift-lm. 0.31.5 does not build for iOS (mlx-swift #436) and 0.31.6 is the version in an open report of an app hanging before `main()` on iOS 27 (#485); a resolve without Tonamox's lockfile gets 0.31.4 |
 | [swift-transformers](https://github.com/huggingface/swift-transformers) 1.3.0 or later | Tokenizers for MLX models and for the Core ML text-embedding tool (multilingual-e5) |
@@ -246,13 +246,13 @@ mlx-swift-lm, ship none at the pinned versions, so check their API use for your 
 import TonamoxCore
 
 // Should print the display name and size of a model
-print(Model.qwen3_1_7b.displayName)       // "Qwen3 1.7B"
-print(Model.qwen3_1_7b.approximateSizeMB) // 923
+print(Model.qwen35_2b_slim_text.displayName)       // "Qwen3.5 2B Slim (Text)"
+print(Model.qwen35_2b_slim_text.approximateSizeMB) // 1010
 
 // Check hardware compatibility
-let fit = HardwareAnalyzer.assess(.llama3_1_8b_gguf)
-print(fit.fitLevel.label) // "Streaming" on an entitled 6 GB iPhone; on a Mac it depends on the
-                          // memory free now ("Excellent" above ~8.4 GB)
+let fit = HardwareAnalyzer.assess(.qwen35_4b_gguf)
+print(fit.fitLevel.label) // "Excellent", "Good", "Marginal", "Streaming" or "Too Large",
+                          // from the device and the memory free now
 ```
 
 ---

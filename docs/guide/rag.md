@@ -40,8 +40,8 @@ import TonamoxCore
 import TonamoxDocs
 
 // 1. Setup
-let llm      = try await Tonamox.text(.qwen3_1_7b)
-let vlm      = try await Tonamox.vision(.qwen35_0_8b)  // optional: pass to enable image OCR
+let llm      = try await Tonamox.text(.qwen35_2b_slim_text)
+let vlm      = try await Tonamox.vision(.qwen35_2b)  // optional: pass to enable image OCR
 let embedder = AutoEmbeddingProvider()
 let library  = DocumentLibrary.shared
 
@@ -371,7 +371,7 @@ TabView {
 ```
 
 `DocsTab` includes:
-- A download placeholder while Qwen3 1.7B or FastVLM is not on this device: their purpose and size, the free
+- A download placeholder while its text or OCR model is not on this device: their purpose and size, the free
   space, and **Download** with progress, Cancel and Retry. Nothing downloads until the user taps it;
   `DocsTab(autoDownload: true)` downloads them on first appearance instead
 - Multi-file picker

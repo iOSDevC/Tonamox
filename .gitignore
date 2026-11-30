@@ -19,3 +19,6 @@ build/
 Examples/ModelFinder/ModelFinder.xcodeproj/project.xcworkspace/xcuserdata/
 
 graphify-out/
+
+# Local model conversion tooling (venv, llama.cpp checkout, outputs); never committed
+tools/convert/

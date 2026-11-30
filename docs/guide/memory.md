@@ -45,6 +45,16 @@ When you load a model that would exceed the budget, the LRU model is automatical
 On iOS more can go: models are also evicted while the new one would not fit the app's memory limit beside them
 (see [iOS](#ios)).
 
+That automatic eviction does not wait for the memory to be freed: a decode still running on the evicted model (for
+example one a cancelled stream left behind) keeps it resident until it ends. To be sure the outgoing model is gone
+before loading a large one, evict it yourself and wait:
+
+```swift
+let release = await ModelManager.shared.evictAllAndWait(timeout: .seconds(10))
+guard release == .released else { return }   // .timedOut or .cancelled: the old weights are still in memory
+let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text)
+```
+
 ---
 
 ## Memory Pressure Response
@@ -54,7 +64,7 @@ When iOS sends a memory warning, `ModelManager` immediately evicts all models **
 ```swift
 // This happens automatically — you don't need to call it
 // But you can manually evict:
-ModelManager.shared.evict(.qwen3_1_7b)
+ModelManager.shared.evict(.qwen35_2b_slim_text)
 ModelManager.shared.evictAll()
 ```
 
@@ -151,9 +161,8 @@ lower, or stream it, while other apps hold memory. `DevicePreset.thisDevice()` (
 differ. On iOS both use the app's memory limit.
 
 The context window is derived per model by `HardwareAnalyzer.recommendedContextWindow(for:)` from its
-KV cost and the memory left after the weights (1024–32768 tokens on macOS). For example, Llama 3.1 8B
-reaches the 32768 ceiling with about 9 GB available and falls to the 1024 floor when little memory is
-left after the weights.
+KV cost and the memory left after the weights (1024–32768 tokens on macOS). It reaches the 32768 ceiling when
+enough memory is left and falls to the 1024 floor when little is left after the weights.
 
 ### MLX KV window
 
