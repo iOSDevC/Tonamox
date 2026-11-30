@@ -1,4 +1,5 @@
 import SwiftUI
+import Textual
 import TerminalBridgeKit
 
 enum CapabilityDateStyle {
@@ -68,11 +69,23 @@ struct SavedReportView: View {
                 Section {
                     Picker(CapabilityText.levelPicker, selection: levelSelection) {
                         ForEach(levels.map(\.level), id: \.self) { level in
-                            Text(verbatim: "Nivel \(level.number)").tag(level)
+                            Text(verbatim: CapabilityText.levelSegment(level, count: levels.count))
+                                .accessibilityLabel(Text(verbatim: "Nivel \(level.number)"))
+                                .tag(level)
                         }
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("probes.savedReport.level")
+                }
+            }
+            if levels.count > 1, !CapabilityExpertise.areas(levels).isEmpty {
+                Section {
+                    CapabilityExpertiseLines(areas: CapabilityExpertise.areas(levels),
+                                             identifierPrefix: "probes.savedReport.allLevels")
+                } header: {
+                    Text(verbatim: CapabilityText.expertiseAllLevelsSection)
+                } footer: {
+                    Text(verbatim: CapabilityText.expertiseFootnote)
                 }
             }
             if let report {
@@ -167,6 +180,7 @@ struct SavedReportView: View {
                 Text(verbatim: CapabilityDateStyle.saved.string(from: report.date))
                 Text(verbatim: ReasoningSetting.reportText(report.reasoning))
                 Text(verbatim: ReplyLength.reportText(report.answerLength))
+                Text(verbatim: "Temperatura: " + TemperatureText.reportValue(report) + ".")
                 if !report.isComparable {
                     Text(verbatim: CapabilityText.olderBattery)
                 }
@@ -207,8 +221,19 @@ struct SavedReportView: View {
         if let store {
             judgeSection(report, store: store)
         }
-        ForEach(report.level.areas, id: \.self) { area in
-            areaSection(area, report: report)
+        let sections = Self.savedSections(report)
+        ForEach(sections, id: \.section) { item in
+            Section {
+                ForEach(item.rows, id: \.probe.id) { row in
+                    savedProbeRow(row, report: report)
+                }
+            } header: {
+                Text(verbatim: item.section.title)
+            } footer: {
+                if report.isComparable, item.section == sections.last?.section {
+                    Text(verbatim: TerminalContextGroup.footer)
+                }
+            }
         }
     }
 
@@ -242,19 +267,18 @@ struct SavedReportView: View {
         }
     }
 
-    /// Rows of an older battery whose probe no longer exists are left out: there is no request to show for them.
-    @ViewBuilder
-    private func areaSection(_ area: Capability, report: CapabilityReport) -> some View {
-        let rows = report.level.probes.enumerated().compactMap { item -> SavedRow? in
-            guard item.element.area == area, let result = report.result(for: item.element.id) else { return nil }
-            return SavedRow(number: item.offset + 1, probe: item.element, result: result)
-        }
-        if !rows.isEmpty {
-            Section(area.title) {
-                ForEach(rows, id: \.probe.id) { row in
-                    savedProbeRow(row, report: report)
+    /// Sections with at least one row. Rows of an older battery whose probe no longer exists are left out: there is
+    /// no request to show for them.
+    private static func savedSections(_ report: CapabilityReport) -> [SavedSection] {
+        let numbered = Array(report.level.probes.enumerated())
+        return report.level.reportSections(grouped: report.isComparable).compactMap { section in
+            let rows = numbered.compactMap { item -> SavedRow? in
+                guard section.contains(item.element), let result = report.result(for: item.element.id) else {
+                    return nil
                 }
+                return SavedRow(number: item.offset + 1, probe: item.element, result: result)
             }
+            return rows.isEmpty ? nil : SavedSection(section: section, rows: rows)
         }
     }
 
@@ -316,6 +340,7 @@ struct CapabilitySummaryLines: View {
             line(excluded, symbol: CapabilityText.excludedSymbol, identifier: "excluded")
         }
         if showsTallies {
+            CapabilityExpertiseLines(areas: CapabilityExpertise.areas(report), identifierPrefix: identifierPrefix)
             ForEach(report.tallies, id: \.area) { tally in
                 Text(verbatim: CapabilityText.tallyLine(tally))
                     .accessibilityIdentifier(identifierPrefix + ".tally." + tally.area.rawValue)
@@ -336,6 +361,29 @@ struct CapabilitySummaryLines: View {
     }
 }
 
+/// One line per rating: "Funcional en: Código (6 de 6) y SQL (5 de 6).", with the rating's symbol.
+struct CapabilityExpertiseLines: View {
+    let areas: [AreaExpertise]
+    let identifierPrefix: String
+
+    private var ratings: [ExpertiseRating] {
+        ExpertiseRating.allCases.filter { rating in areas.contains { $0.rating == rating } }
+    }
+
+    var body: some View {
+        ForEach(ratings, id: \.self) { rating in
+            Label {
+                Text(verbatim: CapabilityText.expertiseLines(areas.filter { $0.rating == rating }).joined())
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: rating.symbol)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(identifierPrefix + ".expertise." + rating.rawValue)
+        }
+    }
+}
+
 /// A saved probe's detail page; it follows the store, so a mark shows at once.
 private struct SavedProbeDetailView: View {
     @ObservedObject var store: CapabilityResultStore
@@ -350,6 +398,11 @@ private struct SavedProbeDetailView: View {
             }
         }
     }
+}
+
+private struct SavedSection {
+    let section: CapabilityReportSection
+    let rows: [SavedRow]
 }
 
 private struct SavedRow {
@@ -662,9 +715,16 @@ struct ProbeDetailPage: View {
     private func replyContent(answer: String, reasoning: String?, answerTruncated: Bool, reasoningTruncated: Bool,
                               isGenerating: Bool) -> some View {
         Section {
-            Text(verbatim: answer.isEmpty ? (isGenerating ? CapabilityText.generating : CapabilityText.emptyReply)
-                 : answer)
-                .font(.callout.monospaced())
+            // Formatted for reading only: no command rows, and links are discarded.
+            Group {
+                if answer.isEmpty {
+                    Text(verbatim: isGenerating ? CapabilityText.generating : CapabilityText.emptyReply)
+                } else {
+                    StructuredText(markdown: answer)
+                        .environment(\.openURL, OpenURLAction { _ in .discarded })
+                }
+            }
+                .font(.callout)
                 .modifier(ReplySelection(allowsCopy: facts.probe.allowsReplyCopy))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(isGenerating)

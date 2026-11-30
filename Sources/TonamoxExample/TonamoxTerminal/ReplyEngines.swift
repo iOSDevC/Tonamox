@@ -15,19 +15,26 @@ struct ReplyTurn {
     let pastedOutputBytes: Int?
     /// The paste turn names the last captured command.
     var includesCapturedCommand = false
+    /// Set by the battery and Modo Test; nil uses the chat's «Contexto de terminal» setting.
+    var systemPrompt: String?
+
+    /// Read once per turn, so the budget and the decode agree even if the setting changes meanwhile.
+    var resolvedSystemPrompt: String { systemPrompt ?? TerminalSystemPrompt.current }
 }
 
-/// The last measured decode speed per model choice, for the cost line in the model sheet. Kept in UserDefaults.
+/// The last measured decode per model choice, for the cost line and the model cards. Kept in UserDefaults.
 @MainActor
 enum MeasuredDecodeStore {
     /// Shorter replies time mostly the first tokens and the forced close, not the steady decode speed.
     static let minimumTokens = 16
 
-    static func record(_ stats: GenerationStats?, for choiceID: String, reasoningCounts: Bool) {
+    static func record(_ stats: GenerationStats?, for choiceID: String, reasoningCounts: Bool, contextWindow: Int?,
+                       thinks: Bool) {
         guard let stats, stats.generatedTokens >= minimumTokens, let speed = stats.decodeTokensPerSecond else { return }
         let defaults = UserDefaults.standard
         var entries = MeasuredDecodeArchive.decode(defaults.data(forKey: MeasuredDecodeArchive.defaultsKey))
-        entries[choiceID] = MeasuredDecode(tokensPerSecond: speed, reasoningCounts: reasoningCounts)
+        entries[choiceID] = MeasuredDecode(tokensPerSecond: speed, reasoningCounts: reasoningCounts,
+                                           contextWindow: contextWindow, thinks: thinks)
         defaults.set(MeasuredDecodeArchive.encode(entries), forKey: MeasuredDecodeArchive.defaultsKey)
     }
 }
@@ -47,19 +54,19 @@ protocol ReplyEngine: AnyObject {
     /// The window the last reply may have filled before it ended (``ReplyBudget/mayHaveFilledWindow``); read once its
     /// stream ended.
     var lastReplyFilledWindow: Int? { get }
+    /// The answer limit the last reply was stopped at (``ReplyBudget/reachedAnswerLimit``); read once its stream ended.
+    var lastReplyCutAt: Int? { get }
 }
 
 extension ReplyEngine {
     var lastReplyReasoningCut: Bool { false }
     var lastReplyLimit: ReplyBudget.Clamp? { nil }
     var lastReplyFilledWindow: Int? { nil }
+    var lastReplyCutAt: Int? { nil }
 }
 
 enum ReplyEngines {
     static let defaultTemperature: Float = 0.2
-    /// Set only while the battery repeats failed probes at another temperature.
-    static var temperatureOverride: Float?
-    static var temperature: Float { temperatureOverride ?? defaultTemperature }
 
     /// The model sheet's choices, read when an engine is made, so a capability run keeps one setting throughout.
     static var reasoningSetting: ReasoningSetting {
@@ -71,24 +78,50 @@ enum ReplyEngines {
     }
 
     /// `turnstile` is the one the web server shares, so the chat and a served request never decode at once.
-    /// `reasoning` applies to on-disk models only; `length` to every engine.
+    /// `reasoning` applies to on-disk models only; `length` and `temperature` to every engine. Only the battery passes
+    /// another temperature: the chat and the web server keep the default.
     static func make(for choice: ModelChoice, turnstile: GenerationTurnstile,
                      reasoning: ReasoningSetting = reasoningSetting,
-                     length: ReplyLength = replyLength) throws -> any ReplyEngine {
+                     length: ReplyLength = replyLength,
+                     temperature: Float = defaultTemperature) throws -> any ReplyEngine {
         switch choice.kind {
         case .onDisk:
             return TonamoxReplyEngine(choiceID: choice.id, turnstile: turnstile, reasoning: reasoning,
-                                      answerTokens: length.tokens)
+                                      answerTokens: length.tokens, temperature: temperature)
         case .appleIntelligence:
             guard #available(iOS 27, *) else { throw CatalogError.appleNeedsNewerSystem }
-            return AppleReplyEngine(turnstile: turnstile, answerTokens: length.tokens)
+            return AppleReplyEngine(turnstile: turnstile, answerTokens: length.tokens, temperature: temperature)
         case .remote(let kind):
-            return RemoteReplyEngine(kind: kind, answerTokens: length.tokens)
+            return RemoteReplyEngine(kind: kind, answerTokens: length.tokens, temperature: temperature)
         #if DEBUG
         case .echo:
             return EchoReplyEngine()
         #endif
         }
+    }
+}
+
+/// ModelManager as the chat and the web server share it, for ``SingleResidentLoad``. Call it inside the turnstile:
+/// releasing unloads instances a decode could otherwise be using. An instance at another temperature is not
+/// resident, so loading this one releases it first.
+struct SharedModelCache: ResidentModelCache {
+    var temperature = ReplyEngines.defaultTemperature
+    let onProgress: (@MainActor (String) -> Void)?
+
+    func isResident(_ weights: Model) -> Bool {
+        ModelManager.shared.isLoaded(weights, temperature: temperature)
+    }
+
+    func releaseAll() async -> Bool {
+        await ModelManager.shared.evictAllAndWait() == .released
+    }
+
+    func releaseAllButMostRecent() {
+        ModelManager.shared.evictAllButMostRecent()
+    }
+
+    func load(_ weights: Model) async throws -> Tonamox {
+        try await ModelManager.shared.load(weights, temperature: temperature, onProgress: onProgress)
     }
 }
 
@@ -100,40 +133,54 @@ final class TonamoxReplyEngine: ReplyEngine {
     private let turnstile: GenerationTurnstile
     private let reasoning: ReasoningSetting
     private let answerTokens: Int
+    private let temperature: Float
     private var loading: Model?
     private(set) var lastReplyReasoningCut = false
     private(set) var lastReplyLimit: ReplyBudget.Clamp?
     private(set) var lastReplyFilledWindow: Int?
+    private(set) var lastReplyCutAt: Int?
 
-    init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ReasoningSetting, answerTokens: Int) {
+    init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ReasoningSetting, answerTokens: Int,
+         temperature: Float) {
         self.choiceID = choiceID
         self.turnstile = turnstile
         self.reasoning = reasoning
         self.answerTokens = answerTokens
+        self.temperature = temperature
     }
 
     /// The setting's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
-    static func budget(for llm: Tonamox, prompt: String, reasoning: ReasoningSetting,
+    static func budget(for llm: Tonamox, prompt: String, systemPrompt: String, reasoning: ReasoningSetting,
                        answerTokens: Int) -> (budget: ReplyBudget, options: ReasoningOptions) {
         let plan = ReplyBudget.planned(
             answer: answerTokens, reasoning: reasoning, enforcesBudget: llm.reasoningSupport.enforcesBudget,
             window: llm.contextWindow,
-            promptTokens: ReplyBudget.estimatedPromptTokens(systemPrompt: TerminalSystemPrompt.text, prompt: prompt))
+            promptTokens: ReplyBudget.estimatedPromptTokens(systemPrompt: systemPrompt, prompt: prompt))
         return (plan.budget, plan.reasoningRequest.map(ReasoningOptions.budgeted) ?? .disabled)
     }
 
     /// The window a finished reply may have filled. Only llama.cpp's measured stream counts one piece per token and
     /// stops at a full window; MLX's rotating cache drops old context instead.
-    static func filledWindow(of llm: Tonamox, prompt: String, answerLimit: Int) -> Int? {
+    static func filledWindow(of llm: Tonamox, prompt: String, systemPrompt: String, answerLimit: Int) -> Int? {
         guard let window = llm.contextWindow, let stats = llm.lastGenerationStats, stats.source == .measured else {
             return nil
         }
-        let maximum = ReplyBudget.maximumPromptTokens(systemPrompt: TerminalSystemPrompt.text, prompt: prompt)
+        let maximum = ReplyBudget.maximumPromptTokens(systemPrompt: systemPrompt, prompt: prompt)
         let answered = llm.lastReasoningTurn?.answerTokens ?? stats.generatedTokens
         let filled = ReplyBudget.mayHaveFilledWindow(window: window, maximumPromptTokens: maximum,
                                                      decoded: stats.generatedTokens, answered: answered,
                                                      answerLimit: answerLimit)
         return filled ? window : nil
+    }
+
+    /// `answerLimit` when the finished reply was stopped there. Text-length estimates (tool rounds) are not counts.
+    static func cutAt(of llm: Tonamox, answerLimit: Int) -> Int? {
+        let stats = llm.lastGenerationStats
+        let generated = stats?.source == .estimated ? nil : stats?.generatedTokens
+        let reached = ReplyBudget.reachedAnswerLimit(
+            answerLimit, answerTokens: llm.lastReasoningTurn?.answerTokens, generatedTokens: generated,
+            enforcesReasoningBudget: llm.reasoningSupport.enforcesBudget)
+        return reached ? answerLimit : nil
     }
 
     static let waitingText = "Esperando: el servidor web está usando el modelo…"
@@ -143,36 +190,37 @@ final class TonamoxReplyEngine: ReplyEngine {
         let weights = try LocalModelCatalog.readyModel(for: choiceID)
         let turnstile = self.turnstile
         let prompt = turn.prompt
+        let systemPrompt = turn.resolvedSystemPrompt
         let reasoning = self.reasoning
         let answerTokens = self.answerTokens
         let choiceID = self.choiceID
+        let temperature = self.temperature
         lastReplyReasoningCut = false
         lastReplyLimit = nil
         lastReplyFilledWindow = nil
+        lastReplyCutAt = nil
         return AsyncThrowingStream { continuation in
             let producer = Task { @MainActor [weak self] in
                 do {
                     if turnstile.isBusy { progress(Self.waitingText) }
-                    // The load waits in the turnstile too: loading while the server decodes on the previous model
-                    // would hold both copies of the weights. `generate` returns only after the decode stopped, so a
+                    // The load waits in the turnstile too: it unloads every other cached model first, which must not
+                    // happen while the server decodes on one. `generate` returns only after the decode stopped, so a
                     // stopped turn frees the turnstile only when the context is free.
                     try await turnstile.run {
                         self?.loading = weights
                         defer { self?.loading = nil }
                         let llm: Tonamox
                         do {
-                            llm = try await ModelManager.shared.load(
-                                weights,
-                                temperature: ReplyEngines.temperature,
-                                onProgress: progress
+                            llm = try await SingleResidentLoad.load(
+                                weights, in: SharedModelCache(temperature: temperature, onProgress: progress)
                             )
                         } catch let error where ModelLoadFailure.wraps(error) {
                             throw ModelLoadFailure(message: TerminalChatViewModel.describe(error))
                         }
                         // A cancelled load can still return an instance; don't generate with it.
                         try Task.checkCancellation()
-                        let (budget, options) = Self.budget(for: llm, prompt: prompt, reasoning: reasoning,
-                                                            answerTokens: answerTokens)
+                        let (budget, options) = Self.budget(for: llm, prompt: prompt, systemPrompt: systemPrompt,
+                                                            reasoning: reasoning, answerTokens: answerTokens)
                         self?.lastReplyLimit = budget.limit
                         if let refusal = budget.limit?.refusal { throw ReplyBudgetRefusal(message: refusal) }
                         // The template opened the block in the prompt: without the tag, reasoning cut off by the
@@ -180,14 +228,20 @@ final class TonamoxReplyEngine: ReplyEngine {
                         let opened = llm.promptOpenedReasoningTag(for: options) ?? ""
                         if !opened.isEmpty { continuation.yield(opened) }
                         do {
-                            try await llm.generate(prompt, systemPrompt: TerminalSystemPrompt.text,
+                            try await llm.generate(prompt, systemPrompt: systemPrompt,
                                                    maxTokens: budget.answerTokens,
                                                    reasoning: options) { continuation.yield($0) }
                             self?.lastReplyReasoningCut = llm.lastReasoningTurn?.wasCut ?? false
                             self?.lastReplyFilledWindow = Self.filledWindow(of: llm, prompt: prompt,
+                                                                            systemPrompt: systemPrompt,
                                                                             answerLimit: budget.answerTokens)
-                            MeasuredDecodeStore.record(llm.lastGenerationStats, for: choiceID,
-                                                       reasoningCounts: llm.reasoningSupport.enforcesBudget)
+                            self?.lastReplyCutAt = Self.cutAt(of: llm, answerLimit: budget.answerTokens)
+                            MeasuredDecodeStore.record(
+                                llm.lastGenerationStats, for: choiceID,
+                                reasoningCounts: llm.reasoningSupport.enforcesBudget,
+                                contextWindow: llm.contextWindow,
+                                thinks: llm.reasoningSupport.canDisableThinking
+                                    || (llm.lastReasoningTurn?.reasoningTokens ?? 0) > 0)
                         } catch let stop as GenerationInterrupted where !opened.isEmpty {
                             throw GenerationInterrupted(reason: stop.reason, partialText: opened + stop.partialText)
                         }
@@ -245,20 +299,22 @@ enum LocalTurnError: LocalizedError {
 final class AppleReplyEngine: ReplyEngine {
     private let turnstile: GenerationTurnstile
     private let answerTokens: Int
+    private let temperature: Float
 
-    init(turnstile: GenerationTurnstile, answerTokens: Int) {
+    init(turnstile: GenerationTurnstile, answerTokens: Int, temperature: Float) {
         self.turnstile = turnstile
         self.answerTokens = answerTokens
+        self.temperature = temperature
     }
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
-        let session = try AISession(instructions: TerminalSystemPrompt.text)
+        let session = try AISession(instructions: turn.resolvedSystemPrompt)
         let prompt = turn.prompt
         // `streamDeltas` returns only once the model stopped, so a stopped turn frees the turnstile after its decode.
         #if canImport(FoundationModels)
         let options = GenerationOptions(
-            temperature: Double(ReplyEngines.temperature),
+            temperature: Double(temperature),
             maximumResponseTokens: answerTokens
         )
         let generate: (@Sendable (String) -> Void) async throws -> Void = {
@@ -297,10 +353,12 @@ final class RemoteReplyEngine: ReplyEngine {
     private let kind: RemoteEngineKind
     /// Also the output the consent sheet shows and the cost cap projects.
     private let answerTokens: Int
+    private let temperature: Float
 
-    init(kind: RemoteEngineKind, answerTokens: Int) {
+    init(kind: RemoteEngineKind, answerTokens: Int, temperature: Float) {
         self.kind = kind
         self.answerTokens = answerTokens
+        self.temperature = temperature
     }
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
@@ -311,14 +369,14 @@ final class RemoteReplyEngine: ReplyEngine {
         do {
             authorized = try await RemoteEscalation.authorize(
                 target: target,
-                systemPrompt: TerminalSystemPrompt.text,
+                systemPrompt: turn.resolvedSystemPrompt,
                 question: turn.prompt,
                 maxTokens: answerTokens,
                 consentRule: .always,
                 disclosures: RemoteTurnDisclosure.lines(
                     pastedOutputBytes: turn.pastedOutputBytes, isCloud: !target.isLocalNetwork,
                     includesCapturedCommand: turn.includesCapturedCommand),
-                temperature: ReplyEngines.temperature
+                temperature: temperature
             )
         } catch let failure as RemoteEscalation.Failure {
             throw RemoteReplyError(failure)

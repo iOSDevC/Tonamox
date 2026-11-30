@@ -38,6 +38,10 @@ struct TestModePanel: View {
                 }
             }
             .scrollIndicators(.hidden)
+            Text(verbatim: TestModeQuestions.contextFooter)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let blocked = session.shownQuestions.first(where: { !$0.isSendable }),
                let reason = blocked.unavailableReason {
                 Text(verbatim: "\(blocked.id): \(reason).")

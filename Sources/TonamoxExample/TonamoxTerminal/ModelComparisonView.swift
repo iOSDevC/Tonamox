@@ -79,6 +79,9 @@ struct ComparisonPickerView: View {
                         Text(verbatim: CapabilityDateStyle.saved.string(from: newest.date))
                     }
                     Text(verbatim: CapabilityText.levelsRun(levels))
+                    if let expertise = CapabilityText.overallExpertise(levels) {
+                        Text(verbatim: expertise)
+                    }
                     Text(verbatim: CapabilityText.overallVerdict(levels))
                         .fontWeight(.semibold)
                 }
@@ -167,7 +170,9 @@ struct ModelComparisonView: View {
                 if levels.count > 1, let level {
                     Picker(CapabilityText.compareLevelPicker, selection: levelBinding(level)) {
                         ForEach(levels, id: \.self) { item in
-                            Text(verbatim: "Nivel \(item.number)").tag(item)
+                            Text(verbatim: CapabilityText.levelSegment(item, count: levels.count))
+                                .accessibilityLabel(Text(verbatim: "Nivel \(item.number)"))
+                                .tag(item)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -327,6 +332,8 @@ struct ModelComparisonView: View {
                     Text(verbatim: model.letter + " · " + CapabilityComparison.verdict(report))
                         .font(.callout.weight(.semibold))
                     if let report {
+                        Text(verbatim: CapabilityComparison.expertise(report))
+                            .font(.callout)
                         Text(verbatim: CapabilityComparison.settingsSummary(report))
                             .font(.caption)
                             .foregroundStyle(.secondary)

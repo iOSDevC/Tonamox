@@ -128,22 +128,63 @@ struct WebServerView: View {
             }
             startStopButton
         } footer: {
-            Text(verbatim: Self.apiFootnote)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: WebServerModelPicker.sharedSelectionFooter)
+                Text(verbatim: Self.apiFootnote)
+            }
         }
     }
 
+    private var servedRowState: ServedModelRowState {
+        ServedModelRowState(isRunning: !controller.canStart, isLoading: controller.isLoadingModel,
+                            servedID: controller.servedChoiceID, selectedID: chat.selectedChoiceID)
+    }
+
+    /// Opens the servable models; the choice is the chat's too, so only one model is ever resident.
     @ViewBuilder
     private var modelRow: some View {
-        if let title = controller.servedTitle, !controller.canStart {
-            LabeledContent("Modelo servido", value: title)
-        } else if let problem = controller.modelProblem {
+        let state = servedRowState
+        let choice = chat.selectedChoice
+        let flagged = choice?.safetyFiltersRemoved ?? false
+        NavigationLink {
+            ServedModelList(controller: controller, chat: chat)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent {
+                    Text(verbatim: choice?.title ?? WebServerModelPicker.noSelectionValue)
+                        .multilineTextAlignment(.trailing)
+                } label: {
+                    Text(verbatim: WebServerModelPicker.rowTitle(state))
+                }
+                if flagged {
+                    SafetyFiltersMark()
+                }
+                if let line = WebServerModelPicker.statusLine(state, progress: controller.preparingText) {
+                    HStack(spacing: 8) {
+                        if state == .loading {
+                            ProgressView()
+                        }
+                        Text(verbatim: line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .disabled(state == .loading || chat.isRunningCapabilityTests)
+        .accessibilityLabel(Text(verbatim: WebServerModelPicker.accessibilityLabel(
+            state: state, modelTitle: choice?.title, safetyFiltersRemoved: flagged,
+            progress: controller.preparingText)))
+        .accessibilityHint(Text(verbatim: WebServerModelPicker.accessibilityHint(
+            state, isRunningCapabilityTests: chat.isRunningCapabilityTests)))
+        .accessibilityIdentifier("webServer.modelPicker")
+        if let problem = controller.modelProblem {
             Text(verbatim: problem)
                 .font(.callout)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("webServer.modelProblem")
-        } else if let choice = chat.selectedChoice {
-            LabeledContent("Modelo que se servirá", value: choice.title)
         }
     }
 

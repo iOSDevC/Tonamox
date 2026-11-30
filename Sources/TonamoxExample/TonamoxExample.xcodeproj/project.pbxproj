@@ -14,10 +14,16 @@
 		314A798A4BE8914C28887E4C /* TerminalBridgeKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4617A169166E5CD82906B608 /* TerminalBridgeKit */; };
 		36BD5F6E103F8F94C84B6FC6 /* TonamoxImageGen in Frameworks */ = {isa = PBXBuildFile; productRef = 55837B9A170F16BE501433A8 /* TonamoxImageGen */; };
 		3998BD71339F0F592A72EBF2 /* TonamoxAppleIntelligence in Frameworks */ = {isa = PBXBuildFile; productRef = F4CD3E2C275E69BC866D0392 /* TonamoxAppleIntelligence */; };
+		4E07C1CE0000000000000002 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
+		4E07C1CE0000000000000003 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
+		4E07C1CE0000000000000004 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
+		4E07C1CE0000000000000005 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
+		4E07C1CE0000000000000006 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
 		5C881EFEFEBD5B7751676E4A /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = C6D2D7985AE067FF6DDD0663 /* TonamoxCore */; };
 		63759B878EE4B76C1A12F6E5 /* TonamoxUI in Frameworks */ = {isa = PBXBuildFile; productRef = 02485AF0D3320187AD254512 /* TonamoxUI */; };
 		7A3E51C0D2F84B6E9C1A0001 /* TonamoxUI in Frameworks */ = {isa = PBXBuildFile; productRef = 7A3E51C0D2F84B6E9C1A0002 /* TonamoxUI */; };
 		7A3E51C0D2F84B6E9C1A0003 /* TonamoxServer in Frameworks */ = {isa = PBXBuildFile; productRef = 7A3E51C0D2F84B6E9C1A0004 /* TonamoxServer */; };
+		7E57A1001000000000000001 /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = 7E57A1001000000000000002 /* Textual */; };
 		948E533D97EF58B7DAD414B1 /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 25444DD40F7E110EAAB9E141 /* TonamoxCore */; };
 		A0A0A0A0A0A0A0A0A0A0A001 /* TonamoxImageGen in Frameworks */ = {isa = PBXBuildFile; productRef = A0A0A0A0A0A0A0A0A0A0A002 /* TonamoxImageGen */; };
 		BE23D9A94FFFD45B2533492D /* TonamoxDocs in Frameworks */ = {isa = PBXBuildFile; productRef = 6C0BCA944731BBAF66F7481C /* TonamoxDocs */; };
@@ -30,20 +36,15 @@
 		FEA6E0A100000000000000A2 /* TonamoxAgents in Frameworks */ = {isa = PBXBuildFile; productRef = FEA6E0A100000000000000A1 /* TonamoxAgents */; };
 		FED51C942F5B7B0600D5040F /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = FED51C932F5B7B0600D5040F /* TonamoxCore */; };
 		FED51CA92F5B7BA500D5040F /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = FED51CA82F5B7BA500D5040F /* TonamoxCore */; };
-		4E07C1CE0000000000000002 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
-		4E07C1CE0000000000000003 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
-		4E07C1CE0000000000000004 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
-		4E07C1CE0000000000000005 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
-		4E07C1CE0000000000000006 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = 4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		3622E408132E13CFC7710CCD /* TonamoxImage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxImage.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = THIRD_PARTY_NOTICES.md; path = ../../THIRD_PARTY_NOTICES.md; sourceTree = SOURCE_ROOT; };
 		5B714A745E89DB910728A551 /* TonamoxLibrary.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxLibrary.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C7E1B482678D599E3616C2C5 /* TonamoxChat.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ECDD4A720A2E57E7760866FD /* TonamoxTerminal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxTerminal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FED51C5F2F5B7A7900D5040F /* TonamoxExample.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = THIRD_PARTY_NOTICES.md; path = ../../THIRD_PARTY_NOTICES.md; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -151,6 +152,7 @@
 			files = (
 				0E0B387FAC502D6F91366376 /* TonamoxCore in Frameworks */,
 				314A798A4BE8914C28887E4C /* TerminalBridgeKit in Frameworks */,
+				7E57A1001000000000000001 /* Textual in Frameworks */,
 				3998BD71339F0F592A72EBF2 /* TonamoxAppleIntelligence in Frameworks */,
 				7A3E51C0D2F84B6E9C1A0001 /* TonamoxUI in Frameworks */,
 				7A3E51C0D2F84B6E9C1A0003 /* TonamoxServer in Frameworks */,
@@ -245,11 +247,11 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				3CD51142BFBCB662FC02737F /* TonamoxChat */,
-				30E7CDB18647CEE002B5B8BF /* Common */,
-				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
-				B80F65ADE69BC5673964E2F7 /* Chat */,
 				096A5B5C4F7400AA66BC1C3E /* Voice */,
+				30E7CDB18647CEE002B5B8BF /* Common */,
+				3CD51142BFBCB662FC02737F /* TonamoxChat */,
+				B80F65ADE69BC5673964E2F7 /* Chat */,
+				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
 			);
 			name = TonamoxChat;
 			packageProductDependencies = (
@@ -274,15 +276,16 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				4C7DBF6C593D491F0A214CE3 /* TonamoxTerminal */,
 				30E7CDB18647CEE002B5B8BF /* Common */,
-				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
+				4C7DBF6C593D491F0A214CE3 /* TonamoxTerminal */,
 				B2D732D3D9DB42DE898CD9E2 /* Terminal */,
+				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
 			);
 			name = TonamoxTerminal;
 			packageProductDependencies = (
 				CD1D49B3621733E2DEE084CA /* TonamoxCore */,
 				4617A169166E5CD82906B608 /* TerminalBridgeKit */,
+				7E57A1001000000000000002 /* Textual */,
 				F4CD3E2C275E69BC866D0392 /* TonamoxAppleIntelligence */,
 				7A3E51C0D2F84B6E9C1A0002 /* TonamoxUI */,
 				7A3E51C0D2F84B6E9C1A0004 /* TonamoxServer */,
@@ -304,9 +307,9 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				F9651E69DA784E8EE76D1A0A /* TonamoxLibrary */,
 				30E7CDB18647CEE002B5B8BF /* Common */,
 				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
+				F9651E69DA784E8EE76D1A0A /* TonamoxLibrary */,
 			);
 			name = TonamoxLibrary;
 			packageProductDependencies = (
@@ -331,10 +334,10 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A442891CDB0D020681C3128C /* TonamoxImage */,
-				30E7CDB18647CEE002B5B8BF /* Common */,
-				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
 				0BFFAED541BCA84D59E722A2 /* Image */,
+				30E7CDB18647CEE002B5B8BF /* Common */,
+				A442891CDB0D020681C3128C /* TonamoxImage */,
+				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
 			);
 			name = TonamoxImage;
 			packageProductDependencies = (
@@ -359,16 +362,16 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				FED51C612F5B7A7900D5040F /* TonamoxExample */,
-				30E7CDB18647CEE002B5B8BF /* Common */,
-				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
-				B80F65ADE69BC5673964E2F7 /* Chat */,
 				096A5B5C4F7400AA66BC1C3E /* Voice */,
 				0BFFAED541BCA84D59E722A2 /* Image */,
-				65054EA4E9297F5FA294DFA5 /* Models */,
-				BDFF29A15FA653954E2B9AF8 /* Hybrid */,
-				D9524AF1F676B2127D322D4C /* ML */,
+				30E7CDB18647CEE002B5B8BF /* Common */,
 				4D28BC6663ABEE798205AC67 /* Agents */,
+				65054EA4E9297F5FA294DFA5 /* Models */,
+				B80F65ADE69BC5673964E2F7 /* Chat */,
+				BDFF29A15FA653954E2B9AF8 /* Hybrid */,
+				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
+				D9524AF1F676B2127D322D4C /* ML */,
+				FED51C612F5B7A7900D5040F /* TonamoxExample */,
 			);
 			name = TonamoxExample;
 			packageProductDependencies = (
@@ -425,6 +428,7 @@
 			packageReferences = (
 				FE034FEE2F7CA47E0047B53B /* XCLocalSwiftPackageReference "../../../AuraLocal" */,
 				063D61E7648767C1C78D807D /* XCLocalSwiftPackageReference "TerminalBridge" */,
+				7E57A1001000000000000003 /* XCRemoteSwiftPackageReference "textual" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FED51C602F5B7A7900D5040F /* Products */;
@@ -540,6 +544,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save images you generate to your photo library.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -548,7 +553,6 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -591,6 +595,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Library";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -599,8 +605,6 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -643,6 +647,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Library";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -651,8 +657,6 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -751,6 +755,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save images you generate to your photo library.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -759,7 +764,6 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
@@ -800,10 +804,14 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Terminal";
+				INFOPLIST_FILE = "TonamoxTerminal-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Remote";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Terminal usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Terminal se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -812,15 +820,13 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				OTHER_SWIFT_FLAGS = "-cxx-interoperability-mode=default";
-				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.TonamoxTerminal;
+				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.Tonamox.Remote;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -854,10 +860,14 @@
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Terminal";
+				INFOPLIST_FILE = "TonamoxTerminal-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Remote";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Terminal usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Terminal se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -866,15 +876,13 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
 				OTHER_SWIFT_FLAGS = "-cxx-interoperability-mode=default";
-				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.TonamoxTerminal;
+				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.Tonamox.Remote;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -1246,6 +1254,17 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		7E57A1001000000000000003 /* XCRemoteSwiftPackageReference "textual" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gonzalezreal/textual";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.5.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		02485AF0D3320187AD254512 /* TonamoxUI */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1286,6 +1305,11 @@
 		7A3E51C0D2F84B6E9C1A0004 /* TonamoxServer */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TonamoxServer;
+		};
+		7E57A1001000000000000002 /* Textual */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7E57A1001000000000000003 /* XCRemoteSwiftPackageReference "textual" */;
+			productName = Textual;
 		};
 		A0A0A0A0A0A0A0A0A0A0A002 /* TonamoxImageGen */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -14,6 +14,7 @@ struct TonamoxTerminalApp: App {
     init() {
         // First Tonamox call: any storage access before it fixes this process on its private storage.
         TonamoxSharedStorage.configure(appGroup: TonamoxAppGroup.identifier)
+        DownloadedModels.useAppDownloadsFolder(TerminalModelsFolder.url)
         DownloadRecords.standard.registerDownloaded()
         RemoteTargets.restoreCloudPermission()
         ReasoningSetting.migrate(.standard)
@@ -25,9 +26,11 @@ struct TonamoxTerminalApp: App {
         let chat = TerminalChatViewModel(turnstile: webServer.turnstile)
         _chat = StateObject(wrappedValue: chat)
         let capabilities = CapabilityRunner(turnstile: webServer.turnstile, chat: chat)
+        capabilities.servedModelReleased = { webServer.reloadServedModel() }
         _capabilities = StateObject(wrappedValue: capabilities)
         #if DEBUG
         ExportSmoke.runIfRequested(store: capabilities.archive)
+        BackgroundAudioSpike.startIfRequested()
         #endif
         // No CBPeripheralManager yet: the Bluetooth prompt appears on the first "Activar teclado".
         _keyboard = StateObject(wrappedValue: BluetoothKeyboard())

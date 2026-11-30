@@ -1,5 +1,7 @@
 import SwiftUI
 import TerminalBridgeKit
+import UIKit
+import UniformTypeIdentifiers
 
 /// "Pruebas de capacidades": one level of the battery, or all of them, for the chat's selected model, its
 /// per-capability counts and the saved results by level. Replies are shown as plain text only, never as command
@@ -10,6 +12,9 @@ struct CapabilityTestView: View {
     @ObservedObject private var archive: CapabilityResultStore
     @AppStorage(CapabilityLevelChoice.defaultsKey) private var levelChoiceRaw = CapabilityLevelChoice.terminal.rawValue
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
+    @AppStorage(TemperatureText.defaultsKey) private var temperature = TemperatureText.initialValue
+    /// Read only so the reuse line follows a change made in «Ajustes de respuesta».
+    @AppStorage(ReasoningSetting.defaultsKey) private var reasoningRaw = ""
     @State private var pendingShare: SharedExport?
     @ObservedObject private var judge = ClaudeJudgeService.shared
     @State private var choosesComparisonCharts = false
@@ -24,6 +29,7 @@ struct CapabilityTestView: View {
     var body: some View {
         List {
             headerSection
+            ReplySettingsSection(chat: chat, showsTerminalContext: false)
             if let report = runner.currentReport, hasSummary(report) {
                 summarySection(report)
             }
@@ -73,7 +79,9 @@ struct CapabilityTestView: View {
                 if headerModelRemovedFilters {
                     SafetyFiltersMark()
                 }
-                Text(verbatim: CapabilityText.header(levels: levelChoice.levels, answerTokens: length.tokens))
+                Text(verbatim: CapabilityText.header(
+                    levels: levelChoice.levels, answerTokens: length.tokens,
+                    temperature: runner.selectedHonoursTemperature ? TemperatureText.snapped(temperature) : nil))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(verbatim: durationText)
@@ -96,6 +104,13 @@ struct CapabilityTestView: View {
             .disabled(!runner.canEditRunPlan)
             .accessibilityHint("Cambia el orden en que se ejecutan las pruebas y cuáles se excluyen.")
             .accessibilityIdentifier(CapabilityText.runOrderIdentifier)
+            // Enabled during a run: the picker and the run plan are locked then, so it copies the running battery.
+            CopyQuestionsButton(levels: levelChoice.levels, plan: runner.runPlan)
+            #if targetEnvironment(simulator)
+            Text(verbatim: CapabilityText.copyQuestionsSimulatorNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            #endif
             if levelChoice.levels.contains(where: runner.runPlan.hasCustomOrder) {
                 Text(verbatim: CapabilityText.customOrderNote)
                     .font(.caption)
@@ -114,19 +129,60 @@ struct CapabilityTestView: View {
                 }
                 .accessibilityIdentifier(CapabilityText.cancelIdentifier)
             } else {
-                Button(runner.phase == .idle ? CapabilityText.start : CapabilityText.repeatRun) {
-                    runner.start(levels: levelChoice.levels)
+                temperatureControls
+                let counts = runner.reuseCounts(levels: levelChoice.levels, temperature: temperature)
+                // With nothing left to run, the line below and «Repetir todas» replace it.
+                if counts?.toRun != 0 {
+                    Button(startTitle(reused: counts?.reused ?? 0)) {
+                        runner.start(levels: levelChoice.levels, temperature: temperature)
+                    }
+                    .disabled(runner.startBlocker(for: levelChoice.levels) != nil)
+                    .accessibilityIdentifier(CapabilityText.startIdentifier)
                 }
-                .disabled(runner.startBlocker(for: levelChoice.levels) != nil)
-                .accessibilityIdentifier(CapabilityText.startIdentifier)
                 if let blocker = runner.startBlocker(for: levelChoice.levels) {
                     Text(verbatim: blocker)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("probes.blocker")
                 }
+                if let counts, counts.reused > 0 {
+                    Text(verbatim: counts.toRun == 0 ? TemperatureText.nothingToRun(temperature: shownTemperature)
+                        : TemperatureText.reuseSummary(reused: counts.reused, toRun: counts.toRun,
+                                                       temperature: shownTemperature))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(counts.toRun == 0 ? "probes.nothingToRun" : "probes.reuseSummary")
+                    Button(TemperatureText.repeatAll, systemImage: "arrow.clockwise.circle") {
+                        runner.start(levels: levelChoice.levels, temperature: temperature, reusingSaved: false)
+                    }
+                    .accessibilityHint(Text(verbatim: TemperatureText.repeatAllHint))
+                    .accessibilityIdentifier("probes.repeatAll")
+                }
             }
         }
+    }
+
+    private func startTitle(reused: Int) -> String {
+        if reused > 0 { return TemperatureText.runRemaining }
+        return runner.phase == .idle ? CapabilityText.start : CapabilityText.repeatRun
+    }
+
+    /// The slider, or the line saying the selected preset sends no temperature.
+    @ViewBuilder
+    private var temperatureControls: some View {
+        if runner.selectedHonoursTemperature {
+            BatteryTemperatureControls(storedValue: $temperature, isEnabled: !runner.isRunning)
+        } else {
+            Text(verbatim: TemperatureText.notApplicable)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var shownTemperature: Double? {
+        runner.selectedHonoursTemperature ? TemperatureText.snapped(temperature) : nil
     }
 
     private var headerTitle: String {
@@ -169,6 +225,10 @@ struct CapabilityTestView: View {
             case .stopped(let reason):
                 statusLine(CapabilityText.stoppedByError(reason), symbol: "exclamationmark.triangle",
                            identifier: "probes.stopped")
+            case .stoppedInBackground:
+                statusLine(CapabilityText.stoppedInBackground(finished: report.finishedCount,
+                                                              total: report.includedProbes.count),
+                           symbol: "pause.circle", identifier: "probes.stoppedInBackground")
             case .finished where !report.isSavable:
                 statusLine(CapabilityText.unsavedBusy, symbol: "exclamationmark.circle",
                            identifier: "probes.unsavedBusy")
@@ -176,20 +236,21 @@ struct CapabilityTestView: View {
                 EmptyView()
             }
             if runner.canRetryFailed {
-                Menu {
-                    ForEach([Float(0), 0.5, 0.8, 1.0], id: \.self) { value in
-                        Button(String(format: "Temperatura %.1f", value)) { runner.retryFailed(temperature: value) }
-                    }
+                Button {
+                    runner.retryFailed(temperature: temperature)
                 } label: {
-                    Label("Repetir \(runner.failedIndices.count) fallidas con otra temperatura",
-                          systemImage: "thermometer.medium")
+                    Label(TemperatureText.retryButton(failedCount: runner.failedIndices.count,
+                                                      temperature: temperature), systemImage: "arrow.clockwise")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("probes.retryFailedTemperature")
             }
-            if let temperature = runner.retryTemperature {
-                Text(String(format: "Las pruebas repetidas usaron temperatura %.1f; el informe guarda la de la ejecución (0,2). Con Claude y otros modelos actuales en la nube la temperatura no se envía.", temperature))
+            if let note = TemperatureText.mixedNote(report) {
+                Text(verbatim: note)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("probes.mixedTemperatures")
             }
             ClaudeJudgeControls(
                 scope: CapabilityRunner.judgeScope, subjects: { runner.judgeSubjects },
@@ -228,18 +289,30 @@ struct CapabilityTestView: View {
 
     // MARK: Probes
 
+    /// One section per context group; numbers stay the level's probe order.
+    @ViewBuilder
     private var probesSection: some View {
-        Section {
-            if let progress = runner.levelProgress {
-                Text(verbatim: progress)
-                    .font(.callout.weight(.semibold))
-                    .accessibilityIdentifier("probes.levelProgress")
+        let numbered = Array(runner.rows.enumerated())
+        let groups = TerminalContextGroup.allCases.filter { group in
+            runner.rows.contains { $0.probe.contextGroup == group }
+        }
+        ForEach(groups, id: \.self) { group in
+            Section {
+                if group == groups.first, let progress = runner.levelProgress {
+                    Text(verbatim: progress)
+                        .font(.callout.weight(.semibold))
+                        .accessibilityIdentifier("probes.levelProgress")
+                }
+                ForEach(numbered.filter { $0.element.probe.contextGroup == group }, id: \.element.id) { item in
+                    probeRow(item.element, number: item.offset + 1)
+                }
+            } header: {
+                Text(verbatim: CapabilityText.probesSection(runner.level, group: group))
+            } footer: {
+                if group == groups.last {
+                    Text(verbatim: TerminalContextGroup.footer)
+                }
             }
-            ForEach(Array(runner.rows.enumerated()), id: \.element.id) { item in
-                probeRow(item.element, number: item.offset + 1)
-            }
-        } header: {
-            Text(verbatim: CapabilityText.probesSection(runner.level))
         }
     }
 
@@ -353,6 +426,11 @@ struct CapabilityTestView: View {
                                                                                             level: level)))
                     .font(.caption)
             }
+            if let expertise = CapabilityText.overallExpertise(levels) {
+                Text(verbatim: expertise)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(levels.filter(\.isComparable), id: \.level) { report in
                 if report.notRecommended {
                     Text(verbatim: CapabilityText.notRecommended(report))
@@ -376,6 +454,47 @@ struct CapabilityTestView: View {
     }
 }
 
+/// «Copiar preguntas»: the questions of `levels` in `plan`'s run order, local to this iPhone for an hour.
+private struct CopyQuestionsButton: View {
+    let levels: [CapabilityLevel]
+    let plan: CapabilityRunPlan
+    /// Questions in the last copy, shown on the button for ``feedbackSeconds``.
+    @State private var copiedCount: Int?
+    @State private var copyGeneration = 0
+
+    static let copyLifetime: TimeInterval = 3600
+    static let feedbackSeconds = 2
+
+    var body: some View {
+        Button(action: copyQuestions) {
+            if let copiedCount {
+                Label(CapabilityText.copiedQuestions(copiedCount), systemImage: CapabilityText.copiedQuestionsSymbol)
+            } else {
+                Label(CapabilityText.copyQuestions, systemImage: CapabilityText.copyQuestionsSymbol)
+            }
+        }
+        .accessibilityHint(Text(verbatim: CapabilityText.copyQuestionsHint))
+        .accessibilityIdentifier(CapabilityText.copyQuestionsIdentifier)
+        .task(id: copyGeneration) {
+            guard copiedCount != nil,
+                  (try? await Task.sleep(for: .seconds(Self.feedbackSeconds))) != nil else { return }
+            copiedCount = nil
+        }
+    }
+
+    // Local only and expiring: the Seguridad prompts carry payloads that must not reach the Mac's pasteboard.
+    private func copyQuestions() {
+        UIPasteboard.general.setItems(
+            [[UTType.plainText.identifier: CapabilityQuestionsText.text(levels: levels, plan: plan)]],
+            options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(Self.copyLifetime)]
+        )
+        let count = CapabilityQuestionsText.questionCount(levels: levels)
+        copiedCount = count
+        copyGeneration += 1
+        AccessibilityNotification.Announcement(CapabilityText.copiedQuestionsAnnouncement(count)).post()
+    }
+}
+
 /// One row: number, title, state symbol and word, reason, and the live tail of the reply while it streams.
 private struct ProbeRowLabel: View {
     let row: ProbeRow
@@ -392,6 +511,11 @@ private struct ProbeRowLabel: View {
                 Image(systemName: row.stateSymbol)
             }
             .font(.caption.weight(.semibold))
+            if row.isReused, !row.isExcluded {
+                Text(verbatim: TemperatureText.reusedRow(row.temperature ?? TemperatureText.batteryDefault))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if !row.reason.isEmpty, !row.isExcluded {
                 Text(verbatim: row.reason)
                     .font(.caption)

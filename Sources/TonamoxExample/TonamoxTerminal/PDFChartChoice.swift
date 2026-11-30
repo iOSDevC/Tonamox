@@ -67,7 +67,7 @@ private struct PDFChartChoiceSheet: View {
             storedStyle = chosen
             onGenerate(chosen)
         }
-        .buttonStyle(.borderedProminent)
+        .modifier(GlassButtonStyle())
         .accessibilityIdentifier("pdfCharts.generate")
     }
 }

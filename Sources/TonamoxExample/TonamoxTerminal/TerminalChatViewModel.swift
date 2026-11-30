@@ -153,7 +153,7 @@ final class TerminalChatViewModel: ObservableObject {
 
     func refreshCatalog() {
         RemoteTargets.saveCloudPermission()
-        catalog = LocalModelCatalog.listing()
+        catalog = LocalModelCatalog.listing().applyingImportedNames()
         if selectedChoice == nil {
             selectedChoiceID = catalog.defaultSelectable.first?.id
         }
@@ -233,7 +233,8 @@ final class TerminalChatViewModel: ObservableObject {
         activeEngine = engine
         let turn = ReplyTurn(
             prompt: prompt, pastedOutputBytes: userEntry.pasteDetail?.byteCount,
-            includesCapturedCommand: userEntry.pasteDetail?.includesCommand ?? false)
+            includesCapturedCommand: userEntry.pasteDetail?.includesCommand ?? false,
+            systemPrompt: userEntry.testQuestionID.flatMap(TestModeQuestions.question(id:))?.systemPrompt)
         work = Task {
             await self.run(turn, engine: engine)
             self.isBusy = false
@@ -974,7 +975,8 @@ final class TerminalChatViewModel: ObservableObject {
     }
 }
 
-/// The only place the app writes a command, or text that may hold commands, to the pasteboard.
+/// Where the app writes a command, or text that may hold commands, for the Mac. «Copiar preguntas» in the battery
+/// writes the probe prompts itself (Seguridad payloads included), local-only with a one-hour expiry.
 enum ClipboardWriter {
     /// Not `.localOnly`: Universal Clipboard has to carry the line to the Mac. The pairing code in PairingView is
     /// local-only because it is a secret. A line with the network suffix carries a one-time ingest ticket; it goes

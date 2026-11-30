@@ -25,7 +25,7 @@ final class BridgeServer: ObservableObject {
     static let maxStartRetries = 5
     static let startRetryDelay: Duration = .seconds(2)
     static let rejectionDisplayWindow: TimeInterval = 60
-    static let log = Logger(subsystem: "io.iosdevc.TonamoxTerminal", category: "bridge")
+    static let log = Logger(subsystem: "io.iosdevc.Tonamox.Remote", category: "bridge")
 
     private let store: PairingStore
     private let phoneID: UUID

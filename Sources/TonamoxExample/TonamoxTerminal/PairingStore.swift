@@ -13,10 +13,10 @@ struct PairingStore {
         let problem: String?
     }
 
-    static let service = "io.iosdevc.TonamoxTerminal.bridge-pairing"
+    static let service = "io.iosdevc.Tonamox.Remote.bridge-pairing"
     private static let secretAccount = "pairing-secret"
     private static let phoneAccount = "phone-id"
-    static let log = Logger(subsystem: "io.iosdevc.TonamoxTerminal", category: "pairing")
+    static let log = Logger(subsystem: "io.iosdevc.Tonamox.Remote", category: "pairing")
     static let unpinnedProblem = "No se pudo fijar el grupo propio del llavero; el código vale hasta que cierres la app."
 
     /// The app's default access group, read back from a fresh probe item. Without an explicit group,

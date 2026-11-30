@@ -60,10 +60,18 @@ enum CapabilityPDF {
         }
         blocks += table(title: CapabilityPDFContent.verdictTitle, columns: CapabilityPDFContent.verdictColumns,
                         widths: verdictWidths, rows: compared.map(CapabilityPDFContent.verdictCells), tableID: 1)
+        blocks.append(block(PDFText.heading(CapabilityPDFContent.expertiseTitle), keepsWithNext: true))
+        blocks += CapabilityPDFContent.expertiseLines(compared).map { block(PDFText.body($0)) }
+        blocks.append(block(PDFText.body(CapabilityText.expertiseFootnote, secondary: true)))
         let verdictLines = includesMatrix ? CapabilityComparison.verdictLines(compared) : []
         if !verdictLines.isEmpty {
             blocks.append(block(PDFText.heading(CapabilityComparison.verdictLinesTitle), keepsWithNext: true))
             blocks += verdictLines.map { block(PDFText.body($0)) }
+        }
+        let expertiseLines = includesMatrix ? CapabilityComparison.expertiseLines(compared) : []
+        if !expertiseLines.isEmpty {
+            blocks.append(block(PDFText.heading(CapabilityComparison.expertiseLinesTitle), keepsWithNext: true))
+            blocks += expertiseLines.map { block(PDFText.body($0)) }
         }
         let settingsRows = compared.flatMap { model in
             model.reports.map { CapabilityPDFContent.settingsCells(model, report: $0) }
@@ -194,8 +202,22 @@ enum CapabilityPDF {
         return blocks
     }
 
+    /// The model's areas over every comparable level, under the summary title of either chart style.
+    private static func expertiseBlocks(_ levels: [CapabilityReport]) -> [Block] {
+        let lines = CapabilityText.expertiseLines(CapabilityExpertise.areas(levels))
+        guard !lines.isEmpty else { return [] }
+        return [block(PDFText.heading(CapabilityText.expertiseAllLevelsSection), keepsWithNext: true)]
+            + lines.map { block(PDFText.body($0), keepsWithNext: true) }
+            + [block(PDFText.body(CapabilityText.expertiseFootnote, secondary: true))]
+    }
+
+    private static func levelExpertiseBlocks(_ report: CapabilityReport) -> [Block] {
+        CapabilityText.expertiseLines(report).map { block(PDFText.body($0), keepsWithNext: true) }
+    }
+
     private static func summaryBlocks(_ levels: [CapabilityReport]) -> [Block] {
         var blocks = [block(PDFText.title(CapabilityPDFContent.summaryTitle), startsPage: true)]
+        blocks += expertiseBlocks(levels)
         let byLevel = CapabilityPDFContent.levelBars(levels)
         if levels.count > 1, !byLevel.isEmpty {
             blocks.append(block(PDFText.heading(CapabilityPDFContent.byLevelTitle), keepsWithNext: true))
@@ -210,6 +232,7 @@ enum CapabilityPDF {
     /// Donuts: a donut per comparable level (even a single one), then per level a grid of capability donuts.
     private static func donutSummaryBlocks(_ levels: [CapabilityReport]) -> [Block] {
         var blocks = [block(PDFText.title(CapabilityPDFContent.summaryTitle), startsPage: true)]
+        blocks += expertiseBlocks(levels)
         let byLevel = DonutGrid.byLevel(levels)
         if !byLevel.rows.isEmpty {
             blocks.append(block(PDFText.heading(CapabilityPDFContent.donutByLevelTitle), keepsWithNext: true))
@@ -220,6 +243,7 @@ enum CapabilityPDF {
             level += CapabilityText.verdictLines(report).map { line in
                 block(PDFText.body(line, bold: true), keepsWithNext: true)
             }
+            level += levelExpertiseBlocks(report)
             let grid = DonutGrid.byCapability(report)
             if !grid.rows.isEmpty {
                 level.append(block(PDFText.body(CapabilityPDFContent.donutByCapabilityTitle, secondary: true),
@@ -236,6 +260,7 @@ enum CapabilityPDF {
         blocks += CapabilityText.verdictLines(report).map { line in
             block(PDFText.body(line, bold: true), keepsWithNext: true)
         }
+        blocks += levelExpertiseBlocks(report)
         let bars = CapabilityPDFContent.capabilityBars(report)
         if !bars.isEmpty {
             blocks.append(block(PDFText.body(CapabilityPDFContent.byCapabilityTitle, secondary: true),
@@ -332,7 +357,7 @@ enum CapabilityPDF {
     // MARK: Tables
 
     private static let probeWidths: [CGFloat] = [14, 104, 70, 76, 32, 52, 0]
-    private static let verdictWidths: [CGFloat] = [14, 120, 0, 0, 0]
+    private static let verdictWidths: [CGFloat] = [14, 120] + CapabilityLevel.allCases.map { _ in 0 }
     private static let settingsWidths: [CGFloat] = [14, 96, 40, 92, 104, 0]
 
     /// A heading, a header row repeated on every page the table reaches, and one block per row.
@@ -387,7 +412,7 @@ enum CapabilityPDF {
         let pages = PDFPageLayout.pages(for: layout, pageHeight: Double(contentHeight), spacing: Double(spacing))
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: pageSize)
-        let info: [CFString: Any] = [kCGPDFContextTitle: title, kCGPDFContextCreator: "Tonamox Terminal"]
+        let info: [CFString: Any] = [kCGPDFContextTitle: title, kCGPDFContextCreator: "Tonamox Remote"]
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &box, info as CFDictionary) else { return Data() }
         for (index, page) in pages.enumerated() {

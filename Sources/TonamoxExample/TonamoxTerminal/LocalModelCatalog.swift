@@ -28,6 +28,12 @@ struct ModelChoice: Identifiable, Hashable {
     let source: ModelEngineSource
     /// A ``ModifiedModelHeuristic`` term in the weights' names, or a catalogue entry flagged `Model.isUncensored`.
     var safetyFiltersRemoved = false
+    /// What `detail` is built from; nil for Apple, remote and debug engines.
+    var weights: LocalWeightsSummary?
+    /// Shared storage's `<org>/<repo>` ("" for a file directly in its root) or the catalogue entry's repo.
+    var repoID: String?
+    /// The catalogue entry the weights belong to; `fileChoice` drops its metadata, so cards look it up by id.
+    var catalogueID: String?
 }
 
 enum RemoteEngineKind: Hashable {
@@ -171,23 +177,25 @@ enum LocalModelCatalog {
             #if targetEnvironment(simulator)
             return nil
             #else
+            let weights = mlxWeights(catalogModel)
             return ModelChoice(
                 id: "mlx:" + catalogModel.id,
                 title: catalogModel.displayName,
-                detail: ModelPickerText.localDetail(
-                    format: .mlx, quantization: ModelPickerText.quantization(in: catalogModel.id),
-                    // The catalogue figure is an estimate in MiB, as MLXBackend reads it.
-                    byteCount: Int64(catalogModel.approximateSizeMB) * 1_048_576, sizeIsApproximate: true),
+                detail: weights.detail,
                 kind: .onDisk(catalogModel),
                 source: .mlx,
                 safetyFiltersRemoved: catalogModel.isUncensored || ModifiedModelHeuristic.applies(
-                    repoID: catalogModel.repoID, displayName: catalogModel.displayName)
+                    repoID: catalogModel.repoID, displayName: catalogModel.displayName),
+                weights: weights,
+                repoID: catalogModel.repoID,
+                catalogueID: catalogModel.id
             )
             #endif
         case .gguf:
             guard let file = catalogModel.resolvedFileURL else { return nil }
             // `fileChoice` rebuilds the model as a local file, which drops `isUncensored`; `flagged` keeps it.
-            return fileChoice(file, title: catalogModel.displayName, repoID: catalogModel.repoID, flagged: flagged)
+            return fileChoice(file, title: catalogModel.displayName, repoID: catalogModel.repoID,
+                              catalogueID: catalogModel.id, flagged: flagged)
         }
     }
 
@@ -201,20 +209,23 @@ enum LocalModelCatalog {
     }
 
     private static func fileChoice(
-        _ file: URL, title: String, repoID: String? = nil, flagged: Set<String>
+        _ file: URL, title: String, repoID: String? = nil, catalogueID: String? = nil, flagged: Set<String>
     ) -> ModelChoice? {
         guard let local = Model.from(.localFile(file), displayName: title) else { return nil }
-        let detail = ModelPickerText.localDetail(
+        let weights = LocalWeightsSummary(
             format: .gguf, quantization: ModelPickerText.quantization(in: file.lastPathComponent),
             byteCount: fileSize(file))
         return ModelChoice(
             id: "file:" + file.standardizedFileURL.path(percentEncoded: false),
             title: title,
-            detail: detail,
+            detail: weights.detail,
             kind: .onDisk(local),
             source: .gguf,
             safetyFiltersRemoved: ModifiedModelHeuristic.applies(
-                fileName: file.lastPathComponent, repoID: repoID, displayName: title, flaggedFileNames: flagged)
+                fileName: file.lastPathComponent, repoID: repoID, displayName: title, flaggedFileNames: flagged),
+            weights: weights,
+            repoID: repoID,
+            catalogueID: catalogueID
         )
     }
 

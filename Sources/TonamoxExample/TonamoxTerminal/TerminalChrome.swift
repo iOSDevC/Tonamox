@@ -1,9 +1,9 @@
 import SwiftUI
 import TerminalBridgeKit
 
-/// The composer's model chip: the engine's short name and where it runs; a tap opens the model sheet. At large
-/// text sizes it drops the place word, then the name, before squeezing «Enviar».
-struct ModelChip: View {
+/// The chat's title: the engine's short name and a chevron; a tap opens the model sheet. The toolbar draws the
+/// background. Past the first accessibility size the bar stops growing and a long press shows the large name.
+struct ModelTitleButton: View {
     let choice: ModelChoice?
     /// The other selectable titles, so two quantizations of one model stay apart.
     var otherTitles: [String] = []
@@ -11,43 +11,40 @@ struct ModelChip: View {
 
     var body: some View {
         let chip = ModelChipText(title: choice?.title, placement: choice?.source.placement, otherTitles: otherTitles)
+        // The place stays visible for anything that leaves the iPhone; the on-device default needs no word.
+        let remotePlace = choice?.source.placement == .device ? nil : chip.place
         Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                content(name: chip.name, place: chip.place)
-                content(name: chip.name, place: nil)
-                content(name: nil, place: nil)
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(verbatim: chip.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.secondary)
+                        .layoutPriority(1)
+                        .accessibilityHidden(true)
+                }
+                if let remotePlace {
+                    Text(verbatim: remotePlace)
+                        .font(.caption2)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                }
             }
-            .padding(.horizontal, 14)
-            .frame(minWidth: 44, minHeight: 44)
-            .background(.fill.tertiary, in: Capsule())
-            .contentShape(Capsule())
+            // Explicit colour: a toolbar button would tint the name like a link.
+            .foregroundStyle(Color.primary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityShowsLargeContentViewer {
+            Label(chip.name, systemImage: "chevron.down")
+        }
         .accessibilityLabel(Text(verbatim: chip.accessibilityLabel))
         .accessibilityHint(Text("Abre «\(ModelPickerText.sheetTitle)»."))
         .accessibilityIdentifier("terminal.modelButton")
-    }
-
-    private func content(name: String?, place: String?) -> some View {
-        HStack(spacing: 4) {
-            if let name {
-                Text(verbatim: name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-            } else {
-                Image(systemName: "cpu")
-                    .font(.subheadline.weight(.semibold))
-            }
-            if let place {
-                Text(verbatim: place)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Image(systemName: "chevron.down")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-        }
     }
 }
 

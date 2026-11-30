@@ -3,9 +3,10 @@ import TonamoxCore
 import TerminalBridgeKit
 import TonamoxUI
 
-/// "Selecciona un modelo": what is on disk plus Apple's model, then the cloud and local-network engines, then search,
-/// downloads and shared storage. Downloads start only from the Hugging Face search, on a tap; a remote engine is
-/// used only after a tap here.
+/// "Selecciona un modelo": a Local / Remoto switch over what is on disk plus Apple's model, or the cloud and
+/// local-network engines. Only the Local tab shows «Archivos y depuración» and the capability tests, which act on
+/// on-device models. «Explorar modelos» opens the cards.
+/// Downloads start only on a model's Hugging Face page, on a tap; a remote engine is used only after a tap here.
 struct ModelPickerView: View {
     @ObservedObject var chat: TerminalChatViewModel
     @ObservedObject var archive: CapabilityResultStore
@@ -16,11 +17,20 @@ struct ModelPickerView: View {
     var onOpenSharedStorage: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var cloudRequest: RemoteChoiceRow?
+    @State private var pendingDelete: ModelChoice?
+    @State private var deleteProblem: String?
     @State private var cloudModelPreset: ProviderPresetID?
     @State private var providersFormChoice: ProviderFormChoice?
-    @State private var showsFinder = false
+    /// «Añadir proveedor»: the providers list with every card collapsed.
+    @State private var showsProviders = false
+    @State private var showsBrowser = false
+    @State private var showsFiles = false
+    /// Set once on appear, from where the engine in use runs.
+    @State private var tab: ModelSheetTab?
+    @State private var detent: PresentationDetent = .medium
     /// Model key of the saved reports on screen.
     @State private var openedReportKey: String?
+    @AppStorage(TerminalSystemPrompt.defaultsKey) private var terminalContext = false
     @AppStorage(ReasoningSetting.defaultsKey) private var reasoning: ReasoningSetting = .medium
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
     @AppStorage(MeasuredDecodeArchive.defaultsKey) private var measuredDecodes: Data?
@@ -28,15 +38,27 @@ struct ModelPickerView: View {
     var body: some View {
         NavigationStack {
             List {
-                let local = ModelGroup.bucket(chat.catalog.onDevice + chat.catalog.ggufFiles
-                    + chat.catalog.debugChoices) { $0.source }
-                let remote = ModelGroup.bucket(chat.catalog.remote) { $0.choice.source }
-                ForEach(ModelGroup.allCases, id: \.self) { group in
-                    section(group, local: local[group] ?? [], remote: remote[group] ?? [])
+                tabSection
+                switch tab ?? .local {
+                case .local:
+                    downloadedSection
+                    systemSection
+                    filesRowSection
+                    if !selectedIsRemote {
+                        testSection
+                    }
+                case .remote:
+                    if chat.catalog.remote.isEmpty {
+                        remoteEmptySection
+                    }
+                    let remote = ModelGroup.bucket(chat.catalog.remote) { $0.choice.source }
+                    ForEach(ModelGroup.allCases, id: \.self) { group in
+                        remoteSection(group, rows: remote[group] ?? [])
+                    }
+                    if !chat.catalog.remote.isEmpty {
+                        manageProvidersSection
+                    }
                 }
-                replySection
-                moreSection
-                testSection
             }
             .navigationTitle(ModelPickerText.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -52,9 +74,18 @@ struct ModelPickerView: View {
             .navigationDestination(item: $providersFormChoice) { initial in
                 ProvidersForm(initial: initial, onChange: chat.refreshCatalog)
             }
-            .navigationDestination(isPresented: $showsFinder) {
-                ChatModelFinder()
-                    .environment(\.hfRepoCaution, SafetyFiltersMark.repoCaution)
+            .navigationDestination(isPresented: $showsProviders) {
+                ProvidersForm(onChange: chat.refreshCatalog)
+            }
+            .navigationDestination(isPresented: $showsFiles) {
+                ModelFilesPage(chat: chat, onOpenSharedStorage: onOpenSharedStorage) {
+                    ForEach(chat.catalog.debugChoices) { choice in
+                        choiceRow(choice)
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $showsBrowser) {
+                ModelBrowserView(chat: chat, archive: archive, onUse: { dismiss() })
             }
             // Read-only, so it stays inside the sheet, unlike the battery page.
             .navigationDestination(item: $openedReportKey) { modelKey in
@@ -74,50 +105,179 @@ struct ModelPickerView: View {
                     + "El permiso se guarda; puedes quitarlo en «Claves API y envío remoto».")
             }
         }
-        .onAppear(perform: chat.refreshCatalog)
+        // Cards do not fit at medium height.
+        .presentationDetents([.medium, .large], selection: $detent)
+        .onChange(of: showsBrowser) { if showsBrowser { detent = .large } }
+        .onAppear {
+            if tab == nil { tab = ModelSheetTab.initial(for: chat.selectedChoice?.source.placement) }
+            chat.refreshCatalog()
+        }
         .onChange(of: ModelDownloadCenter.shared.revision) { chat.refreshCatalog() }
     }
 
     // MARK: Sections
 
-    /// Every row goes in the group of its source, so a row with an unexpected source still shows somewhere.
+    private var tabSection: some View {
+        Section {
+            Picker(selection: Binding(get: { tab ?? .local }, set: { tab = $0 })) {
+                ForEach(ModelSheetTab.allCases, id: \.self) { option in
+                    Text(verbatim: option.title).tag(option)
+                }
+            } label: {
+                Text(verbatim: ModelBrowserText.tabLabel)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("model.tab")
+        }
+    }
+
+    private var downloadedSection: some View {
+        downloadedRows
+            .confirmationDialog(Text(verbatim: "¿Borrar \(pendingDelete?.title ?? "")?"),
+                                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                                titleVisibility: .visible) {
+                Button(ModelCardDeleteText.confirm, role: .destructive) { deletePending() }
+            } message: {
+                Text(verbatim: "Se borra el archivo de este iPhone; puedes volver a descargarlo.")
+            }
+            .alert(ModelCardDeleteText.refusalTitle,
+                   isPresented: Binding(get: { deleteProblem != nil }, set: { if !$0 { deleteProblem = nil } })) {
+                Button(ModelCardDeleteText.ok) { deleteProblem = nil }
+            } message: {
+                Text(verbatim: deleteProblem ?? "")
+            }
+    }
+
+    private func deletePending() {
+        guard let choice = pendingDelete, case .onDisk(let model) = choice.kind else { return }
+        pendingDelete = nil
+        if chat.selectedChoice?.id == choice.id {
+            deleteProblem = ModelCardDeleteText.selectedRefusal(name: choice.title)
+            return
+        }
+        if chat.isRunningCapabilityTests {
+            deleteProblem = ModelCardDeleteText.runningTestsRefusal
+            return
+        }
+        do {
+            let freed = try ModelDownloadCenter.shared.deleteInstalled(model, extraFolders: [URL.documentsDirectory])
+            chat.refreshCatalog()
+            AccessibilityNotification.Announcement(ModelCardDeleteText.deleted(freedBytes: freed)).post()
+        } catch {
+            deleteProblem = error.localizedDescription
+        }
+    }
+
+    private var downloadedRows: some View {
+        Section {
+            let choices = chat.catalog.onDevice + chat.catalog.ggufFiles
+            if choices.isEmpty {
+                emptyState
+            }
+            ForEach(choices) { choice in
+                choiceRow(choice)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if case .onDisk = choice.kind {
+                            Button(ModelCardDeleteText.confirm, systemImage: ModelCardDeleteText.symbol, role: .destructive) {
+                                pendingDelete = choice
+                            }
+                        }
+                    }
+            }
+            if !choices.isEmpty {
+                exploreRow
+            }
+        } header: {
+            Text(verbatim: ModelBrowserText.downloadedSection)
+        } footer: {
+            if chat.isRunningCapabilityTests {
+                Text(verbatim: ModelPickerText.runningTestsFooter)
+                    .accessibilityIdentifier("model.runningTestsFooter")
+            }
+        }
+    }
+
+    private var systemSection: some View {
+        Section {
+            appleRow
+        } header: {
+            Text(verbatim: ModelBrowserText.systemSection)
+        }
+    }
+
+    /// Every remote row goes in the group of its source, so a row with an unexpected source still shows somewhere.
     @ViewBuilder
-    private func section(_ group: ModelGroup, local: [ModelChoice], remote: [RemoteChoiceRow]) -> some View {
-        if group == .onDevice || !local.isEmpty || !remote.isEmpty {
+    private func remoteSection(_ group: ModelGroup, rows: [RemoteChoiceRow]) -> some View {
+        if !rows.isEmpty {
             Section {
-                if group == .onDevice && local.isEmpty {
-                    emptyState
-                }
-                ForEach(local) { choice in
-                    choiceRow(choice)
-                }
-                if group == .onDevice {
-                    appleRow
-                }
-                ForEach(remote) { row in
+                ForEach(rows) { row in
                     remoteRow(row)
                 }
             } header: {
                 Text(verbatim: group.title)
             } footer: {
-                sectionFooter(group)
+                if group == .cloud {
+                    Text(verbatim: ModelPickerText.remoteFooter)
+                }
             }
         }
     }
 
-    @ViewBuilder
-    private func sectionFooter(_ group: ModelGroup) -> some View {
-        switch group {
-        case .onDevice:
-            if chat.isRunningCapabilityTests {
-                Text(verbatim: ModelPickerText.runningTestsFooter)
-                    .accessibilityIdentifier("model.runningTestsFooter")
+    /// No key saved and no server configured: say so and lead to «Proveedores».
+    private var remoteEmptySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label {
+                    Text(verbatim: RemoteTabContent.emptyTitle)
+                        .font(.headline)
+                } icon: {
+                    Image(systemName: RemoteTabContent.emptySymbol)
+                        .foregroundStyle(Color.secondary)
+                }
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("model.remoteEmpty")
+                Text(verbatim: RemoteTabContent.emptyDetail)
+                    .font(.callout)
+                    .foregroundStyle(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    showsProviders = true
+                } label: {
+                    Label(RemoteTabContent.addProvider, systemImage: ProvidersFormText.addCustomSymbol)
+                        .glassButtonLabel()
+                }
+                .modifier(GlassButtonStyle())
+                .accessibilityHint(Text(verbatim: RemoteTabContent.addProviderHint))
+                .accessibilityIdentifier("model.addProvider")
             }
-        case .cloud:
-            Text(verbatim: ModelPickerText.remoteFooter)
-        case .network, .debug:
-            EmptyView()
+            .padding(.vertical, 4)
         }
+    }
+
+    private var manageProvidersSection: some View {
+        Section {
+            Button {
+                showsProviders = true
+            } label: {
+                ModelRowLabel(title: ProvidersFormText.title, detail: RemoteTabContent.manageDetail,
+                              symbol: RemoteTabContent.manageSymbol, accessory: .chevron)
+            }
+            .accessibilityIdentifier("model.manageProviders")
+        }
+    }
+
+    private var exploreRow: some View {
+        Button {
+            showsBrowser = true
+        } label: {
+            ModelRowLabel(title: ModelBrowserText.explore, detail: ModelBrowserText.exploreDetail,
+                          symbol: ModelBrowserText.exploreSymbol, accessory: .chevron)
+        }
+        // A download mid-run would evict or swap weights under the battery.
+        .disabled(chat.isRunningCapabilityTests)
+        .accessibilityLabel(Text(verbatim: ModelBrowserText.explore))
+        .accessibilityHint(Text(verbatim: ModelBrowserText.exploreHint))
+        .accessibilityIdentifier("model.explore")
     }
 
     private var emptyState: some View {
@@ -126,14 +286,15 @@ struct ModelPickerView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("model.empty")
             Button {
-                showsFinder = true
+                showsBrowser = true
             } label: {
-                Label(ModelPickerText.findModels, systemImage: "magnifyingglass")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Label(ModelBrowserText.explore, systemImage: ModelBrowserText.exploreSymbol)
+                    .glassButtonLabel()
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(GlassButtonStyle())
             // A download mid-run would evict or swap weights under the battery.
             .disabled(chat.isRunningCapabilityTests)
+            .accessibilityHint(Text(verbatim: ModelBrowserText.exploreHint))
             .accessibilityIdentifier("model.findModels")
         }
         .padding(.vertical, 4)
@@ -157,81 +318,25 @@ struct ModelPickerView: View {
     }
 
     /// Read when the next reply starts; a capability run keeps the values it started with.
-    private var replySection: some View {
-        Section {
-            Picker(selection: $length) {
-                ForEach(ReplyLength.allCases, id: \.self) { option in
-                    Text(verbatim: option.title).tag(option)
-                }
-            } label: {
-                Text(verbatim: ReplyLength.sectionTitle)
-            }
-            .disabled(chat.isRunningCapabilityTests)
-            .accessibilityIdentifier("model.replyLength")
-            Picker(selection: $reasoning) {
-                ForEach(ReasoningSetting.allCases, id: \.self) { setting in
-                    Text(verbatim: setting.title).tag(setting)
-                }
-            } label: {
-                Text(verbatim: ReasoningSetting.sectionTitle)
-            }
-            .disabled(chat.isRunningCapabilityTests)
-            .accessibilityIdentifier("model.reasoning")
-        } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                if let cost = costLine {
-                    Text(verbatim: cost)
-                        .accessibilityIdentifier("model.replyCost")
-                }
-                Text(verbatim: ReplyLength.footer)
-                Text(verbatim: ReasoningSetting.footer)
-            }
-        }
-    }
-
-    /// Only a model this device has decoded with gets a time; nothing is guessed for the others.
-    private var costLine: String? {
-        guard let id = chat.selectedChoiceID else { return nil }
-        return MeasuredDecodeArchive.decode(measuredDecodes)[id]?.costLine(length: length, reasoning: reasoning)
-    }
-
-    /// Search, downloads and shared storage, each one tap from the sheet.
-    private var moreSection: some View {
-        Section {
-            NavigationLink {
-                ChatModelFinder()
-                    .environment(\.hfRepoCaution, SafetyFiltersMark.repoCaution)
-            } label: {
-                Label(ModelPickerText.searchHuggingFace, systemImage: "magnifyingglass")
-            }
-            // A download, delete or "Try it" mid-run would evict, load or swap weights under the battery.
-            .disabled(chat.isRunningCapabilityTests)
-            .accessibilityIdentifier("model.huggingFace")
-            NavigationLink {
-                DownloadedModelsList()
-                    .onDisappear(perform: chat.refreshCatalog)
-            } label: {
-                Label(ModelPickerText.downloadedModels, systemImage: "internaldrive")
-            }
-            .disabled(chat.isRunningCapabilityTests)
-            .accessibilityIdentifier("model.downloads")
+    /// Downloads, shared storage and the debug engines live on their own page, so the sheet stays about choosing.
+    private var filesRowSection: some View {
+        let hasDebug = !chat.catalog.debugChoices.isEmpty
+        return Section {
             Button {
-                onOpenSharedStorage()
+                showsFiles = true
             } label: {
-                Label {
-                    // Explicit colour: inside a List button the title would take the tint, unlike its neighbours.
-                    Text(verbatim: ModelPickerText.sharedStorage).foregroundStyle(Color.primary)
-                } icon: {
-                    Image(systemName: "externaldrive.connected.to.line.below")
-                }
+                ModelRowLabel(title: ModelBrowserText.filesPageTitle(hasDebug: hasDebug),
+                              detail: ModelBrowserText.filesPageDetail(hasDebug: hasDebug),
+                              symbol: ModelBrowserText.filesSymbol, accessory: .chevron)
             }
-            .disabled(chat.isRunningCapabilityTests)
-            .accessibilityIdentifier("model.sharedStorage")
-        } header: {
-            Text(verbatim: ModelPickerText.moreModels)
-        } footer: {
-            Text(verbatim: ModelPickerText.filesFooter)
+            .accessibilityIdentifier("model.files")
         }
+    }
+
+    /// The capability tests run only on-device engines, so a selected cloud or LAN engine hides the row.
+    private var selectedIsRemote: Bool {
+        if case .remote = chat.selectedChoice?.kind { return true }
+        return false
     }
 
     private var testSection: some View {
@@ -288,18 +393,19 @@ struct ModelPickerView: View {
 
     private func selectButton(_ choice: ModelChoice, summary: CapabilitySummary?) -> some View {
         let isSelected = choice.id == chat.selectedChoiceID
+        let title = choice.weights == nil ? choice.title : ModelCardText.familyName(choice.title)
         return Button {
             chat.selectedChoiceID = choice.id
             dismiss()
         } label: {
-            ModelRowLabel(title: choice.title, detail: choice.detail, summary: summary,
+            ModelRowLabel(title: title, detail: choice.detail, summary: summary,
                           safetyFiltersRemoved: choice.safetyFiltersRemoved,
                           accessory: isSelected ? .checkmark : .none)
         }
         // The battery keeps its engine; switching models mid-run would load a second set of weights.
         .disabled(chat.isRunningCapabilityTests)
         .accessibilityLabel(Text(verbatim: ModelRowLabel.spokenLabel(
-            title: choice.title, detail: choice.detail, placement: choice.source.placement, summary: summary,
+            title: title, detail: choice.detail, placement: choice.source.placement, summary: summary,
             safetyFiltersRemoved: choice.safetyFiltersRemoved)))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("model.choice." + choice.id)

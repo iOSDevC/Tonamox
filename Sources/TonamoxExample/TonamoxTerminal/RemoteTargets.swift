@@ -8,13 +8,13 @@ enum RemoteTargets {
     static let cloudAllowedKey = "remote.allowCloud"
 
     /// The SDK's defaults where it has a preset (Claude's and OpenAI's are the only ids the cost ledger prices);
-    /// OpenRouter has none in the SDK.
+    /// the other presets carry their own, and OpenRouter has none.
     static func defaultModel(for preset: ProviderPreset) -> String? {
         switch preset.id {
         case .anthropic: RemoteTarget.defaultAnthropicModel
         case .openAI: RemoteTarget.defaultOpenAIModel
         case .gemini: RemoteTarget.defaultGeminiModel
-        case .openRouter: preset.defaultModel
+        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter: preset.defaultModel
         }
     }
 
@@ -25,6 +25,18 @@ enum RemoteTargets {
 
     static func hasKey(_ preset: ProviderPreset) -> Bool {
         KeychainStore.hasKey(for: preset.keychainAccount)
+    }
+
+    /// The presets with a saved key; only whether one exists is read, never the key.
+    static func keyedPresets() -> Set<ProviderPresetID> {
+        Set(ProviderPreset.all.filter(hasKey).map(\.id))
+    }
+
+    /// The «Otro» entry and whether a key is saved for it. `isRequested` shows its card before anything is saved.
+    static func customStatus(defaults: UserDefaults = .standard, isRequested: Bool = false) -> CustomProviderStatus {
+        CustomProviderStatus(entry: CustomProvider.stored(in: defaults),
+                             hasKey: KeychainStore.hasKey(for: CustomProvider.keychainAccount),
+                             isRequested: isRequested)
     }
 
     /// The owner chose to keep the cloud switch across launches; every message still asks before it leaves.
@@ -54,10 +66,12 @@ enum RemoteTargets {
         return KeychainStore.read(for: CustomProvider.keychainAccount)
     }
 
-    /// Claude and OpenAI always show, as before; Gemini and OpenRouter once their key is saved.
+    /// Presets once their key is saved, and the «Otro» server once it is configured or has a key; none at all is
+    /// the «Remoto» tab's empty state.
     static func rows(policy: EscalationPolicy) -> [RemoteChoiceRow] {
-        let presets = ProviderPreset.all.filter { $0.id == .anthropic || $0.id == .openAI || hasKey($0) }
-        return presets.map { presetRow($0, policy: policy) } + [serverRow(policy: policy)]
+        let presets = RemoteTabContent.visiblePresets(keyed: keyedPresets()).map { presetRow($0, policy: policy) }
+        guard RemoteTabContent.showsCustom(customStatus()) else { return presets }
+        return presets + [serverRow(policy: policy)]
     }
 
     private static func presetRow(_ preset: ProviderPreset, policy: EscalationPolicy) -> RemoteChoiceRow {
@@ -137,13 +151,15 @@ enum RemoteTargets {
             }
             // The SDK preset, which leaves out the temperature Google deprecated.
             return RemoteTarget.gemini(apiKey: key, model: model)
-        case .openRouter:
+        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter:
             guard let key = KeychainStore.read(for: preset.keychainAccount) else {
                 throw RemoteReplyError.missingKey(provider: preset.displayName)
             }
+            // The keychain account is the provider id, so the ledger leaves these unpriced («Coste desconocido»).
             let provider = OpenAICompatibleProvider(
                 id: preset.keychainAccount, displayName: preset.displayName, baseURL: preset.baseURL, apiKey: key,
-                streaming: preset.streaming, retentionNote: preset.retentionNote)
+                streaming: preset.streaming, sendsTemperature: preset.honoursTemperature,
+                extraBodyFields: preset.extraBodyFields, retentionNote: preset.retentionNote)
             return RemoteTarget(provider: provider, modelID: model, contextLength: nil, origin: .cloud)
         }
     }

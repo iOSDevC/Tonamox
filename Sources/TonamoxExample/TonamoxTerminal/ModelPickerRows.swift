@@ -17,11 +17,17 @@ struct ModelRowLabel: View {
     var summary: CapabilitySummary?
     var safetyFiltersRemoved = false
     var symbol: String?
+    /// A provider's logo; takes the place of `symbol`.
+    var leadingIcon: ProviderIconView?
     var accessory: Mark = .none
 
     var body: some View {
         HStack(spacing: 12) {
-            if let symbol {
+            if let leadingIcon {
+                leadingIcon
+                    .opacity(accessory == .lock ? 0.6 : 1)
+                    .frame(minWidth: 28)
+            } else if let symbol {
                 Image(systemName: symbol)
                     .foregroundStyle(.tint)
                     .frame(width: 28)
@@ -50,6 +56,12 @@ struct ModelRowLabel: View {
                 }
                 if let summary {
                     summaryLine(summary)
+                    if let expertise = summary.expertiseText {
+                        Text(verbatim: expertise)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -121,6 +133,7 @@ struct RemoteModelRow: View {
         HStack(spacing: 4) {
             Button(action: onTap) {
                 ModelRowLabel(title: row.choice.title, detail: row.choice.detail, note: row.lock?.shortReason,
+                              leadingIcon: leadingIcon,
                               accessory: row.lock != nil ? .lock : (isSelected ? .checkmark : .none))
             }
             .buttonStyle(.borderless)
@@ -142,6 +155,14 @@ struct RemoteModelRow: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(verbatim: detailLabel))
             .accessibilityIdentifier(detailIdentifier)
+        }
+    }
+
+    private var leadingIcon: ProviderIconView {
+        switch row.choice.kind {
+        case .remote(.preset(let id)):
+            ProviderIconView(iconName: id.iconName, fallbackSymbol: ProviderPreset.cardSymbol)
+        default: ProviderIconView(iconName: nil, fallbackSymbol: ProviderCardList.customSymbol)
         }
     }
 

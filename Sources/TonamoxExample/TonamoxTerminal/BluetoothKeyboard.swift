@@ -119,7 +119,7 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
     static let progressStride = 8
     static let probeAcknowledgements: [String] = []
 
-    private static let logger = Logger(subsystem: "io.iosdevc.TonamoxTerminal", category: "BluetoothKeyboard")
+    private static let logger = Logger(subsystem: "io.iosdevc.Tonamox.Remote", category: "BluetoothKeyboard")
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -175,7 +175,7 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
             return failedServices.contains(.hid) ? "iOS no aceptó el servicio de teclado (HID)." : nil
         case .poweredOff: return "Bluetooth está desactivado en el iPhone."
         case .unauthorized:
-            return "Tonamox Terminal no tiene permiso para usar Bluetooth (Ajustes > Privacidad > Bluetooth)."
+            return "Tonamox Remote no tiene permiso para usar Bluetooth (Ajustes > Privacidad > Bluetooth)."
         case .unsupported: return "Este dispositivo no permite usar Bluetooth como teclado."
         case .resetting: return "Bluetooth se está reiniciando."
         case .unknown: return "Bluetooth aún no está listo."

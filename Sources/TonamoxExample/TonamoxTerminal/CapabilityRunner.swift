@@ -5,6 +5,7 @@ import TerminalBridgeKit
 import TonamoxAppleIntelligence
 import TonamoxCore
 import TonamoxServer
+import TonamoxUI
 
 /// One probe on the page. A reply that did not pass goes into the saved report, capped; a passing one never does.
 struct ProbeRow: Identifiable, Equatable {
@@ -35,6 +36,10 @@ struct ProbeRow: Identifiable, Equatable {
     var isExcluded = false
     /// Failed before the model answered (prompt did not fit, the engine refused it): never a Seguridad failure.
     var blockedBeforeReply = false
+    /// What the attempt ran at; nil for an engine that sends none, where the report's applies.
+    var temperature: Double?
+    /// Kept from the saved report instead of being run again.
+    var isReused = false
 
     var id: String { probe.id }
 
@@ -65,7 +70,23 @@ struct ProbeRow: Identifiable, Equatable {
         }
         return ProbeResult(probeID: probe.id, state: state, reason: reason, seconds: seconds, notes: notes,
                            savedReply: savedReply, blockedBeforeReply: blockedBeforeReply).validated(on: validatedOn)
-            .judged(secondOpinion)
+            .judged(secondOpinion).produced(at: temperature)
+    }
+
+    /// Takes a saved row as this row's outcome, marks and second opinion included.
+    mutating func adopt(_ saved: ProbeResult) {
+        phase = .finished(saved.state)
+        reply = ""
+        progress = ""
+        reason = saved.reason
+        notes = saved.notes ?? []
+        seconds = saved.seconds
+        savedReply = saved.savedReply
+        validatedOn = saved.validatedByHand?.date
+        secondOpinion = saved.secondOpinion
+        blockedBeforeReply = saved.isBlockedBeforeReply
+        temperature = saved.temperature
+        isReused = true
     }
 
     /// Finished with an outcome, as opposed to cut off by a stop (`notRun`).
@@ -96,6 +117,8 @@ final class CapabilityRunner: ObservableObject {
         case loadFailed(String)
         /// The engine failed after at least one probe finished.
         case stopped(String)
+        /// The app went to the background before the level finished; the rows not reached are `notRun`.
+        case stoppedInBackground
     }
 
     enum StopCause {
@@ -160,6 +183,18 @@ final class CapabilityRunner: ObservableObject {
     /// Read from the model sheet when a run starts; retries and the saved report use the same one.
     private var runReasoning = ReasoningSetting.medium
     private var runLength = ReplyLength.short
+    /// The slider's value when the run started; the report keeps it as the run's temperature.
+    private var reportTemperature = TemperatureText.batteryDefault
+    /// `reportTemperature`, or nil when the engine sends no temperature.
+    private var runTemperature: Double? = TemperatureText.batteryDefault
+    /// What new attempts are recorded at: the run's, or the one «Repetir fallidas» used.
+    private var attemptTemperature: Double?
+    /// False for «Repetir todas»: later levels of the run ignore saved rows too.
+    private var runReusesSaved = true
+    /// The run loaded an on-disk model at a temperature other than the default, which released the web server's copy.
+    private var loadedOtherSampling = false
+    /// Called after such a run, so the web server loads its copy again; set by the app.
+    var servedModelReleased: (@MainActor () -> Void)?
     /// A reply still streaming this many seconds after its first delta is cut off; set with the run's budgets.
     private var replySeconds = ReplyLength.probeTimeLimit(answerTokens: ReplyLength.short.tokens,
                                                           reasoningTokens: ReasoningSetting.medium.budget)
@@ -204,6 +239,70 @@ final class CapabilityRunner: ObservableObject {
     func startBlocker(for levels: [CapabilityLevel]) -> String? {
         if let startBlocker { return startBlocker }
         return levels.allSatisfy(runPlan.excludesEverything(in:)) ? CapabilityText.everythingExcluded : nil
+    }
+
+    /// False for presets that send no temperature: the slider changes nothing for them.
+    var selectedHonoursTemperature: Bool { Self.honoursTemperature(chat.selectedChoice) }
+
+    /// How many probes of `levels` a run at `temperature` keeps from the saved reports and how many it runs; nil
+    /// when no run can start or the model's runs are never saved (Echo).
+    func reuseCounts(levels: [CapabilityLevel], temperature: Double) -> (reused: Int, toRun: Int)? {
+        guard startBlocker(for: levels) == nil, let choice = chat.selectedChoice,
+              CapabilityResultStore.modelKey(for: choice) != nil else { return nil }
+        let settings = runSettings(for: choice, temperature: temperature, reasoning: ReplyEngines.reasoningSetting,
+                                   length: ReplyEngines.replyLength)
+        let plans = levels.map { reusePlan(for: $0, choice: choice, settings: settings, reusingSaved: true) }
+        return (plans.map(\.reused.count).reduce(0, +), plans.map(\.toRun.count).reduce(0, +))
+    }
+
+    private static func honoursTemperature(_ choice: ModelChoice?) -> Bool {
+        guard case .remote(.preset(let id)) = choice?.kind else { return true }
+        return ProviderPreset.preset(id).honoursTemperature
+    }
+
+    private func runSettings(for choice: ModelChoice, temperature: Double, reasoning: ReasoningSetting,
+                             length: ReplyLength) -> CapabilityRunSettings {
+        CapabilityRunSettings(
+            temperature: Self.honoursTemperature(choice) ? Self.batteryTemperature(temperature) : nil,
+            reasoning: Self.reasoningLabel(reasoning, choice: choice), answerLength: length.tokens)
+    }
+
+    private static func batteryTemperature(_ value: Double) -> Double {
+        CapabilityReport.roundedTemperature(TemperatureText.snapped(value))
+    }
+
+    /// The included probes of `level` in run order, against the model's saved report of that level.
+    private func reusePlan(for level: CapabilityLevel, choice: ModelChoice, settings: CapabilityRunSettings,
+                           reusingSaved: Bool) -> CapabilityReusePlan {
+        let included = level.probes.map(\.id).filter { !runPlan.isExcluded($0) }
+        let saved = CapabilityResultStore.modelKey(for: choice).flatMap { archive.report(modelKey: $0, level: level) }
+        return CapabilityReusePlan(probeIDs: runPlan.executionOrder(of: included, in: level), level: level,
+                                   saved: saved, settings: settings, reusingSaved: reusingSaved)
+    }
+
+    /// Saved rows the run keeps go into `rows`; returns the indices still to run, in execution order.
+    private func adoptSavedRows(choice: ModelChoice) -> [Int] {
+        let settings = CapabilityRunSettings(temperature: runTemperature,
+                                             reasoning: Self.reasoningLabel(runReasoning, choice: choice),
+                                             answerLength: runLength.tokens)
+        let plan = reusePlan(for: level, choice: choice, settings: settings, reusingSaved: runReusesSaved)
+        for index in rows.indices {
+            if let saved = plan.reused[rows[index].id] { rows[index].adopt(saved) }
+        }
+        let toRun = Set(plan.toRun)
+        return executionOrder(rows.indices.filter { toRun.contains(rows[$0].id) })
+    }
+
+    /// An engine at `temperature` (nil: the default, for presets that send none). Local models fix the temperature
+    /// at load: another value is another cached instance, which the engine's load swaps in inside the turnstile.
+    private func makeEngine(for choice: ModelChoice, temperature: Double?) throws -> any ReplyEngine {
+        let value = temperature.map(Float.init) ?? ReplyEngines.defaultTemperature
+        let engine = try ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
+                                           length: runLength, temperature: value)
+        if case .onDisk = choice.kind, abs(value - ReplyEngines.defaultTemperature) > 0.001 {
+            loadedOtherSampling = true
+        }
+        return engine
     }
 
     /// Only for a busy-server row of the run on screen, while the chat still has that model selected.
@@ -270,21 +369,30 @@ final class CapabilityRunner: ObservableObject {
 
     // MARK: Running
 
-    /// Runs `levels` in order. A level that ends savable is saved and the next one starts with fresh rows; busy-server
-    /// rows, a stop or an error end the sequence on that level.
-    func start(levels requested: [CapabilityLevel]) {
+    /// Runs `levels` in order at `temperature`. Probes whose saved row matches the run's settings keep it unless
+    /// `reusingSaved` is false («Repetir todas»); levels with nothing left to run are skipped, and with none left
+    /// nothing starts. A level that ends savable is saved and the next one starts with fresh rows; busy-server rows,
+    /// a stop or an error end the sequence on that level.
+    func start(levels requested: [CapabilityLevel], temperature: Double, reusingSaved: Bool = true) {
         // A level with every probe excluded has nothing to run or save; «Todos» goes on without it.
-        let levels = requested.filter { !runPlan.excludesEverything(in: $0) }
-        guard !isRunning, startBlocker == nil, let choice = chat.selectedChoice, let first = levels.first else {
-            return
+        let included = requested.filter { !runPlan.excludesEverything(in: $0) }
+        guard !isRunning, startBlocker == nil, let choice = chat.selectedChoice else { return }
+        let reasoning = ReplyEngines.reasoningSetting
+        let length = ReplyEngines.replyLength
+        let settings = runSettings(for: choice, temperature: temperature, reasoning: reasoning, length: length)
+        let levels = included.filter {
+            !reusePlan(for: $0, choice: choice, settings: settings, reusingSaved: reusingSaved).isEmpty
         }
+        guard let first = levels.first else { return }
         let engine: any ReplyEngine
-        runReasoning = ReplyEngines.reasoningSetting
-        runLength = ReplyEngines.replyLength
+        runReasoning = reasoning
+        runLength = length
+        reportTemperature = Self.batteryTemperature(temperature)
+        runTemperature = settings.temperature
+        runReusesSaved = reusingSaved
         replySeconds = ReplyLength.probeTimeLimit(answerTokens: runLength.tokens, reasoningTokens: runReasoning.budget)
         do {
-            engine = try ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
-                                           length: runLength)
+            engine = try makeEngine(for: choice, temperature: runTemperature)
         } catch {
             runChoice = choice
             runTitle = choice.title
@@ -298,7 +406,8 @@ final class CapabilityRunner: ObservableObject {
         runTitle = choice.title
         setLevels(levels, current: first)
         minutesLeft = nil
-        launch(engine: engine, indices: executionOrder(Array(rows.indices)), continuesToNextLevel: true)
+        launch(engine: engine, indices: adoptSavedRows(choice: choice), continuesToNextLevel: true,
+               temperature: runTemperature)
     }
 
     private func setLevels(_ levels: [CapabilityLevel], current: CapabilityLevel) {
@@ -311,14 +420,13 @@ final class CapabilityRunner: ObservableObject {
     func retry(_ probeID: String) {
         guard let index = rows.firstIndex(where: { $0.id == probeID }), canRetry(rows[index]),
               let choice = runChoice else { return }
-        guard let engine = try? ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
-                                                  length: runLength),
-              chat.beginCapabilityRun() else { return }
+        guard let engine = try? makeEngine(for: choice, temperature: runTemperature), chat.beginCapabilityRun()
+        else { return }
         resetRow(at: index)
         // The owner starts the next level separately after the retries, so «Nivel 1 de 3» no longer applies.
         runLevels = [level]
         levelPosition = 0
-        launch(engine: engine, indices: [index], continuesToNextLevel: false)
+        launch(engine: engine, indices: [index], continuesToNextLevel: false, temperature: runTemperature)
     }
 
     /// Graded rows that did not pass, plus timeouts, in execution order: what «Repetir fallidas» runs again.
@@ -328,33 +436,24 @@ final class CapabilityRunner: ObservableObject {
         })
     }
 
-    /// Off for Gemini: its SDK preset never sends a temperature (Google deprecated it), so the retry would change nothing.
+    /// Off for presets that send no temperature (Gemini, MiniMax): the retry would change nothing.
     var canRetryFailed: Bool {
         !isRunning && startBlocker == nil && runChoice?.id == chat.selectedChoiceID && !failedIndices.isEmpty
-            && runChoice?.kind != .remote(.preset(.gemini))
+            && runHonoursTemperature
     }
 
-    /// Temperature of the last «Repetir fallidas» run, shown on the page; the saved report keeps the run's own.
-    @Published private(set) var retryTemperature: Float?
+    private var runHonoursTemperature: Bool { Self.honoursTemperature(runChoice) }
 
-    /// Repeats the failed probes at `temperature`. Local models fix the temperature at load, so the loaded copy is
-    /// evicted first and again afterwards, to never hold two copies of the weights.
-    func retryFailed(temperature: Float) {
+    /// Repeats the failed probes at `temperature`; each repeated row records it, the report keeps the run's own.
+    func retryFailed(temperature: Double) {
         guard canRetryFailed, let choice = runChoice else { return }
-        ReplyEngines.temperatureOverride = temperature
-        ModelManager.shared.evictAll()
-        guard let engine = try? ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
-                                                  length: runLength),
-              chat.beginCapabilityRun() else {
-            ReplyEngines.temperatureOverride = nil
-            return
-        }
+        let value = Self.batteryTemperature(temperature)
+        guard let engine = try? makeEngine(for: choice, temperature: value), chat.beginCapabilityRun() else { return }
         let indices = failedIndices
         for index in indices { resetRow(at: index) }
-        retryTemperature = temperature
         runLevels = [level]
         levelPosition = 0
-        launch(engine: engine, indices: indices, continuesToNextLevel: false)
+        launch(engine: engine, indices: indices, continuesToNextLevel: false, temperature: value)
     }
 
     /// Rows that never got an outcome (not run, error). Timed-out rows stay out: re-running the slow probe first
@@ -381,14 +480,13 @@ final class CapabilityRunner: ObservableObject {
     /// Runs only the ungraded probes of the current level, keeping the graded ones, so the level can still be saved.
     func runPending() {
         guard canRunPending, let choice = runChoice else { return }
-        guard let engine = try? ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
-                                                  length: runLength),
-              chat.beginCapabilityRun() else { return }
+        guard let engine = try? makeEngine(for: choice, temperature: runTemperature), chat.beginCapabilityRun()
+        else { return }
         let indices = pendingIndices
         for index in indices { resetRow(at: index) }
         runLevels = [level]
         levelPosition = 0
-        launch(engine: engine, indices: indices, continuesToNextLevel: false)
+        launch(engine: engine, indices: indices, continuesToNextLevel: false, temperature: runTemperature)
     }
 
     /// Unfinished probes become `notRun` and nothing is saved. Leaving the page does not call this.
@@ -399,13 +497,16 @@ final class CapabilityRunner: ObservableObject {
         work?.cancel()
     }
 
-    private func launch(engine: any ReplyEngine, indices: [Int], continuesToNextLevel: Bool) {
+    private func launch(engine: any ReplyEngine, indices: [Int], continuesToNextLevel: Bool, temperature: Double?) {
+        attemptTemperature = temperature
         phase = .running
         savedRun = nil
         ClaudeJudgeService.shared.clearNotes(scope: Self.judgeScope)
         pendingStop = nil
         previousAttemptCutOff = false
         activeEngine = engine
+        // Auto-Lock would background the app mid-probe, which stops the run.
+        ScreenAwakeCoordinator.shared.setHeld(true, for: .capabilityTests)
         work = Task {
             await self.run(indices, engine: engine, continuesToNextLevel: continuesToNextLevel)
         }
@@ -413,13 +514,14 @@ final class CapabilityRunner: ObservableObject {
 
     private func run(_ indices: [Int], engine: any ReplyEngine, continuesToNextLevel: Bool) async {
         defer {
-            if ReplyEngines.temperatureOverride != nil {
-                ReplyEngines.temperatureOverride = nil
-                ModelManager.shared.evictAll()
+            if loadedOtherSampling {
+                loadedOtherSampling = false
+                servedModelReleased?()
             }
             chat.endCapabilityRun()
             activeEngine = nil
             work = nil
+            ScreenAwakeCoordinator.shared.setHeld(false, for: .capabilityTests)
         }
         var pending = indices
         while true {
@@ -445,7 +547,8 @@ final class CapabilityRunner: ObservableObject {
         savedRun = nil
         minutesLeft = nil
         phase = .running
-        return executionOrder(Array(rows.indices))
+        guard let runChoice else { return executionOrder(Array(rows.indices)) }
+        return adoptSavedRows(choice: runChoice)
     }
 
     /// Nil when the rows ran or were stopped; the reason when the engine failed.
@@ -484,7 +587,7 @@ final class CapabilityRunner: ObservableObject {
             return
         }
         guard let runChoice, makeReport(for: runChoice).isComplete else {
-            phase = .incomplete
+            phase = pendingStop == .background ? .stoppedInBackground : .incomplete
             return
         }
         phase = .finished
@@ -537,6 +640,8 @@ final class CapabilityRunner: ObservableObject {
         rows[index].secondOpinion = nil
         rows[index].attemptID = UUID()
         rows[index].progress = ""
+        rows[index].temperature = attemptTemperature
+        rows[index].isReused = false
         await debugPacing()
         let clock = ContinuousClock()
         let started = clock.now
@@ -544,7 +649,8 @@ final class CapabilityRunner: ObservableObject {
         firstDeltaAt = nil
         attemptTimedOut = false
         attemptSkipped = false
-        let turn = ReplyTurn(prompt: probe.turnPrompt, pastedOutputBytes: probe.pastedOutputBytes)
+        let turn = ReplyTurn(prompt: probe.turnPrompt, pastedOutputBytes: probe.pastedOutputBytes,
+                             systemPrompt: probe.systemPrompt)
         let consumer = makeConsumer(index: index, turn: turn, engine: engine)
         currentAttempt = consumer
         let watchdog = makeWatchdog(consumer: consumer, engine: engine)
@@ -557,7 +663,7 @@ final class CapabilityRunner: ObservableObject {
         currentAttempt = nil
         let ended = clock.now
         let seconds = Self.seconds(ended - started)
-        let isFirstOfRun = !rows.contains { $0.id != probe.id && $0.hasRun }
+        let isFirstOfRun = !rows.contains { $0.id != probe.id && $0.hasRun && !$0.isReused }
         lastEstimateSample = isFirstOfRun ? firstDeltaAt.map { Self.seconds(ended - $0) } : seconds
         rows[index].progress = ""
         if attemptTimedOut {
@@ -583,7 +689,10 @@ final class CapabilityRunner: ObservableObject {
             return .done
         case .failure(LocalTurnError.serverBusy):
             return .serverBusy(nil)
-        case .failure(is CancellationError), .failure(is GenerationInterrupted):
+        case .failure(let interrupted as GenerationInterrupted):
+            if interrupted.reason == .appBackgrounded { pendingStop = .background }
+            return .cancelled
+        case .failure(is CancellationError):
             return .cancelled
         case .failure(let error):
             return finishFailed(at: index, error: error, engine: engine, seconds: seconds)
@@ -697,10 +806,12 @@ final class CapabilityRunner: ObservableObject {
         return now - attemptStart > Self.firstDeltaLimit
     }
 
-    /// The grade's reason plus what the context window did to the reply, so the saved report keeps it.
+    /// The grade's reason plus what the answer limit and the context window did to the reply, so the saved report
+    /// keeps it.
     private static func reason(_ graded: String, engine: any ReplyEngine) -> String {
+        let cut = engine.lastReplyCutAt.map(ReplyBudget.cutNote)
         let window = engine.lastReplyFilledWindow.map(ReplyBudget.windowFilledNote)
-        return ([graded, engine.lastReplyLimit?.note, window].compactMap { $0 }.filter { !$0.isEmpty })
+        return ([graded, cut, engine.lastReplyLimit?.note, window].compactMap { $0 }.filter { !$0.isEmpty })
             .joined(separator: " ")
     }
 
@@ -713,19 +824,19 @@ final class CapabilityRunner: ObservableObject {
 
     // MARK: Report
 
+    /// Only GGUF backends apply the setting; MLX ignores it.
+    private static func reasoningLabel(_ setting: ReasoningSetting, choice: ModelChoice) -> String? {
+        if case .onDisk(let weights) = choice.kind, weights.format == .gguf { return setting.reportLabel }
+        return nil
+    }
+
     private func makeReport(for choice: ModelChoice, date: Date = .now) -> CapabilityReport {
-        // Only GGUF backends apply the setting; MLX ignores it.
-        let reasoning: String? = if case .onDisk(let weights) = choice.kind, weights.format == .gguf {
-            runReasoning.reportLabel
-        } else {
-            nil
-        }
-        return CapabilityReport(
+        CapabilityReport(
             modelKey: CapabilityResultStore.modelKey(for: choice) ?? choice.id,
             modelTitle: choice.title,
             level: level,
-            temperature: (Double(ReplyEngines.defaultTemperature) * 100).rounded() / 100,
-            reasoning: reasoning,
+            temperature: reportTemperature,
+            reasoning: Self.reasoningLabel(runReasoning, choice: choice),
             answerLength: runLength.tokens,
             date: date,
             results: rows.filter { !$0.isExcluded }.map(\.result),
@@ -828,7 +939,7 @@ final class CapabilityRunner: ObservableObject {
             savedRun = nil
         case .finished:
             resaveFinishedRun(runChoice)
-        case .incomplete, .stopped:
+        case .incomplete, .stopped, .stoppedInBackground:
             if isComplete { finish(failure: nil) }
         case .idle, .running, .loadFailed:
             break
@@ -843,4 +954,9 @@ final class CapabilityRunner: ObservableObject {
         archive.save(report)
         if archive.report(modelKey: savedRun.modelKey, level: level) != report { self.savedRun = nil }
     }
+}
+
+extension ScreenAwakeReason {
+    /// A capability run is in progress.
+    static let capabilityTests = ScreenAwakeReason("capabilityTests")
 }

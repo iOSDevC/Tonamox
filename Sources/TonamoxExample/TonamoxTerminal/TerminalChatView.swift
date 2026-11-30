@@ -1,11 +1,13 @@
 import SwiftUI
+import Textual
 import TerminalBridgeKit
 import TonamoxCore
 import TonamoxServer
 import TonamoxUI
 import UIKit
 
-/// Root screen: connection indicator, screen status banner, replies with command rows and the input bar.
+/// Root screen: the model selector as title, connection indicator, screen status banner, replies with command rows
+/// and the composer.
 struct TerminalChatView: View {
     @ObservedObject var bridge: BridgeServer
     @ObservedObject var chat: TerminalChatViewModel
@@ -25,6 +27,7 @@ struct TerminalChatView: View {
     @State private var showsSharedStorage = false
     @State private var showsDownloads = false
     @State private var showsOpenSource = false
+    @State private var showsAddToChat = false
     /// Settings or shared storage was opened from the model sheet, which comes back when it closes.
     @State private var returnsToModels = false
     /// The one sheet on screen; see `SheetQueue`.
@@ -32,11 +35,6 @@ struct TerminalChatView: View {
     /// Reasoning blocks the user opened, by `ReplyReasoning.id`; everything else stays collapsed.
     @State private var expandedReasoning: Set<UUID> = []
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
-
-    static let noModelsText = "No hay modelos en este iPhone. Toca " + ModelPickerText.chipReference
-        + ", y busca uno en «Buscar modelos»."
-    static let introText = "Pide lo que quieres hacer en la terminal. Cada orden se escribe en la Mac sin pulsar "
-        + "Enter: la revisas allí y pulsas Enter tú."
 
     var body: some View {
         NavigationStack {
@@ -47,15 +45,21 @@ struct TerminalChatView: View {
                 }
                 transcript
                 Divider()
-                pasteBar
                 if chat.isTestModeOn {
                     TestModePanel(chat: chat)
                 }
-                inputBar
+                arrivalsBadge
+                composer
             }
+            // Kept for the back button of pushed pages; the principal item replaces it on screen.
             .navigationTitle("Terminal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // Never disabled: the sheet's rows refuse a switch mid-run.
+                ToolbarItem(placement: .principal) {
+                    ModelTitleButton(choice: chat.selectedChoice,
+                                     otherTitles: chat.catalog.defaultSelectable.map(\.title)) { showsModels = true }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     SettingsMenuButton(webServer: webServer, isRunningCapabilityTests: chat.isRunningCapabilityTests,
                                        isTestModeOn: chat.isTestModeOn, open: openSetting)
@@ -129,6 +133,7 @@ struct TerminalChatView: View {
         if showsKeyboard { demands.append(.keyboard) }
         if showsRemoteSettings { demands.append(.remoteSettings) }
         if showsSharedStorage { demands.append(.sharedStorage) }
+        if showsAddToChat { demands.append(.addToChat) }
         return demands
     }
 
@@ -150,6 +155,7 @@ struct TerminalChatView: View {
         case .bridgePairing: showsPairing = false
         case .models: showsModels = false
         case .keyboard: showsKeyboard = false
+        case .addToChat: showsAddToChat = false
         case .remoteSettings:
             showsRemoteSettings = false
             // Policy and keys decide which remote rows are locked.
@@ -212,13 +218,17 @@ struct TerminalChatView: View {
                 onOpenSettings: { leaveModels(for: .remoteSettings) },
                 onOpenSharedStorage: { leaveModels(for: .sharedStorage) }
             )
-            .presentationDetents([.medium, .large])
         case .remoteSettings:
             HybridSettingsView(cloudKeys: AnyView(ProvidersLinkSection(onChange: chat.refreshCatalog)))
         case .sharedStorage:
             SharedModelsView()
         case .keyboard:
             BluetoothKeyboardView(keyboard: keyboard)
+        case .addToChat:
+            AddToChatSheet(chat: chat, isPresented: $showsAddToChat) {
+                chat.appendCleanupLines(configured: HostOS(rawValue: hostOSRaw) ?? .macOS)
+                showsAddToChat = false
+            }
         case .pastePreview:
             if let output = chat.pendingPaste {
                 PastedOutputPreview(output: output, command: chat.pasteCommand, source: chat.pendingPasteSource,
@@ -260,10 +270,10 @@ struct TerminalChatView: View {
 
     @ViewBuilder
     private var emptyState: some View {
+        // The intro lives only in «Añadir al chat» (owner, 2026-11-26).
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: Self.introText)
             if !chat.catalog.hasModels {
-                Text(verbatim: Self.noModelsText)
+                Text(verbatim: ChatComposerText.noModels)
                     .foregroundStyle(.secondary)
             }
         }
@@ -354,10 +364,10 @@ struct TerminalChatView: View {
     private func segmentView(_ segment: ReplySegment, in entry: TerminalEntry) -> some View {
         switch segment {
         case .prose(let text):
-            // Inline Markdown only, links shown as text: nothing here can be tapped out of the app. Selecting and
-            // copying gives the shown text, so a \boxed{} answer copies as its value.
-            Text(ProseMarkdown.attributed(BoxedAnswer.display(text)))
+            // Full Markdown via Textual; links are discarded so nothing here can be tapped out of the app.
+            StructuredText(markdown: BoxedAnswer.display(text))
                 .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { _ in .discarded })
                 .fixedSize(horizontal: false, vertical: true)
         case .code(let block):
             CommandBlockView(block: block, entry: entry, chat: chat, bridge: bridge, keyboard: keyboard,
@@ -429,32 +439,10 @@ struct TerminalChatView: View {
         )
     }
 
-    // MARK: Paste
+    // MARK: Composer
 
-    /// The system paste control reads the clipboard only on the user's tap and shows no permission alert. Its
-    /// label cannot be renamed, so a caption names the action.
-    private var pasteBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            arrivalsBadge
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    pasteControl
-                    Spacer(minLength: 0)
-                    cleanupButton
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    pasteControl
-                    cleanupButton
-                }
-            }
-        }
-        // ViewThatFits centres a narrower layout; the bar reads from the leading edge.
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
-        .padding(.top, 6)
-    }
-
-    /// Outputs that arrived while something else was showing; each opens the same review as a paste.
+    /// Outputs that arrived while something else was showing; each opens the same review as a paste. Above the
+    /// composer, not in «Añadir al chat», because a waiting output is time-sensitive.
     @ViewBuilder
     private var arrivalsBadge: some View {
         if let badge = webServer.arrivals.badgeText {
@@ -464,7 +452,7 @@ struct TerminalChatView: View {
                 }
             } label: {
                 Label {
-                    Text(verbatim: badge + ": revisar")
+                    Text(verbatim: ChatComposerText.arrivalsBadge(badge))
                 } icon: {
                     Image(systemName: "tray.full.fill")
                 }
@@ -475,82 +463,24 @@ struct TerminalChatView: View {
             .buttonStyle(.bordered)
             .tint(.orange)
             .disabled(chat.isPresentingPasteOrDialog)
-            .accessibilityHint(Text("Abre la revisión de la salida más antigua; nada va al modelo hasta que la envíes."))
+            .accessibilityHint(Text(verbatim: ChatComposerText.arrivalsHint))
             .accessibilityIdentifier("terminal.receivedOutputs")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.top, 6)
         }
     }
 
-    private var pasteControl: some View {
-        let model = chat
-        return HStack(spacing: 8) {
-            PasteButton(payloadType: String.self) { @Sendable strings in
-                let raw = strings.joined(separator: "\n")
-                Task { @MainActor in model.preparePaste(raw) }
-            }
-            .buttonBorderShape(.capsule)
-            .disabled(chat.isBusy || chat.isRunningCapabilityTests || chat.pendingPaste != nil)
-            .accessibilityHint(Text("Trae al chat la salida copiada del ordenador; antes verás lo que recibe el modelo."))
-            .accessibilityIdentifier("terminal.pasteOutput")
-            Text("Pegar salida del ordenador")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    /// Always offered: the capture history is in memory only, so files from an earlier launch need it too.
-    private var cleanupButton: some View {
-        Button {
-            chat.appendCleanupLines(configured: HostOS(rawValue: hostOSRaw) ?? .macOS)
-        } label: {
-            Text("Limpiar capturas")
-                .font(.caption)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        // Borderless: a bordered style stretches its capsule to the 44 pt tap target.
-        .buttonStyle(.borderless)
-        .accessibilityHint(Text("Añade la línea que borra los archivos de captura; la envías tú."))
-        .accessibilityIdentifier("terminal.cleanupCaptures")
-    }
-
-    // MARK: Input
-
-    private var inputBar: some View {
-        VStack(spacing: 8) {
-            CommandInputField(
-                text: $draft,
-                placeholder: "Pide una orden…",
-                isEnabled: chat.selectedChoice != nil,
-                onSubmit: submit
-            )
-            .frame(minHeight: 36)
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                // Never disabled, as the toolbar button it replaces: the sheet's rows refuse a switch mid-run.
-                ModelChip(choice: chat.selectedChoice,
-                          otherTitles: chat.catalog.defaultSelectable.map(\.title)) { showsModels = true }
-                Spacer(minLength: 8)
-                sendOrStop
-            }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-    }
-
-    @ViewBuilder
-    private var sendOrStop: some View {
-        if chat.isBusy {
-            Button("Detener", role: .destructive) {
-                chat.stop()
-            }
-            .buttonStyle(.bordered)
-            .accessibilityIdentifier("terminal.stop")
-        } else {
-            Button("Enviar", action: submit)
-                .buttonStyle(.borderedProminent)
-                .disabled(!canSend)
-                .accessibilityIdentifier("terminal.send")
-        }
+    private var composer: some View {
+        TerminalComposer(
+            draft: $draft,
+            isFieldEnabled: chat.selectedChoice != nil,
+            isBusy: chat.isBusy,
+            canSend: canSend,
+            onAdd: { showsAddToChat = true },
+            onSend: submit,
+            onStop: { chat.stop() }
+        )
     }
 
     private var canSend: Bool {
@@ -583,6 +513,7 @@ enum RootSheet: Hashable, Identifiable {
     case pastePreview
     case remoteSettings
     case sharedStorage
+    case addToChat
     case consent(UUID)
     case browserPairing(UUID)
 
@@ -736,59 +667,70 @@ struct ConnectionStatusRow: View {
     }
 }
 
-/// UITextField without autocorrection or smart punctuation: curly quotes would make a command unusable.
+/// A growing UITextView without autocorrection or smart punctuation: curly quotes would make a command unusable.
+/// Return inserts a line break; the composer's send button submits. Grows to `maxLines`, then scrolls.
 struct CommandInputField: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let isEnabled: Bool
-    let onSubmit: () -> Void
+    var maxLines = 6
 
     func makeCoordinator() -> Coordinator {
         Coordinator(owner: self)
     }
 
-    func makeUIView(context: Context) -> UITextField {
-        let field = UITextField(frame: .zero)
-        field.placeholder = placeholder
-        field.borderStyle = .roundedRect
-        field.autocorrectionType = .no
-        field.autocapitalizationType = .none
-        field.spellCheckingType = .no
-        field.smartQuotesType = .no
-        field.smartDashesType = .no
-        field.smartInsertDeleteType = .no
-        field.returnKeyType = .send
-        field.clearButtonMode = .whileEditing
-        field.accessibilityIdentifier = "terminal.input"
-        field.font = .preferredFont(forTextStyle: .body)
-        field.adjustsFontForContentSizeCategory = true
-        field.delegate = context.coordinator
-        field.addTarget(context.coordinator, action: #selector(Coordinator.textChanged(_:)), for: .editingChanged)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView(frame: .zero)
+        view.backgroundColor = .clear
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.spellCheckingType = .no
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.accessibilityIdentifier = "terminal.input"
+        view.accessibilityLabel = placeholder
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = false
+        view.delegate = context.coordinator
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
     }
 
-    func updateUIView(_ field: UITextField, context: Context) {
+    func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.owner = self
-        if field.text != text { field.text = text }
-        field.isEnabled = isEnabled
+        if view.text != text { view.text = text }
+        view.isEditable = isEnabled
+        view.textColor = isEnabled ? .label : .secondaryLabel
     }
 
-    final class Coordinator: NSObject, UITextFieldDelegate {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? view.bounds.width
+        guard width > 0 else { return nil }
+        let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let lineHeight = view.font?.lineHeight ?? 20
+        let cap = lineHeight * CGFloat(maxLines) + view.textContainerInset.top + view.textContainerInset.bottom
+        let scrolls = fitting > cap
+        if view.isScrollEnabled != scrolls {
+            // Deferred: toggling scrolling during layout re-enters SwiftUI's size pass.
+            DispatchQueue.main.async { view.isScrollEnabled = scrolls }
+        }
+        return CGSize(width: width, height: min(fitting, cap))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
         var owner: CommandInputField
 
         init(owner: CommandInputField) {
             self.owner = owner
         }
 
-        @objc func textChanged(_ sender: UITextField) {
-            owner.text = sender.text ?? ""
-        }
-
-        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-            owner.onSubmit()
-            return false
+        func textViewDidChange(_ textView: UITextView) {
+            owner.text = textView.text
         }
     }
 }

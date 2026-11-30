@@ -60,7 +60,7 @@ final class BrowserPairingPresenter: PairingPresenter {
 }
 
 /// The TonamoxTerminal web server for this launch: started only by "Iniciar", never restored. It serves the chat's
-/// selected on-device model (ModelManager's cached, tool-free instance, so no second copy of the weights, or Apple
+/// selected on-device model (ModelManager's cached, tool-free instance, the only one left resident, or Apple
 /// Intelligence) and shares the chat's turnstile.
 @MainActor @Observable
 final class WebServerController {
@@ -71,7 +71,10 @@ final class WebServerController {
     /// Why the selected engine cannot be served; nil when it can. Load failures go to `startError`.
     private(set) var modelProblem: String?
     private(set) var servedTitle: String?
+    private(set) var servedChoiceID: String?
     private(set) var isPreparing = false
+    /// A switch on a running server is waiting for its turn or loading.
+    private(set) var isSwitching = false
     private(set) var preparingText = ""
     private(set) var startError: String?
     /// Shown once, then dropped with `forgetIssuedKey()`.
@@ -103,8 +106,9 @@ final class WebServerController {
         }
     }
 
-    @ObservationIgnored private var servedChoiceID: String?
     @ObservationIgnored private var selectedChoice: ModelChoice?
+    /// The selection the switch in progress serves; nil while none runs.
+    @ObservationIgnored private var switchTargetID: String?
     @ObservationIgnored private var ingestWatch: Task<Void, Never>?
     @ObservationIgnored private var refusalWatch: Task<Void, Never>?
     @ObservationIgnored private var stateWatch: Task<Void, Never>?
@@ -122,7 +126,7 @@ final class WebServerController {
     /// Why the stored keys could not be read or a key change was not saved; nil when all went well.
     private(set) var keyProblem: String?
 
-    static let serverName = "Tonamox Terminal"
+    static let serverName = "Tonamox Remote"
 
     init() {
         reloadStoredKeys()
@@ -191,6 +195,8 @@ final class WebServerController {
 
     var keyStorage: APIKeyStorage { keyStore.storage }
 
+    var isLoadingModel: Bool { isPreparing || isSwitching }
+
     /// The keys the screen lists, with or without a server.
     var keyRows: [ClientInfo] {
         server?.clients ?? storedKeys
@@ -203,6 +209,8 @@ final class WebServerController {
         selectedChoice = choice
         modelProblem = Self.servingProblem(for: choice)
         guard let server, !canStart, choice?.id != servedChoiceID else { return }
+        // The server screen's picker and the chat screen both report the same change.
+        if isSwitching, switchTargetID == choice?.id { return }
         requestSwitch(on: server, force: false)
     }
 
@@ -277,6 +285,11 @@ final class WebServerController {
     func returnedToForeground() {
         isInForeground = true
         refreshScreenAwake()
+        reloadServedModel()
+    }
+
+    /// The capability battery loaded the model at another temperature, which unloaded the served instance.
+    func reloadServedModel() {
         guard let server, !canStart else { return }
         requestSwitch(on: server, force: true)
     }
@@ -333,21 +346,23 @@ final class WebServerController {
         if let problem = Self.servingProblem(for: choice) { throw ServingRefusal.notServable(problem) }
         if case .appleIntelligence = choice.kind {
             guard #available(iOS 27, *) else { throw ServingRefusal.appleNeedsNewerSystem }
+            // The outgoing GGUF or MLX model would stay resident beside Apple's, with nothing in this app using it.
+            // Apple's model runs out of process, so a release that runs out does not block serving it.
+            await ModelManager.shared.evictAllAndWait()
             return try AppleIntelligenceServedModel(id: ServedModelName.id(from: choice.title),
                                                     displayName: choice.title, turnstile: turnstile,
-                                                    temperature: Double(ReplyEngines.temperature)).served
+                                                    temperature: Double(ReplyEngines.defaultTemperature)).served
         }
         let weights = try LocalModelCatalog.readyModel(for: choice.id)
-        let llm = try await ModelManager.shared.load(weights, temperature: ReplyEngines.temperature) { [weak self] in
+        let llm = try await SingleResidentLoad.load(weights, in: SharedModelCache { [weak self] in
             self?.preparingText = $0
-        }
+        })
         try Task.checkCancellation()
         return try LocalServedModel(llm, id: ServedModelName.id(from: choice.title), displayName: choice.title,
                                     turnstile: turnstile).served
     }
 
-    /// Loads holding the turnstile, so nothing decodes on the model being replaced while the next one loads (two
-    /// copies of the weights in memory otherwise).
+    /// Loads holding the turnstile, so no request is decoding on the outgoing model when the load unloads it.
     private func loadInTurn(_ choice: ModelChoice) async throws -> ServedModel {
         while true {
             do {
@@ -366,12 +381,16 @@ final class WebServerController {
         forcePending = forcePending || force
         switchGeneration += 1
         let generation = switchGeneration
+        switchTargetID = selectedChoice?.id
+        isSwitching = true
+        if !isPreparing { preparingText = WebServerModelPicker.defaultLoadingText }
         switchTask = Task { [weak self] in
             await previous?.value
             guard let self, generation == self.switchGeneration else { return }
             let forced = self.forcePending
             self.forcePending = false
             await self.switchModel(on: server, force: forced, generation: generation)
+            if generation == self.switchGeneration { self.endSwitch() }
         }
     }
 
@@ -380,6 +399,14 @@ final class WebServerController {
         switchTask = nil
         switchGeneration += 1
         forcePending = false
+        endSwitch()
+    }
+
+    private func endSwitch() {
+        isSwitching = false
+        switchTargetID = nil
+        // A start in progress owns the text.
+        if !isPreparing { preparingText = "" }
     }
 
     private func switchModel(on server: TonamoxServer, force: Bool, generation: Int) async {
@@ -647,7 +674,7 @@ enum ServingRefusal: LocalizedError {
             "Elige un modelo con " + ModelPickerText.chipReference + ", antes de iniciar el servidor."
         case .notOnDevice:
             "El servidor web solo sirve modelos que funcionan en este iPhone (GGUF, MLX o Apple Intelligence). Toca "
-                + ModelPickerText.chipReference + ", y elige uno de «En este iPhone»; los motores remotos no se sirven."
+                + ModelPickerText.chipReference + ", y elige uno de «" + ModelBrowserText.downloadedSection + "»; los motores remotos no se sirven."
         case .appleUnavailable(let reason):
             "Apple Intelligence no se puede servir ahora: " + reason + " Elige un modelo GGUF o MLX con "
                 + ModelPickerText.chipReference + "."
