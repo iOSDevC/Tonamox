@@ -73,6 +73,22 @@ final class ModelConfigurationTests: XCTestCase {
         }
     }
 
+    // MARK: - Sampling in the load key
+
+    func testTopPIsPartOfTheResolvedSamplingThatKeysALoad() throws {
+        let text = try mlxModel(.text)
+        let chosen = try SamplingSettings.resolve(temperature: 0.2, topP: 0.95, for: text)
+        let backendDefault = try SamplingSettings.resolve(temperature: 0.2, topP: nil, for: text)
+        XCTAssertNotEqual(chosen, backendDefault, "a chat top-p must not reuse an instance loaded at the default")
+        XCTAssertEqual(backendDefault.topP, 1)
+    }
+
+    func testIsLoadedWithTopPIsFalseForAnUnloadedModelAndForAnInvalidTopP() throws {
+        let text = try mlxModel(.text)
+        XCTAssertFalse(ModelManager.shared.isLoaded(text, temperature: 0.2, topP: 0.95))
+        XCTAssertFalse(ModelManager.shared.isLoaded(text, temperature: 0.2, topP: 1.5))
+    }
+
     func testRouterGivesAnMLXImageModelWithToolsABackendThatThrowsOnLoad() async throws {
         let vision = try mlxModel(.vision)
         let backend = BackendRouter.selectBackend(for: vision, tools: [TapTool()])

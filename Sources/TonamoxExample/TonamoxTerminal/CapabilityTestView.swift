@@ -29,7 +29,7 @@ struct CapabilityTestView: View {
     var body: some View {
         List {
             headerSection
-            ReplySettingsSection(chat: chat, showsTerminalContext: false)
+            ReplySettingsSection(chat: chat, showsTerminalContext: false, showsChatTemperature: false)
             if let report = runner.currentReport, hasSummary(report) {
                 summarySection(report)
             }

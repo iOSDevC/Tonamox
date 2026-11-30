@@ -17,6 +17,14 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - The chat title is the model selector (a cloud or local-network engine shows its place under the name); the composer is
   one rounded field with «+», which opens **Añadir al chat** (paste the computer's output, clean captures), and a round
   send/stop button. **Archivos y depuración** is its own page in the model sheet.
+- Chat temperature per model: **Añadir al chat** › **Configuración** › **Temperatura** defaults to «Recomendada del
+  modelo», the catalogue entry's `recommendedTemperature` and `recommendedTopP` (0,2 and the backend top_p when the
+  model records none), or «Personalizada» on a 0,0–1,2 slider; the row shows the values in use. On-device models load
+  again when they change; Apple Intelligence and remote engines get the temperature only, and a preset that sends none
+  shows «no aplica». The capability battery and the web server keep their own values; while the server runs, a chat
+  turn at other values makes it load its own instance again afterwards. `ModelManager.isLoaded(_:temperature:topP:)`
+  takes the top-p (default `nil`, as before). See
+  [TonamoxTerminal chat sampling](docs/guide/models.md#tonamoxterminal-chat-sampling).
 - **Explorar modelos** shows grouped cards. Installed cards get a trash button (one confirmation naming the size freed).
   Catalogue and installed cards show download progress with **Pausar**, **Reanudar** and **Cancelar** (cancel asks first and
   discards the partial). **Recomendados** hides models under 1B parameters; a streaming-only GGUF on iPhone reads «No
@@ -34,6 +42,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   another screen downloads shows «Descargando» with no Resume and no Delete, and a failed cancel shows its error on the
   row. Catalogue cards offer «Reintentar» for a failure
   with nothing on disk, and «Pausar» only when the download center runs that card's transfer.
+- Removed from `TerminalBridgeKit` (unused since installed models moved to «Descargados»): `ModelBrowserText.installedSection`, `installedFooter`, `inUse`, `otherVersion`, `versionHint` and `ModelCardText.versionMenuItem(_:)`.
 
 ### License
 

@@ -322,9 +322,9 @@ public final class ModelManager: ObservableObject {
     }
 
     /// Whether the model is loaded with the sampling ``load(_:tools:temperature:topP:experts:onProgress:)`` resolves
-    /// for `temperature` and the default top-p, at any expert placement.
-    public func isLoaded(_ model: Model, temperature: Float?) -> Bool {
-        guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: nil, for: model) else {
+    /// for `temperature` and `topP` (`nil`: the backend default), at any expert placement.
+    public func isLoaded(_ model: Model, temperature: Float?, topP: Float? = nil) -> Bool {
+        guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: topP, for: model) else {
             return false
         }
         return cache.keys.contains { $0.base == model && $0.sampling == sampling }

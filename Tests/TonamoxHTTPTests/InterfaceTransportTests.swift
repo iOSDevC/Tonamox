@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Testing
 @testable import TonamoxHTTP
+import TonamoxTestSupport
 
 /// A private (RFC 1918) or link-local address of this machine, for the one test that needs a real interface bind.
 let exposableAddress = InterfaceCatalog.current().first { address in

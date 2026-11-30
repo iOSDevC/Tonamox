@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import TonamoxCore
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 @Suite("Reasoning fields of the chat request")
 struct ReasoningRequestDecodingTests {

@@ -2,19 +2,21 @@ import Foundation
 import Network
 import Synchronization
 
-/// Exact bytes over one TCP connection, no HTTP library in between.
-final class RawHTTPClient: Sendable {
-    struct TimedOut: Error {}
-    struct Refused: Error {
-        var detail = ""
+/// Exact bytes over one TCP connection, no HTTP library in between. Shared by the TonamoxHTTP and TonamoxServer tests.
+package final class RawHTTPClient: Sendable {
+    package struct TimedOut: Error {
+        package init() {}
+    }
+    package struct Refused: Error {
+        package var detail = ""
     }
 
-    let connection: NWConnection
+    package let connection: NWConnection
     private let queue = DispatchQueue(label: "RawHTTPClient")
     private let ended = Mutex(false)
 
     /// `host` must be an address of this machine: the client binds its source address to it.
-    init(host: String = "127.0.0.1", port: UInt16) {
+    package init(host: String = "127.0.0.1", port: UInt16) {
         let parameters = NWParameters.tcp
         // connect's implicit bind can hand out a source port whose TIME_WAIT holds this exact 4-tuple (macOS TCP ports
         // are sequential), failing with EADDRINUSE; an explicit bind to host:0 skips ports TIME_WAIT still holds.
@@ -23,13 +25,13 @@ final class RawHTTPClient: Sendable {
                                   using: parameters)
     }
 
-    static func connected(host: String = "127.0.0.1", port: UInt16) async throws -> RawHTTPClient {
+    package static func connected(host: String = "127.0.0.1", port: UInt16) async throws -> RawHTTPClient {
         let client = RawHTTPClient(host: host, port: port)
         try await client.connect()
         return client
     }
 
-    func connect(timeout: Duration = .seconds(5)) async throws {
+    package func connect(timeout: Duration = .seconds(5)) async throws {
         try await withTimeout(timeout) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let once = Mutex(false)
@@ -48,11 +50,11 @@ final class RawHTTPClient: Sendable {
         }
     }
 
-    func send(_ text: String) async throws {
+    package func send(_ text: String) async throws {
         try await send(Data(text.utf8))
     }
 
-    func send(_ bytes: Data) async throws {
+    package func send(_ bytes: Data) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: bytes, completion: .contentProcessed { error in
                 if let error { continuation.resume(throwing: error) } else { continuation.resume() }
@@ -61,7 +63,7 @@ final class RawHTTPClient: Sendable {
     }
 
     /// One chunk, `nil` at end of stream or on error.
-    func receiveChunk() async -> Data? {
+    package func receiveChunk() async -> Data? {
         await withCheckedContinuation { continuation in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
                 if let data, !data.isEmpty {
@@ -75,7 +77,7 @@ final class RawHTTPClient: Sendable {
     }
 
     /// Everything until the server closes.
-    func receiveAll(timeout: Duration = .seconds(10)) async throws -> Data {
+    package func receiveAll(timeout: Duration = .seconds(10)) async throws -> Data {
         try await withTimeout(timeout) {
             var all = Data()
             while let chunk = await self.receiveChunk() {
@@ -86,7 +88,7 @@ final class RawHTTPClient: Sendable {
     }
 
     /// One response: up to `Content-Length` when the head has it (as curl reads), else until the server closes.
-    func receiveResponse(timeout: Duration = .seconds(10)) async throws -> Data {
+    package func receiveResponse(timeout: Duration = .seconds(10)) async throws -> Data {
         try await withTimeout(timeout) {
             var all = Data()
             while !Self.isComplete(all) {
@@ -97,7 +99,7 @@ final class RawHTTPClient: Sendable {
         }
     }
 
-    static func isComplete(_ data: Data) -> Bool {
+    package static func isComplete(_ data: Data) -> Bool {
         guard let response = RawResponse(data), let length = response.header("Content-Length").flatMap(Int.init) else {
             return false
         }
@@ -105,7 +107,7 @@ final class RawHTTPClient: Sendable {
     }
 
     /// Reads until `marker` appears; returns everything read so far.
-    func receive(until marker: String, timeout: Duration = .seconds(10)) async throws -> Data {
+    package func receive(until marker: String, timeout: Duration = .seconds(10)) async throws -> Data {
         let needle = Data(marker.utf8)
         return try await withTimeout(timeout) {
             var all = Data()
@@ -117,16 +119,16 @@ final class RawHTTPClient: Sendable {
         }
     }
 
-    var sawEnd: Bool { ended.withLock { $0 } }
+    package var sawEnd: Bool { ended.withLock { $0 } }
 
-    var localEndpoint: String { connection.currentPath?.localEndpoint.map { "\($0)" } ?? "no local endpoint" }
+    package var localEndpoint: String { connection.currentPath?.localEndpoint.map { "\($0)" } ?? "no local endpoint" }
 
-    func close() {
+    package func close() {
         connection.cancel()
     }
 }
 
-func withTimeout<T: Sendable>(_ timeout: Duration, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
+package func withTimeout<T: Sendable>(_ timeout: Duration, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
         group.addTask { try await body() }
         group.addTask {
@@ -139,12 +141,12 @@ func withTimeout<T: Sendable>(_ timeout: Duration, _ body: @escaping @Sendable (
     }
 }
 
-struct RawResponse {
-    let status: Int
-    let headers: [(name: String, value: String)]
-    let body: Data
+package struct RawResponse: Sendable {
+    package let status: Int
+    package let headers: [(name: String, value: String)]
+    package let body: Data
 
-    init?(_ data: Data) {
+    package init?(_ data: Data) {
         guard let split = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let headText = String(decoding: data[..<split.lowerBound], as: UTF8.self)
         var lines = headText.components(separatedBy: "\r\n")
@@ -160,9 +162,9 @@ struct RawResponse {
         return (String(line[..<colon]), line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
     }
 
-    func header(_ name: String) -> String? {
+    package func header(_ name: String) -> String? {
         headers.first { $0.name.lowercased() == name.lowercased() }?.value
     }
 
-    var text: String { String(decoding: body, as: UTF8.self) }
+    package var text: String { String(decoding: body, as: UTF8.self) }
 }

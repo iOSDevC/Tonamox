@@ -3,8 +3,8 @@ import TerminalBridgeKit
 import TonamoxCore
 import TonamoxUI
 
-/// «Explorar modelos», pushed inside the model sheet: installed models as one card per family, catalogue models that
-/// fit this iPhone, and the Hugging Face search. Opening it reads no network; a download starts only on the model's
+/// «Explorar modelos», pushed inside the model sheet: catalogue models that fit this iPhone and the Hugging Face
+/// search. Opening it reads no network; a download starts only on the model's
 /// Hugging Face page.
 struct ModelBrowserView: View {
     @ObservedObject var chat: TerminalChatViewModel
@@ -13,8 +13,6 @@ struct ModelBrowserView: View {
     let onUse: () -> Void
     @State private var query = ""
     @State private var filter: ModelBrowserFilter = .all
-    /// Family id → the version picked on its card.
-    @State private var chosenVersion: [String: String] = [:]
     /// Never searched here: it only backs the repo pages this view pushes.
     @State private var catalogueSearch = HFModelSearch(query: "", devices: [DevicePreset.thisDevice()],
                                                        compatibleOnly: true, pipelineFilter: .chat)
@@ -22,7 +20,7 @@ struct ModelBrowserView: View {
     @State private var openedRepoID: String?
     @State private var detailsCard: ModelCardContent?
     @State private var showsImport = false
-    /// Why a delete or a cancel did not happen.
+    /// Why a cancel did not happen.
     @State private var controlProblem: ControlProblem?
 
     private struct ControlProblem {
@@ -30,14 +28,6 @@ struct ModelBrowserView: View {
         let message: String
     }
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
-    @AppStorage(MeasuredDecodeArchive.defaultsKey) private var measuredDecodes: Data?
-
-    private struct InstalledCard: Identifiable {
-        let family: ModelFamily<ModelChoice>
-        let shown: ModelChoice
-        let content: ModelCardContent
-        var id: String { family.id }
-    }
 
     var body: some View {
         let profile = HardwareProfile.current()
@@ -103,138 +93,6 @@ struct ModelBrowserView: View {
     private func reload() {
         chat.refreshCatalog()
         offers = LocalModelCatalog.catalogueOffers()
-    }
-
-    // MARK: Installed
-
-    private func installedCards(profile: HardwareProfile) -> [InstalledCard] {
-        let measured = MeasuredDecodeArchive.decode(measuredDecodes)
-        let entries = Dictionary(Model.allModels.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let families = ModelFamilyGrouping.families(chat.catalog.onDevice + chat.catalog.ggufFiles, title: \.title) {
-            $0.weights?.format ?? .gguf
-        }
-        return families.compactMap { family in
-            let shown = family.member(chosen: chosenVersion[family.id], selectedID: chat.selectedChoiceID)
-            let content = ModelCardContent.installed(
-                shown, name: family.name, catalogueEntry: shown.catalogueID.flatMap { entries[$0] },
-                measured: measured[shown.id], length: length, summary: summary(of: shown), profile: profile)
-            return content.map { InstalledCard(family: family, shown: shown, content: $0) }
-        }
-    }
-
-    private func searchFields(of card: InstalledCard) -> [String] {
-        card.content.searchFields + card.family.members.flatMap { [$0.title, $0.weights?.versionText ?? ""] }
-    }
-
-    private func summary(of choice: ModelChoice) -> CapabilitySummary? {
-        guard let modelKey = CapabilityResultStore.modelKey(for: choice),
-              let primary = CapabilityReportArchive.primaryReport(of: modelKey, in: archive.reports) else { return nil }
-        return CapabilitySummary(primary: primary, levels: archive.levels(of: modelKey))
-    }
-
-    private func installedSection(_ cards: [InstalledCard]) -> some View {
-        Section {
-            if cards.isEmpty {
-                Text(verbatim: ModelPickerText.emptyOnDevice)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("model.browser.empty")
-            }
-            ForEach(cards) { card in
-                installedCard(card)
-            }
-        } header: {
-            Text(verbatim: ModelBrowserText.installedSection)
-        } footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                if chat.isRunningCapabilityTests {
-                    Text(verbatim: ModelPickerText.runningTestsFooter)
-                }
-                Text(verbatim: ModelBrowserText.installedFooter)
-            }
-        }
-    }
-
-    private func installedCard(_ card: InstalledCard) -> some View {
-        let isCurrent = card.shown.id == chat.selectedChoiceID
-        let action = ModelCardAction(
-            title: isCurrent ? ModelBrowserText.inUse : ModelBrowserText.use,
-            accessibilityLabel: isCurrent ? ModelBrowserText.inUse + ": " + card.content.name
-                : ModelCardText.useLabel(name: card.content.name, weights: card.content.weights),
-            identifier: "model.card.use." + card.shown.id,
-            isCurrent: isCurrent,
-            // The battery keeps its engine; switching mid-run would load a second set of weights.
-            isDisabled: chat.isRunningCapabilityTests
-        ) {
-            chat.selectedChoiceID = card.shown.id
-            onUse()
-        }
-        let delete = ModelCardDelete(isDisabled: chat.isRunningCapabilityTests, canDelete: { canDelete(card) },
-                                     perform: { self.delete(card) })
-        return ModelCard(content: card.content, action: action, delete: delete,
-                         onDetails: { detailsCard = card.content }, versionMenu: { versionMenu(card) })
-    }
-
-    /// False after showing why the card's model cannot be deleted now.
-    private func canDelete(_ card: InstalledCard) -> Bool {
-        let refusal: String? = if chat.isRunningCapabilityTests {
-            ModelCardDeleteText.runningTestsRefusal
-        } else if card.shown.id == chat.selectedChoiceID {
-            ModelCardDeleteText.selectedRefusal(name: card.content.name)
-        } else {
-            nil
-        }
-        if let refusal { controlProblem = ControlProblem(title: ModelCardDeleteText.refusalTitle, message: refusal) }
-        return refusal == nil
-    }
-
-    private func delete(_ card: InstalledCard) {
-        guard case .onDisk(let model) = card.shown.kind else { return }
-        // The chat's choice may be loaded outside ModelManager's cache; canDelete already refuses it.
-        let inUse = chat.selectedChoice.flatMap { choice -> URL? in
-            guard case .onDisk(let selected) = choice.kind else { return nil }
-            return selected.resolvedFileURL
-        }
-        do {
-            let freed = try ModelDownloadCenter.shared.deleteInstalled(
-                model, filesInUse: Set([inUse].compactMap { $0 }), extraFolders: [URL.documentsDirectory])
-            chosenVersion[card.family.id] = nil
-            reload()
-            AccessibilityNotification.Announcement(ModelCardDeleteText.deleted(freedBytes: freed)).post()
-        } catch {
-            controlProblem = ControlProblem(title: ModelCardDeleteText.refusalTitle, message: error.localizedDescription)
-        }
-    }
-
-    private func versionMenu(_ card: InstalledCard) -> some View {
-        Menu {
-            ForEach(card.family.members) { member in
-                versionButton(member, family: card.family.id, isShown: member.id == card.shown.id)
-            }
-            if let repoID = card.content.repoID {
-                Divider()
-                Button(ModelBrowserText.otherVersion) { openedRepoID = repoID }
-                    // A download mid-run would evict or swap weights under the battery.
-                    .disabled(chat.isRunningCapabilityTests)
-            }
-        } label: {
-            VersionLabel(text: card.content.weights.versionText)
-        }
-        .accessibilityLabel(Text(verbatim: ModelCardText.versionLabel(card.content.weights)))
-        .accessibilityHint(Text(verbatim: ModelBrowserText.versionHint))
-        .accessibilityIdentifier("model.card.version." + card.family.id)
-    }
-
-    private func versionButton(_ member: ModelChoice, family: String, isShown: Bool) -> some View {
-        Button {
-            chosenVersion[family] = member.id
-        } label: {
-            let text = member.weights.map(ModelCardText.versionMenuItem) ?? member.detail
-            if isShown {
-                Label(text, systemImage: "checkmark")
-            } else {
-                Text(verbatim: text)
-            }
-        }
     }
 
     // MARK: Catalogue
@@ -332,7 +190,7 @@ struct ModelBrowserView: View {
 
     /// The chips reuse the card tags' icons and colours, so a chip looks like the tag it filters by.
     private static func chipSymbol(_ chip: ModelBrowserFilter) -> String {
-        chip.symbol ?? chip.tag.map(ModelTagLabel.symbol(for:)) ?? ModelBrowserText.exploreSymbol
+        chip.symbol ?? chip.tag.map { ModelTagLabel.symbol(for: $0) } ?? ModelBrowserText.exploreSymbol
     }
 
     private static func chipColor(_ chip: ModelBrowserFilter) -> Color {
@@ -340,7 +198,7 @@ struct ModelBrowserView: View {
         case .all: .orange
         // The computing domains' colour, so «Sistemas» matches the tags on the cards it keeps.
         case .systems: ModelTagLabel.color(for: .domain(.code))
-        case .light, .agents: chip.tag.map(ModelTagLabel.color(for:)) ?? .orange
+        case .light, .agents: chip.tag.map { ModelTagLabel.color(for: $0) } ?? .orange
         }
     }
 

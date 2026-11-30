@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import TonamoxCore
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 @MainActor
 private func reasoningModel(_ pieces: [String]) -> ScriptedChatModel {

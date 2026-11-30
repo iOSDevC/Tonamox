@@ -3,6 +3,7 @@ import Foundation
 import Network
 import Testing
 @testable import TonamoxHTTP
+import TonamoxTestSupport
 
 let lanAddress = InterfaceCatalog.current().first { !$0.ipv4.isLoopback && !$0.name.hasPrefix("utun") }
 

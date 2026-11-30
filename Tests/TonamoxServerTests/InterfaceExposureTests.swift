@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 import TonamoxHTTP
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 /// The interface list a test server reads; tests change it to simulate a lost address.
 final class InterfaceList: Sendable {

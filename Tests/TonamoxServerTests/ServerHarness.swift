@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 @testable import TonamoxCore
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 final class LogCollector: Sendable {
     private let entries = Mutex<[ServerLogEntry]>([])

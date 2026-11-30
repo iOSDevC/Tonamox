@@ -288,7 +288,7 @@ final class WebServerController {
         reloadServedModel()
     }
 
-    /// The capability battery loaded the model at another temperature, which unloaded the served instance.
+    /// The capability battery or a chat turn loaded the model at other sampling, which unloaded the served instance.
     func reloadServedModel() {
         guard let server, !canStart else { return }
         requestSwitch(on: server, force: true)
@@ -340,8 +340,8 @@ final class WebServerController {
 
     // MARK: Model
 
-    /// ModelManager's cached instance with the chat's sampling: the same one the chat generates with. Apple
-    /// Intelligence loads nothing: each served request opens its own session.
+    /// ModelManager's cached instance with the web server's own sampling (0.2, backend top_p). Apple Intelligence
+    /// loads nothing: each served request opens its own session.
     private func loadServedModel(_ choice: ModelChoice) async throws -> ServedModel {
         if let problem = Self.servingProblem(for: choice) { throw ServingRefusal.notServable(problem) }
         if case .appleIntelligence = choice.kind {

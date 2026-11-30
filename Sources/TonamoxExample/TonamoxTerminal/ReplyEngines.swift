@@ -81,16 +81,17 @@ enum ReplyEngines {
     }
 
     /// `turnstile` is the one the web server shares, so the chat and a served request never decode at once.
-    /// `reasoning` applies to on-disk models only; `length` and `temperature` to every engine. Only the battery passes
-    /// another temperature: the chat and the web server keep the default.
+    /// `reasoning` and `topP` apply to on-disk models only; `length` and `temperature` to every engine. The chat
+    /// passes ``chatSampling(for:)``, the battery its own temperature; the web server keeps the default.
     static func make(for choice: ModelChoice, turnstile: GenerationTurnstile,
                      reasoning: ReasoningSetting = reasoningSetting,
                      length: ReplyLength = replyLength,
-                     temperature: Float = defaultTemperature) throws -> any ReplyEngine {
+                     temperature: Float = defaultTemperature,
+                     topP: Float? = nil) throws -> any ReplyEngine {
         switch choice.kind {
         case .onDisk:
             return TonamoxReplyEngine(choiceID: choice.id, turnstile: turnstile, reasoning: reasoning,
-                                      answerTokens: length.tokens, temperature: temperature)
+                                      answerTokens: length.tokens, temperature: temperature, topP: topP)
         case .appleIntelligence:
             guard #available(iOS 27, *) else { throw CatalogError.appleNeedsNewerSystem }
             return AppleReplyEngine(turnstile: turnstile, answerTokens: length.tokens, temperature: temperature)
@@ -102,6 +103,38 @@ enum ReplyEngines {
         #endif
         }
     }
+
+    /// The chat's sampling for `choice`: the catalogue entry's recommendation or the user's temperature.
+    @MainActor
+    static func chatSampling(for choice: ModelChoice) -> ChatSampling {
+        let defaults = UserDefaults.standard
+        let entry = recommendationSource(of: choice)
+        return ChatSampling.effective(
+            recommendedTemperature: entry?.recommendedTemperature, recommendedTopP: entry?.recommendedTopP,
+            mode: .stored(defaults.string(forKey: ChatTemperatureMode.defaultsKey)),
+            customTemperature: defaults.object(forKey: ChatTemperatureMode.customValueKey) as? Double
+                ?? TemperatureText.initialValue,
+            engine: samplingEngine(of: choice))
+    }
+
+    /// A catalogue GGUF is rebuilt as a local file without the catalogue fields, so its entry is looked up by id.
+    @MainActor
+    private static func recommendationSource(of choice: ModelChoice) -> Model? {
+        guard case .onDisk(let weights) = choice.kind else { return nil }
+        return choice.catalogueID.flatMap { ModelRegistry.shared.model(id: $0) } ?? weights
+    }
+
+    private static func samplingEngine(of choice: ModelChoice) -> ChatSamplingEngine {
+        switch choice.kind {
+        case .onDisk: .onDevice
+        case .remote(.preset(let id)): ProviderPreset.preset(id).honoursTemperature ? .temperatureOnly
+            : .ignoresTemperature
+        case .appleIntelligence, .remote(.compatibleServer): .temperatureOnly
+        #if DEBUG
+        case .echo: .temperatureOnly
+        #endif
+        }
+    }
 }
 
 /// ModelManager as the chat and the web server share it, for ``SingleResidentLoad``. Call it inside the turnstile:
@@ -109,10 +142,12 @@ enum ReplyEngines {
 /// resident, so loading this one releases it first.
 struct SharedModelCache: ResidentModelCache {
     var temperature = ReplyEngines.defaultTemperature
+    /// Nil: the backend default, as the web server loads it.
+    var topP: Float?
     let onProgress: (@MainActor (String) -> Void)?
 
     func isResident(_ weights: Model) -> Bool {
-        ModelManager.shared.isLoaded(weights, temperature: temperature)
+        ModelManager.shared.isLoaded(weights, temperature: temperature, topP: topP)
     }
 
     func releaseAll() async -> Bool {
@@ -124,7 +159,7 @@ struct SharedModelCache: ResidentModelCache {
     }
 
     func load(_ weights: Model) async throws -> Tonamox {
-        try await ModelManager.shared.load(weights, temperature: temperature, onProgress: onProgress)
+        try await ModelManager.shared.load(weights, temperature: temperature, topP: topP, onProgress: onProgress)
     }
 }
 
@@ -137,6 +172,7 @@ final class TonamoxReplyEngine: ReplyEngine {
     private let reasoning: ReasoningSetting
     private let answerTokens: Int
     private let temperature: Float
+    private let topP: Float?
     private var loading: Model?
     private(set) var lastReplyReasoningCut = false
     private(set) var lastReplyLimit: ReplyBudget.Clamp?
@@ -144,12 +180,13 @@ final class TonamoxReplyEngine: ReplyEngine {
     private(set) var lastReplyCutAt: Int?
 
     init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ReasoningSetting, answerTokens: Int,
-         temperature: Float) {
+         temperature: Float, topP: Float? = nil) {
         self.choiceID = choiceID
         self.turnstile = turnstile
         self.reasoning = reasoning
         self.answerTokens = answerTokens
         self.temperature = temperature
+        self.topP = topP
     }
 
     /// The setting's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
@@ -203,6 +240,7 @@ final class TonamoxReplyEngine: ReplyEngine {
         let answerTokens = self.answerTokens
         let choiceID = self.choiceID
         let temperature = self.temperature
+        let topP = self.topP
         lastReplyReasoningCut = false
         lastReplyLimit = nil
         lastReplyFilledWindow = nil
@@ -220,7 +258,7 @@ final class TonamoxReplyEngine: ReplyEngine {
                         let llm: Tonamox
                         do {
                             llm = try await SingleResidentLoad.load(
-                                weights, in: SharedModelCache(temperature: temperature, onProgress: progress)
+                                weights, in: SharedModelCache(temperature: temperature, topP: topP, onProgress: progress)
                             )
                         } catch let error where ModelLoadFailure.wraps(error) {
                             throw ModelLoadFailure(message: TerminalChatViewModel.describe(error))

@@ -5,6 +5,7 @@ import Testing
 @testable import TonamoxCore
 import TonamoxHTTP
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 /// Occupies 127.0.0.1:`port` with a plain BSD listener.
 final class PortSquatter {

@@ -147,6 +147,10 @@ final class TerminalChatViewModel: ObservableObject {
     /// Shared with the web server: one decode at a time on the loaded model.
     private let turnstile: GenerationTurnstile
 
+    /// A chat turn loaded the on-device model at other sampling than the web server's, which unloaded the served
+    /// instance.
+    var servedModelReleased: (@MainActor () -> Void)?
+
     init(turnstile: GenerationTurnstile) {
         self.turnstile = turnstile
     }
@@ -279,8 +283,12 @@ final class TerminalChatViewModel: ObservableObject {
         guard !isBusy, !isRunningCapabilityTests, let choice = selectedChoice else { return false }
         entries.append(userEntry)
         let engine: any ReplyEngine
+        let sampling = ReplyEngines.chatSampling(for: choice)
         do {
-            engine = try ReplyEngines.make(for: choice, turnstile: turnstile)
+            engine = try ReplyEngines.make(
+                for: choice, turnstile: turnstile,
+                temperature: sampling.temperature.map(Float.init) ?? ReplyEngines.defaultTemperature,
+                topP: sampling.topP.map(Float.init))
         } catch {
             appendNotice(Self.describe(error), isError: true)
             return false
@@ -294,8 +302,16 @@ final class TerminalChatViewModel: ObservableObject {
             includesCapturedCommand: userEntry.pasteDetail?.includesCommand ?? false,
             systemPrompt: userEntry.testQuestionID.flatMap(TestModeQuestions.question(id:))?.systemPrompt,
             image: userEntry.image?.prepared)
+        var turnWeights: Model?
+        if case .onDisk = choice.kind { turnWeights = try? LocalModelCatalog.readyModel(for: choice.id) }
         work = Task {
             await self.run(turn, engine: engine)
+            // Compared after the turn: equal values can still resolve to another instance, and a turn stopped
+            // before its load leaves the served instance in place.
+            if let turnWeights,
+               !ModelManager.shared.isLoaded(turnWeights, temperature: ReplyEngines.defaultTemperature) {
+                self.servedModelReleased?()
+            }
             self.isBusy = false
             self.progress = ""
             self.streamingText = ""

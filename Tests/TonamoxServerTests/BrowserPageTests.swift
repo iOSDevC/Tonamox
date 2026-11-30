@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import TonamoxHTTP
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 @Suite("Browser pairing and sessions", .serialized)
 @MainActor

@@ -359,9 +359,4 @@ public enum ModelCardText {
     public static func versionLabel(_ weights: LocalWeightsSummary) -> String {
         "Versión: " + weights.versionText
     }
-
-    /// One line of the version menu: «Q4_K_M · 3,2 GB».
-    public static func versionMenuItem(_ weights: LocalWeightsSummary) -> String {
-        ([weights.versionText] + [weights.sizeText].compactMap { $0 }).joined(separator: " · ")
-    }
 }

@@ -186,7 +186,6 @@ private struct Row: Identifiable, Equatable {
         let weights = LocalWeightsSummary(format: .gguf, quantization: "Q4_K_M", byteCount: 3_200_000_000)
         #expect(weights.detail == "GGUF · Q4_K_M · 3,2 GB")
         #expect(weights.sizeText == "3,2 GB")
-        #expect(ModelCardText.versionMenuItem(weights) == "Q4_K_M · 3,2 GB")
         #expect(ModelCardText.precisionLine(weights) == "Q4_K_M · unos 4 bits por peso")
         #expect(ModelCardText.useLabel(name: "Gemma 4 E2B", weights: weights) == "Usar Gemma 4 E2B Q4_K_M")
         let estimate = LocalWeightsSummary(format: .mlx, quantization: nil, byteCount: 0, sizeIsApproximate: true)

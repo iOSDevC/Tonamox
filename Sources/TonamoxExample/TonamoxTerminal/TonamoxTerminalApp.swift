@@ -24,6 +24,7 @@ struct TonamoxTerminalApp: App {
         let webServer = WebServerController()
         _webServer = State(initialValue: webServer)
         let chat = TerminalChatViewModel(turnstile: webServer.turnstile)
+        chat.servedModelReleased = { webServer.reloadServedModel() }
         _chat = StateObject(wrappedValue: chat)
         let capabilities = CapabilityRunner(turnstile: webServer.turnstile, chat: chat)
         capabilities.servedModelReleased = { webServer.reloadServedModel() }

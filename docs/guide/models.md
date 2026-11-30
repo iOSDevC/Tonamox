@@ -170,8 +170,10 @@ Three optional catalog fields record what the model card recommends for chat:
 | `thinkingByDefault` | `Bool?` | whether the chat template reasons (`<think>`) unless told not to |
 
 A field absent from `models.json` decodes as `nil`, meaning not recorded. Every 2026-11-26 entry records all three.
-Nothing in the SDK applies them yet: a `nil` temperature or top-p still takes the backend default (GGUF 0.7 / top-p
-0.95; MLX 0.7 text, 0.1 vision, 0 OCR, top-p off), and nothing reads `thinkingByDefault`. Pass them yourself:
+The SDK does not apply them on its own: a `nil` temperature or top-p still takes the backend default (GGUF 0.7 /
+top-p 0.95; MLX 0.7 text, 0.1 vision, 0 OCR, top-p off), and nothing reads `thinkingByDefault`. TonamoxTerminal's chat
+does apply the two sampling fields (see [TonamoxTerminal chat sampling](#tonamoxterminal-chat-sampling)). Pass them
+yourself:
 
 ```swift
 let model = Model.qwen35_4b_coder_mlx
@@ -181,6 +183,22 @@ let llm = try await Tonamox.text(
     topP: model.recommendedTopP.map(Float.init)
 )
 ```
+
+### TonamoxTerminal chat sampling
+
+TonamoxTerminal's chat reads them for the selected model. **Añadir al chat** › **Configuración** › **Temperatura**
+offers «Recomendada del modelo» (default) or «Personalizada», a 0,0–1,2 slider (kept under `chat.temperatureMode`
+and `chat.customTemperature`), and shows the values the next turn uses: «Recomendada: 1,0 · top_p 0,95»,
+«Sin recomendación: 0,2» for a model without them (a GGUF not matched to a catalog entry, Apple Intelligence, a remote engine), or
+«Personalizada: 0,7 · top_p 0,95» (the override changes the temperature only). `ChatSampling.effective` in
+`TerminalBridgeKit` decides it. A model on the device gets both values at load, so a change loads it again; Apple
+Intelligence and remote engines get the temperature only (top-p is not sent, and the line says so if the model
+recommended one), and a preset that sends no temperature (`ProviderPreset.honoursTemperature`) shows «no aplica».
+A GGUF catalog entry is found through `ModelChoice.catalogueID`, as the file-backed model carries no catalog fields.
+The capability battery and the web server keep their own values (0,2, backend top-p). While the web server runs, a
+chat turn whose sampling resolves to another instance releases the served one, and the server loads its own again
+after the turn (checked after the turn with `ModelManager.isLoaded(_:temperature:topP:)`), so the next chat turn
+loads the model again too: two loads per turn for most catalog entries.
 
 ---
 
@@ -830,9 +848,10 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       default 0,2, kept under `capabilityTests.temperature`), with a line explaining the setting by range, a note at
       the default, and an info button («Qué es la temperatura») whose sheet explains temperature and shows
       P_i = exp(z_i / T) / Σ_j exp(z_j / T) as a fraction (`TemperatureText`). The whole run uses it, passed to the
-      battery's engine only (`ReplyEngines.make(…, temperature:)`); the chat and the web server keep 0,2. Local
+      battery's engine only (`ReplyEngines.make(…, temperature:)`); the web server keeps 0,2 and the chat uses its own
+      setting ([TonamoxTerminal chat sampling](#tonamoxterminal-chat-sampling)). Local
       models fix the temperature at load, so a value other than 0,2 is another cached instance: its load releases
-      the other one inside the shared turnstile (`ModelManager.isLoaded(_:temperature:)`), the web server's included,
+      the other one inside the shared turnstile (`ModelManager.isLoaded(_:temperature:topP:)`), the web server's included,
       and after the run the web server loads its own again (`WebServerController.reloadServedModel()`); requests it
       gets during such a run fail until then. Every row records the temperature it ran at
       (`ProbeResult.temperature`; older reports read as the report's own, which is wrong for rows an older «Repetir

@@ -194,6 +194,12 @@ let package = Package(
         // intentionally NOT a SwiftPM target here, so `swift build`/`swift test` stay green on the macOS-15 package.
 
         // MARK: - Tests
+        // Test-only helpers shared by several test targets. A plain target named by no product, so it never ships.
+        .target(
+            name: "TonamoxTestSupport",
+            dependencies: [],
+            path: "Tests/TonamoxTestSupport"
+        ),
         .testTarget(
             name: "TonamoxCoreTests",
             dependencies: ["TonamoxCore"],
@@ -221,7 +227,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TonamoxHTTPTests",
-            dependencies: ["TonamoxHTTP"],
+            dependencies: ["TonamoxHTTP", "TonamoxTestSupport"],
             path: "Tests/TonamoxHTTPTests"
         ),
         .testTarget(
@@ -237,7 +243,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TonamoxServerTests",
-            dependencies: ["TonamoxServer", "TonamoxHTTP", "TonamoxCore"],
+            dependencies: ["TonamoxServer", "TonamoxHTTP", "TonamoxCore", "TonamoxTestSupport"],
             path: "Tests/TonamoxServerTests",
             resources: [.copy("Fixtures")],
             swiftSettings: [.interoperabilityMode(.Cxx)]

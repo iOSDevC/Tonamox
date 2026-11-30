@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 extension ServerHarness {
     static func ingesting(configure: (inout ServerConfiguration) -> Void = { _ in }) async throws -> ServerHarness {

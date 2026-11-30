@@ -26,7 +26,6 @@ public enum ModelBrowserText {
     public static let exploreSymbol = "square.grid.2x2"
 
     public static let searchPrompt = "Nombre, formato o cuantización"
-    public static let installedSection = "Instalados"
     public static let recommendedSection = "Recomendados para este iPhone"
     public static let recommendedFooter = "Del catálogo de Tonamox, filtrados por la memoria de este iPhone. Los de "
         + "menos de 1.000 millones de parámetros solo aparecen al buscar en Hugging Face. Nada se descarga hasta que "
@@ -34,18 +33,14 @@ public enum ModelBrowserText {
     public static let huggingFaceSection = "Hugging Face"
     public static let huggingFaceFooter = "Modelos de chat de Hugging Face que pueden funcionar en este iPhone; "
         + "cada resultado da su veredicto."
-    public static let installedFooter = "El servidor web sirve el mismo modelo: cambiarlo aquí también cambia el que sirve."
     public static let done = "Listo"
     public static let noResultsTitle = "Sin resultados"
     public static func noResultsDetail(query: String) -> String { "Ningún modelo coincide con «\(query)»." }
     public static let noRecommendations = "No hay más modelos del catálogo que quepan en este iPhone."
 
     public static let use = "Usar"
-    public static let inUse = "En uso"
     public static let seeAndDownload = "Ver y descargar"
     public static let seeDownload = "Ver descarga"
-    public static let otherVersion = "Otra versión en Hugging Face…"
-    public static let versionHint = "Cambia la versión (cuantización) que se usará."
     public static let catalogueVersionHint = "Abre la ficha del modelo, donde se elige la versión que se descarga."
     public static let detailsHint = "Abre los detalles del modelo."
     public static let unnamedVersion = "Sin versión indicada"

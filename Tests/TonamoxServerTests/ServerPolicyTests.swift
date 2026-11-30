@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import TonamoxServer
+import TonamoxTestSupport
 
 @Suite("Server policy", .serialized)
 @MainActor
