@@ -28,7 +28,7 @@ final class ConversationSearchTests: XCTestCase {
     func testSearchFollowsDeletedTurnsAndReusedRowids() async throws {
         let directory = try makeDirectory()
         let store = try await makeStore(in: directory)
-        let conversation = try await store.createConversation(model: .qwen3_1_7b, title: "search").id
+        let conversation = try await store.createConversation(model: .qwen35_2b_slim_text, title: "search").id
         let apple = try await append("alpha apple", to: conversation, in: store)
         _ = try await append("bravo banana", role: .assistant, to: conversation, in: store)
         let cherry = try await append("charlie cherry", to: conversation, in: store)
@@ -53,8 +53,8 @@ final class ConversationSearchTests: XCTestCase {
     func testSearchForgetsADeletedConversation() async throws {
         let directory = try makeDirectory()
         let store = try await makeStore(in: directory)
-        let gone = try await store.createConversation(model: .qwen3_1_7b, title: "AgentCrew: gone").id
-        let kept = try await store.createConversation(model: .qwen3_1_7b, title: "AgentCrew: kept").id
+        let gone = try await store.createConversation(model: .qwen35_2b_slim_text, title: "AgentCrew: gone").id
+        let kept = try await store.createConversation(model: .qwen35_2b_slim_text, title: "AgentCrew: kept").id
         _ = try await append("shared keyword one", role: .assistant, to: gone, in: store)
         _ = try await append("shared keyword two", role: .assistant, to: gone, in: store)
         let first = try await append("shared keyword three", role: .assistant, to: kept, in: store)
@@ -72,7 +72,7 @@ final class ConversationSearchTests: XCTestCase {
     func testSearchAfterPruneAndSummarize() async throws {
         let directory = try makeDirectory()
         let store = try await makeStore(in: directory)
-        let conversation = try await store.createConversation(model: .qwen3_1_7b, title: "prune").id
+        let conversation = try await store.createConversation(model: .qwen35_2b_slim_text, title: "prune").id
         var notes: [Turn] = []
         for index in 0..<6 {
             notes.append(try await append("zebra note \(index)", to: conversation, in: store))
@@ -90,7 +90,7 @@ final class ConversationSearchTests: XCTestCase {
     func testOpeningRepairsAnIndexDamagedByOlderTriggers() async throws {
         let directory = try makeDirectory()
         let first = try await makeStore(in: directory)
-        _ = try await first.createConversation(model: .qwen3_1_7b, title: "legacy")
+        _ = try await first.createConversation(model: .qwen35_2b_slim_text, title: "legacy")
         await first.close()
 
         try damageIndexWithLegacyTriggers(in: directory)

@@ -116,15 +116,24 @@ public struct ExpertRouting: Sendable, Equatable, Codable {
     /// MiB read per decoded token: every non-expert weight plus `expertsPerToken / routedExperts` of the expert
     /// weights. Shared experts count as non-expert; vision towers and MTP heads are left out.
     public let activeSizeMB: Int
+    /// MiB of routed-expert tensors in a GGUF (``ExpertFootprint/expertTensorPattern``): what expert offload leaves
+    /// mapped from the file. `nil` when unmeasured.
+    public let expertSizeMB: Int?
+    /// MiB that stay in GPU buffers with expert offload: every tensor but the routed experts and the input
+    /// embedding, which llama.cpp keeps mapped on the CPU. `nil` when unmeasured.
+    public let offloadResidentSizeMB: Int?
 
-    public init(routedExperts: Int, expertsPerToken: Int, activeSizeMB: Int) {
+    public init(routedExperts: Int, expertsPerToken: Int, activeSizeMB: Int, expertSizeMB: Int? = nil,
+                offloadResidentSizeMB: Int? = nil) {
         self.routedExperts = routedExperts
         self.expertsPerToken = expertsPerToken
         self.activeSizeMB = activeSizeMB
+        self.expertSizeMB = expertSizeMB
+        self.offloadResidentSizeMB = offloadResidentSizeMB
     }
 
     private enum CodingKeys: String, CodingKey {
-        case routedExperts, expertsPerToken, activeSizeMB
+        case routedExperts, expertsPerToken, activeSizeMB, expertSizeMB, offloadResidentSizeMB
     }
 
     public init(from decoder: any Decoder) throws {
@@ -132,5 +141,7 @@ public struct ExpertRouting: Sendable, Equatable, Codable {
         routedExperts = try container.decodeIfPresent(Int.self, forKey: .routedExperts) ?? 0
         expertsPerToken = try container.decodeIfPresent(Int.self, forKey: .expertsPerToken) ?? 0
         activeSizeMB = try container.decodeIfPresent(Int.self, forKey: .activeSizeMB) ?? 0
+        expertSizeMB = try container.decodeIfPresent(Int.self, forKey: .expertSizeMB)
+        offloadResidentSizeMB = try container.decodeIfPresent(Int.self, forKey: .offloadResidentSizeMB)
     }
 }

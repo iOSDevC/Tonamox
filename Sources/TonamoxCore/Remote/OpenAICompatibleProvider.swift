@@ -19,8 +19,16 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
     private let streaming: Bool
     /// The session of both paths (refusing redirects per task); tests swap in one with a stub `URLProtocol`.
     var makeSession: @Sendable () -> URLSession = { SSELineStream.makeSession() }
-    /// `false` leaves `temperature` out of the body, for servers that deprecated it (Gemini).
-    var sendsTemperature = true
+    /// `false` leaves `temperature` out of the body, for servers that deprecated or ignore it (Gemini, MiniMax).
+    public internal(set) var sendsTemperature: Bool
+    /// Extra top-level string fields of the body, such as `reasoning_effort: "none"`. A key in
+    /// ``reservedBodyFields`` is dropped: these fields never override what the provider itself sends.
+    public let extraBodyFields: [String: String]
+
+    /// The body fields this provider sets itself.
+    public static let reservedBodyFields: Set<String> = [
+        "model", "messages", "max_tokens", "stream", "stream_options", "temperature",
+    ]
 
     public init(
         id: String,
@@ -28,6 +36,8 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         baseURL: URL,
         apiKey: String? = nil,
         streaming: Bool = true,
+        sendsTemperature: Bool = true,
+        extraBodyFields: [String: String] = [:],
         retentionNote: String = "Sent to an OpenAI-compatible endpoint."
     ) {
         self.id = id
@@ -35,6 +45,8 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.streaming = streaming
+        self.sendsTemperature = sendsTemperature
+        self.extraBodyFields = extraBodyFields.filter { !Self.reservedBodyFields.contains($0.key) }
         self.retentionNote = retentionNote
     }
 
@@ -56,8 +68,26 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         fatalError("GitHub retired GitHub Models on 2026-07-30. Use a local llama-server/Ollama (OpenAICompatibleProvider.from(_:)), OpenAI, Anthropic, or OpenAICompatibleProvider(id:displayName:baseURL:apiKey:).")
     }
 
-    /// ``id`` plus `baseURL`'s scheme, host, port and path; the API key is never part of it.
-    public var cacheIdentity: String { EndpointIdentity.cacheIdentity(id: id, baseURL: baseURL) }
+    /// ``id`` plus `baseURL`'s scheme, host, port and path, plus any ``extraBodyFields`` (they change the answer);
+    /// the API key is never part of it.
+    public var cacheIdentity: String {
+        let base = EndpointIdentity.cacheIdentity(id: id, baseURL: baseURL)
+        guard !extraBodyFields.isEmpty else { return base }
+        let fields = extraBodyFields.sorted { $0.key < $1.key }
+            .map { Self.escapedIdentityPart($0.key) + "=" + Self.escapedIdentityPart($0.value) }
+        return base + "+" + fields.joined(separator: "&")
+    }
+
+    /// Escapes `&` and `=` so two different field sets cannot share an identity.
+    private static func escapedIdentityPart(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: identitySafe) ?? text
+    }
+
+    private static let identitySafe: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
 
     public func stream(_ request: RemoteRequest) -> AsyncThrowingStream<RemoteEvent, Error> {
         streaming ? streamSSE(request) : sendOnce(request)
@@ -149,6 +179,9 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         }
         if streaming {
             body["stream_options"] = ["include_usage": true]
+        }
+        for (key, value) in extraBodyFields where body[key] == nil {
+            body[key] = value
         }
         var r = URLRequest(url: baseURL.appending(path: "chat/completions"))
         r.httpMethod = "POST"

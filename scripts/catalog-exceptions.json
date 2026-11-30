@@ -1,0 +1,6 @@
+{
+  "entries": {
+    "qwen35_4b": {"fields": ["license"], "reason": "mlx-community card omits the license; the base Qwen/Qwen3.5-4B card is apache-2.0."},
+    "qwen35_4b_coder_mlx": {"fields": ["license"], "reason": "Same repo as qwen35_4b; base Qwen/Qwen3.5-4B card is apache-2.0."}
+  }
+}

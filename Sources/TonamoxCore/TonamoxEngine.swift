@@ -48,9 +48,9 @@ final class TonamoxEngine {
     // MARK: - Init
 
     init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
-         lifecycle: BackgroundLifecycle = .shared) {
+         experts: GGUFExpertPlacement = .automatic, lifecycle: BackgroundLifecycle = .shared) {
         self.model = model
-        self.backend = BackendRouter.selectBackend(for: model, sampling: sampling, tools: tools)
+        self.backend = BackendRouter.selectBackend(for: model, sampling: sampling, tools: tools, experts: experts)
         self.appLifecycle = lifecycle
         self.toolsEnabled = !tools.isEmpty
     }
@@ -175,5 +175,10 @@ final class TonamoxEngine {
 
     func unload() {
         backend.unload()
+    }
+
+    /// See ``InferenceBackend/awaitRelease(timeout:)``.
+    func awaitRelease(timeout: Duration) async -> ModelRelease {
+        await backend.awaitRelease(timeout: timeout)
     }
 }

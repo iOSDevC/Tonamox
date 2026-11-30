@@ -15,7 +15,7 @@ private func content(of rendered: String) -> String {
 
 @MainActor
 private func unloadedLLM() -> Tonamox {
-    Tonamox(model: .qwen3_1_7b)
+    Tonamox(model: .qwen35_2b_slim_text)
 }
 
 /// One folder per test, removed with the suite instance (Swift Testing makes one per test).
@@ -212,7 +212,7 @@ final class CrewToolsTests {
     @available(iOS 27, macOS 27, visionOS 27, *)
     @Test func recallPastTasksReturnsClampedSanitizedExcerpts() async throws {
         let store = ConversationStore(directory: try temporaryFolder())
-        let past = try await store.createConversation(model: .qwen3_1_7b, title: "AgentCrew: Billing")
+        let past = try await store.createConversation(model: .qwen35_2b_slim_text, title: "AgentCrew: Billing")
         for index in 0..<6 {
             _ = try await store.appendTurn(Self.recalledTurn(index, in: past.id))
         }
@@ -234,7 +234,7 @@ final class CrewToolsTests {
     @Test func recallPastTasksShowsEveryExcerptWithALongTopic() async throws {
         let store = ConversationStore(directory: try temporaryFolder())
         let topic = "AgentCrew: " + String(repeating: "Billing and collections review ", count: 8)
-        let past = try await store.createConversation(model: .qwen3_1_7b, title: topic)
+        let past = try await store.createConversation(model: .qwen35_2b_slim_text, title: topic)
         for index in 0..<4 {
             _ = try await store.appendTurn(Self.longTurn(index, in: past.id))
         }

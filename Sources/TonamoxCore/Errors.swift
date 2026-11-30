@@ -3,7 +3,7 @@ import Foundation
 /// Errors thrown by the Tonamox inference pipeline.
 public enum TonamoxError: LocalizedError {
     /// The model has not been loaded yet — call a factory method or
-    /// ``ModelManager/load(_:tools:temperature:topP:onProgress:)`` first.
+    /// ``ModelManager/load(_:tools:temperature:topP:experts:onProgress:)`` first.
     case modelNotLoaded
     /// The provided image could not be converted to the format required by the vision model.
     case imageProcessingFailed

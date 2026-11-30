@@ -201,6 +201,12 @@ public enum ModelFitLevel: Comparable, Sendable {
         case .tooLarge: return false
         }
     }
+
+    /// The level as `platform` can act on it: ``streamingRequired`` is ``tooLarge`` where the layer-streaming tier
+    /// is off (``TargetOS/allowsLayerStreaming``). A fit with expert offload is ``marginal`` and stays runnable.
+    public func on(_ platform: TargetOS) -> ModelFitLevel {
+        self == .streamingRequired && !platform.allowsLayerStreaming ? .tooLarge : self
+    }
 }
 
 // MARK: - ModelCompatibility
@@ -232,6 +238,10 @@ public struct ModelCompatibility: Sendable {
     /// Uncalibrated decode range for a mixture of experts (no MoE has been measured
     /// yet); `nil` for dense models, whose estimate is a single figure.
     public let estimatedDecodeTokensPerSecondRange: ClosedRange<Double>?
+
+    /// Set when a GGUF mixture of experts fits only with its routed experts mapped from the file: ``fitLevel`` is
+    /// then ``ModelFitLevel/marginal`` and ``requiredMemoryGB`` is ``ExpertOffloadPlan/residentGB``. `nil` otherwise.
+    public let expertOffload: ExpertOffloadPlan?
 
     /// Percentage of available memory consumed (0–100+).
     public var utilizationPercent: Double {
@@ -528,17 +538,82 @@ public enum HardwareAnalyzer {
         return fitting * 512
     }
 
+    // MARK: Expert offload
+
+    /// Metal compute buffers with expert offload, in GB. A guess: the real size depends on the vocabulary and the
+    /// physical batch, and is not measured on a device.
+    static let offloadComputeBufferGB = 0.3
+    /// llama.cpp context and framework overhead with expert offload, in GB.
+    static let offloadOverheadGB = 0.2
+    /// Share of the budget the resident part may take.
+    static let offloadBudgetShare = 0.8
+    /// Contexts expert offload picks from: the reference app runs Inkling 2 Mini at 1,024 tokens.
+    static let offloadContextRange = 1024...2048
+
+    /// The plan when `model` is a GGUF mixture of experts with a measured footprint (``ExpertRouting/expertSizeMB``)
+    /// whose resident part fits under ``offloadBudgetShare`` of `availableGB` at 1,024 tokens or more, and whose
+    /// weights are at most 3 × `availableGB` (the page cache must hold a useful share of the experts).
+    public static func expertOffloadPlan(for model: Model, availableGB: Double) -> ExpertOffloadPlan? {
+        guard model.format == .gguf, availableGB > 0, let routing = model.experts,
+              let expertsMB = routing.expertSizeMB, expertsMB > 0,
+              let residentMB = routing.offloadResidentSizeMB, residentMB >= 0 else { return nil }
+        let weightsGB = Double(model.approximateSizeMB) / 1024
+        let residentWeightsGB = Double(residentMB) / 1024
+        guard weightsGB <= 3 * availableGB,
+              let context = offloadContext(for: model, residentWeightsGB: residentWeightsGB,
+                                           availableGB: availableGB) else { return nil }
+        let cacheGB = model.estimatedKVCacheGB(contextLength: context)
+        return ExpertOffloadPlan(
+            residentGB: residentWeightsGB + cacheGB + offloadComputeBufferGB + offloadOverheadGB,
+            residentWeightsGB: residentWeightsGB, mappedExpertsGB: Double(expertsMB) / 1024, cacheGB: cacheGB,
+            contextLength: context)
+    }
+
+    /// Context window with the routed experts mapped from the file: the largest of 1,024 to 2,048 tokens (512-token
+    /// steps) whose cache fits next to the resident weights under ``offloadBudgetShare``, else 1,024; never past
+    /// ``Model/maxContextLength``. Without a measured footprint, ``recommendedContextWindow(for:availableGB:)``.
+    ///
+    /// - Parameter availableGB: override the live memory reading (for tests).
+    public static func offloadContextWindow(for model: Model, availableGB: Double? = nil) -> Int {
+        guard let residentMB = model.experts?.offloadResidentSizeMB else {
+            return recommendedContextWindow(for: model, availableGB: availableGB)
+        }
+        let available = availableGB
+            ?? HardwareProfile.availableMemoryBytes().map { Double($0) / 1_073_741_824 }
+            ?? HardwareProfile.current().availableMemoryGB
+        return offloadContext(for: model, residentWeightsGB: Double(residentMB) / 1024, availableGB: available)
+            ?? min(offloadContextRange.lowerBound, model.maxContextLength.flatMap { $0 > 0 ? $0 : nil } ?? .max)
+    }
+
+    private static func offloadContext(for model: Model, residentWeightsGB: Double, availableGB: Double) -> Int? {
+        let room = offloadBudgetShare * availableGB - residentWeightsGB - offloadComputeBufferGB - offloadOverheadGB
+        let ceiling = model.maxContextLength.flatMap { $0 > 0 ? $0 : nil } ?? .max
+        let candidates = stride(from: offloadContextRange.upperBound, through: offloadContextRange.lowerBound, by: -512)
+            .map { min($0, ceiling) }
+        return candidates.first { model.estimatedKVCacheGB(contextLength: $0) < room }
+    }
+
     /// Assess a single model against the hardware profile.
     ///
-    /// For GGUF models that don't fit in RAM, checks whether layer-streaming
-    /// is viable before marking as `tooLarge`.
+    /// For GGUF models that don't fit in RAM, checks whether expert offload (a mixture of experts with a measured
+    /// footprint, ``ModelCompatibility/expertOffload``), then layer-streaming, is viable before marking as `tooLarge`.
     public static func assess(
         _ model: Model,
         profile: HardwareProfile = .current()
     ) -> ModelCompatibility {
-        let required = model.estimatedRuntimeMemoryGB
+        assess(model, profile: profile, allowsExpertOffload: true)
+    }
+
+    /// `allowsExpertOffload` `false` judges the model as before expert offload existed (``GGUFExpertPlacement/gpu``).
+    static func assess(
+        _ model: Model,
+        profile: HardwareProfile,
+        allowsExpertOffload: Bool
+    ) -> ModelCompatibility {
+        var required = model.estimatedRuntimeMemoryGB
         let available = profile.availableMemoryGB
         let ratio = available > 0 ? required / available : .infinity
+        var offload: ExpertOffloadPlan?
 
         let fitLevel: ModelFitLevel
         switch ratio {
@@ -549,9 +624,14 @@ public enum HardwareAnalyzer {
         case ..<1.0:
             fitLevel = .marginal
         default:
+            // A mixture of experts whose non-expert part fits runs with the experts mapped from the file.
+            if allowsExpertOffload, let plan = expertOffloadPlan(for: model, availableGB: available) {
+                offload = plan
+                required = plan.residentGB
+                fitLevel = .marginal
             // Doesn't fit monolithically. Layer streaming (mmap) can still run it — but only
             // inside a usable envelope. Two gates, both must hold.
-            if model.format == .gguf {
+            } else if model.format == .gguf {
                 let weightsGB = Double(model.approximateSizeMB) / 1024.0
                 let workingSetFits = available > 0 && model.estimatedStreamingMemoryGB < available
 
@@ -572,14 +652,16 @@ public enum HardwareAnalyzer {
             }
         }
 
-        let decode = decodeTokensPerSecondRange(for: model, profile: profile)
+        // The GPU bandwidth model does not describe experts computed on the CPU from mapped pages.
+        let decode = offload == nil ? decodeTokensPerSecondRange(for: model, profile: profile) : nil
         return ModelCompatibility(
             model: model,
             fitLevel: fitLevel,
             requiredMemoryGB: required,
             availableMemoryGB: available,
             estimatedDecodeTokensPerSecond: decode?.lowerBound,
-            estimatedDecodeTokensPerSecondRange: decode.flatMap { $0.lowerBound < $0.upperBound ? $0 : nil }
+            estimatedDecodeTokensPerSecondRange: decode.flatMap { $0.lowerBound < $0.upperBound ? $0 : nil },
+            expertOffload: offload
         )
     }
 

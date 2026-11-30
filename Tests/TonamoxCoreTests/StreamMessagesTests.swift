@@ -10,7 +10,7 @@ struct StreamMessagesTests {
         let lifecycle = BackgroundLifecycle(notificationCenter: notifications, didEnterBackground: nil,
                                             willEnterForeground: nil)
         let backend = SlowFakeBackend()
-        let llm = Tonamox(engine: TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend,
+        let llm = Tonamox(engine: TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend,
                                                 lifecycle: lifecycle))
         var received = 0
         for try await _ in llm.streamMessages([["role": "user", "content": "x"]], maxTokens: 100_000) {
@@ -28,7 +28,7 @@ struct StreamMessagesTests {
         let lifecycle = BackgroundLifecycle(notificationCenter: notifications, didEnterBackground: nil,
                                             willEnterForeground: nil)
         let backend = SlowFakeBackend()
-        let llm = Tonamox(engine: TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend,
+        let llm = Tonamox(engine: TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend,
                                                 lifecycle: lifecycle))
         var pieces: [String] = []
         let task = Task { @MainActor in

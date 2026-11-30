@@ -62,12 +62,46 @@ public protocol InferenceBackend: AnyObject {
     /// The KV window, in tokens, the loaded model was given on this device; `nil` before a load and for backends
     /// that do not set one (remote models, Apple Intelligence).
     var contextWindow: Int? { get }
+
+    /// Waits at most `timeout` until the memory of every model ``unload()`` dropped is freed: weights, contexts
+    /// and any decode still running on them. ``unload()`` alone may leave a decode holding the model.
+    func awaitRelease(timeout: Duration) async -> ModelRelease
 }
 
 public extension InferenceBackend {
     var lastGenerationStats: GenerationStats? { nil }
     var lastContextOverflow: ContextWindowOverflow? { nil }
     var contextWindow: Int? { nil }
+
+    /// For backends whose ``unload()`` frees everything before it returns.
+    func awaitRelease(timeout: Duration) async -> ModelRelease { .released }
+
+    /// ``unload()``, then ``awaitRelease(timeout:)``.
+    func unloadAndAwaitRelease(timeout: Duration) async -> ModelRelease {
+        unload()
+        return await awaitRelease(timeout: timeout)
+    }
+}
+
+// MARK: - ModelRelease
+
+/// How a wait for an unloaded model's memory ended.
+public enum ModelRelease: Sendable, Equatable {
+    /// Nothing of the unloaded models is left in memory.
+    case released
+    /// A decode still held a model when the wait ran out; the model is freed when that decode ends.
+    case timedOut
+    /// The waiting task was cancelled first; the release goes on in the background.
+    case cancelled
+
+    /// The worse of two outcomes: a cancellation outranks a timeout, which outranks a release.
+    func combined(with other: ModelRelease) -> ModelRelease {
+        switch (self, other) {
+        case (.cancelled, _), (_, .cancelled): .cancelled
+        case (.timedOut, _), (_, .timedOut): .timedOut
+        default: .released
+        }
+    }
 }
 
 // MARK: - BackendKind

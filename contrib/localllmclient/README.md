@@ -224,6 +224,9 @@ branch cannot be committed as is; see `docs/exec-plans/active/2026-11-19-llamacp
 flags the qwen35 NextN layers non-recurrent (src/models/qwen35.cpp), so `gguf.qwen35-nextn` was retired;
 no MTP GGUF was loaded to confirm it.
 
+**Update 2026-11-25.** The fork moved to llama.cpp b12655 (969d7333) for Inkling 2 Mini (`inkling2_loop`),
+with the same procedure; see `docs/exec-plans/active/2026-11-25-llama-b12655-and-expert-offload.md`.
+
 ### MLX conversions of that family: check the weight prefix first
 
 `mlx-swift-lm`'s `qwen3_5` expects the vision tower under `vision_tower.*` and drops

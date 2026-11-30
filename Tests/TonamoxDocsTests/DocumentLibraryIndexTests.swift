@@ -508,7 +508,7 @@ final class DocumentLibraryIndexTests: XCTestCase {
     /// Never loaded: indexing needs an LLM only to satisfy `configure`.
     @MainActor
     private static func llm() -> Tonamox {
-        Tonamox(model: .qwen3_1_7b)
+        Tonamox(model: .qwen35_2b_slim_text)
     }
 
     private static func writeDocument(_ name: String, sentences: Int, in folder: URL) throws -> URL {

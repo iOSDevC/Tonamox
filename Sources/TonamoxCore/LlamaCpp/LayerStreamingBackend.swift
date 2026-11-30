@@ -20,8 +20,8 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     // MARK: - State
 
     private var engine: (any GGUFTurnEngine)?
-    /// An engine `unload()` dropped while a decode may still hold its model; see ``awaitRelease(timeout:)``.
-    private var releasingEngine: (any GGUFTurnEngine)?
+    /// Engines `unload()` dropped while a decode may still hold their model; see ``awaitRelease(timeout:)``.
+    private let releases = ModelReleaseTracker()
     /// Turns would otherwise overlap on the one context.
     private let decodeLock = DecodeGate()
     private let model: Model
@@ -191,22 +191,14 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         reasoningProfile = .none
         guard let engine else { return }
         self.engine = nil
-        releasingEngine = engine
-        Task { [weak self] in await self?.awaitRelease() }
+        releases.hold(engine)
     }
 
-    /// Frees the model `unload()` dropped once no decode holds it, waiting at most `timeout`; see
+    /// Waits at most `timeout` until the models `unload()` dropped are freed; see
     /// ``LlamaCppBackend/awaitRelease(timeout:)``.
-    func awaitRelease(timeout: Duration = .seconds(5)) async {
-        let deadline = ContinuousClock.now + timeout
-        while let releasingEngine, !releasingEngine.isIdle, ContinuousClock.now < deadline {
-            do {
-                try await Task.sleep(for: .milliseconds(1))
-            } catch {
-                break
-            }
-        }
-        releasingEngine = nil
+    @discardableResult
+    func awaitRelease(timeout: Duration = .seconds(5)) async -> ModelRelease {
+        await releases.awaitRelease(timeout: timeout)
     }
 
     // MARK: - Adaptive Configuration

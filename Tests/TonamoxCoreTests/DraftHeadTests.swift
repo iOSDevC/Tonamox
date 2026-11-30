@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+@testable import TonamoxCore
+
+@Suite("Draft heads: speculative-decoding heads are neither the model nor a version of it")
+struct DraftHeadTests {
+
+    // MARK: The Inkling 2 Mini repos
+
+    @Test func atomicChatInklingIsJudgedByItsModelFilesNotItsDraftHead() throws {
+        let snapshot = try Self.inklingSnapshot(repoID: "AtomicChat/Inkling-2-Mini-GGUF", files: Self.atomicChatFiles)
+        #expect(snapshot.ggufSamplePath == "Inkling-2-Mini-AD-IQ1_S.gguf")
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro)
+
+        #expect(report.artifact.kind == .standaloneModel)
+        #expect(!report.blockers.contains { $0.rule == "gguf.architecture" })
+        #expect(report.findings.contains { $0.title == "Architecture `inkling2_loop`" && $0.level == .info })
+        #expect(!report.blockers.contains { $0.title.contains("dflash") })
+        #expect(!report.quantFits.contains { $0.option.firstPath.contains("dspark") })
+        #expect(report.quantFits.first?.option.firstPath == "Inkling-2-Mini-AD-IQ1_S.gguf")
+        let note = try #require(report.findings.first { $0.title == "Draft head ignored" })
+        #expect(note.level == .info)
+        #expect(note.detail.contains("`dspark-Inkling-2-Mini-Q8_0.gguf` (0.47 GB)"))
+        #expect(!report.findings.contains { $0.title == "Files not offered as versions" })
+        #expect(report.artifact.excludedFiles.first { $0.path.hasPrefix("dspark") }?.kind == .auxiliary(.draftHead))
+    }
+
+    @Test func unslothInklingKeepsEveryDraftHeadOutOfTheVersions() throws {
+        let snapshot = try Self.inklingSnapshot(repoID: "unsloth/Inkling-2-Mini-GGUF", files: Self.unslothFiles)
+        #expect(snapshot.ggufSamplePath == "Inkling-2-Mini-UD-IQ1_S.gguf")
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro)
+
+        #expect(!report.blockers.contains { $0.rule == "gguf.architecture" })
+        #expect(report.quantFits.map(\.option.label) == ["IQ1_S", "IQ1_M", "IQ2_XXS", "Q2_K_XL", "Q4_K_M"])
+        let note = try #require(report.findings.first { $0.title == "3 draft heads ignored" })
+        #expect(note.detail.contains("dspark-Inkling-2-Mini-Q8_0_Old.gguf"))
+        #expect(note.detail.contains("dspark/dspark-Inkling-2-Mini-BF16.gguf"))
+    }
+
+    // MARK: Names
+
+    @Test(arguments: [
+        "dspark-Inkling-2-Mini-Q8_0.gguf", "dspark-Inkling-2-Mini-Q8_0_Old.gguf", "dspark/dspark-Inkling-2-Mini-BF16.gguf",
+        "Qwen3-8B-DFlash-Q8_0.gguf", "Qwen3.8-27B-DFlash2-BF16.gguf", "m.speculator.eagle3-F16.gguf", "m-draft-Q8_0.gguf", "mtp-m-Q8_0.gguf", "eagle3-m-F16.gguf",
+    ])
+    func nameMarksADraftHead(path: String) {
+        #expect(ModelArtifactClassifier.nameKind(of: path) == .auxiliary(.draftHead))
+    }
+
+    @Test(arguments: ["Inkling-2-Mini-AD-IQ1_S.gguf", "Qwen3.8-27B-MTP-Q4_K_M.gguf", "m-drafted-Q4_K_M.gguf"])
+    func nameDoesNotMarkAModel(path: String) {
+        #expect(ModelArtifactClassifier.nameKind(of: path) == nil)
+    }
+
+    // MARK: Headers
+
+    @Test func draftHeadReadForAnotherFileStaysOutOfTheVersions() throws {
+        let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+        var snapshot = Fixture.gguf(header: header, files: [("helper-Q8_0.gguf", 400_000_000),
+                                                            ("m-Q4_K_M.gguf", 5_000_000_000)])
+        snapshot.ggufSamplePath = "m-Q4_K_M.gguf"
+        snapshot.draftHeadPaths = ["helper-Q8_0.gguf"]
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        #expect(report.quantFits.map(\.id) == ["m-Q4_K_M.gguf"])
+        #expect(report.findings.contains { $0.title == "Draft head ignored" })
+        #expect(report.status.isRunnable)
+    }
+
+    @Test func repoOfOnlyADraftHeadHasNoModelFile() throws {
+        let header = try GGUFHeaderParser.parse(Self.dflashHeader().encoded)
+        let report = CompatibilityEvaluator.evaluate(
+            Fixture.gguf(header: header, files: [("dspark-m-Q8_0.gguf", 500_000_000)]), on: .mac32GB)
+
+        #expect(report.artifact.kind == .auxiliary(.draftHead))
+        #expect(report.artifact.signal == .ggufArchitecture)
+        #expect(report.artifact.evidence == "`general.architecture` = `dflash`")
+        #expect(report.status == .notRunnable)
+        #expect(report.quantFits.isEmpty)
+        #expect(report.blockers.contains { $0.title == "No model file, only a draft head (speculative decoding)" })
+    }
+
+    @Test func unnamedDraftHeadHeaderMarksTheFile() throws {
+        let header = try GGUFHeaderParser.parse(Self.dflashHeader().encoded)
+        let report = CompatibilityEvaluator.evaluate(
+            Fixture.gguf(header: header, files: [("helper-Q8_0.gguf", 500_000_000)]), on: .mac32GB)
+
+        #expect(report.artifact.kind == .auxiliary(.draftHead))
+        #expect(report.quantFits.isEmpty)
+    }
+
+    @Test func draftNamedFileWhoseHeaderIsAModelIsAVersion() throws {
+        let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+        let report = CompatibilityEvaluator.evaluate(
+            Fixture.gguf(header: header, files: [("m-0.6B-draft-Q8_0.gguf", 700_000_000),
+                                                 ("m-0.6B-draft-Q4_K_M.gguf", 400_000_000)]), on: .mac32GB)
+
+        #expect(report.artifact == .standaloneModel)
+        #expect(report.quantFits.map(\.id) == ["m-0.6B-draft-Q4_K_M.gguf", "m-0.6B-draft-Q8_0.gguf"])
+        #expect(!report.findings.contains { $0.title.contains("draft head") })
+    }
+
+    @Test func importanceMatrixIsNeverTheSampleWhenAChatQuantExists() {
+        let files = [RepoFile(path: "m-Draft-Q4_K_M.gguf", sizeBytes: 1_000),
+                     RepoFile(path: "m-Draft-Q8_0.gguf", sizeBytes: 2_000),
+                     RepoFile(path: "m-Draft-imatrix.gguf", sizeBytes: 100)]
+        #expect(ModelCompatibilityChecker.headerSamplePath(in: files)?.contains("imatrix") == false)
+    }
+
+    @Test func mtpHeadCarryingItsTargetLayerCountStaysADraftHead() throws {
+        var bytes = GGUFBytes(tensorCount: 34)
+        bytes.key("general.architecture", .string) { $0.string("qwen35") }
+        bytes.key("qwen35.block_count", .uint32) { $0.int(UInt32(49)) }
+        let header = try GGUFHeaderParser.parse(bytes.encoded)
+        var snapshot = Fixture.gguf(header: header, files: [("mtp-m-Q2S-B.gguf", 700_000_000)])
+        snapshot.ggufSamplePath = "mtp-m-Q2S-B.gguf"
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        #expect(report.artifact.kind == .auxiliary(.draftHead))
+    }
+
+    // MARK: Fixtures
+
+    /// Sizes from the Hugging Face listing of 2026-11-25; subfolder `.gguf_file` copies are not GGUFs.
+    static let atomicChatFiles: [(String, Int64)] = [
+        ("BF16/Inkling-2-Mini-BF16-00001-of-00002.gguf", 45_009_715_968),
+        ("BF16/Inkling-2-Mini-BF16-00002-of-00002.gguf", 7_216_793_792),
+        ("Inkling-2-Mini-AD-IQ1_M.gguf", 7_263_669_856), ("Inkling-2-Mini-AD-IQ1_S.gguf", 6_881_463_904),
+        ("Inkling-2-Mini-AD-IQ2_M.gguf", 8_665_091_680), ("Inkling-2-Mini-Q4_K_M.gguf", 17_382_541_440),
+        ("Inkling-2-Mini-Q8_0.gguf", 27_736_934_144), ("dspark-Inkling-2-Mini-Q8_0.gguf", 503_857_696),
+        ("mmproj-Inkling-2-Mini-BF16.gguf", 641_806_048), ("mmproj-Inkling-2-Mini-Q8_0.gguf", 345_911_008),
+    ]
+
+    static let unslothFiles: [(String, Int64)] = [
+        ("Inkling-2-Mini-UD-IQ1_M.gguf", 8_024_442_304), ("Inkling-2-Mini-UD-IQ1_S.gguf", 7_764_293_056),
+        ("Inkling-2-Mini-UD-IQ2_XXS.gguf", 8_486_237_632), ("Inkling-2-Mini-UD-Q2_K_XL.gguf", 9_138_716_608),
+        ("Inkling-2-Mini-UD-Q4_K_M.gguf", 16_610_544_608),
+        ("Mainline_Support/dspark-Inkling-2-Mini-Q8_0.gguf_file", 503_889_952),
+        ("dspark-Inkling-2-Mini-Q8_0.gguf", 503_889_952), ("dspark-Inkling-2-Mini-Q8_0_Old.gguf", 402_278_560),
+        ("dspark/dspark-Inkling-2-Mini-BF16.gguf", 647_792_800), ("imatrix_unsloth.gguf_file", 45_380_640),
+        ("mmproj-BF16.gguf", 641_805_760), ("mmproj-F16.gguf", 639_348_160),
+    ]
+
+    /// The listing plus the header the checker reads from the file it samples.
+    static func inklingSnapshot(repoID: String, files: [(String, Int64)]) throws -> RepoSnapshot {
+        let listing = HFRepoInfo(repoID: repoID, files: files.map { RepoFile(path: $0.0, sizeBytes: $0.1) },
+                                 tags: ["gguf", "imatrix", "conversational"], pipelineTag: "image-text-to-text",
+                                 licenseID: "apache-2.0")
+        let sample = ModelCompatibilityChecker.headerSamplePath(in: listing.files)
+        return RepoSnapshot(repoID: repoID, listing: listing,
+                            ggufMetadata: try GGUFHeaderParser.parse(inklingLoopHeader().encoded), ggufSamplePath: sample)
+    }
+
+    /// The model files' architecture.
+    static func inklingLoopHeader() -> GGUFBytes {
+        var file = GGUFBytes(tensorCount: 600)
+        file.key("general.architecture", .string) { $0.string("inkling2_loop") }
+        file.key("general.type", .string) { $0.string("model") }
+        file.key("inkling2_loop.block_count", .uint32) { $0.int(UInt32(24)) }
+        file.key("inkling2_loop.context_length", .uint32) { $0.int(UInt32(1_048_576)) }
+        return file
+    }
+
+    /// Shaped like `dspark-Inkling-2-Mini-Q8_0.gguf`: a DFlash head says `general.type` = `model`.
+    static func dflashHeader() -> GGUFBytes {
+        var file = GGUFBytes(tensorCount: 58)
+        file.key("general.architecture", .string) { $0.string("dflash") }
+        file.key("general.type", .string) { $0.string("model") }
+        file.key("dflash.block_count", .uint32) { $0.int(UInt32(3)) }
+        file.key("dflash.context_length", .uint32) { $0.int(UInt32(1_048_576)) }
+        file.key("dflash.attention.head_count_kv", .uint32) { $0.int(UInt32(8)) }
+        file.key("dflash.attention.key_length", .uint32) { $0.int(UInt32(128)) }
+        return file
+    }
+}

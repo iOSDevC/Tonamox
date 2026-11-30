@@ -24,12 +24,12 @@ final class InterruptedHistoryTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         let store = ConversationStore(directory: dir)
         try await store.open()
-        let conversation = try await store.createConversation(model: .dolphin3_qwen25_1_5b_gguf, title: "history")
+        let conversation = try await store.createConversation(model: .abliterated_qwen35_4b_gguf, title: "history")
 
         let lifecycle = BackgroundLifecycle(notificationCenter: notifications, didEnterBackground: background,
                                             willEnterForeground: foreground)
         let backend = SlowFakeBackend()
-        let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend, lifecycle: lifecycle)
+        let engine = TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend, lifecycle: lifecycle)
         try await engine.load { _ in }
         return Subject(llm: Tonamox(engine: engine), backend: backend, store: store, conversation: conversation.id)
     }

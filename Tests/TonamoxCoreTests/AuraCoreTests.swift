@@ -59,12 +59,26 @@ final class ModelTests: XCTestCase {
     }
 
     func testMacOSRecommendedModels() {
-        let macOnly = Model.allCases.filter { $0.isMacOSRecommended }
         // 70B and 32B should be macOS recommended
-        XCTAssertTrue(macOnly.contains(.llama3_1_70b_gguf))
-        XCTAssertTrue(macOnly.contains(.qwen2_5_32b_gguf))
-        // 7B should NOT be macOS-only
-        XCTAssertFalse(macOnly.contains(.llama3_1_8b_gguf))
+        XCTAssertTrue(Model.llama70BShape.isMacOSRecommended)
+        XCTAssertTrue(Model.qwen32BShape.isMacOSRecommended)
+        // 4B should NOT be macOS-only
+        let macOnly = Model.allCases.filter { $0.isMacOSRecommended }
+        XCTAssertFalse(macOnly.contains(.qwen35_4b_gguf))
+    }
+}
+
+// The bundled catalogue has no model near the macOS-only size, so the large shapes are built here from the
+// retired Llama 3.1 70B and Qwen 2.5 32B entries.
+private extension Model {
+    static let llama70BShape = denseGGUF(id: "synthetic_llama3_1_70b", sizeMB: 40_000, layers: 80)
+    static let qwen32BShape = denseGGUF(id: "synthetic_qwen2_5_32b", sizeMB: 18_932, layers: 64)
+
+    static func denseGGUF(id: String, sizeMB: Int, layers: Int) -> Model {
+        Model(id: id, repoID: "synthetic/\(id)", displayName: id, category: .text, domain: nil, docTags: false,
+              format: .gguf, approximateSizeMB: sizeMB, isUncensored: false, license: nil,
+              ggufFilename: "\(id).gguf", defaultDocumentPrompt: nil, numLayers: layers, kvHeads: 8, headDim: 128,
+              kvLayers: nil, experts: nil, maxContextLength: nil, downloadURL: nil, localFileURL: nil)
     }
 }
 
@@ -80,8 +94,8 @@ final class HardwareAnalyzerTests: XCTestCase {
             deviceName: "Test Device"
         )
 
-        let result = HardwareAnalyzer.assess(.qwen3_0_6b, profile: profile)
-        XCTAssertEqual(result.fitLevel, .excellent, "0.6B model should fit easily on 8 GB device")
+        let result = HardwareAnalyzer.assess(.qwen35_2b_slim_text, profile: profile)
+        XCTAssertEqual(result.fitLevel, .excellent, "2B slim model should fit easily on 8 GB device")
     }
 
     func testAssessLargeModelNeedsStreaming() {
@@ -92,10 +106,10 @@ final class HardwareAnalyzerTests: XCTestCase {
             deviceName: "iPhone 14"
         )
 
-        let result = HardwareAnalyzer.assess(.llama3_1_8b_gguf, profile: profile)
-        // 8B model needs ~5 GB for full load, only 3 GB available → streaming required
+        let result = HardwareAnalyzer.assess(.qwen35_4b_gguf, profile: profile)
+        // 4B GGUF needs ~3.3 GB for full load, only 3 GB available → streaming required
         XCTAssertEqual(result.fitLevel, .streamingRequired,
-                       "8B model on 6GB device should require streaming")
+                       "4B GGUF model on 6GB device should require streaming")
     }
 
     func testAssessHugeModelTooLarge() {
@@ -106,7 +120,7 @@ final class HardwareAnalyzerTests: XCTestCase {
             deviceName: "iPhone 14"
         )
 
-        let result = HardwareAnalyzer.assess(.llama3_1_70b_gguf, profile: profile)
+        let result = HardwareAnalyzer.assess(.llama70BShape, profile: profile)
         XCTAssertEqual(result.fitLevel, .tooLarge,
                        "70B model should be too large even for streaming on 6 GB")
     }
@@ -119,25 +133,25 @@ final class HardwareAnalyzerTests: XCTestCase {
             deviceName: "Tiny Device"
         )
 
-        let result = HardwareAnalyzer.assess(.qwen3_4b, profile: profile)
+        let result = HardwareAnalyzer.assess(.qwen35_4b, profile: profile)
         // 4B MLX model needs ~3 GB, only 1 GB available, can't stream MLX → tooLarge
         XCTAssertEqual(result.fitLevel, .tooLarge)
     }
 
     func testGQAAwareKVCache() {
-        // Llama 3.1 8B with GQA (8 KV heads): should be much less than non-GQA
-        let kvCache = Model.llama3_1_8b_gguf.estimatedKVCacheGB(contextLength: 2048)
-        // 2 * 32 layers * 8 kv_heads * 128 head_dim * 2048 seq * 2 bytes / 1 GB
-        let expected = Double(2 * 32 * 8 * 128 * 2048 * 2) / 1_073_741_824
+        // Qwen3.5 4B GGUF with GQA (4 KV heads): should be much less than non-GQA
+        let kvCache = Model.qwen35_4b_gguf.estimatedKVCacheGB(contextLength: 2048)
+        // 2 * 33 layers * 4 kv_heads * 256 head_dim * 2048 seq * 2 bytes / 1 GB
+        let expected = Double(2 * 33 * 4 * 256 * 2048 * 2) / 1_073_741_824
         XCTAssertEqual(kvCache, expected, accuracy: 0.001)
         // Should be ~0.25 GB, NOT ~1 GB like full-attention
         XCTAssertLessThan(kvCache, 0.5)
     }
 
     func testStreamingMemoryEstimate() {
-        let streamingGB = Model.llama3_1_8b_gguf.estimatedStreamingMemoryGB
+        let streamingGB = Model.qwen35_4b_gguf.estimatedStreamingMemoryGB
         // Streaming should use much less than full load
-        let fullGB = Model.llama3_1_8b_gguf.estimatedRuntimeMemoryGB
+        let fullGB = Model.qwen35_4b_gguf.estimatedRuntimeMemoryGB
         XCTAssertLessThan(streamingGB, fullGB * 0.5,
                           "Streaming memory should be much less than full load")
         // Should be under 1 GB for practical use on iOS
@@ -178,7 +192,7 @@ final class BackendRouterTests: XCTestCase {
 
     @MainActor
     func testMLXModelUsesMLXBackend() {
-        let backend = BackendRouter.recommendedBackend(for: .qwen3_1_7b)
+        let backend = BackendRouter.recommendedBackend(for: .qwen35_2b_slim_text)
         XCTAssertEqual(backend, .mlx)
     }
 
@@ -189,7 +203,7 @@ final class BackendRouterTests: XCTestCase {
             availableMemoryGB: 20.0,
             deviceName: "Mac"
         )
-        let backend = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf, profile: profile)
+        let backend = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf, profile: profile)
         XCTAssertEqual(backend, .llamaCpp)
     }
 
@@ -200,7 +214,7 @@ final class BackendRouterTests: XCTestCase {
             availableMemoryGB: 3.0,
             deviceName: "iPhone"
         )
-        let backend = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf, profile: profile)
+        let backend = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf, profile: profile)
         XCTAssertEqual(backend, .layerStreaming)
     }
 }

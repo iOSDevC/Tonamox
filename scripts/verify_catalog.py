@@ -45,7 +45,8 @@ WINDOW_SECONDS = 300
 # CatalogEntry.jsonText order; `domain` sits after `id` in the hand-written entries.
 KEY_ORDER = ["id", "domain", "repoID", "displayName", "category", "docTags", "format", "approximateSizeMB",
              "isUncensored", "license", "ggufFilename", "defaultDocumentPrompt", "numLayers", "kvHeads", "headDim",
-             "maxContextLength", "kvLayers", "experts"]
+             "maxContextLength", "kvLayers", "experts", "recommendedTemperature", "recommendedTopP",
+             "thinkingByDefault"]
 CONTEXT_CEILING = 32_768  # CatalogEntry.contextCeiling
 SHARD = re.compile(r"-\d{5}-of-\d{5}\.gguf$")
 NESTED_ORDER = ["fullAttentionLayers", "slidingLayers", "slidingWindow", "recurrentLayers", "recurrentStateBytes",
@@ -277,7 +278,8 @@ def compare(entry: dict, state: RepoState, report: dict | None, tolerance: float
 
 def gguf_file_diffs(entry: dict, state: RepoState, diffs: list[Diff]) -> int | None:
     name = entry.get("ggufFilename") or ""
-    if name in state.files and not SHARD.search(name) and "/" not in name:
+    # ModelDownloads.ggufTarget fetches a file in a repo subfolder too (since 2026-11-26).
+    if name in state.files and not SHARD.search(name):
         return state.files[name]
     same_case = [p for p in state.files if p.lower() == name.lower() and "/" not in p]
     nested = [p for p in state.files if p.rsplit("/", 1)[-1].lower() == name.rsplit("/", 1)[-1].lower() and "/" in p]
@@ -384,8 +386,8 @@ def main() -> int:
     catalog = json.loads(texts[0])
     if dump(catalog) != texts[0]:
         log("note: the catalog layout differs from this script's writer; --fix will reformat it")
-    tonamox = None if args.no_aura else find_aura(args.tonamox)
-    if not args.no_aura and not tonamox:
+    tonamox = None if args.no_tonamox else find_aura(args.tonamox)
+    if not args.no_tonamox and not tonamox:
         log("tonamox not found: run `swift build --product tonamox`, pass --tonamox, or use --no-tonamox")
         return 2
     only = set(args.only.split(",")) if args.only else None

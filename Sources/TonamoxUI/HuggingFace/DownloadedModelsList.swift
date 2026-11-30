@@ -203,15 +203,18 @@ public struct DownloadedModelsList: View {
                         candidate: ggufModel(repoID: file.repoID, filename: file.filename))
     }
 
-    /// `<models>/<org>/<repo>/<file>.gguf.partial`; anything else is not one of ours.
+    /// `<models>/<org>/<repo>/<file>.gguf.partial`, or one in an app downloads folder that recorded its repo;
+    /// anything else is not one of ours.
     private static func partialEntry(_ partial: URL, modelsRoot: String) -> DownloadedEntry? {
         let relative = partial.standardizedFileURL.path.dropFirst(modelsRoot.count).split(separator: "/")
-        guard relative.count == 3 else { return nil }
-        let repoID = "\(relative[0])/\(relative[1])"
+        let folders = relative.dropLast().map(String.init)
+        guard let repoID = DownloadedModels.recordedRepoID(of: partial)
+                ?? (folders.count == 2 ? folders.joined(separator: "/") : nil),
+              let repoName = repoID.split(separator: "/").last, repoID.split(separator: "/").count == 2 else { return nil }
         let filename = partial.deletingPathExtension().lastPathComponent
         let size = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0
         let candidate = ggufModel(repoID: repoID, filename: filename)
-        return DownloadedEntry(id: partial.path, title: "\(relative[1]) · \(filename)", formatLabel: "GGUF",
+        return DownloadedEntry(id: partial.path, title: "\(repoName) · \(filename)", formatLabel: "GGUF",
                                detail: filename, sizeBytes: Int64(size), isComplete: false, candidate: candidate,
                                partialFile: partial, isLeftover: candidate?.isDownloaded == true)
     }

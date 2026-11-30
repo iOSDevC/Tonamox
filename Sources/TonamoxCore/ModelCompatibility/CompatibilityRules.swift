@@ -14,6 +14,9 @@ struct RuleInput: Sendable {
     let artifact: ArtifactClassification
     /// llama.cpp's per-layer cache from the GGUF header; `nil` for other formats and uniform headers.
     let ggufCache: GGUFCacheShape?
+    /// The sample GGUF's expert footprint, from its tensor table and listed size; `nil` for dense models, other
+    /// formats, or when the table was not read.
+    let ggufExperts: GGUFExpertSample?
 
     init(snapshot: RepoSnapshot, target: DevicePreset) {
         source = snapshot
@@ -25,6 +28,11 @@ struct RuleInput: Sendable {
         artifact = classified
         quantGroups = GGUFQuantGroup.groups(in: (snapshot.listing?.files ?? []).filter { !excluded.contains($0.path) })
         ggufCache = weightFormat == .gguf ? snapshot.ggufMetadata.flatMap(KVCacheLayout.derive(gguf:)) : nil
+        let sampleSize = snapshot.ggufSamplePath.flatMap { path in
+            snapshot.listing?.files.first { $0.path == path }?.sizeBytes
+        }
+        ggufExperts = weightFormat == .gguf
+            ? snapshot.ggufMetadata.flatMap { GGUFExpertSample(header: $0, fileBytes: sampleSize) } : nil
     }
 
     /// A local GGUF file. The parsed magic already proves the format, so no repository listing is needed.
@@ -36,6 +44,7 @@ struct RuleInput: Sendable {
         quantGroups = []
         artifact = .standaloneModel
         ggufCache = KVCacheLayout.derive(gguf: header)
+        ggufExperts = nil
     }
 
     var listing: HFRepoInfo? { source.listing }
@@ -122,9 +131,13 @@ struct RuleInput: Sendable {
         return inferredCategory == .vision ? layout.prefilledInOnePass() : layout
     }
 
-    /// Experts read per token, from the safetensors headers' exact tensor sizes; `nil` for dense models, GGUF,
-    /// or when the sizes were not read.
+    /// Experts read per token, from the safetensors headers' exact tensor sizes or the sample GGUF's tensor table;
+    /// `nil` for dense models or when the sizes were not read.
     var moeRouting: ExpertRouting? {
+        if weightFormat == .gguf {
+            let group = source.ggufSamplePath.flatMap { path in quantGroups.first { $0.paths.contains(path) } }
+            return ggufExperts?.routing(totalBytes: group?.totalBytes)
+        }
         guard weightFormat == .mlx, let experts = settings?.routedExperts, let perToken = settings?.expertsPerToken,
               let bytes = source.tensorBytes, !bytes.isEmpty else { return nil }
         return ExpertRouting.measure(tensorBytes: bytes, routedExperts: experts, expertsPerToken: perToken)
@@ -140,6 +153,32 @@ struct RuleInput: Sendable {
         case .imageGeneration: nil
         default: settings?.contextLength
         }
+    }
+}
+
+// MARK: - GGUFExpertSample
+
+/// The expert footprint of the one GGUF whose header was read. Other quants of the repo are assumed to keep the same
+/// expert share of their bytes: a larger quant quantizes its experts relatively more, so its resident part comes out
+/// overstated, the safe side.
+struct GGUFExpertSample: Sendable, Equatable {
+    let footprint: ExpertFootprint
+    let routedExperts: Int
+    let expertsPerToken: Int
+
+    init?(header: GGUFHeader, fileBytes: Int64?) {
+        guard let experts = header.expertCount, experts > 1, let used = header.expertUsedCount,
+              let fileBytes, fileBytes > 0,
+              let sizes = header.tensors?.tensorBytes(fileSize: UInt64(fileBytes)),
+              let measured = ExpertFootprint.measure(tensorBytes: sizes) else { return nil }
+        footprint = measured
+        routedExperts = experts
+        expertsPerToken = used
+    }
+
+    /// Routing for a quant of `totalBytes`; `nil` = the sample itself.
+    func routing(totalBytes: Int64?) -> ExpertRouting? {
+        footprint.routing(routedExperts: routedExperts, expertsPerToken: expertsPerToken, scaledBytes: totalBytes)
     }
 }
 

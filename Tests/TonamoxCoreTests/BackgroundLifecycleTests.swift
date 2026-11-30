@@ -74,7 +74,7 @@ final class BackgroundLifecycleTests: XCTestCase {
     private let background = Notification.Name("test.didEnterBackground")
     private let foreground = Notification.Name("test.willEnterForeground")
     private let notifications = NotificationCenter()
-    private let model = Model.dolphin3_qwen25_1_5b_gguf
+    private let model = Model.abliterated_qwen35_4b_gguf
 
     private func makeLifecycle() -> BackgroundLifecycle {
         BackgroundLifecycle(notificationCenter: notifications, didEnterBackground: background,

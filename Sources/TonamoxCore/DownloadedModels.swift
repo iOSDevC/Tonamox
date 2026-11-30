@@ -61,10 +61,29 @@ public enum DownloadedModels {
         modelsDirectory(root: ModelStorage.rootDirectory)
     }
 
-    /// Every GGUF models root that is read: ``modelsDirectory`` first, then `<Caches>/models`, where earlier
-    /// versions downloaded and where files stay until ``ModelStorage/migrateLegacyDownloads()`` moves them.
+    /// Every GGUF models root that is read: the ``appDownloadsFolder`` when one is set, then ``modelsDirectory``,
+    /// then `<Caches>/models`, where earlier versions downloaded and where files stay until
+    /// ``ModelStorage/migrateLegacyDownloads()`` moves them.
     public static var modelsDirectories: [URL] {
-        ModelStorage.readRoots.map(modelsDirectory(root:))
+        [appDownloadsFolder].compactMap { $0 } + ModelStorage.readRoots.map(modelsDirectory(root:))
+    }
+
+    /// The folder this app downloads GGUF files into instead of ``modelsDirectory``; `nil` (the default) keeps
+    /// them in the shared root. See ``useAppDownloadsFolder(_:)``.
+    public static var appDownloadsFolder: URL? { AppFolderLayout.url }
+
+    /// Where new GGUF downloads and copied files land: ``appDownloadsFolder``, else ``modelsDirectory``.
+    public static var downloadsDirectory: URL { appDownloadsFolder ?? modelsDirectory }
+
+    /// Sends this app's new GGUF downloads to `folder` (for example `Documents/Modelos`, which Files shows), laid
+    /// out `<author>/<file>.gguf`; `nil` restores the shared root. Creates the folder and excludes it from backup.
+    ///
+    /// Files already in the shared root stay listed, loaded and reused instead of downloaded again. Other apps of an
+    /// App Group do not read `folder`, so they no longer see what this app downloads from now on. MLX snapshots
+    /// still download into the shared root. Call it at launch, before any download starts.
+    public static func useAppDownloadsFolder(_ folder: URL?) {
+        AppFolderLayout.set(folder)
+        if let folder { ModelStorage.prepare(folder, fileManager: .default) }
     }
 
     static func modelsDirectory(root: URL) -> URL {
@@ -103,7 +122,8 @@ public enum DownloadedModels {
             guard values?.isRegularFile == true else { continue }
             let size = Int64(values?.fileSize ?? 0)
             results.append(DownloadedGGUF(
-                repoID: repoID(of: url, root: root),
+                // An app downloads folder keeps only the author in the path; the download recorded the repo.
+                repoID: AppFolderLayout.origin(of: url) ?? repoID(of: url, root: root),
                 filename: url.lastPathComponent,
                 fileURL: url,
                 sizeBytes: size
@@ -158,10 +178,15 @@ public extension DownloadedModels {
         scanSnapshots(hubRoots: ModelStorage.readRoots.map(hubDirectory(root:)), fileManager: fileManager)
     }
 
-    /// Unfinished `*.partial` downloads under the GGUF models roots and the MLX hub folders.
+    /// Unfinished `*.partial` downloads under the GGUF models roots (``modelsDirectories``) and the MLX hub folders.
     static func partialFiles(fileManager: FileManager = .default) -> [URL] {
-        partialFiles(roots: ModelStorage.readRoots.flatMap { [modelsDirectory(root: $0), hubDirectory(root: $0)] },
-                     fileManager: fileManager)
+        let hubs = ModelStorage.readRoots.map(hubDirectory(root:))
+        return partialFiles(roots: modelsDirectories + hubs, fileManager: fileManager)
+    }
+
+    /// The `<org>/<repo>` a download recorded on `file` (finished or `.partial`) in an ``appDownloadsFolder``.
+    static func recordedRepoID(of file: URL) -> String? {
+        AppFolderLayout.origin(of: file)
     }
 }
 

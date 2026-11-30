@@ -89,15 +89,20 @@ public struct GGUFHeader: Sendable, Equatable {
     /// The first ``GGUFHeaderParser/keptTensorNames`` tensor names, when the bytes reach past the metadata
     /// (small files such as adapters); empty otherwise.
     public let tensorNames: [String]
+    /// Every tensor's name and data offset, when parsed with `readsTensorTable` and the bytes reach past the
+    /// whole tensor-info section; `nil` otherwise.
+    public let tensors: GGUFTensorTable?
 
     public init(version: UInt32, tensorCount: UInt64, declaredKeyCount: UInt64,
-                metadata: [String: GGUFValue], isComplete: Bool, tensorNames: [String] = []) {
+                metadata: [String: GGUFValue], isComplete: Bool, tensorNames: [String] = [],
+                tensors: GGUFTensorTable? = nil) {
         self.version = version
         self.tensorCount = tensorCount
         self.declaredKeyCount = declaredKeyCount
         self.metadata = metadata
         self.isComplete = isComplete
         self.tensorNames = tensorNames
+        self.tensors = tensors
     }
 
     /// `general.architecture` — the llama.cpp architecture name (e.g. `qwen35`).
@@ -114,6 +119,24 @@ public struct GGUFHeader: Sendable, Equatable {
     public var keyLength: Int? { architectureInteger("attention.key_length") }
     /// Multi-token-prediction (NextN) layers appended after the regular blocks.
     public var nextnPredictLayers: Int? { architectureInteger("nextn_predict_layers") }
+    /// Routed experts per MoE layer (`expert_count`); `nil` for dense models.
+    public var expertCount: Int? { architectureInteger("expert_count") }
+    /// Experts each token is routed to (`expert_used_count`).
+    public var expertUsedCount: Int? { architectureInteger("expert_used_count") }
+
+    /// llama.cpp's looped-core cache slots (`inkling2_loop`: `loop.start`, `loop.end`, `loop.count`): slot `i`
+    /// reuses the weights of block `i` below the block count, then the core blocks pass after pass. `nil` without
+    /// a valid loop.
+    public var loopSlotBlocks: [Int]? {
+        guard let blocks = blockCount, (1...4096).contains(blocks),
+              let start = architectureInteger("loop.start"), let end = architectureInteger("loop.end"),
+              let passes = architectureInteger("loop.count"),
+              start >= 0, start < end, end <= blocks, (1...64).contains(passes) else { return nil }
+        let core = end - start
+        let slots = blocks + (passes - 1) * core
+        guard slots <= 4096 else { return nil }
+        return (0..<slots).map { $0 < blocks ? $0 : start + ($0 - blocks) % core }
+    }
 
     /// Per-head dimension: `attention.key_length`, else `embedding_length / head_count`.
     public var headDimension: Int? {
@@ -126,6 +149,47 @@ public struct GGUFHeader: Sendable, Equatable {
     public func architectureInteger(_ suffix: String) -> Int? {
         guard let architecture else { return nil }
         return metadata["\(architecture).\(suffix)"]?.integer
+    }
+}
+
+// MARK: - GGUFTensorTable
+
+/// One tensor-info record: its name and its offset inside the data section.
+public struct GGUFTensorRecord: Sendable, Equatable {
+    public let name: String
+    public let offset: UInt64
+
+    public init(name: String, offset: UInt64) {
+        self.name = name
+        self.offset = offset
+    }
+}
+
+/// The tensor-info section of a GGUF file. Tensor sizes need no GGML type table: each one runs to the next
+/// offset, and the last one to the end of the file.
+public struct GGUFTensorTable: Sendable, Equatable {
+    public let records: [GGUFTensorRecord]
+    /// File offset of the data section: the end of the tensor infos, aligned to `general.alignment`.
+    public let dataStart: UInt64
+
+    public init(records: [GGUFTensorRecord], dataStart: UInt64) {
+        self.records = records
+        self.dataStart = dataStart
+    }
+
+    /// Bytes per tensor name for a file of `fileSize` bytes, padding included; `nil` when an offset points past the
+    /// file or two tensors share one.
+    public func tensorBytes(fileSize: UInt64) -> [String: Int64]? {
+        guard fileSize > dataStart, !records.isEmpty else { return nil }
+        let dataBytes = fileSize - dataStart
+        let ordered = records.sorted { $0.offset < $1.offset }
+        guard let last = ordered.last, last.offset < dataBytes else { return nil }
+        let ends = ordered.dropFirst().map(\.offset) + [dataBytes]
+        let spans = zip(ordered, ends).map { record, end in
+            (record.name, end > record.offset ? Int64(exactly: end - record.offset) : nil)
+        }
+        guard spans.allSatisfy({ $0.1 != nil }) else { return nil }
+        return Dictionary(spans.map { ($0.0, $0.1 ?? 0) }, uniquingKeysWith: +)
     }
 }
 
@@ -161,10 +225,15 @@ public enum GGUFHeaderParser {
     public static let keptTensorNames = 64
     /// GGML tensors have at most 4 dimensions; more means a corrupt file, so the name read stops.
     private static let maxTensorDimensions: UInt32 = 8
+    /// Tensor records read into ``GGUFHeader/tensors``; a file declaring more gets no table.
+    public static let maxTableTensors: UInt64 = 1 << 16
+    /// `general.alignment` when the file sets none (GGUF specification).
+    static let defaultAlignment = 32
     private static let maxNesting = 3
     private static let magic = Array("GGUF".utf8)
 
-    public static func parse(_ data: Data) throws -> GGUFHeader {
+    /// `readsTensorTable` also reads every tensor's name and offset into ``GGUFHeader/tensors``.
+    public static func parse(_ data: Data, readsTensorTable: Bool = false) throws -> GGUFHeader {
         guard data.count >= magic.count else { throw ParseError.tooShort }
         guard data.prefix(magic.count).elementsEqual(magic) else { throw ParseError.notGGUF }
 
@@ -197,9 +266,48 @@ public enum GGUFHeaderParser {
             }
             index += 1
         }
-        let names = complete ? tensorNames(from: &reader, count: min(tensorCount, UInt64(keptTensorNames))) : []
+        guard complete else {
+            return GGUFHeader(version: version, tensorCount: tensorCount, declaredKeyCount: keyCount,
+                              metadata: metadata, isComplete: false)
+        }
+        let tableStart = reader
+        let names = tensorNames(from: &reader, count: min(tensorCount, UInt64(keptTensorNames)))
+        var tableReader = tableStart
+        let table = readsTensorTable
+            ? tensorTable(from: &tableReader, count: tensorCount, alignment: alignment(metadata)) : nil
         return GGUFHeader(version: version, tensorCount: tensorCount, declaredKeyCount: keyCount,
-                          metadata: metadata, isComplete: complete, tensorNames: names)
+                          metadata: metadata, isComplete: true, tensorNames: names, tensors: table)
+    }
+
+    /// `general.alignment` when it is a positive power of two, else the default.
+    private static func alignment(_ metadata: [String: GGUFValue]) -> Int {
+        guard let value = metadata["general.alignment"]?.integer, value > 0, value <= 1 << 20,
+              value & (value - 1) == 0 else { return defaultAlignment }
+        return value
+    }
+
+    /// Every tensor record, and where the data section starts; `nil` when the bytes end first or a record is corrupt.
+    private static func tensorTable(from reader: inout ByteReader, count: UInt64, alignment: Int) -> GGUFTensorTable? {
+        guard count > 0, count <= maxTableTensors else { return nil }
+        var records: [GGUFTensorRecord] = []
+        records.reserveCapacity(Int(count))
+        var index: UInt64 = 0
+        while index < count {
+            guard let record = try? tensorRecord(from: &reader) else { return nil }
+            records.append(record)
+            index += 1
+        }
+        let end = UInt64(reader.position)
+        let step = UInt64(alignment)
+        return GGUFTensorTable(records: records, dataStart: (end + step - 1) / step * step)
+    }
+
+    private static func tensorRecord(from reader: inout ByteReader) throws -> GGUFTensorRecord {
+        let name = try reader.string()
+        let dimensions = try reader.integer(UInt32.self)
+        guard dimensions <= maxTensorDimensions else { throw Truncated() }
+        try reader.skip(UInt64(dimensions) * 8 + 4)
+        return GGUFTensorRecord(name: name, offset: try reader.integer(UInt64.self))
     }
 
     /// Up to `count` tensor names; stops quietly where the bytes end or a record looks corrupt.
@@ -310,6 +418,8 @@ private struct ByteReader {
     }
 
     private var remaining: Int { bytes.count - offset }
+
+    var position: Int { offset }
 
     mutating func integer<T: FixedWidthInteger>(_: T.Type) throws -> T {
         let size = MemoryLayout<T>.size

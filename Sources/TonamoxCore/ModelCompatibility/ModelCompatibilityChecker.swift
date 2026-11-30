@@ -17,6 +17,10 @@ public struct ModelCompatibilityChecker: Sendable {
     /// Bytes read from the start of a GGUF file. The architecture keys come first; the tokenizer that follows
     /// may not fit, which only marks the header incomplete.
     public let ggufHeaderBytes: Int
+    /// Bytes read, at most, from the start of a mixture-of-experts GGUF whose first read stopped before the tensor
+    /// table: the expert footprint needs it (``ExpertRouting/expertSizeMB``). The read grows in two steps up to
+    /// this cap; 0 never reads past ``ggufHeaderBytes``.
+    public let expertTableBytes: Int
     public let requestTimeout: TimeInterval
 
     /// Unreferenced safetensors files whose headers are read to count their tensors.
@@ -26,14 +30,18 @@ public struct ModelCompatibilityChecker: Sendable {
     static let safetensorsProbeBytes = 256 << 10
     /// The default ``ggufHeaderBytes``; also what is read from a local GGUF that llama.cpp failed to load.
     public static let defaultGGUFHeaderBytes = 4 << 20
+    /// The default ``expertTableBytes``.
+    public static let defaultExpertTableBytes = 48 << 20
 
     public init(transport: URLSession = .shared,
                 authorizer: any DownloadAuthorizing = KeychainDownloadAuth(),
                 ggufHeaderBytes: Int = ModelCompatibilityChecker.defaultGGUFHeaderBytes,
+                expertTableBytes: Int = ModelCompatibilityChecker.defaultExpertTableBytes,
                 requestTimeout: TimeInterval = 60) {
         self.transport = transport
         self.authorizer = authorizer
         self.ggufHeaderBytes = ggufHeaderBytes
+        self.expertTableBytes = expertTableBytes
         self.requestTimeout = requestTimeout
     }
 
@@ -89,6 +97,8 @@ public struct ModelCompatibilityChecker: Sendable {
 
         snapshot.ggufMetadata = Self.unwrap(await gguf, into: &problems)
         snapshot.ggufSamplePath = sample
+        if ggufFile == nil { await skipDraftHeadSample(&snapshot, repoID: repoID, files: listing.files, problems: &problems) }
+        await readExpertTable(&snapshot, repoID: repoID)
         snapshot.singleFileHeader = Self.unwrap(await shipped, into: &problems)
         snapshot.weightMetadata = Self.unwrap(await shard, into: &problems)?.metadata
         if let weightMap = snapshot.liveWeightMap {
@@ -100,6 +110,49 @@ public struct ModelCompatibilityChecker: Sendable {
         }
         snapshot.problems = problems
         return snapshot
+    }
+
+    /// A draft head whose name did not give it away describes no model: read the next candidate's header instead,
+    /// once, and remember the draft so it is not offered as a version. Two draft headers in a row mean a draft-only
+    /// repo: every unnamed GGUF is then a draft.
+    private func skipDraftHeadSample(_ snapshot: inout RepoSnapshot, repoID: String, files: [RepoFile],
+                                     problems: inout [FetchProblem]) async {
+        guard let draft = snapshot.ggufSamplePath, ModelArtifactClassifier.isDraftHead(snapshot.ggufMetadata),
+              let next = Self.headerSamplePath(in: files.filter { $0.path != draft }),
+              ModelArtifactClassifier.nameKind(of: next) == nil else { return }
+        switch await ggufHeader(repoID: repoID, path: next) {
+        case .success(let header)?:
+            if ModelArtifactClassifier.isDraftHead(header) {
+                snapshot.draftHeadPaths = files.filter { $0.isGGUF && ModelArtifactClassifier.nameKind(of: $0.path) == nil }
+                    .map(\.path)
+                return
+            }
+            snapshot.draftHeadPaths = [draft]
+            snapshot.ggufMetadata = header
+            snapshot.ggufSamplePath = next
+        case .failure(let problem)?:
+            problems.append(problem)
+            snapshot.ggufMetadata = nil
+        case nil:
+            return
+        }
+    }
+
+    /// A mixture of experts' tensor table, when the first read stopped before it: one read of a quarter of
+    /// ``expertTableBytes``, then one of the whole cap. A failed read keeps the header already read.
+    private func readExpertTable(_ snapshot: inout RepoSnapshot, repoID: String) async {
+        guard let header = snapshot.ggufMetadata, (header.expertCount ?? 0) > 1, header.tensors == nil,
+              let path = snapshot.ggufSamplePath, let url = Self.fileURL(repoID, path: path) else { return }
+        let steps = [expertTableBytes / 4, expertTableBytes].filter { $0 > ggufHeaderBytes }
+        for byteCount in steps {
+            guard case .success(let data) = await readPrefix(url, byteCount: byteCount, subject: .ggufHeader),
+                  let larger = try? GGUFHeaderParser.parse(data, readsTensorTable: true) else { return }
+            if larger.tensors != nil {
+                snapshot.ggufMetadata = larger
+                return
+            }
+            if data.count < byteCount { return }
+        }
     }
 
     /// Every loaded tensor's size, for a mixture of experts' decode estimate. Reuses the shipped-file headers when
@@ -114,12 +167,15 @@ public struct ModelCompatibilityChecker: Sendable {
         return header.tensorBytes
     }
 
-    /// The GGUF whose header is read: `requested` when listed, else a model candidate. Name-marked adapters and
-    /// projectors are read only when nothing else is, so their header can confirm or clear the name.
+    /// The GGUF whose header is read: `requested` when listed, else a model candidate. Name-marked adapters,
+    /// projectors and draft heads are read only when nothing else is, so their header can confirm or clear the name.
     static func headerSamplePath(in files: [RepoFile], requested: String? = nil) -> String? {
         if let requested, files.contains(where: { $0.path == requested }) { return requested }
         let candidates = files.filter { ModelArtifactClassifier.nameKind(of: $0.path) == nil }
-        return headerSample(in: GGUFQuantGroup.groups(in: candidates)) ?? headerSample(in: GGUFQuantGroup.groups(in: files))
+        // An importance matrix has no layers: it is the last file worth reading.
+        let named = files.filter { ModelArtifactClassifier.nameKind(of: $0.path) != .auxiliary(.importanceMatrix) }
+        return headerSample(in: GGUFQuantGroup.groups(in: candidates)) ?? headerSample(in: GGUFQuantGroup.groups(in: named))
+            ?? headerSample(in: GGUFQuantGroup.groups(in: files))
     }
 
     /// Subfolders hold auxiliary GGUFs (MTP draft heads, other variants) that the downloader never fetches, so a
@@ -178,7 +234,7 @@ public struct ModelCompatibilityChecker: Sendable {
             return .failure(problem)
         case .success(let data):
             do {
-                return .success(try GGUFHeaderParser.parse(data))
+                return .success(try GGUFHeaderParser.parse(data, readsTensorTable: true))
             } catch {
                 return .failure(FetchProblem(subject: .ggufHeader, statusCode: nil,
                                              message: "\(path): \(error.localizedDescription)"))

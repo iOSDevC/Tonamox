@@ -26,7 +26,7 @@ actor AgentMemory {
 
     func beginRun(topic: String) async throws {
         let conv = try await store.createConversation(
-            model: .qwen3_1_7b,
+            model: .qwen35_2b_slim_text,
             title: "AgentCrew: \(topic)"
         )
         conversationID = conv.id

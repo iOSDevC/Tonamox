@@ -21,7 +21,7 @@ struct ModelCatalog: Codable, Sendable {
 /// let models = ModelRegistry.shared.models
 ///
 /// // Lookup by stable id
-/// if let m = ModelRegistry.shared.model(id: "qwen3_1_7b") { … }
+/// if let m = ModelRegistry.shared.model(id: "qwen35_2b_slim_text") { … }
 ///
 /// // Trigger remote update
 /// try await ModelRegistry.shared.refreshFromRemote(

@@ -118,8 +118,14 @@ extension TonamoxCLI {
         let fit: (FitEstimate?) -> Any = { estimate in
             guard let estimate else { return NSNull() }
             let range = estimate.tokensPerSecondRange.map { [$0.lowerBound, $0.upperBound] as Any } ?? NSNull()
+            let offload = estimate.expertOffload.map { plan in
+                ["residentGB": plan.residentGB, "residentWeightsGB": plan.residentWeightsGB,
+                 "mappedExpertsGB": plan.mappedExpertsGB, "cacheGB": plan.cacheGB,
+                 "contextLength": plan.contextLength] as Any
+            } ?? NSNull()
             return ["rating": estimate.rating.label, "requiredGB": estimate.requiredGB, "budgetGB": estimate.budgetGB,
-                    "tokensPerSecond": estimate.tokensPerSecond ?? NSNull(), "tokensPerSecondRange": range] as [String: Any]
+                    "tokensPerSecond": estimate.tokensPerSecond ?? NSNull(), "tokensPerSecondRange": range,
+                    "expertOffload": offload] as [String: Any]
         }
         let object: [String: Any] = [
             "repoID": report.repoID,

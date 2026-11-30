@@ -12,7 +12,7 @@ import PhotosUI
 public struct VisionTab: View {
     @StateObject private var vm = VisionViewModel()
     @State private var pickerItem: PhotosPickerItem?
-    @State private var selectedModel: Model = .qwen35_0_8b
+    @State private var selectedModel: Model = .qwen35_2b
     @State private var runMode: Tonamox.VisionRunMode = .standard
     @State private var customPrompt: String = "Describe this image in detail."
     /// The downloaded-model fallback runs on the first appearance only, so a later one keeps the user's pick.
@@ -150,7 +150,7 @@ public struct VisionTab: View {
     /// A deleted model leaves the registry; running with it would silently download it again.
     private func resetSelectionIfRemoved() {
         guard ModelRegistry.shared.model(id: selectedModel.id) == nil else { return }
-        selectedModel = preferredModel ?? .qwen35_0_8b
+        selectedModel = preferredModel ?? .qwen35_2b
     }
 
     private var preferredModel: Model? {

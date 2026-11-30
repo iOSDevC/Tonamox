@@ -81,7 +81,7 @@ final class GenerationStatsTests: XCTestCase {
     // MARK: - Backends
 
     func testBackendsStartWithoutStats() throws {
-        let gguf = Model.dolphin3_qwen25_1_5b_gguf
+        let gguf = Model.abliterated_qwen35_4b_gguf
         XCTAssertNil(LlamaCppBackend(model: gguf).lastGenerationStats)
         XCTAssertNil(LayerStreamingBackend(model: gguf).lastGenerationStats)
         let target = RemoteTarget(provider: SilentProvider(), modelID: "fake", contextLength: 8192, origin: .cloud)
@@ -89,7 +89,7 @@ final class GenerationStatsTests: XCTestCase {
     }
 
     func testBackendsReportNoWindowBeforeALoad() {
-        let gguf = Model.dolphin3_qwen25_1_5b_gguf
+        let gguf = Model.abliterated_qwen35_4b_gguf
         XCTAssertNil(LlamaCppBackend(model: gguf).contextWindow)
         XCTAssertNil(LayerStreamingBackend(model: gguf).contextWindow)
         XCTAssertNil(Tonamox(model: gguf).contextWindow)
@@ -98,14 +98,14 @@ final class GenerationStatsTests: XCTestCase {
     }
 
     func testFailedGenerationLeavesNoStats() async {
-        let backend = LlamaCppBackend(model: .dolphin3_qwen25_1_5b_gguf)
+        let backend = LlamaCppBackend(model: .abliterated_qwen35_4b_gguf)
         _ = try? await backend.generate(prompt: "x", systemPrompt: nil, maxTokens: 8) { _ in }
         XCTAssertNil(backend.lastGenerationStats)
     }
 
     func testEngineForwardsTheBackendsStats() async throws {
         let backend = ReportingBackend()
-        let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend)
+        let engine = TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend)
         XCTAssertNil(engine.lastGenerationStats)
         _ = try await engine.generate(prompt: "x") { _ in }
         XCTAssertEqual(engine.lastGenerationStats, ReportingBackend.report)
@@ -113,7 +113,7 @@ final class GenerationStatsTests: XCTestCase {
 
     func testEngineClearsStatsWhenACallThrows() async throws {
         let backend = ReportingBackend()
-        let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend)
+        let engine = TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend)
         _ = try await engine.generate(prompt: "x") { _ in }
         XCTAssertNotNil(engine.lastGenerationStats)
         backend.failNext = true

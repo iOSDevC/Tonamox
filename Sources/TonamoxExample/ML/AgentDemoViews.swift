@@ -156,7 +156,7 @@ struct ToolCallingDemoView: View {
                 ModelDownloadPlaceholder(
                     "A model for the tool demo",
                     message: "The demo needs a downloaded model that can call tools.",
-                    models: [RequiredModel(.qwen3_1_7b, purpose: "Calls the demo tools")],
+                    models: [RequiredModel(.qwen35_2b_slim_text, purpose: "Calls the demo tools")],
                     onReady: refreshChoices)
             } else {
                 form
@@ -346,7 +346,7 @@ struct StructuredOutputDemoView: View {
                 ModelDownloadPlaceholder(
                     "A model for the JSON demo",
                     message: "The demo needs a downloaded text model.",
-                    models: [RequiredModel(.qwen3_1_7b, purpose: "Writes the JSON reply")],
+                    models: [RequiredModel(.qwen35_2b_slim_text, purpose: "Writes the JSON reply")],
                     onReady: refreshChoices)
             } else {
                 form

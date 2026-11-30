@@ -21,8 +21,8 @@ public extension Tonamox {
     /// with text is saved as the assistant turn, and any other failure removes the user turn again.
     ///
     /// ```swift
-    /// let llm   = try await Tonamox.text(.qwen3_1_7b)
-    /// let conv  = try await ConversationStore.shared.createConversation(model: .qwen3_1_7b)
+    /// let llm   = try await Tonamox.text(.qwen35_2b_slim_text)
+    /// let conv  = try await ConversationStore.shared.createConversation(model: .qwen35_2b_slim_text)
     ///
     /// let reply = try await llm.chat("What is 2+2?", in: conv.id)
     /// let reply2 = try await llm.chat("Why?", in: conv.id) // context includes first exchange
@@ -204,7 +204,7 @@ public extension Tonamox {
     static func chat(
         _ prompt: String,
         in conversationID: UUID? = nil,
-        model: Model = .qwen3_1_7b,
+        model: Model = .qwen35_2b_slim_text,
         systemPrompt: String? = nil,
         store: ConversationStore = .shared,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }

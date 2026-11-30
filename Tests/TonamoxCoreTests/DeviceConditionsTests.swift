@@ -118,7 +118,7 @@ final class DeviceConditionsTests: XCTestCase {
                         warnings: WarningLog = WarningLog()) -> TonamoxEngine {
         let lifecycle = BackgroundLifecycle(notificationCenter: NotificationCenter(), didEnterBackground: nil,
                                             willEnterForeground: nil)
-        let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend, lifecycle: lifecycle)
+        let engine = TonamoxEngine(model: .granite4_2_3b_gguf, backend: backend, lifecycle: lifecycle)
         var policy = DeviceConditions(checkInterval: interval, onWarning: { warnings.append($0) })
         policy.readingOverride = { source.read() }
         engine.deviceGuard = policy

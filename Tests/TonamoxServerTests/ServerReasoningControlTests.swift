@@ -224,7 +224,7 @@ final class ReasoningFakeBackend: InferenceBackend, ReasoningControlHost {
     private static func served(_ backend: ReasoningFakeBackend) throws -> LocalServedModel {
         let lifecycle = BackgroundLifecycle(notificationCenter: NotificationCenter(), didEnterBackground: nil,
                                             willEnterForeground: nil)
-        let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend, lifecycle: lifecycle)
+        let engine = TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend, lifecycle: lifecycle)
         return try LocalServedModel(Tonamox(engine: engine), id: "local", displayName: "Local",
                                     turnstile: GenerationTurnstile())
     }

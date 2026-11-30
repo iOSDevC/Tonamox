@@ -20,6 +20,8 @@ public enum ModelFormat: String, Sendable, Codable {
 /// - **MLX format** → ``MLXBackend``; with tools, only for a text model: a vision or document model gets a backend
 ///   whose load throws ``ModelConfigurationError/toolsUnsupported(_:)``
 /// - **GGUF format + fits in RAM** → ``LlamaCppBackend`` (standard full-load)
+/// - **GGUF mixture of experts + too large, but its non-expert part fits** → ``LlamaCppBackend`` with the routed
+///   experts mapped from the file (``ModelCompatibility/expertOffload``)
 /// - **GGUF format + too large** → ``LayerStreamingBackend`` (layer-by-layer)
 ///
 /// On macOS, the router is more aggressive with standard mode since Macs
@@ -28,11 +30,13 @@ public enum ModelFormat: String, Sendable, Codable {
 public enum BackendRouter {
 
     /// Select the best backend for the given model and device. `nil` sampling takes the backend defaults.
+    /// `experts` applies to GGUF models only.
     static func selectBackend(
         for model: Model,
         sampling: SamplingSettings? = nil,
         profile: HardwareProfile = .current(),
-        tools: [any LLMTool] = []
+        tools: [any LLMTool] = [],
+        experts: GGUFExpertPlacement = .automatic
     ) -> any InferenceBackend {
         switch model.format {
         case .mlx:
@@ -58,7 +62,18 @@ public enum BackendRouter {
         case .gguf:
             // Runs on the simulator too: llama.xcframework ships an ios-arm64_x86_64-simulator
             // slice and upstream sets n_gpu_layers = 0 there, so it falls back to CPU inference.
-            let assessment = HardwareAnalyzer.assess(model, profile: profile)
+            switch experts {
+            case .cpu, .cpuFirstLayers:
+                return LlamaCppBackend(model: model.withLocalExpertFootprint() ?? model, sampling: sampling,
+                                       tools: tools, experts: experts)
+            case .automatic:
+                if let sized = expertOffloadModel(model, profile: profile) {
+                    return LlamaCppBackend(model: sized, sampling: sampling, tools: tools, experts: .cpu)
+                }
+            case .gpu:
+                break
+            }
+            let assessment = HardwareAnalyzer.assess(model, profile: profile, allowsExpertOffload: false)
 
             switch assessment.fitLevel {
             case .excellent, .good, .marginal:
@@ -77,6 +92,18 @@ public enum BackendRouter {
                 return LlamaCppBackend(model: model, sampling: sampling, tools: tools)
             }
         }
+    }
+
+    /// `model` (or, when it carries no expert footprint, the same model sized from its file on disk) when it fits
+    /// only with expert offload; `nil` otherwise. A user-supplied file has no size in its entry, so it is sized
+    /// from the file, but only a mixture of experts changes route.
+    nonisolated static func expertOffloadModel(_ model: Model, profile: HardwareProfile) -> Model? {
+        if HardwareAnalyzer.assess(model, profile: profile).expertOffload != nil { return model }
+        let plain = HardwareAnalyzer.assess(model, profile: profile, allowsExpertOffload: false).fitLevel
+        guard model.approximateSizeMB == 0 || plain == .streamingRequired || plain == .tooLarge,
+              let sized = model.withLocalExpertFootprint(),
+              HardwareAnalyzer.assess(sized, profile: profile).expertOffload != nil else { return nil }
+        return sized
     }
 
     /// Throws ``ModelConfigurationError/toolsUnsupported(_:)`` when `model`'s backend has no tool-calling loop for

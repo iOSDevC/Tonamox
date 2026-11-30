@@ -106,7 +106,7 @@ final class ConversationStoreMigrationTests: XCTestCase {
         let tasks = FakeBackgroundTasks()
         suspension.backgroundTasks = tasks
         let store = ConversationStore(directory: shared, legacyDirectory: legacy, suspension: suspension)
-        let conversation = try await store.createConversation(model: .qwen3_1_7b)
+        let conversation = try await store.createConversation(model: .qwen35_2b_slim_text)
         let openWhileActive = await store.isOpen
 
         suspension.setSuspended(true)
@@ -158,7 +158,7 @@ final class ConversationStoreMigrationTests: XCTestCase {
 
     private func seed(_ directory: URL, title: String, words: [String]) async throws -> UUID {
         let store = ConversationStore(directory: directory)
-        let conversation = try await store.createConversation(model: .qwen3_1_7b, title: title)
+        let conversation = try await store.createConversation(model: .qwen35_2b_slim_text, title: title)
         for text in words {
             try await store.appendTurn(userTurn(text, in: conversation.id))
         }
@@ -172,7 +172,7 @@ final class ConversationStoreMigrationTests: XCTestCase {
         -> (conversation: UUID, turns: [UUID]) {
         let scratch = legacy.deletingLastPathComponent().appending(path: "writer", directoryHint: .isDirectory)
         let writer = ConversationStore(directory: scratch)
-        let conversation = try await writer.createConversation(model: .qwen3_1_7b, title: "legacy")
+        let conversation = try await writer.createConversation(model: .qwen35_2b_slim_text, title: "legacy")
         var turns: [UUID] = []
         for text in words {
             turns.append(try await writer.appendTurn(userTurn(text, in: conversation.id)).id)

@@ -235,7 +235,7 @@ func localModel(_ backend: MessagesFakeBackend, toolsEnabled: Bool = false) -> T
     let notifications = NotificationCenter()
     let lifecycle = BackgroundLifecycle(notificationCenter: notifications, didEnterBackground: nil,
                                         willEnterForeground: nil)
-    let engine = TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf, backend: backend, lifecycle: lifecycle,
+    let engine = TonamoxEngine(model: .abliterated_qwen35_4b_gguf, backend: backend, lifecycle: lifecycle,
                                toolsEnabled: toolsEnabled)
     return Tonamox(engine: engine)
 }

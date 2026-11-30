@@ -228,6 +228,15 @@ struct GGUFBytes {
         body.append(contentsOf: Array(text.utf8))
     }
 
+    /// One tensor-info record (one dimension, type F32); write every key first.
+    mutating func tensor(_ name: String, offset: UInt64) {
+        string(name)
+        int(UInt32(1))
+        int(UInt64(1))
+        int(UInt32(0))
+        int(offset)
+    }
+
     mutating func array(of type: GGUFValueType, _ values: [Value]) {
         int(type.rawValue)
         int(UInt64(values.count))

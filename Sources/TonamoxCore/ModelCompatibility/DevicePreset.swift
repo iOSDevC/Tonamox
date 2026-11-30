@@ -7,6 +7,20 @@ import Metal
 public enum TargetOS: String, Sendable, Codable, CaseIterable {
     case iOS
     case macOS
+
+    /// The system this code runs on; iPadOS and visionOS count as ``iOS``, as ``DevicePreset/thisDevice(profile:)``
+    /// judges them.
+    public static var current: TargetOS {
+        #if os(macOS)
+        .macOS
+        #else
+        .iOS
+        #endif
+    }
+
+    /// Whether Tonamox offers the layer-streaming tier here. Off on iPhone and iPad until a device run shows that
+    /// iOS tolerates a GGUF larger than the app's memory limit (TD-074).
+    public var allowsLayerStreaming: Bool { self == .macOS }
 }
 
 /// A device to judge a model against: this one (measured now) or a class of iPhone / Mac.
@@ -57,11 +71,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     /// (``HardwareProfile/memoryLimitBytes()``), the figure `ModelManager.load` checks too. A given `profile` is
     /// used as is.
     public static func thisDevice(profile: HardwareProfile? = nil) -> DevicePreset {
-        #if os(macOS)
-        let platform = TargetOS.macOS
-        #else
-        let platform = TargetOS.iOS
-        #endif
+        let platform = TargetOS.current
         let measured = profile ?? .current()
         var budget = measured.availableMemoryGB
         var source = "Measured now by HardwareProfile: memory this process can still allocate."

@@ -17,7 +17,7 @@ final class SimulatorRoutingTests: XCTestCase {
     /// GGUF must route to a real engine on every platform, simulator included.
     func testGGUFRoutesToARealEngineEverywhere() {
         let profile = HardwareProfile(totalMemoryGB: 16, availableMemoryGB: 8, deviceName: "test")
-        let kind = BackendRouter.recommendedBackend(for: .llama3_1_8b_gguf, profile: profile)
+        let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf, profile: profile)
         XCTAssertTrue([.llamaCpp, .layerStreaming].contains(kind),
                       "GGUF must pick a llama.cpp engine, got \(kind)")
     }
@@ -25,7 +25,7 @@ final class SimulatorRoutingTests: XCTestCase {
     /// A GGUF model must never be refused for being on the simulator.
     func testGGUFIsNeverRefusedForBeingOnSimulator() {
         let profile = HardwareProfile(totalMemoryGB: 16, availableMemoryGB: 8, deviceName: "test")
-        let backend = BackendRouter.selectBackend(for: .llama3_1_8b_gguf, profile: profile)
+        let backend = BackendRouter.selectBackend(for: .qwen35_4b_gguf, profile: profile)
         XCTAssertFalse(backend is UnavailableBackend,
                        "GGUF is runnable on every Apple platform we ship, simulator included")
     }
@@ -35,13 +35,13 @@ final class SimulatorRoutingTests: XCTestCase {
     /// and the message must point at GGUF, which actually works.
     func testMLXFailsClearlyOnSimulatorInsteadOfCrashing() async {
         let profile = HardwareProfile(totalMemoryGB: 16, availableMemoryGB: 8, deviceName: "sim")
-        let backend = BackendRouter.selectBackend(for: .qwen3_0_6b, profile: profile)
+        let backend = BackendRouter.selectBackend(for: .qwen35_2b_slim_text, profile: profile)
         XCTAssertTrue(backend is UnavailableBackend, "MLX cannot run on the simulator")
     }
     #else
     /// Off the simulator, an MLX model must reach the MLX engine — not be quietly rerouted.
     func testMLXReachesTheMLXEngineOffSimulator() {
-        XCTAssertEqual(BackendRouter.recommendedBackend(for: .qwen3_0_6b), .mlx)
+        XCTAssertEqual(BackendRouter.recommendedBackend(for: .qwen35_2b_slim_text), .mlx)
     }
     #endif
 }

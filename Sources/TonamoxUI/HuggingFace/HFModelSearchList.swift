@@ -188,7 +188,7 @@ struct HFResultRow: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VerdictBadge(status: outcome?.status)
-                Text(outcome?.headline ?? String(localized: "Checking…", bundle: .module))
+                Text(outcome?.localizedHeadline ?? String(localized: "Checking…", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -216,8 +216,8 @@ struct HFResultRow: View {
         guard let outcome else { return String(localized: "\(match.id). Checking compatibility.", bundle: .module) }
         let verdict = outcome.status.localizedLabel
         return match.gated
-            ? String(localized: "\(match.id). \(verdict). \(outcome.headline). Gated repository.", bundle: .module)
-            : "\(match.id). \(verdict). \(outcome.headline)."
+            ? String(localized: "\(match.id). \(verdict). \(outcome.localizedHeadline). Gated repository.", bundle: .module)
+            : "\(match.id). \(verdict). \(outcome.localizedHeadline)."
     }
 }
 

@@ -22,7 +22,7 @@ final class TurnOrderTests: XCTestCase {
     func testTurnsStoredInTheSameMillisecondKeepTheirOrder() async throws {
         let (store, directory) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let conversation = try await store.createConversation(model: .llama3_1_8b_gguf, title: "order")
+        let conversation = try await store.createConversation(model: .qwen35_4b_gguf, title: "order")
         let stamp = Date()
         for index in 0..<8 {
             _ = try await store.appendTurn(turn(index, in: conversation.id, at: stamp))

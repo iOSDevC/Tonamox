@@ -37,10 +37,10 @@ final class ContextWindowTests: XCTestCase {
     /// The core of the fix: at the SAME memory, a KV-light model must get a much
     /// larger window than a KV-heavy one. The old hardcode gave both the same tier.
     func testContextWindowIsModelAware() {
-        // dolphin3_qwen25_1_5b: 990 MB, 28 layers x 2 kv-heads x 128 dim  → ~28 KB/token
-        // llama3_1_8b:        4700 MB, 32 layers x 8 kv-heads x 128 dim  → ~131 KB/token
-        let light = HardwareAnalyzer.recommendedContextWindow(for: .dolphin3_qwen25_1_5b_gguf, availableGB: 6)
-        let heavy = HardwareAnalyzer.recommendedContextWindow(for: .llama3_1_8b_gguf, availableGB: 6)
+        // security_slm_1_5b: 1066 MB, 28 layers x 2 kv-heads x 128 dim → ~28 KB/token
+        // qwen35_4b_gguf:    2873 MB, 33 layers x 4 kv-heads x 256 dim → ~132 KB/token
+        let light = HardwareAnalyzer.recommendedContextWindow(for: .security_slm_1_5b_gguf, availableGB: 6)
+        let heavy = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 6)
 
         XCTAssertGreaterThan(light, heavy,
             "a KV-light model must earn a larger window than a KV-heavy one at the same memory")
@@ -49,14 +49,16 @@ final class ContextWindowTests: XCTestCase {
 
     /// More memory must never shrink the window.
     func testContextWindowScalesWithMemory() {
-        let tight = HardwareAnalyzer.recommendedContextWindow(for: .llama3_1_8b_gguf, availableGB: 6)
-        let roomy = HardwareAnalyzer.recommendedContextWindow(for: .llama3_1_8b_gguf, availableGB: 12)
+        let tight = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 6)
+        let roomy = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 12)
         XCTAssertGreaterThanOrEqual(roomy, tight)
     }
 
     /// Weights alone exceed memory → degrade to the floor, never a negative/huge value.
     func testContextWindowFloorsWhenWeightsExceedMemory() {
-        let ctx = HardwareAnalyzer.recommendedContextWindow(for: .llama3_1_70b_gguf, availableGB: 3)
+        XCTAssertGreaterThan(Double(Model.gemma4_e2b_gguf.approximateSizeMB) / 1024, 3,
+                             "precondition: the weights alone exceed 3 GB")
+        let ctx = HardwareAnalyzer.recommendedContextWindow(for: .gemma4_e2b_gguf, availableGB: 3)
         XCTAssertEqual(ctx, 1024)
     }
 
@@ -79,11 +81,11 @@ final class ContextWindowTests: XCTestCase {
     /// no matter how much memory is free — GPT-2-family position tables have no rows past their
     /// trained length, so overshooting breaks generation instead of degrading it.
     func testDeclaredMaxContextCapsTheMemoryDerivedWindow() {
-        let phi = Model.phi3_medium_gguf
-        XCTAssertEqual(phi.maxContextLength, 4096, "precondition: Phi-3-medium is a 4k model")
+        // No bundled model declares a ceiling this low any more (Phi-3-medium did).
+        let phi = model(.qwen35_4b_gguf, maxContextLength: 4096)
 
         let uncapped = HardwareAnalyzer.recommendedContextWindow(
-            for: modelWithoutDeclaredCap(phi), availableGB: 24)
+            for: model(phi, maxContextLength: nil), availableGB: 24)
         XCTAssertGreaterThan(uncapped, 4096, "precondition: memory alone would grant more than 4k")
 
         XCTAssertEqual(HardwareAnalyzer.recommendedContextWindow(for: phi, availableGB: 24), 4096)
@@ -91,25 +93,31 @@ final class ContextWindowTests: XCTestCase {
 
     /// The cap must not inflate a window that memory already constrained below it.
     func testDeclaredMaxContextNeverRaisesTheWindow() {
-        let ctx = HardwareAnalyzer.recommendedContextWindow(for: .gemma2_9b_gguf, availableGB: 6)
+        let qwen = Model.qwen35_4b_gguf
+        XCTAssertGreaterThan(qwen.maxContextLength ?? 0, 8192, "precondition: the declared ceiling is above 8k")
+        let ctx = HardwareAnalyzer.recommendedContextWindow(for: qwen, availableGB: 4)
         XCTAssertLessThanOrEqual(ctx, 8192)
+        XCTAssertEqual(ctx, HardwareAnalyzer.recommendedContextWindow(
+            for: model(qwen, maxContextLength: nil), availableGB: 4))
     }
 
-    /// Catalog entries that declare no ceiling keep the pure memory-derived behaviour.
+    /// Models that declare no ceiling keep the pure memory-derived behaviour.
     func testUndeclaredMaxContextLeavesWindowUntouched() {
-        XCTAssertNil(Model.llama3_1_8b_gguf.maxContextLength)
-        let ctx = HardwareAnalyzer.recommendedContextWindow(for: .llama3_1_8b_gguf, availableGB: 12)
+        // Every bundled entry now declares a ceiling, so drop it from one.
+        let uncapped = model(.qwen35_4b_gguf, maxContextLength: nil)
+        XCTAssertNil(uncapped.maxContextLength)
+        let ctx = HardwareAnalyzer.recommendedContextWindow(for: uncapped, availableGB: 12)
         XCTAssertGreaterThan(ctx, 1024)
     }
 
-    private func modelWithoutDeclaredCap(_ model: Model) -> Model {
+    private func model(_ model: Model, maxContextLength: Int?) -> Model {
         Model(id: model.id, repoID: model.repoID, displayName: model.displayName,
               category: model.category, domain: model.domain, docTags: model.docTags,
               format: model.format, approximateSizeMB: model.approximateSizeMB,
               isUncensored: model.isUncensored, license: model.license, ggufFilename: model.ggufFilename,
               defaultDocumentPrompt: model.defaultDocumentPrompt, numLayers: model.numLayers,
               kvHeads: model.kvHeads, headDim: model.headDim, kvLayers: model.kvLayers, experts: model.experts,
-              maxContextLength: nil,
+              maxContextLength: maxContextLength,
               downloadURL: model.downloadURL, localFileURL: model.localFileURL)
     }
 }

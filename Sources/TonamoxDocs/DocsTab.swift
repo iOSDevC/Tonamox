@@ -16,10 +16,10 @@ public struct DocsTab: View {
     /// One importer serves both pickers: two `.fileImporter`s on one view conflict.
     private enum ImportKind { case documents, embeddingModel }
 
-    /// The models the tab loads: Qwen3 1.7B answers, FastVLM reads images.
+    /// The models the tab loads: Qwen3.5 2B Slim answers, Qwen3.5 2B Receipt OCR reads images.
     public static let neededModels = [
-        RequiredModel(.qwen3_1_7b, purpose: "Answers questions about your documents"),
-        RequiredModel(.fastVLM_0_5b_fp16, purpose: "Reads the text in images you add"),
+        RequiredModel(.qwen35_2b_slim_text, purpose: "Answers questions about your documents"),
+        RequiredModel(.qwen35_2b_ocr, purpose: "Reads the text in images you add"),
     ]
 
     @StateObject private var vm = DocsViewModel()
@@ -596,10 +596,10 @@ final class DocsViewModel: ObservableObject {
         progress = "Loading model..."
         do {
             // Reuse already-loaded models from other tabs via ModelManager
-            let llm = try await ModelManager.shared.load(.qwen3_1_7b) { [weak self] p in
+            let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text) { [weak self] p in
                 Task { @MainActor [weak self] in self?.progress = p }
             }
-            let vlm = try await ModelManager.shared.load(.fastVLM_0_5b_fp16) { [weak self] p in
+            let vlm = try await ModelManager.shared.load(.qwen35_2b_ocr) { [weak self] p in
                 Task { @MainActor [weak self] in self?.progress = p }
             }
             self.llm = llm

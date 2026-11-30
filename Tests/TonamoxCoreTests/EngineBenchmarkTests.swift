@@ -290,7 +290,7 @@ final class EngineBenchmarkTests: XCTestCase {
         let candidates = ["A", "B"].map { name in
             BenchmarkCandidate(label: name, weights: Self.weights) { _ in
                 log.entries.append("load \(name)")
-                return Tonamox(engine: TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf,
+                return Tonamox(engine: TonamoxEngine(model: .granite4_2_3b_gguf,
                                                      backend: BenchScriptedBackend(name: name, log: log)))
             }
         }
@@ -318,7 +318,7 @@ final class EngineBenchmarkTests: XCTestCase {
     func testWorkloadPeakMemoryIsMissingWhenNoMeasuredRunStarted() async throws {
         let log = BenchInProcessLog()
         let failing = BenchmarkCandidate(label: "F", weights: Self.weights) { _ in
-            Tonamox(engine: TonamoxEngine(model: .dolphin3_qwen25_1_5b_gguf,
+            Tonamox(engine: TonamoxEngine(model: .granite4_2_3b_gguf,
                                           backend: BenchScriptedBackend(name: "F", log: log, failsFirst: true)))
         }
         let report = await EngineBenchmark(candidates: [failing], workloads: [.chat],

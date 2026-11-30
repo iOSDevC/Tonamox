@@ -33,7 +33,7 @@ final class MemoryLimitTests: XCTestCase {
 
     // MARK: - Load gate
 
-    private let resident = Model.qwen3_4b
+    private let resident = Model.qwen35_4b
     private let next = Model.medgemma_1_5_4b
 
     /// A limit that holds `next` alone, or `resident` alone, but not both.

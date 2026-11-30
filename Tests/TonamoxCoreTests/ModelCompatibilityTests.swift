@@ -243,7 +243,7 @@ extension ModelCompatibilityTests {
         let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 1).encoded)
         let report = CompatibilityEvaluator.evaluate(Fixture.gguf(header: header), on: mac)
 
-        XCTAssertTrue(report.status.isRunnable, "b12407 includes the b9180 NextN fix (PR #22673)")
+        XCTAssertTrue(report.status.isRunnable, "b12655 includes the b9180 NextN fix (PR #22673)")
         XCTAssertEqual(report.blockers, [])
         XCTAssertEqual(report.quantFits.count, 2)
     }
@@ -265,7 +265,7 @@ extension ModelCompatibilityTests {
     func testUnknownArchitectureBlocks() {
         let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "not-an-arch"), on: mac)
         let blocker = report.blockers.first { $0.rule == "gguf.architecture" }
-        XCTAssertEqual(blocker?.title, "Architecture `not-an-arch` is unknown to llama.cpp b12407")
+        XCTAssertEqual(blocker?.title, "Architecture `not-an-arch` is unknown to llama.cpp b12655")
     }
 
     func testLaterArchitectureMilestoneBlocksWithItsBuild() throws {
@@ -276,14 +276,28 @@ extension ModelCompatibilityTests {
         XCTAssertEqual(findings.count, 1)
         XCTAssertEqual(blocker.level, .blocker)
         XCTAssertEqual(blocker.title, "Architecture `futurearch` needs llama.cpp b99999")
-        XCTAssertTrue(blocker.detail.contains("Tonamox pins b12407"), blocker.detail)
+        XCTAssertTrue(blocker.detail.contains("Tonamox pins b12655"), blocker.detail)
         XCTAssertEqual(CompatibilityRules.ggufArchitectureFindings("futurearch").first?.title,
-                       "Architecture `futurearch` is unknown to llama.cpp b12407")
+                       "Architecture `futurearch` is unknown to llama.cpp b12655")
     }
 
     func testQwen4ExpIsKnownSinceTheB12407Bump() {
         let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "qwen4exp"), on: mac)
         XCTAssertFalse(report.blockers.contains { $0.rule == "gguf.architecture" })
+    }
+
+    func testB12655ChatArchitecturesAreKnown() {
+        for architecture in ["inkling2_loop", "zaya1", "domynedge"] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
+            XCTAssertFalse(report.blockers.contains { $0.rule == "gguf.architecture" }, architecture)
+        }
+    }
+
+    func testB12655SpeechArchitecturesAreNotChatModels() {
+        for architecture in ["moshi", "zonos3", "kokoro", "tiny-voca"] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
+            XCTAssertEqual(report.blockers.first?.title, "`\(architecture)` is not a chat model", architecture)
+        }
     }
 
     func testEmbeddingArchitectureIsNotAChatModel() {
@@ -729,6 +743,40 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
         XCTAssertTrue(stubs.requests(for: "MTP").isEmpty)
         XCTAssertEqual(stubs.requests(for: "m-Q4_K_M.gguf").count, 1)
         XCTAssertEqual(report.overview.layers, 65)
+    }
+
+    func testGGUFHeaderOfAnUnnamedDraftHeadIsReplacedByTheModelsHeader() async throws {
+        let repo = "stub/unnamed-draft-gguf"
+        stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+            ("helper-Q8_0.gguf", 400_000_000), ("m-Q4_K_M.gguf", 5_000_000_000),
+        ], tags: ["gguf"]))
+        stubs.serve("\(repo)/resolve/main/helper-Q8_0.gguf", DraftHeadTests.dflashHeader().encoded)
+        stubs.serve("\(repo)/resolve/main/m-Q4_K_M.gguf", GGUFBytes.qwen35(nextn: 0).encoded)
+
+        let snapshot = await stubbedChecker.snapshot(of: repo)
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        XCTAssertEqual(stubs.requests(for: "helper-Q8_0.gguf").count, 1)
+        XCTAssertEqual(stubs.requests(for: "m-Q4_K_M.gguf").count, 1)
+        XCTAssertEqual(snapshot.ggufSamplePath, "m-Q4_K_M.gguf")
+        XCTAssertEqual(snapshot.draftHeadPaths, ["helper-Q8_0.gguf"])
+        XCTAssertEqual(report.overview.layers, 65)
+        XCTAssertEqual(report.quantFits.map(\.id), ["m-Q4_K_M.gguf"])
+        XCTAssertFalse(report.blockers.contains { $0.title.contains("dflash") }, report.findings.map(\.title).description)
+    }
+
+    func testRepoOfOnlyUnnamedDraftHeadsHasNoModelFile() async throws {
+        let repo = "stub/draft-only-gguf"
+        stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+            ("a-BF16.gguf", 600_000_000), ("b-Q8_0.gguf", 400_000_000),
+        ], tags: ["gguf"]))
+        stubs.serve("\(repo)/resolve/main/a-BF16.gguf", DraftHeadTests.dflashHeader().encoded)
+        stubs.serve("\(repo)/resolve/main/b-Q8_0.gguf", DraftHeadTests.dflashHeader().encoded)
+
+        let report = CompatibilityEvaluator.evaluate(await stubbedChecker.snapshot(of: repo), on: .mac32GB)
+
+        XCTAssertEqual(report.artifact.kind, .auxiliary(.draftHead))
+        XCTAssertTrue(report.quantFits.isEmpty)
     }
 
     func testGGUFFileChoosesTheHeaderRead() async throws {

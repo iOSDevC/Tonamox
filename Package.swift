@@ -32,7 +32,7 @@ let package = Package(
         // failed — which is what downstream integrators got, since SwiftPM honours only
         // the ROOT package's Package.resolved.
         //
-        // LOCAL ONLY: the sibling fork moves llama.cpp to b12407 (LFM3). Before any commit it must become a
+        // LOCAL ONLY: the sibling fork moves llama.cpp to b12655 (LFM3, Inkling 2). Before any commit it must become a
         // published fork pinned by `revision:` with a hosted xcframework (owner approval). Upstream pin was
         // url: "https://github.com/tattn/LocalLLMClient.git", revision: "edc39ef2ffc1cef9cf856b0788de8d331f776c2e".
         // A path package's identity is its folder name, hence `package: "LocalLLMClient-tonamox"` below.

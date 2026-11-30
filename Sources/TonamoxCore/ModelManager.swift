@@ -50,12 +50,12 @@ public enum ModelLoadState: Equatable {
 ///
 /// ```swift
 /// // Load any model (MLX or GGUF — routing is automatic)
-/// let llm = try await ModelManager.shared.load(.qwen3_1_7b)
-/// let llm7b = try await ModelManager.shared.load(.llama3_1_8b_gguf)
+/// let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text)
+/// let gguf = try await ModelManager.shared.load(.qwen35_4b_gguf)
 ///
 /// // Observe per-model state in SwiftUI
 /// @ObservedObject var manager = ModelManager.shared
-/// let state = manager.state(for: .llama3_1_8b_gguf) // .idle | .downloading | .loading | .ready | .failed
+/// let state = manager.state(for: .qwen35_4b_gguf) // .idle | .downloading | .loading | .ready | .failed
 /// ```
 @MainActor
 public final class ModelManager: ObservableObject {
@@ -70,10 +70,12 @@ public final class ModelManager: ObservableObject {
 
     // MARK: - Private storage
 
-    /// One cache slot per model and sampling: a GGUF's sampler is fixed when its context is created.
+    /// One cache slot per model, sampling and expert placement: a GGUF's sampler and tensor placement are fixed
+    /// when it loads.
     private struct InstanceKey: Hashable {
         let base: Model
         let sampling: SamplingSettings
+        var experts: GGUFExpertPlacement = .automatic
     }
 
     private var cache:    [InstanceKey: Tonamox] = [:]
@@ -132,9 +134,23 @@ public final class ModelManager: ObservableObject {
     /// the active model warm. Owned here because it needs the private LRU order; called both
     /// on OS memory pressure and by ``BackgroundLifecycle`` when backgrounding aggressively.
     public func evictAllButMostRecent() {
+        _ = evictAllButMostRecentReturningInstances()
+    }
+
+    /// ``evictAllButMostRecent()``, then waits at most `timeout` until the evicted models' memory is freed,
+    /// including a decode a cancelled stream left running on one of them.
+    @discardableResult
+    public func evictAllButMostRecentAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease {
+        await Self.awaitRelease(of: evictAllButMostRecentReturningInstances(), timeout: timeout)
+    }
+
+    private func evictAllButMostRecentReturningInstances() -> [Tonamox] {
+        var evicted: [Tonamox] = []
         while cache.count > 1, let lru = lruOrder.last {
+            if let instance = cache[lru] { evicted.append(instance) }
             evict(lru)
         }
+        return evicted
     }
 
     // MARK: - Public API
@@ -152,11 +168,16 @@ public final class ModelManager: ObservableObject {
     /// a GGUF model or an MLX text model. Both are checked before anything is downloaded and throw
     /// ``ModelConfigurationError``. An MLX instance with tools runs on the weights of a cached instance of the same
     /// model when there is one, instead of loading them again.
+    ///
+    /// `experts` places a GGUF mixture of experts' routed experts: ``GGUFExpertPlacement/automatic`` maps them from
+    /// the file only when the whole model does not fit but the rest does. MLX models ignore it. Each placement is
+    /// its own cached instance.
     public func load(
         _ model: Model,
         tools: [any LLMTool] = [],
         temperature: Float? = nil,
         topP: Float? = nil,
+        experts: GGUFExpertPlacement = .automatic,
         onProgress: (@MainActor (String) -> Void)? = nil
     ) async throws -> Tonamox {
         try BackendRouter.requireToolSupport(tools, for: model)
@@ -165,9 +186,10 @@ public final class ModelManager: ObservableObject {
         // Tool-enabled sessions are always freshly built and never cached/deduped — a function-calling
         // instance must not be served from (or pollute) the plain shared cache.
         guard tools.isEmpty else {
-            return try await performLoad(model, sampling: sampling, tools: tools, onProgress: onProgress)
+            return try await performLoad(model, sampling: sampling, tools: tools, experts: experts,
+                                         onProgress: onProgress)
         }
-        let key = InstanceKey(base: model, sampling: sampling)
+        let key = InstanceKey(base: model, sampling: sampling, experts: experts)
 
         // Return cached immediately
         if let cached = cache[key] {
@@ -184,7 +206,7 @@ public final class ModelManager: ObservableObject {
         let task = Task<Tonamox, Error> { @MainActor [weak self] in
             guard let self else { throw TonamoxError.modelNotLoaded }
             defer { self.inFlight[key] = nil }
-            return try await self.performLoad(model, sampling: sampling, onProgress: onProgress)
+            return try await self.performLoad(model, sampling: sampling, experts: experts, onProgress: onProgress)
         }
         inFlight[key] = task
         return try await task.value
@@ -197,7 +219,7 @@ public final class ModelManager: ObservableObject {
     }
 
     /// `model` loaded for one caller: downloaded and checked against the memory budget like
-    /// ``load(_:tools:temperature:topP:onProgress:)``, but never taken from or added to the cache, so releasing it
+    /// ``load(_:tools:temperature:topP:experts:onProgress:)``, but never taken from or added to the cache, so releasing it
     /// cannot unload an instance someone else holds. Release it with ``release(_:)``, then ``settleAfterRelease(_:)``.
     func loadUncached(_ model: Model, temperature: Float?) async throws -> Tonamox {
         let sampling = try SamplingSettings.resolve(temperature: temperature, topP: nil, for: model)
@@ -216,7 +238,7 @@ public final class ModelManager: ObservableObject {
     /// `===` distinguishes the two). Use this from `TonamoxSession` teardown instead of a bare `unload()`.
     public func release(_ instance: Tonamox) {
         instance.engine.unload()
-        let key = InstanceKey(base: instance.model, sampling: instance.sampling)
+        let key = InstanceKey(base: instance.model, sampling: instance.sampling, experts: instance.expertPlacement)
         if cache[key] === instance {
             drop(key)
         }
@@ -247,18 +269,46 @@ public final class ModelManager: ObservableObject {
     public var isDownloading: Bool { ggufDownloader.isDownloading }
 
     /// Pause the in-flight model download, retaining progress. The load Task stays suspended in `download(...)`.
+    /// The resume data is kept in memory only, so a relaunch starts the transfer over.
     public func pauseDownload() { ggufDownloader.pause() }
     /// Resume a paused model download from where it stopped.
     public func resumeDownload() { ggufDownloader.resume() }
 
-    /// Evict all loaded models.
+    /// Evict all loaded models. Their memory may outlive this call while a decode still holds a model; use
+    /// ``evictAllAndWait(timeout:)`` before loading another model in its place.
     public func evictAll() {
-        for (_, instance) in cache {
+        _ = evictAllReturningInstances()
+    }
+
+    /// ``evictAll()``, then waits at most `timeout` until the evicted models' memory is freed, including a decode
+    /// a cancelled stream left running on one of them. In-flight loads are not cancelled.
+    @discardableResult
+    public func evictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease {
+        await Self.awaitRelease(of: evictAllReturningInstances(), timeout: timeout)
+    }
+
+    private func evictAllReturningInstances() -> [Tonamox] {
+        let evicted = Array(cache.values)
+        for instance in evicted {
             instance.engine.unload()
         }
         cache     = [:]
         lruOrder  = []
         for key in states.keys { states[key] = .idle }
+        return evicted
+    }
+
+    /// Waits for every instance's release within one shared deadline and reports the worst outcome. The instances
+    /// are already unloaded, so each wait only observes.
+    static func awaitRelease(of instances: [Tonamox], timeout: Duration) async -> ModelRelease {
+        let deadline = ContinuousClock.now + timeout
+        var outcome = ModelRelease.released
+        for instance in instances {
+            let remaining = max(.zero, deadline - ContinuousClock.now)
+            outcome = outcome.combined(with: await instance.engine.awaitRelease(timeout: remaining))
+            if outcome == .cancelled { break }
+        }
+        return outcome
     }
 
     /// Whether the model is currently loaded and ready, at any sampling setting.
@@ -269,6 +319,24 @@ public final class ModelManager: ObservableObject {
     /// Whether the model is already loaded in memory, at any sampling setting.
     public func isLoaded(_ model: Model) -> Bool {
         cache.keys.contains { $0.base == model }
+    }
+
+    /// Whether the model is loaded with the sampling ``load(_:tools:temperature:topP:experts:onProgress:)`` resolves
+    /// for `temperature` and the default top-p, at any expert placement.
+    public func isLoaded(_ model: Model, temperature: Float?) -> Bool {
+        guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: nil, for: model) else {
+            return false
+        }
+        return cache.keys.contains { $0.base == model && $0.sampling == sampling }
+    }
+
+    /// Whether a cached instance or an in-flight load reads the GGUF at `file`, under any model id. Instances a
+    /// caller owns (tool-enabled or uncached loads) are not tracked here.
+    public func isUsingFile(_ file: URL) -> Bool {
+        let path = file.storagePath
+        return (Array(cache.keys) + Array(inFlight.keys)).contains { key in
+            key.base.resolvedFileURL?.storagePath == path
+        }
     }
 
     /// The ``BackendKind`` that will be used for a model on this device.
@@ -282,6 +350,7 @@ public final class ModelManager: ObservableObject {
         _ model: Model,
         sampling: SamplingSettings,
         tools: [any LLMTool] = [],
+        experts: GGUFExpertPlacement = .automatic,
         cachesInstance: Bool = true,
         onProgress: (@MainActor (String) -> Void)? = nil
     ) async throws -> Tonamox {
@@ -326,12 +395,12 @@ public final class ModelManager: ObservableObject {
 
             // Create Tonamox instance — BackendRouter picks the right backend; `tools` (if any) enable
             // GGUF function-calling.
-            let instance = Tonamox(model: model, sampling: sampling, tools: tools)
+            let instance = Tonamox(model: model, sampling: sampling, tools: tools, experts: experts)
             try await instance.engine.load(onProgress: engineProgress)
 
             // Only plain (tool-less) instances are cached; tool-enabled and uncached ones are caller-owned.
             if tools.isEmpty, cachesInstance {
-                let key = InstanceKey(base: model, sampling: sampling)
+                let key = InstanceKey(base: model, sampling: sampling, experts: experts)
                 cache[key] = instance
                 touch(key)
             }

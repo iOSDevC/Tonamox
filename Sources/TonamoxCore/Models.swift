@@ -31,6 +31,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
         case security
         case finance
         case medicine
+        case agents
+        case ocr
+        case networking
+        case sql
 
         public var id: String { rawValue }
 
@@ -41,6 +45,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
             case .security: "Security"
             case .finance:  "Finance"
             case .medicine: "Medicine"
+            case .agents:   "Agents"
+            case .ocr:      "OCR"
+            case .networking: "Networking"
+            case .sql:      "SQL"
             }
         }
 
@@ -51,6 +59,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
             case .security: "lock.shield"
             case .finance:  "chart.line.uptrend.xyaxis"
             case .medicine: "cross.case"
+            case .agents:   "wrench.and.screwdriver"
+            case .ocr:      "doc.text.viewfinder"
+            case .networking: "network"
+            case .sql:      "cylinder.split.1x2"
             }
         }
 
@@ -65,6 +77,14 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
                 "You are a financial analysis assistant. Be precise, concise, and factual."
             case .medicine:
                 "You are a clinical information assistant for EDUCATIONAL use only. You are not a doctor and do not give medical advice; recommend consulting a licensed professional."
+            case .agents:
+                "You are an agent that solves tasks by calling the tools you are given. Call a tool when it helps; otherwise answer concisely."
+            case .ocr:
+                "You extract text from images accurately. Return only the extracted content, preserving its structure."
+            case .networking:
+                "You are a network troubleshooting assistant. Diagnose from the evidence given, propose the smallest fix with its rollback, and say when the network looks healthy."
+            case .sql:
+                "You write SQL for the schema you are given. Answer with one query in a sql code block, and state any assumption about the schema."
             }
         }
 
@@ -87,6 +107,22 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
                 ["What are common causes of a persistent dry cough? (educational)",
                  "Explain what HbA1c measures and its general reference range.",
                  "What lifestyle changes are generally recommended for high blood pressure?"]
+            case .agents:
+                ["Plan the steps to rename every .txt file in a folder to .md, then list the commands you would run.",
+                 "Given a tool get_weather(city), answer: should I take an umbrella in Madrid today?",
+                 "Break this task into tool calls: find the three largest files in ~/Downloads."]
+            case .ocr:
+                ["Extract all the text from this image.",
+                 "Read this receipt and return store, date, items and total as JSON.",
+                 "Transcribe the table in this image as Markdown."]
+            case .networking:
+                ["OSPF neighbors on R2 are stuck in EXSTART. What do I check first?",
+                 "A BGP session flaps every few minutes. Which show commands narrow it down?",
+                 "Explain the difference between an MTU mismatch and an area mismatch in OSPF."]
+            case .sql:
+                ["Schema: customers(id, name, country), orders(id, customer_id, total, created_at). Total sales per country in 2025, highest first.",
+                 "Rewrite this query to avoid the correlated subquery: SELECT name FROM customers c WHERE (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) > 5;",
+                 "Explain the difference between INNER JOIN and LEFT JOIN with a short example."]
             }
         }
     }
@@ -180,6 +216,18 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// catalog + remote-download models. See ``ModelSource`` / ``fromURL(_:displayName:)``.
     public let localFileURL: URL?
 
+    /// Sampling temperature the model card recommends for chat. `nil` = not recorded; the caller's default applies.
+    /// Absent in JSON decodes as `nil`.
+    public private(set) var recommendedTemperature: Double? = nil
+
+    /// Nucleus-sampling `top_p` the model card recommends for chat. `nil` = not recorded. Absent in JSON decodes as
+    /// `nil`.
+    public private(set) var recommendedTopP: Double? = nil
+
+    /// Whether the chat template reasons (`<think>`) unless told not to. `nil` = not recorded. Absent in JSON decodes
+    /// as `nil`.
+    public private(set) var thinkingByDefault: Bool? = nil
+
     // MARK: - Computed properties
 
     /// Backward-compatible raw value — returns the HF repository path.
@@ -201,13 +249,21 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     }
 
     /// The on-disk location of this model's GGUF weights: a user's own file loaded in place
-    /// (``localFileURL``), else the finished download under ``cacheDirectory``, else one an earlier version left
-    /// in Caches, else the download destination under ``cacheDirectory``. `nil` for MLX models or a GGUF with no
-    /// filename. Both the downloader and the llama.cpp backends resolve the file here.
+    /// (``localFileURL``), else the finished download in the app's ``DownloadedModels/appDownloadsFolder``, else
+    /// under ``cacheDirectory``, else one an earlier version left in Caches, else the download destination (the app
+    /// downloads folder when one is set, else ``cacheDirectory``). `nil` for MLX models or a GGUF with no filename.
+    /// Both the downloader and the llama.cpp backends resolve the file here.
     public var resolvedFileURL: URL? {
         if let localFileURL { return localFileURL }
         guard let ggufFilename else { return nil }
-        let destination = cacheDirectory.appendingPathComponent(ggufFilename)
+        let appFolder = DownloadedModels.appDownloadsFolder
+        if let appFolder, let file = AppFolderLayout.existingFile(repoID: repoID, filename: ggufFilename,
+                                                                     in: appFolder) {
+            return file
+        }
+        let destination = appFolder.map {
+            AppFolderLayout.destination(repoID: repoID, filename: ggufFilename, in: $0)
+        } ?? cacheDirectory.appendingPathComponent(ggufFilename)
         return ModelStorage.firstFile("models/\(repoID)/\(ggufFilename)", in: ModelStorage.readRoots) ?? destination
     }
 
@@ -387,63 +443,120 @@ public enum ModelSource: Sendable, Equatable {
     case localFile(URL)
 }
 
-// MARK: - Static constants (backward compatibility)
+// MARK: - Static constants
 
 public extension Model {
 
-    // MARK: Text (MLX)
-    static let qwen3_0_6b   = ModelRegistry.shared.model(id: "qwen3_0_6b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    // Fall back to a runnable GGUF model when MLX models are filtered out (MLX backend removed).
-    static let qwen3_1_7b   = ModelRegistry.shared.model(id: "qwen3_1_7b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let qwen3_4b     = ModelRegistry.shared.model(id: "qwen3_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let gemma3_1b    = ModelRegistry.shared.model(id: "gemma3_1b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let phi3_5_mini  = ModelRegistry.shared.model(id: "phi3_5_mini") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let llama3_2_1b  = ModelRegistry.shared.model(id: "llama3_2_1b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let llama3_2_3b  = ModelRegistry.shared.model(id: "llama3_2_3b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    // MARK: Catalog (Resources/models.json)
+    static let lfm3_1_7b_gguf = ModelRegistry.shared.model(id: "lfm3_1_7b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_2b_slim_text = ModelRegistry.shared.model(id: "qwen35_2b_slim_text") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let minicpm5_2b = ModelRegistry.shared.model(id: "minicpm5_2b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let granite4_2_3b = ModelRegistry.shared.model(id: "granite4_2_3b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_4b = ModelRegistry.shared.model(id: "qwen35_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let gemma4_e2b_ud = ModelRegistry.shared.model(id: "gemma4_e2b_ud") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let lfm3_vl_2b_gguf = ModelRegistry.shared.model(id: "lfm3_vl_2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_2b = ModelRegistry.shared.model(id: "qwen35_2b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_2b_ocr = ModelRegistry.shared.model(id: "qwen35_2b_ocr") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_4b_gguf = ModelRegistry.shared.model(id: "qwen35_4b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let granite4_2_3b_gguf = ModelRegistry.shared.model(id: "granite4_2_3b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let gemma4_e2b_gguf = ModelRegistry.shared.model(id: "gemma4_e2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_4b_coder_mlx = ModelRegistry.shared.model(id: "qwen35_4b_coder_mlx") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let security_slm_1_5b_gguf = ModelRegistry.shared.model(id: "security_slm_1_5b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let security_gemma_e2b_gguf = ModelRegistry.shared.model(id: "security_gemma_e2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let abliterated_qwen35_4b_gguf = ModelRegistry.shared.model(id: "abliterated_qwen35_4b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let heretic_qwen35_4b_mlx = ModelRegistry.shared.model(id: "heretic_qwen35_4b_mlx") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let heretic_gemma4_e2b_gguf = ModelRegistry.shared.model(id: "heretic_gemma4_e2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let gemma4_e4b_netops_gguf = ModelRegistry.shared.model(id: "gemma4_e4b_netops_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let inkling2_mini_gguf = ModelRegistry.shared.model(id: "inkling2_mini_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let prem_1b_sql_gguf = ModelRegistry.shared.model(id: "prem_1b_sql_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let medgemma_1_5_4b = ModelRegistry.shared.model(id: "medgemma_1_5_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
 
-    // MARK: Vision (MLX)
-    static let qwen35_0_8b  = ModelRegistry.shared.model(id: "qwen35_0_8b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let qwen35_2b    = ModelRegistry.shared.model(id: "qwen35_2b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let smolvlm_500m = ModelRegistry.shared.model(id: "smolvlm_500m") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let smolvlm_2b   = ModelRegistry.shared.model(id: "smolvlm_2b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    // MARK: Removed from the catalog on 2026-11-26
 
-    // MARK: Vision Specialized (MLX)
-    static let fastVLM_0_5b_fp16  = ModelRegistry.shared.model(id: "fastVLM_0_5b_fp16") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let fastVLM_1_5b_int8  = ModelRegistry.shared.model(id: "fastVLM_1_5b_int8") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let graniteDocling_258m = ModelRegistry.shared.model(id: "graniteDocling_258m") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    // MARK: GGUF Standard
-    static let llama3_1_8b_gguf   = ModelRegistry.shared.model(id: "llama3_1_8b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let qwen2_5_7b_gguf    = ModelRegistry.shared.model(id: "qwen2_5_7b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let mistral_7b_gguf    = ModelRegistry.shared.model(id: "mistral_7b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let phi3_medium_gguf   = ModelRegistry.shared.model(id: "phi3_medium_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let gemma2_9b_gguf     = ModelRegistry.shared.model(id: "gemma2_9b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    // MARK: GGUF Large
-    static let llama3_1_70b_gguf  = ModelRegistry.shared.model(id: "llama3_1_70b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let qwen2_5_32b_gguf   = ModelRegistry.shared.model(id: "qwen2_5_32b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    // MARK: Uncensored (MLX)
-    static let josiefied_qwen3_1_7b = ModelRegistry.shared.model(id: "josiefied_qwen3_1_7b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let josiefied_qwen3_4b   = ModelRegistry.shared.model(id: "josiefied_qwen3_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let josiefied_qwen3_8b   = ModelRegistry.shared.model(id: "josiefied_qwen3_8b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let dolphin_qwen2_1_5b   = ModelRegistry.shared.model(id: "dolphin_qwen2_1_5b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    // MARK: Uncensored (GGUF)
-    static let dolphin3_qwen25_1_5b_gguf  = ModelRegistry.shared.model(id: "dolphin3_qwen25_1_5b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let dolphin3_qwen25_3b_gguf    = ModelRegistry.shared.model(id: "dolphin3_qwen25_3b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let dolphin3_llama31_8b_gguf   = ModelRegistry.shared.model(id: "dolphin3_llama31_8b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let llama32_3b_uncensored_gguf = ModelRegistry.shared.model(id: "llama32_3b_uncensored_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let llama31_8b_abliterated_gguf = ModelRegistry.shared.model(id: "llama31_8b_abliterated_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    // MARK: New Models
-    static let granite4_tiny    = ModelRegistry.shared.model(id: "granite4_tiny") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let cogito_v1_3b     = ModelRegistry.shared.model(id: "cogito_v1_3b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let gemma4_12b       = ModelRegistry.shared.model(id: "gemma4_12b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let lfm2_1_2b        = ModelRegistry.shared.model(id: "lfm2_1_2b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let lfm25_vl_1_6b    = ModelRegistry.shared.model(id: "lfm25_vl_1_6b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let qwen35_2b_text   = ModelRegistry.shared.model(id: "qwen35_2b_text") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-    static let smollm3_3b       = ModelRegistry.shared.model(id: "smollm3_3b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen3_0_6b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen3_1_7b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen3_4b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var gemma3_1b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var phi3_5_mini: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama3_2_1b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama3_2_3b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen35_0_8b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var smolvlm_500m: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var smolvlm_2b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_ocr", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var fastVLM_0_5b_fp16: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_ocr", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var fastVLM_1_5b_int8: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_ocr", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var graniteDocling_258m: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama3_1_8b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen2_5_7b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var mistral_7b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var phi3_medium_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var gemma2_9b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama3_1_70b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen2_5_32b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "heretic_qwen35_4b_mlx", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var josiefied_qwen3_1_7b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "heretic_qwen35_4b_mlx", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var josiefied_qwen3_4b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "heretic_qwen35_4b_mlx", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var josiefied_qwen3_8b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "heretic_qwen35_4b_mlx", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var dolphin_qwen2_1_5b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "abliterated_qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var dolphin3_qwen25_1_5b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "abliterated_qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var dolphin3_qwen25_3b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "abliterated_qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var dolphin3_llama31_8b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "abliterated_qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama32_3b_uncensored_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "abliterated_qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var llama31_8b_abliterated_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var granite4_tiny: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var cogito_v1_3b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "gemma4_e2b_ud", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var gemma4_12b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var lfm2_1_2b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var lfm25_vl_1_6b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var qwen35_2b_text: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var smollm3_3b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "medgemma_1_5_4b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var medgemma_4b: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "medgemma_1_5_4b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var mediphi_3_8b_mlx: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "medgemma_1_5_4b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var apollo2_1_5b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "medgemma_1_5_4b", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var medpsy_1_7b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var fingpt_mt_llama3_8b_gguf: Model { fatalError("unavailable") }
+    @available(*, unavailable, renamed: "qwen35_4b_gguf", message: "Removed from the bundled catalog on 2026-11-26.")
+    static var fingpt_sentiment_lfm2_1_2b_gguf: Model { fatalError("unavailable") }
 
     // MARK: Removed from the catalog: no loadable Hugging Face repo (scripts/verify_catalog.py)
 
@@ -459,41 +572,6 @@ public extension Model {
     static var lfm25_3_2b: Model { fatalError("unavailable") }
     @available(*, unavailable, message: "Ministral 3B (2412) weights were never released; Ministral 3 3B Instruct 2512 is a different model.")
     static var ministral_3b: Model { fatalError("unavailable") }
-
-    // MARK: Domain-specialized (medical / financial)
-
-    /// MedGemma 4B IT 4-bit — Google fine-tuned para razonamiento clínico
-    /// multimodal (texto + imagen médica). Licencia HAI-DEF — propagar
-    /// use restrictions a downstream users. Vision model: load con
-    /// `Tonamox.vision(.medgemma_4b)` aunque se use text-only.
-    static let medgemma_4b = ModelRegistry.shared.model(id: "medgemma_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// MedGemma 1.5 4B IT, conversión MLX 4-bit multimodal. Conserva HAI-DEF;
-    /// registrarla no cambia el modelo predeterminado ni inicia una descarga.
-    static let medgemma_1_5_4b = ModelRegistry.shared.model(id: "medgemma_1_5_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// MediPhi-Instruct 3.8B, conversión MLX 4-bit basada en Phi-3. Inglés.
-    static let mediphi_3_8b_mlx = ModelRegistry.shared.model(id: "mediphi_3_8b_mlx") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// Apollo2 1.5B Q4_K_M. GGUF se enruta por llama.cpp, nunca por MLX.
-    static let apollo2_1_5b_gguf = ModelRegistry.shared.model(id: "apollo2_1_5b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// MedPsy 1.7B Q4_K_M imatrix. GGUF, validado en inglés por su autor.
-    static let medpsy_1_7b_gguf = ModelRegistry.shared.model(id: "medpsy_1_7b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// FinGPT MT (Llama 3 8B base) — multi-task financial assistant:
-    /// sentiment, FAQ financiero, headline classification, NER financiero.
-    /// GGUF Q4_K_M, ~5 GB. Requiere device con 6 GB+ RAM efectiva.
-    static let fingpt_mt_llama3_8b_gguf = ModelRegistry.shared.model(id: "fingpt_mt_llama3_8b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// FinGPT Sentiment LFM2 1.2B — lightweight financial sentiment-only.
-    /// GGUF Q4_K_M, ~900 MB. Para clasificación de sentiment en news/reports;
-    /// NO usar para chat general — está RL-tuneado para single-token outputs.
-    static let fingpt_sentiment_lfm2_1_2b_gguf = ModelRegistry.shared.model(id: "fingpt_sentiment_lfm2_1_2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
-
-    /// Security SLM Gemma 4 E2B — mobile (iOS/Android) vulnerability triage.
-    /// GGUF Q4_K_M, ~3.4 GB. Triage only, not sole authority (misses some criticals).
-    static let security_gemma_e2b_gguf = ModelRegistry.shared.model(id: "security_gemma_e2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
 }
 
 // MARK: - Convenience collections

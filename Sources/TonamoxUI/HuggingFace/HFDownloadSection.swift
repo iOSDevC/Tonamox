@@ -15,6 +15,7 @@ struct HFDownloadSection: View {
     @State private var planIsGated = false
     @State private var freeBytes: Int64?
     @State private var deleteError: String?
+    @State private var confirmsCancel = false
 
     private var center: ModelDownloadCenter { .shared }
 
@@ -137,7 +138,19 @@ struct HFDownloadSection: View {
     @ViewBuilder private func controls(for candidate: Model) -> some View {
         let phase = center.phase(of: candidate)
         if case .downloading = phase {
-            Button(String(localized: "Cancel", bundle: .module), systemImage: "stop.circle", role: .cancel) { center.cancel() }
+            Button(String(localized: "Pause", bundle: .module), systemImage: "pause.circle") { center.pause() }
+            Button(String(localized: "Cancel", bundle: .module), systemImage: "stop.circle", role: .destructive) {
+                confirmsCancel = true
+            }
+            .confirmationDialog(String(localized: "Cancel the download?", bundle: .module), isPresented: $confirmsCancel,
+                                titleVisibility: .visible) {
+                Button(String(localized: "Discard download", bundle: .module), role: .destructive) {
+                    do { try center.cancel(candidate) } catch { deleteError = error.localizedDescription }
+                }
+            } message: {
+                Text("What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
+                     bundle: .module)
+            }
         } else if !candidate.isDownloaded {
             let resumes = (pendingPlan?.bytesOnDisk ?? 0) > 0
             let elsewhere = center.isWritingElsewhere(candidate)

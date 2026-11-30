@@ -259,6 +259,9 @@ public struct RepoSnapshot: Sendable {
     /// Header of one GGUF file (``ggufSamplePath``) — all quants of a repo share it.
     public var ggufMetadata: GGUFHeader?
     public var ggufSamplePath: String?
+    /// GGUF files whose header showed a draft-head architecture although their name did not say so; the checker
+    /// then read another file's header for ``ggufMetadata``.
+    public var draftHeadPaths: [String]
     /// Exact size of every weight tensor (from `data_offsets`), read only for a mixture of experts.
     public var tensorBytes: [String: Int64]?
     public var problems: [FetchProblem]
@@ -267,7 +270,8 @@ public struct RepoSnapshot: Sendable {
                 weightMap: [String: String]? = nil, singleFileHeader: SafetensorsHeader? = nil,
                 weightMetadata: [String: String]? = nil,
                 extraTensorCounts: [String: Int] = [:], ggufMetadata: GGUFHeader? = nil,
-                ggufSamplePath: String? = nil, tensorBytes: [String: Int64]? = nil, problems: [FetchProblem] = []) {
+                ggufSamplePath: String? = nil, tensorBytes: [String: Int64]? = nil, problems: [FetchProblem] = [],
+                draftHeadPaths: [String] = []) {
         self.repoID = repoID
         self.listing = listing
         self.configuration = configuration
@@ -277,6 +281,7 @@ public struct RepoSnapshot: Sendable {
         self.extraTensorCounts = extraTensorCounts
         self.ggufMetadata = ggufMetadata
         self.ggufSamplePath = ggufSamplePath
+        self.draftHeadPaths = draftHeadPaths
         self.tensorBytes = tensorBytes
         self.problems = problems
     }

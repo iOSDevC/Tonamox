@@ -255,6 +255,10 @@ struct ChatCatalogList: View {
         case .security: .red
         case .finance:  .mint
         case .medicine: .pink
+        case .agents:   .orange
+        case .ocr:      .teal
+        case .networking: .indigo
+        case .sql:      .brown
         }
     }
 }

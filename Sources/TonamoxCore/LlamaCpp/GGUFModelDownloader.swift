@@ -89,8 +89,8 @@ public final class GGUFModelDownloader: ObservableObject {
             return existing
         }
 
-        let cacheDir = model.cacheDirectory
-        let destinationURL = cacheDir.appendingPathComponent(filename)
+        // Not downloaded, so this is the destination: the app downloads folder when one is set.
+        let destinationURL = model.resolvedFileURL ?? model.cacheDirectory.appendingPathComponent(filename)
 
         // Prefer the model's explicit download URL — user-supplied models carry the exact HF
         // `resolve/<rev>/…` URL the user pasted; catalog models derive it from repo + filename at `main`.
@@ -148,6 +148,10 @@ public final class GGUFModelDownloader: ObservableObject {
                 from: hfURL, to: destinationURL, modelName: model.displayName, repoID: model.repoID,
                 expectedSHA256: expectedSHA256, onProgress: onProgress)
             isDownloading = false
+            if let folder = DownloadedModels.appDownloadsFolder,
+               localURL.storagePath.hasPrefix(folder.storagePath + "/") {
+                AppFolderLayout.markOrigin(model.repoID, on: localURL)
+            }
             onProgress("\(model.displayName) download complete")
             TonamoxSharedStorage.postChange(.models)
             return localURL
@@ -160,7 +164,8 @@ public final class GGUFModelDownloader: ObservableObject {
     }
 
     /// Pause the current download, retaining progress. The awaiting `download(...)` stays suspended; call
-    /// ``resume()`` to continue or ``cancel()`` to abandon it.
+    /// ``resume()`` to continue or ``cancel()`` to abandon it. The resume data lives in memory only: after a relaunch
+    /// the download starts over. ``ModelDownloads`` resumes from a `.partial` file instead, which survives one.
     public func pause() {
         guard isDownloading, !isPaused, let task = downloadTask else { return }
         isDownloading = false

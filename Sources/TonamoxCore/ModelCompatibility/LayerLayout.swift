@@ -226,9 +226,10 @@ struct GGUFCacheShape: Equatable {
 
 extension KVCacheLayout {
 
-    // Evidence: llama.cpp b12407 llama-model.cpp (LLM_ARCH_GEMMA4 hparams), llama-hparams.cpp (`n_embd_k_gqa(il)`,
-    // `has_kv`, `n_embd_r`), llama-kv-cache-iswa.cpp (`swa_full`), llama-context.cpp (`swa_full = true` by default),
-    // models/lfm3.cpp (a layer with no KV heads is a short-convolution layer with an f32 conv state).
+    // Evidence: llama.cpp b12407, same code in b12655: models/gemma4.cpp (hparams), llama-hparams.cpp
+    // (`n_embd_k_gqa(il)`, `has_kv`, `n_embd_r`), llama-kv-cache-iswa.cpp (`swa_full`), llama-context.cpp
+    // (`swa_full = true` by default), models/lfm3.cpp (a layer with no KV heads is a short-convolution layer with an
+    // f32 conv state).
 
     /// llama.cpp's per-layer cache for a header that lists its sliding-window layers
     /// (`attention.sliding_window_pattern`, one flag per layer) or its short-convolution layers (LFM2 / LFM3:
@@ -240,17 +241,23 @@ extension KVCacheLayout {
     /// The last `attention.shared_kv_layers` layers reuse an earlier cache (`n_layer_kv_from_start`).
     static func derive(gguf header: GGUFHeader) -> GGUFCacheShape? {
         guard let architecture = header.architecture,
-              let layers = header.blockCount, (1...maxLayers).contains(layers),
+              let blocks = header.blockCount, (1...maxLayers).contains(blocks),
               let fullWidth = header.headDimension, let fullHeads = header.headCountKV else { return nil }
-        let heads = perLayer(header.metadata["\(architecture).attention.head_count_kv"], layers)
-            ?? Array(repeating: fullHeads, count: layers)
+        // A looped core (`inkling2_loop`) gives every pass its own cache slot over the same block's weights.
+        let slots = header.loopSlotBlocks ?? Array(0..<blocks)
+        let layers = slots.count
+        let blockHeads = perLayer(header.metadata["\(architecture).attention.head_count_kv"], blocks)
+            ?? Array(repeating: fullHeads, count: blocks)
+        let heads = slots.map { blockHeads[$0] }
         let convState = shortConvolutionStateBytes(header)
         // Other hybrids (Mamba, DeltaNet) also list 0 heads, but their state is not sized here: they stay uniform.
         let recurrent = convState == nil ? [] : (0..<layers).filter { heads[$0] == 0 }
-        let listedPattern = perLayer(header.metadata["\(architecture).attention.sliding_window_pattern"], layers)
+        let listedPattern = perLayer(header.metadata["\(architecture).attention.sliding_window_pattern"], blocks)
+            .map { pattern in slots.map { pattern[$0] } }
         guard let pattern = listedPattern ?? (recurrent.isEmpty ? nil : Array(repeating: 0, count: layers)) else {
             return nil
         }
+        let slotState = inklingConvolutionStateBytes(header, heads: blockHeads) ?? 0
         let swaWidth = header.architectureInteger("attention.key_length_swa") ?? fullWidth
         let shared = header.architectureInteger("attention.shared_kv_layers")
             .flatMap { (0..<layers).contains($0) ? $0 : nil } ?? 0
@@ -265,11 +272,13 @@ extension KVCacheLayout {
               (1...maxDimension).contains(fullWidth) else { return nil }
         let globalHeads = global.map { heads[$0] }.max() ?? rowHeads
         guard (1...maxDimension).contains(globalHeads) else { return nil }
-        // Same maxima on both kinds and nothing shared or recurrent: the uniform estimate is already exact.
-        if shared == 0, recurrent.isEmpty, globalHeads == rowHeads, fullWidth == rowWidth { return nil }
+        // Same maxima on both kinds and nothing shared, recurrent or looped: the uniform estimate is already exact.
+        if shared == 0, recurrent.isEmpty, slotState == 0, layers == blocks, globalHeads == rowHeads,
+           fullWidth == rowWidth { return nil }
         let layout = KVCacheLayout(
             fullAttentionLayers: global.count, slidingLayers: sliding.count, slidingWindow: 0,
-            recurrentLayers: recurrent.count, recurrentStateBytes: recurrent.count * (convState ?? 0),
+            recurrentLayers: recurrent.count,
+            recurrentStateBytes: recurrent.count * (convState ?? 0) + layers * slotState,
             fullAttentionKVHeads: global.isEmpty || globalHeads == rowHeads ? nil : globalHeads,
             fullAttentionHeadDim: global.isEmpty || fullWidth == rowWidth ? nil : fullWidth)
         return GGUFCacheShape(layout: layout, kvHeads: rowHeads, headDim: rowWidth)
@@ -281,6 +290,18 @@ extension KVCacheLayout {
         guard let cache = header.architectureInteger("shortconv.l_cache"), (2...maxDimension).contains(cache),
               let width = header.embeddingLength, (1...maxDimension).contains(width) else { return nil }
         return width * (cache - 1) * 4
+    }
+
+    /// Inkling 2's per-slot convolution state, on top of its KV cache: the K, V, attention-output and FFN-output
+    /// channels of the widest layer, `(2 × n_embd_k_gqa + 2 × n_embd) × (shortconv.l_cache − 1)` f32 values
+    /// (`models/inkling2.cpp`, `n_sconv_channels`). `nil` for other architectures, so LFM2 / LFM3 keep their sizing.
+    private static func inklingConvolutionStateBytes(_ header: GGUFHeader, heads: [Int]) -> Int? {
+        guard ["inkling2", "inkling2_loop"].contains(header.architecture ?? ""),
+              let cache = header.architectureInteger("shortconv.l_cache"), (2...64).contains(cache),
+              let width = header.embeddingLength, (1...maxDimension).contains(width),
+              let keyWidth = header.keyLength ?? header.headDimension, (1...maxDimension).contains(keyWidth),
+              let widestHeads = heads.max(), (1...maxDimension).contains(widestHeads) else { return nil }
+        return (2 * widestHeads * keyWidth + 2 * width) * (cache - 1) * 4
     }
 
     /// One integer per layer (flags as 0 / 1), when the array is complete; the parser keeps only its first elements.

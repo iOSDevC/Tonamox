@@ -120,12 +120,36 @@ final class ModelDownloadsTests {
                                    sentToken: true) == .unauthorized(repoID: "o/r"))
     }
 
-    @Test func ggufTargetRejectsShardsAndSubfolders() throws {
+    @Test func ggufTargetRejectsShardsAndPathsThatLeaveTheRepo() throws {
         let shard = try Self.ggufModel(repoID: "stub/split", file: "m-Q8_0-00001-of-00002.gguf")
-        let nested = try Self.ggufModel(repoID: "stub/nested", file: "Q4/m.gguf")
-
         #expect(throws: ModelDownloadError.self) { try ModelDownloads.ggufTarget(for: shard, root: self.root) }
-        #expect(throws: ModelDownloadError.self) { try ModelDownloads.ggufTarget(for: nested, root: self.root) }
+        for file in ["../m.gguf", "Q4/../../m.gguf", "/m.gguf", "Q4//m.gguf", "./m.gguf"] {
+            let model = try Self.ggufModel(repoID: "stub/escape", file: file)
+            #expect(throws: ModelDownloadError.self, "\(file)") {
+                try ModelDownloads.ggufTarget(for: model, root: self.root)
+            }
+        }
+    }
+
+    @Test func ggufTargetKeepsARepoSubfolder() throws {
+        let nested = try Self.ggufModel(repoID: "stub/nested", file: "Q4/m.gguf")
+        let target = try ModelDownloads.ggufTarget(for: nested, root: root)
+
+        #expect(target.file == ggufFile("stub/nested", "Q4/m.gguf"))
+        #expect(target.source.absoluteString.hasSuffix("/stub/nested/resolve/main/Q4/m.gguf"))
+    }
+
+    @Test func ggufInARepoSubfolderDownloadsWhereTheBackendLoads() async throws {
+        let model = try Self.ggufModel(repoID: "stub/dl-nested", file: "Q4/m.gguf")
+        let body = Self.payload(3000)
+        hub.serve("stub/dl-nested/resolve/main/Q4/m.gguf", body: body)
+
+        let file = try await ModelDownloads.download(model, transfer: transfer(), root: root) { _, _ in }
+
+        #expect(file == ggufFile("stub/dl-nested", "Q4/m.gguf"))
+        let resolved = try #require(model.resolvedFileURL)
+        #expect(resolved.path.replacingOccurrences(of: ModelDownloads.storageRoot.path, with: root.path) == file.path)
+        #expect(try Data(contentsOf: file) == body)
     }
 
     // MARK: GGUF download
@@ -433,6 +457,94 @@ final class ModelDownloadsTests {
 // MARK: - Stubs
 
 /// Adds a fixed bearer token for `huggingface.co` only, like ``KeychainDownloadAuth`` with a stored token.
+// MARK: - App downloads folder
+
+extension ModelDownloadsTests {
+    private var appFolder: URL { root.appending(path: "Documents/Modelos", directoryHint: .isDirectory) }
+
+    @Test func ggufDownloadIntoTheAppFolderLandsUnderTheAuthorAndRecordsTheRepo() async throws {
+        let model = try Self.ggufModel(repoID: "stub/app-gguf", file: "m.gguf")
+        let body = Self.payload(3000)
+        hub.serve("stub/app-gguf/resolve/main/m.gguf", body: body)
+
+        let file = try await ModelDownloads.download(model, transfer: transfer(), root: root, appFolder: appFolder) {
+            _, _ in
+        }
+
+        #expect(file == appFolder.appending(path: "stub/m.gguf"))
+        #expect(try Data(contentsOf: file) == body)
+        #expect(AppFolderLayout.origin(of: file) == "stub/app-gguf")
+        #expect(!FileManager.default.fileExists(atPath: ggufFile("stub/app-gguf", "m.gguf").path))
+        let scanned = DownloadedModels.scan(root: appFolder, fileManager: .default)
+        #expect(scanned.map(\.repoID) == ["stub/app-gguf"])
+    }
+
+    @Test func appFolderDownloadReusesAFinishedCopyInTheSharedRoot() async throws {
+        let model = try Self.ggufModel(repoID: "stub/shared-gguf", file: "m.gguf")
+        let shared = ggufFile("stub/shared-gguf", "m.gguf")
+        try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Self.payload(700).write(to: shared)
+
+        let file = try await ModelDownloads.download(model, transfer: transfer(), root: root, appFolder: appFolder) {
+            _, _ in
+        }
+
+        #expect(file == shared)
+        #expect(hub.requests(containing: "shared-gguf").isEmpty)
+    }
+
+    @Test func sameFileNameFromAnotherRepoOfTheAuthorGoesIntoItsRepoFolder() async throws {
+        let first = try Self.ggufModel(repoID: "stub/first-gguf", file: "model.gguf")
+        let second = try Self.ggufModel(repoID: "stub/second-gguf", file: "model.gguf")
+        hub.serve("stub/first-gguf/resolve/main/model.gguf", body: Self.payload(100))
+        hub.serve("stub/second-gguf/resolve/main/model.gguf", body: Self.payload(200))
+
+        let one = try await ModelDownloads.download(first, transfer: transfer(), root: root, appFolder: appFolder) { _, _ in }
+        let two = try await ModelDownloads.download(second, transfer: transfer(), root: root, appFolder: appFolder) { _, _ in }
+
+        #expect(one == appFolder.appending(path: "stub/model.gguf"))
+        #expect(two == appFolder.appending(path: "stub/second-gguf/model.gguf"))
+        #expect(AppFolderLayout.existingFile(repoID: "stub/second-gguf", filename: "model.gguf", in: appFolder) == two)
+        #expect(AppFolderLayout.existingFile(repoID: "stub/first-gguf", filename: "model.gguf", in: appFolder) == one)
+    }
+
+    @Test func pausedAppFolderDownloadKeepsItsRepoOnThePartialAndResumes() async throws {
+        let model = try Self.ggufModel(repoID: "stub/paused-gguf", file: "m.gguf")
+        let body = Self.payload(1000)
+        hub.serve("stub/paused-gguf/resolve/main/m.gguf", body: body)
+        let file = appFolder.appending(path: "stub/m.gguf")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let partial = HubFileTransfer.partialURL(for: file)
+        try body.prefix(300).write(to: partial)
+        AppFolderLayout.markOrigin("stub/paused-gguf", on: partial)
+
+        #expect(DownloadedModels.recordedRepoID(of: partial) == "stub/paused-gguf")
+        #expect(ModelDownloads.appFolderBytes(for: model, folder: appFolder) == 300)
+        _ = try await ModelDownloads.download(model, transfer: transfer(), root: root, appFolder: appFolder) { _, _ in }
+
+        let ranged = hub.requests(containing: "paused-gguf").filter { $0.httpMethod == "GET" }
+        #expect(ranged.first?.value(forHTTPHeaderField: "Range") == "bytes=300-999")
+        #expect(try Data(contentsOf: file) == body)
+    }
+
+    @Test func appFolderDeleteRemovesOnlyTheModelsOwnFiles() throws {
+        let model = try Self.ggufModel(repoID: "org/mine", file: "a.gguf")
+        let mine = appFolder.appending(path: "org/a.gguf")
+        let other = appFolder.appending(path: "org/b.gguf")
+        try FileManager.default.createDirectory(at: mine.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(count: 10).write(to: mine)
+        try Data(count: 4).write(to: HubFileTransfer.partialURL(for: mine))
+        try Data(count: 10).write(to: other)
+        AppFolderLayout.markOrigin("org/mine", on: mine)
+
+        try ModelDownloads.deleteFromAppFolder(model, folder: appFolder)
+
+        #expect(!FileManager.default.fileExists(atPath: mine.path))
+        #expect(!FileManager.default.fileExists(atPath: HubFileTransfer.partialURL(for: mine).path))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
+}
+
 private struct FixedTokenAuth: DownloadAuthorizing {
     let token: String
 

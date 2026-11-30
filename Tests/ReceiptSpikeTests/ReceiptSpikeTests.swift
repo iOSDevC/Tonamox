@@ -104,7 +104,7 @@ final class ReceiptSpikeTests: XCTestCase {
     }
 
     func testProfileIsGreedyWithTheSchema() {
-        let profile = ReceiptPrompt.profile(model: .qwen3_0_6b)
+        let profile = ReceiptPrompt.profile(model: .qwen35_2b_slim_text)
         XCTAssertEqual(profile.sampling.temperature, 0)
         XCTAssertEqual(profile.outputSchema, .json(ReceiptPrompt.schema))
         XCTAssertTrue(profile.tools.isEmpty)

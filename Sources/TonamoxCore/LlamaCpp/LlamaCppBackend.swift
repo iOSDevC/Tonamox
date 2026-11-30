@@ -9,15 +9,17 @@ import LocalLLMClientLlama
 /// Loads the full GGUF model into memory and runs inference using llama.cpp's
 /// optimized Metal compute kernels. Best for GGUF models that fit in device RAM.
 ///
-/// For models too large for monolithic loading, see ``LayerStreamingBackend``.
+/// For models too large for monolithic loading, see ``LayerStreamingBackend``. A mixture of experts can instead
+/// keep its routed experts mapped from the file (``GGUFExpertPlacement``): a reduced context, a 256-token physical
+/// batch and no host-op offload, so the expert matmuls run on the CPU in prompt processing too.
 @MainActor
 final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     // MARK: - State
 
     private var engine: (any GGUFTurnEngine)?
-    /// An engine `unload()` dropped while a decode may still hold its model; see ``awaitRelease(timeout:)``.
-    private var releasingEngine: (any GGUFTurnEngine)?
+    /// Engines `unload()` dropped while a decode may still hold their model; see ``awaitRelease(timeout:)``.
+    private let releases = ModelReleaseTracker()
     /// The GGUF the engine loaded; dedicated constrained clients map the same file.
     private var loadedFileURL: URL?
     /// Orders turns and dedicated constrained clients. A turn cut short can leave its decode finishing in the
@@ -27,6 +29,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// Fixed at load: the sampler chain is built with the context. Dedicated constrained clients use it too.
     let sampling: SamplingSettings
     private let tools: [any LLMTool]
+    /// Fixed at init; the loaded model and every dedicated constrained client use it.
+    let experts: LlamaClient.ExpertPlacement
     private(set) var lastGenerationStats: GenerationStats?
     var toolLoop = ToolLoopOptions.default
     var onToolEvent: (@MainActor (ToolEvent) -> Void)?
@@ -47,10 +51,20 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     // MARK: - Init
 
-    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = []) {
+    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
+         experts: GGUFExpertPlacement = .gpu) {
         self.model = model
         self.sampling = sampling ?? .defaults(for: model)
         self.tools = tools
+        self.experts = Self.placement(experts)
+    }
+
+    nonisolated static func placement(_ experts: GGUFExpertPlacement) -> LlamaClient.ExpertPlacement {
+        switch experts {
+        case .automatic, .gpu: .gpu
+        case .cpu: .cpu
+        case .cpuFirstLayers(let count): count > 0 ? .cpuFirstLayers(count) : .gpu
+        }
     }
 
     // MARK: - InferenceBackend
@@ -119,14 +133,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
             LlamaChatMessage.list(prompt: prompt, systemPrompt: systemPrompt)
         )
         let window = Self.constrainedContextWindow(forPrompt: fullPrompt, maxTokens: maxTokens, cap: contextSize())
-        let parameter = LlamaClient.Parameter(
-            context: window,
-            numberOfThreads: threadCount(),
-            batch: min(window, 2048),
-            temperature: sampling.temperature,
-            topP: sampling.topP,
-            options: .init(responseFormat: constraint.llamaFormat)
-        )
+        let parameter = constrainedParameter(window: window, format: constraint.llamaFormat)
 
         return try await decodeLock.run {
             try Task.checkCancellation()
@@ -138,6 +145,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
             let reply = try await Self.generateOnDedicatedClient(
                 url: loadedFileURL,
                 parameter: parameter,
+                watched: releases.watched,
                 constraint: constraint,
                 prompt: fullPrompt,
                 maxTokens: maxTokens,
@@ -224,25 +232,18 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         reasoningProfile = .none
         guard let engine else { return }
         self.engine = nil
-        releasingEngine = engine
-        Task { [weak self] in await self?.awaitRelease() }
+        releases.hold(engine)
     }
 
-    /// Frees the model `unload()` dropped once no decode holds it, waiting at most `timeout`; within it the free
-    /// happens here, on the main actor. Past it the model is freed only when that decode ends: with tools on a
-    /// `LlamaClient` it runs to the end of generation or of the context, and one parked in the background waits for
-    /// the app to be active.
+    /// Waits at most `timeout` until the models `unload()` dropped are freed, including a decode a cancelled turn
+    /// left running and a dedicated client a cancelled constrained call left decoding. An engine is held for 5 s
+    /// after `unload()` so that, once idle, its model is freed on the main actor; past that the model is freed only
+    /// when its decode ends: with tools on a `LlamaClient` it runs to the end of generation or of the context, and
+    /// one parked in the background waits for the app to be active.
     /// A process that exits before then aborts in `ggml_metal_device_free`.
-    func awaitRelease(timeout: Duration = .seconds(5)) async {
-        let deadline = ContinuousClock.now + timeout
-        while let releasingEngine, !releasingEngine.isIdle, ContinuousClock.now < deadline {
-            do {
-                try await Task.sleep(for: .milliseconds(1))
-            } catch {
-                break
-            }
-        }
-        releasingEngine = nil
+    @discardableResult
+    func awaitRelease(timeout: Duration = .seconds(5)) async -> ModelRelease {
+        await releases.awaitRelease(timeout: timeout)
     }
 
     // MARK: - Constrained generation
@@ -266,12 +267,14 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     nonisolated private static func generateOnDedicatedClient(
         url: URL,
         parameter: LlamaClient.Parameter,
+        watched: WeakResourceSet,
         constraint: GenerationConstraint,
         prompt: String,
         maxTokens: Int,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> (text: String, stats: GenerationStats) {
         let client = try await LocalLLMClient.llama(url: url, parameter: parameter)
+        watched.watch(client)
         if case .grammar(_, let root) = constraint, !grammarSamplerExists(in: client) {
             throw GenerationConstraintError.invalidGrammar(root: root)
         }
@@ -317,19 +320,50 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     /// The loaded context's parameters. llama.cpp's temperature sampler keeps only the top token at 0, so 0 is greedy.
     func loadParameter() -> LlamaClient.Parameter {
-        LlamaClient.Parameter(
-            context: contextSize(),
+        let context = contextSize()
+        return LlamaClient.Parameter(
+            context: context,
             numberOfThreads: threadCount(),
-            batch: batchSize(),
+            batch: batchSize(context: context),
             temperature: sampling.temperature,
-            topP: sampling.topP
+            topP: sampling.topP,
+            options: clientOptions(responseFormat: nil)
         )
     }
 
+    /// A dedicated constrained client's parameters: the loaded model's placement, so a second load of the same
+    /// file never puts the experts in Metal buffers.
+    func constrainedParameter(window: Int, format: LlamaClient.ResponseFormat) -> LlamaClient.Parameter {
+        LlamaClient.Parameter(
+            context: window,
+            numberOfThreads: threadCount(),
+            batch: batchSize(context: window),
+            temperature: sampling.temperature,
+            topP: sampling.topP,
+            options: clientOptions(responseFormat: format)
+        )
+    }
+
+    /// Physical batch (`n_ubatch`) with the experts on the CPU, where each prompt chunk's expert matmuls run.
+    static let offloadPhysicalBatch = 256
+    /// Decoder chunk with the experts on the CPU.
+    static let offloadBatch = 512
+
+    func clientOptions(responseFormat: LlamaClient.ResponseFormat?) -> LlamaClient.Options {
+        guard experts != .gpu else { return LlamaClient.Options(responseFormat: responseFormat) }
+        // Host-op offload would copy whole expert tensors to the GPU for every prompt chunk; for inkling2_loop
+        // b12655 cannot copy only the used experts (llama-context.cpp, #32807).
+        return LlamaClient.Options(responseFormat: responseFormat, experts: experts, offloadHostOps: false,
+                                   physicalBatch: Self.offloadPhysicalBatch)
+    }
+
     /// KV-aware window for THIS model — a hardcoded platform tier used to collapse
-    /// every model to 2048 (iOS) / 8192 (macOS) no matter what it supported.
+    /// every model to 2048 (iOS) / 8192 (macOS) no matter what it supported. With the experts on the CPU, sized
+    /// next to the resident weights only and kept within 1,024–2,048 tokens.
     private func contextSize() -> Int {
-        HardwareAnalyzer.recommendedContextWindow(for: model)
+        experts == .cpu
+            ? HardwareAnalyzer.offloadContextWindow(for: model)
+            : HardwareAnalyzer.recommendedContextWindow(for: model)
     }
 
     /// Tokens submitted per `llama_decode` while prefilling.
@@ -342,8 +376,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// Note this is NOT llama.cpp's `n_ubatch`, which governs the GPU-side prefill split and is the
     /// knob published benchmarks tune; LocalLLMClient does not expose it. The win here is fewer
     /// round trips, not a larger GPU batch, so expect a smaller effect than those numbers suggest.
-    private func batchSize() -> Int {
-        min(contextSize(), 2048)
+    private func batchSize(context: Int) -> Int {
+        min(context, experts == .gpu ? 2048 : Self.offloadBatch)
     }
 
     private func threadCount() -> Int {

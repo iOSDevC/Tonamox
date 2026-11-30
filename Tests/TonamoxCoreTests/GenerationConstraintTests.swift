@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class GenerationConstraintTests: XCTestCase {
 
-    private let gguf = Model.dolphin3_qwen25_1_5b_gguf
+    private let gguf = Model.abliterated_qwen35_4b_gguf
 
     // MARK: - Context window
 

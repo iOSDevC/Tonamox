@@ -53,15 +53,15 @@ final class AppState: ObservableObject {
 
             // 2. Load LLM via ModelManager
             setupProgress = "Loading language model…"
-            let llm = try await ModelManager.shared.load(.qwen3_1_7b) { [weak self] p in
+            let llm = try await ModelManager.shared.load(.qwen35_2b_slim_text) { [weak self] p in
                 self?.setupProgress = p
             }
 
             // 3. Load vision model (only if fits in memory alongside LLM)
             setupProgress = "Loading vision model…"
             let vlm: Tonamox
-            if needed.contains(where: { $0.entry == .fastVLM_0_5b_fp16 }) {
-                vlm = try await ModelManager.shared.load(.fastVLM_0_5b_fp16) { [weak self] p in
+            if needed.contains(where: { $0.entry == .qwen35_2b_ocr }) {
+                vlm = try await ModelManager.shared.load(.qwen35_2b_ocr) { [weak self] p in
                     self?.setupProgress = p
                 }
             } else {
@@ -95,9 +95,9 @@ final class AppState: ObservableObject {
 
     /// The language model, plus the vision model when both fit in memory together. §Fix #19: leave 15 % headroom.
     private static func neededModels() -> [RequiredModel] {
-        let answers = RequiredModel(.qwen3_1_7b, purpose: "Answers the agents' questions about your documents")
-        let joint = Model.qwen3_1_7b.estimatedRuntimeMemoryGB + Model.fastVLM_0_5b_fp16.estimatedRuntimeMemoryGB
+        let answers = RequiredModel(.qwen35_2b_slim_text, purpose: "Answers the agents' questions about your documents")
+        let joint = Model.qwen35_2b_slim_text.estimatedRuntimeMemoryGB + Model.qwen35_2b_ocr.estimatedRuntimeMemoryGB
         guard joint <= HardwareProfile.current().availableMemoryGB * 0.85 else { return [answers] }
-        return [answers, RequiredModel(.fastVLM_0_5b_fp16, purpose: "Reads the text in images you add")]
+        return [answers, RequiredModel(.qwen35_2b_ocr, purpose: "Reads the text in images you add")]
     }
 }

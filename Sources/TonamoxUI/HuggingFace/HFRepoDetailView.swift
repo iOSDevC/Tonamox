@@ -95,7 +95,7 @@ struct HFReportForm: View {
                     QuantRow(line: line, isRecommended: line.id == recommended, blockedReason: blocker)
                 }
             } header: {
-                Text("Versions (quantizations) on \(result.target.displayName)", bundle: .module)
+                Text("Versions (quantizations) on \(HFFitText.deviceName(result.target))", bundle: .module)
             } footer: {
                 Text("Smaller versions need less memory and lose some quality. Dimmed versions cannot load here.", bundle: .module)
             }
@@ -121,7 +121,7 @@ struct HFReportForm: View {
     private var findingsSection: some View {
         Section {
             DisclosureGroup(isExpanded: $showsFindings) {
-                ForEach(result.findings) { FindingRow(item: $0) }
+                ForEach(result.findings) { FindingRow(item: $0, target: result.target) }
             } label: {
                 Text("Technical details (\(result.findings.count) findings)", bundle: .module)
             }
@@ -160,7 +160,7 @@ struct HFReportForm: View {
 
     @ViewBuilder private var memorySection: some View {
         if let fit = result.weightsFit {
-            Section(String(localized: "Memory on \(result.target.displayName)", bundle: .module)) {
+            Section(String(localized: "Memory on \(HFFitText.deviceName(result.target))", bundle: .module)) {
                 if let bytes = result.weightsBytes { LabeledContent(String(localized: "Weights", bundle: .module), value: CompatibilityReport.gigabytesText(bytes)) }
                 LabeledContent(String(localized: "Fit", bundle: .module), value: fit.localizedSummary)
                 if let speed = fit.localizedDecodeText {
@@ -215,10 +215,11 @@ struct HFReportForm: View {
 
 struct FindingRow: View {
     let item: CompatibilityFinding
+    let target: DevicePreset
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(item.title, systemImage: item.level.systemImage)
+            Label(title, systemImage: item.level.systemImage)
                 .foregroundStyle(tint)
                 .font(.body.weight(item.level == .blocker ? .semibold : .regular))
             Text(item.detail)
@@ -227,8 +228,10 @@ struct FindingRow: View {
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(item.level.localizedLabel): \(item.title). \(item.detail)"))
+        .accessibilityLabel(Text(verbatim: "\(item.level.localizedLabel): \(title). \(item.detail)"))
     }
+
+    private var title: String { item.localizedTitle(on: target) }
 
     private var tint: Color {
         switch item.level {

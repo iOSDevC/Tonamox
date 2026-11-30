@@ -86,11 +86,15 @@ public enum ModelDownloads {
     ///
     /// Downloads of one file or snapshot run one at a time, from any API or process sharing the storage root: a later
     /// call waits, then returns the finished model without a transfer. Cancelling a waiting call stops only that call.
+    ///
+    /// With ``DownloadedModels/useAppDownloadsFolder(_:)`` a GGUF lands in that folder, unless a finished copy is
+    /// already in a storage root.
     public static func download(_ model: Model,
                                 auth: any DownloadAuthorizing = KeychainDownloadAuth(),
                                 progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
         try await download(model, transfer: HubFileTransfer(auth: auth), root: storageRoot,
-                           fallbackRoots: ModelStorage.fallbackRoots, progress: progress)
+                           fallbackRoots: ModelStorage.fallbackRoots, appFolder: DownloadedModels.appDownloadsFolder,
+                           progress: progress)
     }
 
     /// Removes the model's files, finished and partial, from the storage root, from the app's private root when
@@ -101,9 +105,63 @@ public enum ModelDownloads {
     /// Throws ``ModelFilesInUseError`` without deleting anything while a download, in this process or another,
     /// writes the model.
     public static func delete(_ model: Model) throws {
+        if model.format == .gguf, let folder = DownloadedModels.appDownloadsFolder {
+            try deleteFromAppFolder(model, folder: folder)
+        }
         try delete(model, root: storageRoot, ownedFallbackRoots: ModelStorage.ownedFallbackRoots,
                    legacyRoot: ModelStorage.legacyRoot)
         TonamoxSharedStorage.postChange(.models)
+    }
+
+    /// Removes one finished GGUF file, its `.partial` and the folders that leaves empty, and returns the bytes the
+    /// file held (0 for a symlink, which frees nothing). The file must sit under one of
+    /// ``DownloadedModels/modelsDirectories``, or directly in one of `extraFolders` (an app's Documents, say).
+    ///
+    /// Refuses with ``ModelFilesInUseError`` while a download holds the file, in this process or another app of the
+    /// group, and with ``ModelFileOutsideStorageError`` anywhere else. Unloading the model is the caller's job.
+    @discardableResult
+    public static func deleteFile(at file: URL, extraFolders: [URL] = []) throws -> Int64 {
+        let bytes = try deleteFile(at: file, roots: DownloadedModels.modelsDirectories, extraFolders: extraFolders)
+        TonamoxSharedStorage.postChange(.models)
+        return bytes
+    }
+
+    static func deleteFile(at file: URL, roots: [URL], extraFolders: [URL],
+                           fileManager: FileManager = .default) throws -> Int64 {
+        let target = file.standardizedFileURL
+        let path = target.storagePath
+        let folder = target.deletingLastPathComponent().storagePath
+        let root = roots.first { path.hasPrefix($0.storagePath + "/") }
+        let isDirectChild = extraFolders.contains { $0.storagePath == folder }
+        guard target.pathExtension.lowercased() == "gguf", root != nil || isDirectChild else {
+            throw ModelFileOutsideStorageError(name: target.lastPathComponent)
+        }
+        let attributes = try fileManager.attributesOfItem(atPath: path)
+        let isLink = attributes[.type] as? FileAttributeType == .typeSymbolicLink
+        let bytes = isLink ? 0 : (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        try whileNotDownloading(target, removingEmptyFoldersUpTo: root) {
+            try fileManager.removeItem(at: target)
+            try removeIfPresent(HubFileTransfer.partialURL(for: target), fileManager: fileManager)
+        }
+        return bytes
+    }
+
+    /// The model's finished and partial files in an app downloads folder, each removed under its own lock.
+    static func deleteFromAppFolder(_ model: Model, folder: URL) throws {
+        let filename = try ggufTarget(for: model, root: folder).file.lastPathComponent
+        for file in AppFolderLayout.candidates(repoID: model.repoID, filename: filename, in: folder) {
+            try deleteOwned(file, repoID: model.repoID, folder: folder)
+        }
+    }
+
+    private static func deleteOwned(_ file: URL, repoID: String, folder: URL) throws {
+        let owned = AppFolderLayout.ownedFiles(at: file, repoID: repoID)
+        guard !owned.isEmpty else { return }
+        try whileNotDownloading(file, removingEmptyFoldersUpTo: folder) {
+            for item in owned {
+                try FileManager.default.removeItem(at: item)
+            }
+        }
     }
 
     /// Everything in `root` and `ownedFallbackRoots`, only Tonamox's part in `legacyRoot`, under `root`'s lock.
@@ -120,7 +178,26 @@ public enum ModelDownloads {
 
     /// Bytes on disk for `model`, finished plus partial, in the storage root and in Caches; 0 when nothing is there.
     public static func bytesOnDisk(for model: Model) -> Int64 {
-        ModelStorage.readRoots.map { bytesOnDisk(for: model, root: $0) }.saturatingSum()
+        let shared = ModelStorage.readRoots.map { bytesOnDisk(for: model, root: $0) }.saturatingSum()
+        guard let folder = DownloadedModels.appDownloadsFolder else { return shared }
+        let (sum, overflow) = shared.addingReportingOverflow(appFolderBytes(for: model, folder: folder))
+        return overflow ? .max : sum
+    }
+
+    /// Finished plus partial bytes of a GGUF in an app downloads folder; 0 for MLX, which never lands there.
+    static func appFolderBytes(for model: Model, folder: URL) -> Int64 {
+        guard model.format == .gguf, let filename = model.ggufFilename, model.localFileURL == nil else { return 0 }
+        return AppFolderLayout.ownedFiles(repoID: model.repoID, filename: filename, in: folder)
+            .map { HubFileTransfer.fileSize(at: $0) ?? 0 }.saturatingSum()
+    }
+
+    /// Where a GGUF download of `model` writes: the app downloads folder when one is set, else `root`.
+    static func ggufDestination(for model: Model, root: URL, appFolder: URL?) throws -> (file: URL, source: URL) {
+        let target = try ggufTarget(for: model, root: root)
+        guard let appFolder else { return target }
+        let file = AppFolderLayout.destination(repoID: model.repoID, filename: target.file.lastPathComponent,
+                                                  in: appFolder)
+        return (file, target.source)
     }
 
     /// Free space for important data on the volume of ``ModelStorage/rootDirectory``, where every download lands;
@@ -190,8 +267,11 @@ public enum ModelDownloads {
         guard let filename = model.ggufFilename, !filename.isEmpty else {
             throw ModelDownloadError.unsupported("\(model.displayName) has no GGUF file name.")
         }
-        guard !filename.contains("/") else {
-            throw ModelDownloadError.unsupported("\(filename) sits in a subfolder of the repo; not supported yet.")
+        // A repo subfolder (`gguf/x.gguf`) is kept under the repo folder; a path that could leave it is refused.
+        let components = filename.split(separator: "/", omittingEmptySubsequences: false)
+        guard !filename.hasPrefix("/"),
+              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+            throw ModelDownloadError.unsupported("\(filename) is not a file path inside the repo.")
         }
         guard !HuggingFaceRepo.isShard(filename) else {
             throw ModelDownloadError.unsupported("\(filename) is one part of a split quant; Tonamox loads single files.")
@@ -209,14 +289,16 @@ public enum ModelDownloads {
 
     // MARK: Plan
 
-    static func plan(for model: Model, transfer: HubFileTransfer, root: URL) async throws -> DownloadPlan {
+    static func plan(for model: Model, transfer: HubFileTransfer, root: URL,
+                     appFolder: URL? = DownloadedModels.appDownloadsFolder) async throws -> DownloadPlan {
         switch model.format {
         case .gguf:
             let target = try ggufTarget(for: model, root: root)
             let path = target.file.lastPathComponent
             let size = try await transfer.size(of: target.source, repoID: model.repoID, path: path)
+            let present = appFolder.map { appFolderBytes(for: model, folder: $0) } ?? bytesOnDisk(for: model, root: root)
             return DownloadPlan(repoID: model.repoID, files: [PlannedFile(path: path, sizeBytes: size)],
-                                bytesOnDisk: bytesOnDisk(for: model, root: root))
+                                bytesOnDisk: present)
         case .mlx:
             let files = try await snapshotFiles(repoID: model.repoID, patterns: mlxFilePatterns, transfer: transfer)
             let directory = snapshotDirectory(repoID: model.repoID, root: root)
@@ -282,13 +364,15 @@ public enum ModelDownloads {
 
     // MARK: Download
 
-    /// `fallbackRoots` are only read: a finished model found there is returned instead of downloaded again.
+    /// `fallbackRoots` are only read: a finished model found there is returned instead of downloaded again. A GGUF
+    /// with an `appFolder` downloads there, after `root` and `fallbackRoots` had no finished copy.
     static func download(_ model: Model, transfer: HubFileTransfer, root: URL, fallbackRoots: [URL] = [],
+                         appFolder: URL? = nil,
                          progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
         switch model.format {
         case .gguf:
             return try await downloadGGUF(model, transfer: transfer, root: root, fallbackRoots: fallbackRoots,
-                                          progress: progress)
+                                          appFolder: appFolder, progress: progress)
         case .mlx:
             let finished = ([root] + fallbackRoots).lazy
                 .map { snapshotDirectory(repoID: model.repoID, root: $0) }
@@ -301,15 +385,20 @@ public enum ModelDownloads {
     }
 
     private static func downloadGGUF(_ model: Model, transfer: HubFileTransfer, root: URL, fallbackRoots: [URL],
+                                     appFolder: URL?,
                                      progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
-        let target = try ggufTarget(for: model, root: root)
-        if let finished = try finishedGGUF(model, roots: [root] + fallbackRoots, progress: progress) {
+        let target = try ggufDestination(for: model, root: root, appFolder: appFolder)
+        if let finished = try finishedGGUF(model, roots: [root] + fallbackRoots, appFolder: appFolder,
+                                           progress: progress) {
             return finished
         }
         return try await DownloadGate.shared.exclusive(target.file) { _ in
             // The call this one waited for may have finished the file.
-            if let finished = try finishedGGUF(model, roots: [root], progress: progress) { return finished }
-            adoptFallbackPartial(of: model, to: target.file, from: fallbackRoots)
+            if let finished = try finishedGGUF(model, roots: [root], appFolder: appFolder, progress: progress) {
+                return finished
+            }
+            // A partial in the shared root may be another app's paused download; only this app's own roots adopt.
+            if appFolder == nil { adoptFallbackPartial(of: model, to: target.file, from: fallbackRoots) }
             let path = target.file.lastPathComponent
             let total = try await transfer.size(of: target.source, repoID: model.repoID, path: path)
             let directory = target.file.deletingLastPathComponent()
@@ -317,18 +406,36 @@ public enum ModelDownloads {
             try transfer.ensureSpace(remaining: max(0, total - present), at: directory)
             let sha256 = try await transfer.publishedSHA256(of: target.source)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if appFolder != nil { markPartialOrigin(model.repoID, of: target.file) }
             try await transfer.fetch(target.source, to: target.file, expectedSize: total, expectedSHA256: sha256,
                                      repoID: model.repoID, path: path) { bytes in
                 progress(bytes, total)
             }
+            if appFolder != nil { AppFolderLayout.markOrigin(model.repoID, on: target.file) }
             TonamoxSharedStorage.postChange(.models)
             return target.file
         }
     }
 
-    /// The finished GGUF file in the first of `roots` that has one.
-    private static func finishedGGUF(_ model: Model, roots: [URL],
+    /// Creates the empty `.partial` the transfer appends to and records the repo on it, so a paused download in an
+    /// app downloads folder is listed under its repo and its name is not taken by another repo's download.
+    private static func markPartialOrigin(_ repoID: String, of file: URL) {
+        let partial = HubFileTransfer.partialURL(for: file)
+        if !FileManager.default.fileExists(atPath: partial.path(percentEncoded: false)) {
+            FileManager.default.createFile(atPath: partial.path(percentEncoded: false), contents: nil)
+        }
+        AppFolderLayout.markOrigin(repoID, on: partial)
+    }
+
+    /// The finished GGUF file in the app downloads folder, else in the first of `roots` that has one.
+    private static func finishedGGUF(_ model: Model, roots: [URL], appFolder: URL? = nil,
                                      progress: @Sendable (Int64, Int64) -> Void) throws -> URL? {
+        if let appFolder, let filename = model.ggufFilename,
+           let file = AppFolderLayout.existingFile(repoID: model.repoID, filename: filename, in: appFolder),
+           let size = HubFileTransfer.fileSize(at: file) {
+            progress(size, size)
+            return file
+        }
         for candidate in roots {
             let file = try ggufTarget(for: model, root: candidate).file
             if let size = HubFileTransfer.fileSize(at: file) {

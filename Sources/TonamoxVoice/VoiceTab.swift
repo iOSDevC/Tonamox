@@ -5,7 +5,7 @@ import TonamoxCore
 
 struct VoiceTab: View {
     @StateObject private var vm = VoiceTabViewModel()
-    @State private var selectedModel: Model = .qwen3_1_7b
+    @State private var selectedModel: Model = .qwen35_2b_slim_text
     
     var body: some View {
         NavigationStack {

@@ -75,7 +75,9 @@ struct HFVerdictAnswer {
             }
             // The caveat that qualifies "works" comes first; licence or layout notes only when there is none.
             let qualifying = result.caveats.first { ["entry", "fit", "artifact"].contains($0.rule) }
-            note = qualifying?.detail ?? result.caveats.first.map { String(localized: "Caveat: \($0.title).", bundle: .module) }
+            note = qualifying?.detail ?? result.caveats.first.map {
+                String(localized: "Caveat: \($0.localizedTitle(on: result.target)).", bundle: .module)
+            }
         } else if result.status == .unknown {
             title = String(localized: "Could not check this repo", bundle: .module)
             symbol = "questionmark.circle"
@@ -83,13 +85,16 @@ struct HFVerdictAnswer {
             lines = [result.headline]
             note = result.caveats.first?.detail
         } else if blocker?.rule == "fit", let smallest = result.smallestQuant {
-            title = String(localized: "Too large for \(device)", bundle: .module)
+            let streamingOff = smallest.memory.needsLayerStreaming
+            title = streamingOff ? (blocker?.localizedTitle(on: result.target) ?? "")
+                : String(localized: "Too large for \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
             let over = max(smallest.memory.requiredGB - smallest.memory.budgetGB, 0)
             lines = [String(format: String(localized: "Even the smallest version, %@, needs %.1f GB: %.1f GB over the %.1f GB limit.", bundle: .module),
                             smallest.option.label ?? smallest.option.filename, smallest.memory.requiredGB, over,
                             smallest.memory.budgetGB)]
+            if streamingOff { lines.append(HFFitText.layerStreamingOff) }
             memory = smallest.memory
         } else if blocker?.rule == "fit", let fit = result.weightsFit {
             title = String(localized: "Too large for \(device)", bundle: .module)
@@ -101,7 +106,7 @@ struct HFVerdictAnswer {
             title = String(localized: "Won't run on \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
-            lines = blocker.map { [$0.title] } ?? []
+            lines = blocker.map { [$0.localizedTitle(on: result.target)] } ?? []
             note = blocker?.detail
         }
     }
@@ -139,6 +144,12 @@ enum HFFitText {
     static func needs(_ fit: FitEstimate) -> String {
         String(format: String(localized: "Needs %.1f GB of memory · limit %.1f GB", bundle: .module), fit.requiredGB,
                fit.budgetGB)
+    }
+
+    /// Why a version a Mac would stream cannot run on this iPhone or iPad.
+    static var layerStreamingOff: String {
+        String(localized: "A Mac could run it by layer streaming, much slower; Tonamox keeps that off on iPhone and iPad.",
+               bundle: .module)
     }
 
     static func tint(_ rating: ModelFitLevel) -> Color {
@@ -231,6 +242,9 @@ struct QuantRow: View {
             return String(localized: "In a subfolder: the downloader fetches top-level files only", bundle: .module)
         }
         switch line.memory.rating {
+        case .tooLarge where line.memory.needsLayerStreaming:
+            return String(localized: "Won't run here: only by layer streaming, which is off on iPhone and iPad. \(need)",
+                          bundle: .module)
         case .tooLarge: return String(localized: "Too large. \(need)", bundle: .module)
         case .streamingRequired: return String(localized: "Only by layer streaming, much slower. \(need)", bundle: .module)
         case .marginal: return String(localized: "Tight fit, under 20 % headroom. \(need)", bundle: .module)

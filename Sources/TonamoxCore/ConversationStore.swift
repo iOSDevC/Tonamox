@@ -81,7 +81,7 @@ public struct Conversation: Identifiable, Codable, Sendable, Equatable {
 ///
 /// ```swift
 /// // Create a conversation
-/// var conv = try await ConversationStore.shared.createConversation(model: .qwen3_1_7b)
+/// var conv = try await ConversationStore.shared.createConversation(model: .qwen35_2b_slim_text)
 ///
 /// // Append turns as chat progresses
 /// try await store.appendTurn(Turn(conversationID: conv.id, role: .user, content: prompt))

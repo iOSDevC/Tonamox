@@ -31,6 +31,8 @@ final class MLXBackend: InferenceBackend {
     // MARK: - State
 
     private var modelContainer: ModelContainer?
+    /// The weights and KV caches `unload()` dropped, until no generation or weight-sharing backend holds them.
+    private let releases = ModelReleaseTracker()
     private let model: Model
     /// Read when a generation starts; tests change `prefillStepSize` to reproduce a reused cache's prefill split.
     var parameters: GenerateParameters
@@ -141,9 +143,7 @@ final class MLXBackend: InferenceBackend {
     nonisolated static func configuration(for model: Model) -> ModelConfiguration {
         let extraEOSTokens: Set<String>
         switch model.id {
-        case "mediphi_3_8b_mlx":
-            extraEOSTokens = ["<|end|>"]
-        case "medgemma_4b", "medgemma_1_5_4b":
+        case "medgemma_1_5_4b":
             extraEOSTokens = ["<end_of_turn>"]
         default:
             extraEOSTokens = []
@@ -219,8 +219,18 @@ final class MLXBackend: InferenceBackend {
     }
 
     func unload() {
+        if let modelContainer { releases.watched.watch(modelContainer) }
+        releases.watched.watch(promptCache)
         modelContainer = nil
         promptCache = MLXPromptCache()
+    }
+
+    /// Waits until the weights and KV cache `unload()` dropped are freed, then returns MLX's buffer cache to the
+    /// system. A tool backend from ``sharingWeights(sampling:tools:)`` keeps the weights until it is unloaded too.
+    func awaitRelease(timeout: Duration) async -> ModelRelease {
+        let outcome = await releases.awaitRelease(timeout: timeout)
+        if outcome == .released { MLX.Memory.clearCache() }
+        return outcome
     }
 
     // MARK: - Core generation

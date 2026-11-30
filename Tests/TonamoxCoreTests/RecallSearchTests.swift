@@ -18,12 +18,12 @@ final class RecallSearchTests: XCTestCase {
         let store = try await makeStore()
 
         // An agent/task conversation (title prefixed "AgentCrew:").
-        let agentConv = try await store.createConversation(model: .qwen3_1_7b, title: "AgentCrew: authentication review")
+        let agentConv = try await store.createConversation(model: .qwen35_2b_slim_text, title: "AgentCrew: authentication review")
         _ = try await store.appendTurn(Turn(conversationID: agentConv.id, role: .assistant,
             content: "We decided to require biometric authentication for login."))
 
         // The user's PRIVATE direct chat — same keyword, must NOT be recalled.
-        let userConv = try await store.createConversation(model: .qwen3_1_7b, title: "New conversation")
+        let userConv = try await store.createConversation(model: .qwen35_2b_slim_text, title: "New conversation")
         _ = try await store.appendTurn(Turn(conversationID: userConv.id, role: .user,
             content: "My private note about authentication passwords."))
 

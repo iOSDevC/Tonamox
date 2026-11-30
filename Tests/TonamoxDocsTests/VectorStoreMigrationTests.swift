@@ -251,7 +251,7 @@ final class VectorStoreMigrationTests: XCTestCase {
     /// Never loaded: indexing needs an LLM only to satisfy `configure`.
     @MainActor
     private static func llm() -> Tonamox {
-        Tonamox(model: .qwen3_1_7b)
+        Tonamox(model: .qwen35_2b_slim_text)
     }
 
     /// Read-only, so counting never checkpoints or otherwise changes the legacy file.

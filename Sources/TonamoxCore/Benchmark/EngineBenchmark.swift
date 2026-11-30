@@ -10,7 +10,7 @@ import MLX
 ///
 /// ```swift
 /// let benchmark = EngineBenchmark(candidates: [
-///     .inProcess(.qwen3_1_7b),
+///     .inProcess(.qwen35_2b_slim_text),
 ///     .server(llamaServerStatus, model: llamaServerStatus.models[0]),
 /// ])
 /// let report = await benchmark.run { event in print(event) }
@@ -95,7 +95,7 @@ public struct BenchmarkCandidate: Sendable, Identifiable {
     }
 
     /// `model` loaded by ``ModelManager`` as an instance of its own: weights that are not on disk yet are downloaded
-    /// and the memory budget applies, as in ``ModelManager/load(_:tools:temperature:topP:onProgress:)``, but the
+    /// and the memory budget applies, as in ``ModelManager/load(_:tools:temperature:topP:experts:onProgress:)``, but the
     /// instance is never taken from or added to the cache, so the load is always timed and the app's instances are
     /// untouched. Labelled `Tonamox llama.cpp` or `Tonamox MLX`.
     public static func inProcess(_ model: Model, label: String? = nil) -> BenchmarkCandidate {

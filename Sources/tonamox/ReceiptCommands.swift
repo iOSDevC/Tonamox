@@ -256,7 +256,7 @@ final class ReceiptReader {
         }
     }
 
-    /// A catalog id (`qwen35_2b_text`), an https or file URL to a `.gguf`, or any other argument ending in `.gguf`
+    /// A catalog id (`qwen35_2b_slim_text`), an https or file URL to a `.gguf`, or any other argument ending in `.gguf`
     /// as a path to one.
     static func model(for argument: String) throws -> Model {
         if let model = ModelRegistry.shared.model(id: argument) { return model }

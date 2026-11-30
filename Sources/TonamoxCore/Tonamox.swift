@@ -14,15 +14,15 @@ import AppKit
 /// Use the factory methods to get a typed instance:
 /// ```swift
 /// // Text
-/// let llm = try await Tonamox.text(.qwen3_1_7b)
+/// let llm = try await Tonamox.text(.qwen35_2b_slim_text)
 /// let reply = try await llm.chat("Summarize my expenses")
 ///
 /// // Vision
-/// let vlm = try await Tonamox.vision(.qwen35_0_8b)
+/// let vlm = try await Tonamox.vision(.qwen35_2b)
 /// let desc = try await vlm.analyze("What's in this image?", image: photo)
 ///
 /// // Specialized (OCR / document)
-/// let ocr = try await Tonamox.specialized(.fastVLM_0_5b_fp16)
+/// let ocr = try await Tonamox.specialized(.qwen35_2b_ocr)
 /// let json = try await ocr.extractDocument(receiptImage)
 /// ```
 @MainActor
@@ -42,6 +42,8 @@ public final class Tonamox {
     public let model: Model
     /// What the backend samples with; part of ``ModelManager``'s cache key.
     let sampling: SamplingSettings
+    /// The GGUF expert placement it was loaded with; part of ``ModelManager``'s cache key.
+    let expertPlacement: GGUFExpertPlacement
 
     /// Token counts and timings of the last generation that returned, labelled by
     /// ``GenerationStats/Provenance``. Read it after `chat` returns or a stream finishes; `nil` before the first
@@ -92,18 +94,21 @@ public final class Tonamox {
     /// non-empty) enables function-calling on a GGUF model or an MLX text model; with an MLX vision or document model
     /// the backend's load throws ``ModelConfigurationError/toolsUnsupported(_:)``. `nil` sampling takes the backend
     /// defaults.
-    /// Use ``ModelManager/load(_:tools:temperature:topP:onProgress:)`` or the factories (``text``, ``vision``…).
-    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = []) {
+    /// Use ``ModelManager/load(_:tools:temperature:topP:experts:onProgress:)`` or the factories (``text``, ``vision``…).
+    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
+         experts: GGUFExpertPlacement = .automatic) {
         let settings = sampling ?? .defaults(for: model)
         self.model = model
         self.sampling = settings
-        self.engine = TonamoxEngine(model: model, sampling: settings, tools: tools)
+        self.expertPlacement = experts
+        self.engine = TonamoxEngine(model: model, sampling: settings, tools: tools, experts: experts)
     }
 
     /// An instance around a prepared engine (tests, and MLX tool instances sharing loaded weights).
     init(engine: TonamoxEngine, sampling: SamplingSettings? = nil) {
         self.model = engine.model
         self.sampling = sampling ?? .defaults(for: engine.model)
+        self.expertPlacement = .automatic
         self.engine = engine
     }
     
@@ -112,7 +117,7 @@ public final class Tonamox {
     /// Load a text-generation model. `temperature` and `topP` hold for the instance's lifetime; `nil` keeps the
     /// backend default, and temperature 0 is greedy. Out-of-range values throw ``ModelConfigurationError``.
     public static func text(
-        _ model: Model = .qwen3_1_7b,
+        _ model: Model = .qwen35_2b_slim_text,
         temperature: Float? = nil,
         topP: Float? = nil,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -126,7 +131,7 @@ public final class Tonamox {
     /// Load a general-purpose vision model. `temperature` and `topP` behave as in
     /// ``text(_:temperature:topP:onProgress:)``.
     public static func vision(
-        _ model: Model = .qwen35_0_8b,
+        _ model: Model = .qwen35_2b,
         temperature: Float? = nil,
         topP: Float? = nil,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -140,7 +145,7 @@ public final class Tonamox {
     /// Load an OCR / document-specialized vision model. `temperature` and `topP` behave as in
     /// ``text(_:temperature:topP:onProgress:)``.
     public static func specialized(
-        _ model: Model = .fastVLM_0_5b_fp16,
+        _ model: Model = .qwen35_2b_ocr,
         temperature: Float? = nil,
         topP: Float? = nil,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }
@@ -385,7 +390,7 @@ public final class Tonamox {
     /// One-liner text chat (loads model each call — prefer instance for reuse).
     public static func chat(
         _ prompt: String,
-        model: Model = .qwen3_1_7b,
+        model: Model = .qwen35_2b_slim_text,
         systemPrompt: String? = nil,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> String {
@@ -396,7 +401,7 @@ public final class Tonamox {
     /// One-liner receipt/document extraction.
     public static func extractDocument(
         _ image: PlatformImage,
-        model: Model = .fastVLM_0_5b_fp16,
+        model: Model = .qwen35_2b_ocr,
         onProgress: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> String {
         let ocr = try await Tonamox.specialized(model, onProgress: onProgress)

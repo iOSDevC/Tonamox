@@ -7,7 +7,7 @@ import TonamoxCore
 /// chat until the user downloads it; a downloaded one loads on the first message.
 public struct TextChatTab: View {
     @StateObject private var vm = TextChatViewModel()
-    @State private var selectedModel: Model = .qwen3_1_7b
+    @State private var selectedModel: Model = .qwen35_2b_slim_text
     @State private var showConversations = false
     @State private var showsSearch = false
     /// Cached: `body` redraws on every streamed token, and the check reads the disk.
@@ -154,7 +154,7 @@ public struct TextChatTab: View {
     /// A deleted model leaves the registry; sending with it would silently download it again.
     private func resetSelectionIfRemoved() {
         guard ModelRegistry.shared.model(id: selectedModel.id) == nil else { return }
-        selectedModel = preferredModel ?? .qwen3_1_7b
+        selectedModel = preferredModel ?? .qwen35_2b_slim_text
     }
 
     private func refreshNeedsDownload() {

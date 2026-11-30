@@ -9,7 +9,7 @@ public enum ModelArtifactKind: Sendable, Equatable {
     /// A set of weight deltas (LoRA) for a base model; useless without that base. `base` is the base model's
     /// Hugging Face id or name, when the repo says.
     case adapter(base: String?)
-    /// A file that helps a model but is not one (vision projector, importance matrix).
+    /// A file that helps a model but is not one (vision projector, importance matrix, draft head).
     case auxiliary(AuxiliaryArtifact)
 
     public var isStandaloneModel: Bool { self == .standaloneModel }
@@ -35,11 +35,15 @@ public enum AuxiliaryArtifact: String, Sendable, CaseIterable {
     case visionProjector
     /// llama.cpp `imatrix`: calibration data used while quantizing.
     case importanceMatrix
+    /// A speculative-decoding draft head (DFlash, EAGLE-3, MTP assistant): it proposes tokens for its target model
+    /// and cannot answer on its own.
+    case draftHead
 
     public var label: String {
         switch self {
         case .visionProjector: "Vision projector"
         case .importanceMatrix: "Importance matrix"
+        case .draftHead: "Draft head (speculative decoding)"
         }
     }
 }
@@ -48,6 +52,8 @@ public enum AuxiliaryArtifact: String, Sendable, CaseIterable {
 public enum ArtifactSignal: String, Sendable, CaseIterable {
     /// GGUF `general.type` (`adapter`, `mmproj`, `imatrix`).
     case ggufType
+    /// GGUF `general.architecture` of a draft head (`dflash`, `eagle3`).
+    case ggufArchitecture
     /// Any GGUF `adapter.*` key (`adapter.type`, `adapter.lora.alpha`).
     case ggufAdapterKeys
     /// Tensor names ending in `.lora_a` / `.lora_b`.
@@ -62,6 +68,7 @@ public enum ArtifactSignal: String, Sendable, CaseIterable {
     public var label: String {
         switch self {
         case .ggufType: "GGUF general.type"
+        case .ggufArchitecture: "GGUF general.architecture"
         case .ggufAdapterKeys: "GGUF adapter keys"
         case .loraTensorNames: "LoRA tensor names"
         case .huggingFaceTags: "Hugging Face tags"
@@ -132,6 +139,12 @@ public enum ModelArtifactClassifier {
     static let adapterWords: Set<String> = ["lora", "qlora", "adapter", "adapters"]
     /// Words that mark a LoRA already merged into its base: a standalone model despite the name.
     static let mergedWords: Set<String> = ["merged", "merge", "fused"]
+    /// Words that mark a speculative-decoding draft head (`dspark-Inkling-2-Mini-Q8_0.gguf`, `m-draft-Q8_0.gguf`).
+    static let draftWords: Set<String> = ["dspark", "speculator", "draft"]
+    /// Versioned markers (`DFlash2`, `eagle3`): any word that starts with one.
+    static let draftWordPrefixes = ["dflash", "eagle3"]
+    /// `mtp` only as a prefix: a model that keeps its own MTP layers is often named `…-MTP-Q4_K_M.gguf`.
+    static let draftPrefixes = ["mtp-"]
 
     public static func classify(_ snapshot: RepoSnapshot) -> ArtifactClassification {
         let files = snapshot.listing?.files ?? []
@@ -147,6 +160,17 @@ public enum ModelArtifactClassifier {
         if let header, let sample, let role = auxiliaryRole(ofType: header.generalType) {
             byName[sample] = .auxiliary(role)
         }
+        let draftHead = ModelArtifactKind.auxiliary(.draftHead)
+        let sampleIsDraftHead = isDraftHead(header)
+        if sampleIsDraftHead, let sample { byName[sample] = draftHead }
+        if let sample, byName[sample] == draftHead, !sampleIsDraftHead, let header, header.blockCount != nil,
+           header.tensorCount >= UInt64(header.blockCount ?? 0) * 4 {
+            // Only draft-named files were left to read, and the header is a whole model (a small model published
+            // for drafting still chats): the names were wrong. An MTP head carries its target's layer count with
+            // only a few tensors, so the tensor count tells them apart.
+            byName = byName.filter { $0.value != draftHead }
+        }
+        for path in snapshot.draftHeadPaths { byName[path] = draftHead }
 
         // Header evidence describes the sampled file only: other model files keep the repo a model.
         if let decided = sampleAdapterSignal(header: header, sample: sample) {
@@ -166,7 +190,8 @@ public enum ModelArtifactClassifier {
 
         let candidates = ggufs.filter { byName[$0.path] == nil }
         let nameAdapters = ggufs.filter { byName[$0.path]?.isAdapter == true }
-        let confirmedModel = confirmsModel(snapshot, header: header)
+        let sampleIsNamedDraft = sample.map { byName[$0] == draftHead } ?? false
+        let confirmedModel = !sampleIsDraftHead && !sampleIsNamedDraft && confirmsModel(snapshot, header: header)
         var suspicion: Decision?
         if !confirmedModel, let decided = repoAdapterSignal(snapshot) {
             // Without a header or tensor names, a `lora` tag or a PEFT file next to model files may just be
@@ -201,10 +226,13 @@ public enum ModelArtifactClassifier {
             return ArtifactClassification(kind: .standaloneModel, signal: .nameToken,
                                           evidence: "repo name `\(repoName)`", excludedFiles: excludedFiles)
         }
-        if candidates.isEmpty, case .auxiliary(let role)? = excludedFiles.first?.kind {
-            let fromHeader = auxiliaryRole(ofType: header?.generalType) != nil
-            return ArtifactClassification(kind: .auxiliary(role), signal: fromHeader ? .ggufType : nil,
-                                          evidence: nil, excludedFiles: excludedFiles)
+        let sampleKind = sample.flatMap { auxiliaryKind(byName[$0]) }
+        if candidates.isEmpty, case .auxiliary(let role)? = sampleKind ?? excludedFiles.first?.kind {
+            let signal: ArtifactSignal? = sampleIsDraftHead ? .ggufArchitecture
+                : auxiliaryRole(ofType: header?.generalType) != nil ? .ggufType : nil
+            let evidence = sampleIsDraftHead ? header?.architecture.map { "`general.architecture` = `\($0)`" } : nil
+            return ArtifactClassification(kind: .auxiliary(role), signal: signal, evidence: evidence,
+                                          excludedFiles: excludedFiles)
         }
         return ArtifactClassification(kind: .standaloneModel, signal: nil, evidence: nil, excludedFiles: excludedFiles)
     }
@@ -301,6 +329,12 @@ public enum ModelArtifactClassifier {
         }
     }
 
+    /// A header whose `general.architecture` only runs next to a target model. No GGUF `general.type` marks a
+    /// draft: DFlash heads say `model`.
+    static func isDraftHead(_ header: GGUFHeader?) -> Bool {
+        header?.architecture.map { PinnedRuntimes.llamaCppDraftArchitectures.contains($0.lowercased()) } ?? false
+    }
+
     private static func auxiliaryKind(_ kind: ModelArtifactKind?) -> ModelArtifactKind? {
         if case .auxiliary? = kind { return kind }
         return nil
@@ -314,6 +348,11 @@ public enum ModelArtifactClassifier {
         if filename.lowercased().contains("mmproj") { return .auxiliary(.visionProjector) }
         let words = Set(nameWords(filename))
         if words.contains("imatrix") { return .auxiliary(.importanceMatrix) }
+        let lower = filename.lowercased()
+        if !words.isDisjoint(with: draftWords) || draftPrefixes.contains(where: { lower.hasPrefix($0) })
+            || words.contains(where: { word in draftWordPrefixes.contains { word.hasPrefix($0) } }) {
+            return .auxiliary(.draftHead)
+        }
         return hasAdapterWord(filename) ? .adapter(base: nil) : nil
     }
 

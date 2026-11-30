@@ -102,3 +102,17 @@ public struct ModelFilesInUseError: LocalizedError, Equatable, Sendable {
         "\(name) is being downloaded right now, here or by another app. Delete it after the download ends."
     }
 }
+
+/// A delete refused because the file is not a GGUF inside a folder Tonamox downloads or copies models into.
+public struct ModelFileOutsideStorageError: LocalizedError, Equatable, Sendable {
+    /// The file, by name.
+    public let name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+
+    public var errorDescription: String? {
+        "\(name) is not a GGUF file in Tonamox's models folders, so it is not deleted."
+    }
+}

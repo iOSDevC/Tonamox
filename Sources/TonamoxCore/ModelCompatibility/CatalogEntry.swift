@@ -100,8 +100,11 @@ public struct CatalogEntry: Sendable, Equatable {
     }
 
     private static func object(_ routing: ExpertRouting) -> String {
-        "{\"routedExperts\": \(routing.routedExperts), \"expertsPerToken\": \(routing.expertsPerToken), "
-            + "\"activeSizeMB\": \(routing.activeSizeMB)}"
+        var pairs = [("routedExperts", routing.routedExperts), ("expertsPerToken", routing.expertsPerToken),
+                     ("activeSizeMB", routing.activeSizeMB)]
+        if let experts = routing.expertSizeMB { pairs.append(("expertSizeMB", experts)) }
+        if let resident = routing.offloadResidentSizeMB { pairs.append(("offloadResidentSizeMB", resident)) }
+        return "{" + pairs.map { "\"\($0.0)\": \($0.1)" }.joined(separator: ", ") + "}"
     }
 
     // MARK: Naming

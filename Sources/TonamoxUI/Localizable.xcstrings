@@ -61,12 +61,52 @@
         }
       }
     },
+    "%@ is being downloaded, here or in another Tonamox app. Delete it when the download ends." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se está descargando, aquí o en otra app de Tonamox. Bórralo cuando termine la descarga."
+          }
+        }
+      }
+    },
     "%@ is downloading. Cancel the download before deleting it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ se está descargando. Cancela la descarga antes de eliminarlo."
+          }
+        }
+      }
+    },
+    "%@ is in use. Stop the chat or the server that uses it, then delete it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está en uso. Detén el chat o el servidor que lo usa y luego bórralo."
+          }
+        }
+      }
+    },
+    "%@ is no longer on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ya no está en este dispositivo."
+          }
+        }
+      }
+    },
+    "%@ is not in Tonamox's models folder, so it is not deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en la carpeta de modelos de Tonamox, así que no se borra."
           }
         }
       }
@@ -87,6 +127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ · %2$.1f de %3$.1f GB"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
           }
         }
       }
@@ -157,6 +207,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld of %lld versions (quantizations) fit %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld versiones (cuantizaciones) caben en %3$@"
           }
         }
       }
@@ -277,6 +337,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "A Mac could run it by layer streaming, much slower; Tonamox keeps that off on iPhone and iPad." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Mac podría ejecutarlo cargando por capas, mucho más lento; Tonamox lo mantiene desactivado en iPhone y iPad."
           }
         }
       }
@@ -447,6 +517,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cancelar"
+          }
+        }
+      }
+    },
+    "Cancel the download?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cancelar la descarga?"
+          }
+        }
+      }
+    },
+    "Discard download" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar descarga"
+          }
+        }
+      }
+    },
+    "What was downloaded is discarded and the next download starts from zero. Use Pause to continue later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se descarta lo ya descargado y la próxima vez empieza de cero. Para seguir después, usa Pausar."
           }
         }
       }
@@ -647,6 +747,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo eliminar %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Could not read the repository" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el repositorio"
           }
         }
       }
@@ -891,6 +1001,16 @@
         }
       }
     },
+    "Draft head (speculative decoding)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabeza de borrador (decodificación especulativa)"
+          }
+        }
+      }
+    },
     "Estimated decode speed on this device — %@" : {
       "localizations" : {
         "es" : {
@@ -977,6 +1097,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Encaje"
+          }
+        }
+      }
+    },
+    "Fits %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabe en %@"
+          }
+        }
+      }
+    },
+    "Fits with expert offload on %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabe en %@ dejando los expertos en el almacenamiento"
           }
         }
       }
@@ -1511,6 +1651,16 @@
         }
       }
     },
+    "Only by layer streaming on %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo cargando por capas en %@"
+          }
+        }
+      }
+    },
     "Only by layer streaming, much slower. %@" : {
       "localizations" : {
         "es" : {
@@ -1567,6 +1717,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Genera JSON estructurado"
+          }
+        }
+      }
+    },
+    "Pause" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar"
           }
         }
       }
@@ -1913,6 +2073,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Simulador: la memoria es la de la Mac, no la de un iPhone."
+          }
+        }
+      }
+    },
+    "Size as shipped" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamaño tal como se publica"
           }
         }
       }
@@ -2453,12 +2623,42 @@
         }
       }
     },
+    "Won't run here: only by layer streaming, which is off on iPhone and iPad" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No funcionará aquí: solo cargando por capas, que está desactivado en iPhone y iPad"
+          }
+        }
+      }
+    },
+    "Won't run here: only by layer streaming, which is off on iPhone and iPad. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No funcionará aquí: solo cargando por capas, que está desactivado en iPhone y iPad. %@"
+          }
+        }
+      }
+    },
     "Won't run on %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No funciona en %@"
+          }
+        }
+      }
+    },
+    "Won't run on %@: only by layer streaming" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No funcionará en %@: solo cargando por capas"
           }
         }
       }

@@ -80,6 +80,7 @@ extension ModelArtifactKind {
         case .adapter: String(localized: "Adapter (LoRA)", bundle: .module)
         case .auxiliary(.visionProjector): String(localized: "Vision projector", bundle: .module)
         case .auxiliary(.importanceMatrix): String(localized: "Importance matrix", bundle: .module)
+        case .auxiliary(.draftHead): String(localized: "Draft head (speculative decoding)", bundle: .module)
         }
     }
 }
@@ -107,6 +108,56 @@ extension FitEstimate {
                           range.lowerBound, range.upperBound)
         }
         return tokensPerSecond.map { String(format: "~%.0f tok/s", $0) }
+    }
+}
+
+extension CompatibilityFinding {
+    /// The title in the app's language for the checker's `fit` findings, which carry ``FitVerdict``; other rules'
+    /// titles stay as Core wrote them.
+    func localizedTitle(on target: DevicePreset) -> String {
+        guard let fit else { return title }
+        let device = HFFitText.deviceName(target)
+        switch fit {
+        case .sizeAsShipped:
+            return String(localized: "Size as shipped", bundle: .module)
+        case .tooLarge:
+            return String(localized: "Too large for \(device)", bundle: .module)
+        case .layerStreamingOff:
+            return target.id == DevicePreset.thisDeviceID
+                ? String(localized: "Won't run here: only by layer streaming, which is off on iPhone and iPad", bundle: .module)
+                : String(localized: "Won't run on \(device): only by layer streaming", bundle: .module)
+        case .layerStreamingOnly:
+            return String(localized: "Only by layer streaming on \(device)", bundle: .module)
+        case .tight:
+            return String(localized: "Tight fit on \(device)", bundle: .module)
+        case .fits:
+            return String(localized: "Fits \(device)", bundle: .module)
+        case .fitsWithExpertOffload:
+            return String(localized: "Fits with expert offload on \(device)", bundle: .module)
+        case .versionsFit(let fitting, let total):
+            return String(localized: "\(fitting) of \(total) versions (quantizations) fit \(device)", bundle: .module)
+        }
+    }
+}
+
+extension CompatibilityReport {
+    /// Core's ``CompatibilityReport/headline``, with the fit wording translated.
+    var localizedHeadline: String {
+        if let first = blockers.first ?? caveats.first { return first.localizedTitle(on: target) }
+        if status == .unknown { return String(localized: "Could not read the repository", bundle: .module) }
+        if let fit = bestFit {
+            return String(format: String(localized: "%@ · %@", bundle: .module), Self.categoryLabel(modelCategory),
+                          fit.localizedSummary)
+        }
+        return status.localizedLabel
+    }
+
+    private static func categoryLabel(_ category: Model.Category?) -> String {
+        switch category {
+        case .text?: String(localized: "Text", bundle: .module)
+        case .vision?, .visionSpecialized?: String(localized: "Vision", bundle: .module)
+        case nil: String(localized: "Model", bundle: .module)
+        }
     }
 }
 

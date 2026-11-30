@@ -19,7 +19,7 @@ final class GGUFLoadDiagnosisTests: XCTestCase {
         let blockers = GGUFLoadDiagnosis.blockers(for: header, path: file.lastPathComponent)
 
         XCTAssertEqual(blockers.map(\.rule), ["gguf.architecture"])
-        XCTAssertTrue(blockers[0].title.contains("b12407"), blockers[0].title)
+        XCTAssertTrue(blockers[0].title.contains("b12655"), blockers[0].title)
     }
 
     func testHeaderCutByTheReadLimitStillExplains() throws {
@@ -68,14 +68,14 @@ final class GGUFLoadDiagnosisTests: XCTestCase {
     }
 
     func testMessageCarriesTheBlockerAndTheUnderlyingError() {
-        let blocker = CompatibilityFinding.blocker("gguf.architecture", "Architecture `x` is unknown to llama.cpp b12407",
+        let blocker = CompatibilityFinding.blocker("gguf.architecture", "Architecture `x` is unknown to llama.cpp b12655",
                                                    "It is not in `LLM_ARCH_NAMES`.")
         let error = IncompatibleGGUFError(filename: "m.gguf", blockers: [blocker],
                                           underlyingMessage: "Failed to load model: \(Self.loadFailure)")
 
         XCTAssertEqual(error.localizedDescription,
                        "m.gguf failed to load. Its header shows a known blocker for the bundled llama.cpp: "
-                       + "Architecture `x` is unknown to llama.cpp b12407. It is not in `LLM_ARCH_NAMES`. "
+                       + "Architecture `x` is unknown to llama.cpp b12655. It is not in `LLM_ARCH_NAMES`. "
                        + "Underlying error: Failed to load model: \(Self.loadFailure)")
     }
 
@@ -89,7 +89,7 @@ final class GGUFLoadDiagnosisTests: XCTestCase {
         let explained = try XCTUnwrap(error as? IncompatibleGGUFError, "got \(String(describing: error))")
         XCTAssertEqual(explained.blockers.map(\.rule), ["gguf.architecture"])
         let message = explained.localizedDescription
-        for expected in ["Future-27B-Q4_K_M.gguf", "futurearch", "b12407", Self.loadFailure] {
+        for expected in ["Future-27B-Q4_K_M.gguf", "futurearch", "b12655", Self.loadFailure] {
             XCTAssertTrue(message.contains(expected), "\(expected) missing from: \(message)")
         }
     }

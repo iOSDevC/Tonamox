@@ -27,7 +27,7 @@ final class ContextAnchorTests: XCTestCase {
         let (store, dir) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let conv = try await store.createConversation(model: .llama3_1_8b_gguf, title: "anchor")
+        let conv = try await store.createConversation(model: .qwen35_4b_gguf, title: "anchor")
         // Big enough window that anchoring engages (stride = fitting/4).
         let maxTokens = 2100   // ~20 turns of 100 tokens after the system turn
 
@@ -56,7 +56,7 @@ final class ContextAnchorTests: XCTestCase {
         let (store, dir) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let conv = try await store.createConversation(model: .llama3_1_8b_gguf, title: "budget")
+        let conv = try await store.createConversation(model: .qwen35_4b_gguf, title: "budget")
         for i in 0..<30 {
             _ = try await store.appendTurn(
                 Turn(conversationID: conv.id, role: .user, content: body("T\(i)")))
@@ -74,7 +74,7 @@ final class ContextAnchorTests: XCTestCase {
         let (store, dir) = try await makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let conv = try await store.createConversation(model: .llama3_1_8b_gguf, title: "short")
+        let conv = try await store.createConversation(model: .qwen35_4b_gguf, title: "short")
         for i in 0..<3 {
             _ = try await store.appendTurn(
                 Turn(conversationID: conv.id, role: .user, content: body("T\(i)")))

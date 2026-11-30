@@ -34,7 +34,12 @@ final class DecodeSpeedTests: XCTestCase {
         let bigSlowMac = HardwareProfile(
             totalMemoryGB: 64, availableMemoryGB: 60, deviceName: "Apple M1", memoryBandwidthGBs: 68
         )
-        let heavy = Model.llama3_1_70b_gguf
+        // No bundled model is this heavy: a dense 40 GB GGUF shaped like Llama 3.1 70B Q4_K_M.
+        let heavy = Model(id: "dense_70b_gguf", repoID: "test/Dense-70B-GGUF", displayName: "Dense 70B (GGUF)",
+                          category: .text, domain: nil, docTags: false, format: .gguf, approximateSizeMB: 40_000,
+                          isUncensored: false, license: nil, ggufFilename: "Dense-70B-Q4_K_M.gguf",
+                          defaultDocumentPrompt: nil, numLayers: 80, kvHeads: 8, headDim: 128, kvLayers: nil,
+                          experts: nil, maxContextLength: nil, downloadURL: nil, localFileURL: nil)
         let result = HardwareAnalyzer.assess(heavy, profile: bigSlowMac)
 
         XCTAssertTrue(result.fitLevel.isRunnable, "precondition: 60 GB of RAM fits this model")
@@ -50,7 +55,7 @@ final class DecodeSpeedTests: XCTestCase {
             let profile = HardwareProfile(totalMemoryGB: 64, availableMemoryGB: 60,
                                           deviceName: "test", memoryBandwidthGBs: bandwidth)
             return try XCTUnwrap(
-                HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .llama3_1_8b_gguf, profile: profile))
+                HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .qwen35_4b_gguf, profile: profile))
         }
         XCTAssertGreaterThan(try tps(bandwidth: 400), try tps(bandwidth: 200))
     }
@@ -60,16 +65,16 @@ final class DecodeSpeedTests: XCTestCase {
         let mac = HardwareProfile(totalMemoryGB: 32, availableMemoryGB: 13,
                                   deviceName: "Apple M1 Pro", memoryBandwidthGBs: 200)
         let small = try XCTUnwrap(
-            HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .dolphin3_qwen25_1_5b_gguf, profile: mac))
+            HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .security_slm_1_5b_gguf, profile: mac))
         let large = try XCTUnwrap(
-            HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .llama3_1_8b_gguf, profile: mac))
+            HardwareAnalyzer.estimatedDecodeTokensPerSecond(for: .qwen35_4b_gguf, profile: mac))
         XCTAssertGreaterThan(small, large)
     }
 
     // MARK: - Honesty when we don't know
 
     func testNoBandwidthMeansNoEstimateRatherThanAGuess() {
-        let result = HardwareAnalyzer.assess(.llama3_1_8b_gguf, profile: unknownChip)
+        let result = HardwareAnalyzer.assess(.qwen35_4b_gguf, profile: unknownChip)
         XCTAssertNil(result.estimatedDecodeTokensPerSecond)
         XCTAssertEqual(result.speedLevel, .unknown)
         XCTAssertNil(result.estimatedResponseSeconds())
@@ -80,7 +85,7 @@ final class DecodeSpeedTests: XCTestCase {
     func testResponseTimeIsReportedInSeconds() throws {
         let mac = HardwareProfile(totalMemoryGB: 32, availableMemoryGB: 13,
                                   deviceName: "Apple M1 Pro", memoryBandwidthGBs: 200)
-        let result = HardwareAnalyzer.assess(.llama3_1_8b_gguf, profile: mac)
+        let result = HardwareAnalyzer.assess(.qwen35_4b_gguf, profile: mac)
         let seconds = try XCTUnwrap(result.estimatedResponseSeconds(tokens: 500))
         let tps = try XCTUnwrap(result.estimatedDecodeTokensPerSecond)
         XCTAssertEqual(seconds, 500 / tps, accuracy: 0.001)

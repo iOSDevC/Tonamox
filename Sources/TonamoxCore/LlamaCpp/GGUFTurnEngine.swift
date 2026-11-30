@@ -17,6 +17,8 @@ protocol GGUFTurnEngine: AnyObject {
     /// No decode of this engine is running and no LocalLLMClient task holds its model, so dropping the engine
     /// frees the model right away.
     var isIdle: Bool { get }
+    /// The object whose deinit frees the model's weights and contexts; a weak reference to it says when they are gone.
+    var modelResources: AnyObject? { get }
     /// Messages the last prefill rendered, after normalisation and trimming.
     var lastHistory: [LlamaChatMessage] { get }
     /// Contexts or clients rebuilt (a model reload) because a failed prefill could not be flushed.
@@ -265,6 +267,8 @@ final class LlamaTurnEngine: GGUFTurnEngine {
     }
 
     var isIdle: Bool { !activity.isRunning && isKnownUniquelyReferenced(&core) }
+
+    var modelResources: AnyObject? { core }
 
     /// The context, for tests that read its KV position while the engine is idle.
     var contextForTesting: LocalLLMClientLlama.Context? { core.currentContext }
@@ -659,6 +663,8 @@ final class LlamaToolTurnEngine: GGUFTurnEngine {
         guard !activity.isRunning else { return false }
         return client == nil || isKnownUniquelyReferenced(&client)
     }
+
+    var modelResources: AnyObject? { client }
 
     func respond(
         to messages: [LlamaChatMessage],
