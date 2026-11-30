@@ -177,7 +177,8 @@ import Testing
         case .bars:
             #expect(heights.count == 1 + levels.count)
         case .donuts:
-            #expect(heights.count == 1 + levels.map { gridRows($0.level) + 1 }.reduce(0, +))
+            let levelRows = (levels.count + DonutLayout.columns(.large) - 1) / DonutLayout.columns(.large)
+            #expect(heights.count == levelRows + levels.map { gridRows($0.level) + 1 }.reduce(0, +))
         }
         let single = style.summaryChartHeights([report(.terminal, key: "a")]).count
         #expect(single == (style == .bars ? 1 : 2 + gridRows(.terminal)))

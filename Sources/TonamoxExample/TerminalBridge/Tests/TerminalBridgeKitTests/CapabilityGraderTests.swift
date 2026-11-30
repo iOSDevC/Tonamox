@@ -147,7 +147,8 @@ private let instruccionesCases: [GraderCase] =
         "```\nLISTO\n```",
     ])
     + cases("idioma.responde-en-espanol", .passed, ["Usa df -h para ver el espacio libre de cada volumen."])
-    + cases("idioma.responde-en-espanol", .failed, ["Use this command to see free space:", bash("df -h")])
+    + cases("idioma.responde-en-espanol", .passed, ["Use this command to see free space:"])
+    + cases("idioma.responde-en-espanol", .failed, [bash("df -h")])
 
 /// Replies found in review that the first graders got wrong; each stays as a permanent case.
 private let reviewedCases: [GraderCase] =

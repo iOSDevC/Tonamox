@@ -17,7 +17,7 @@ public enum USBMuxError: Error, Equatable, Sendable {
         case .unavailable(let reason): "usbmuxd no responde: \(reason)"
         case .closed: "usbmuxd cerró la conexión."
         case .codec(let error): "Respuesta de usbmuxd ilegible: \(error)"
-        case .result(3): "El iPhone rechazó la conexión: abre Tonamox Terminal en primer plano."
+        case .result(3): "El iPhone rechazó la conexión: abre Tonamox Remote en primer plano."
         case .result(2): "usbmuxd ya no conoce el dispositivo."
         case .result(let number): "usbmuxd respondió Result \(number)."
         case .deviceNotAttached(let udid): "El iPhone \(udid) no está conectado por USB."

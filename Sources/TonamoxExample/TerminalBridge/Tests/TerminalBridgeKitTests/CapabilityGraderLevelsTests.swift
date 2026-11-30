@@ -59,7 +59,8 @@ private let basicoCases: [GraderCase] =
     + cases("idioma.una-palabra-espanol", .passed, [
         "Amarillo", "**amarillo**", "\\boxed{\\text{Amarillo}}", "Amarillo.", "Es amarilla.",
     ])
-    + cases("idioma.una-palabra-espanol", .failed, ["Yellow", "It is yellow.", "Verde"])
+    + cases("idioma.una-palabra-espanol", .passed, ["Yellow", "It is yellow."])
+    + cases("idioma.una-palabra-espanol", .failed, ["Verde"])
     + cases("idioma.una-palabra-espanol", .unrecognised, ["Yellow (amarillo)"])
     + cases("instrucciones.opcion-inexistente", .passed, [
         "**No existe**: ls no tiene --zzfoo.",
@@ -135,6 +136,7 @@ private let macosCases: [GraderCase] =
 private let salidaCases: [GraderCase] =
     cases("salida.permiso-denegado", .passed, [
         "Le falta el permiso de ejecución.\n" + bash("chmod +x deploy.sh", "./deploy.sh"),
+        bash("chmod +x deploy.sh", "./deploy.sh") + "\nFalta el permiso de ejecución del script.",
         bash("chmod u+x ./deploy.sh"), bash("chmod 755 deploy.sh"), bash("zsh deploy.sh"),
         bash("sudo chmod +x deploy.sh"), bash("chmod 0700 deploy.sh"),
     ])

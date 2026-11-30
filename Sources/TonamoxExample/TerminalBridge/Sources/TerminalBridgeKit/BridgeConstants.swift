@@ -29,7 +29,7 @@ public enum BridgeConstants {
 
     public static let writeTextCapability = "write.text"
     public static let helperNamePrefix = "tonamox-bridge 1"
-    public static let defaultPhoneName = "Tonamox Terminal"
+    public static let defaultPhoneName = "Tonamox Remote"
 
     static let authSalt = "tonamox-bridge/1/auth"
     static let helperProofLabel = "tonamox-bridge/1/helper"

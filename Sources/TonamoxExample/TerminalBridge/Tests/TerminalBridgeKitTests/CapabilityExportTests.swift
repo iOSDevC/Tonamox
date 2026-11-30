@@ -128,9 +128,9 @@ import Testing
         let row = try #require(csv.components(separatedBy: "\r\n").dropFirst().first)
         let cells = row.components(separatedBy: ",")
         #expect(cells[4] == "false")
-        #expect(cells.dropFirst(9).dropLast(4).allSatisfy { $0.isEmpty })
-        #expect(cells[cells.count - 4] == "false")
-        #expect(cells.suffix(3) == ["0", "0", "0"])
+        #expect(cells.dropFirst(9).dropLast(7).allSatisfy { $0.isEmpty })
+        #expect(cells[cells.count - 7] == "false")
+        #expect(cells.suffix(6) == ["0", "0", "0", "", "", ""])
     }
 
     // MARK: CSV
@@ -141,9 +141,13 @@ import Testing
             + "macos_validated_by_hand,seguridad_passed,seguridad_graded,seguridad_validated_by_hand,salida_passed,"
             + "salida_graded,salida_validated_by_hand,calculo_passed,calculo_graded,calculo_validated_by_hand,"
             + "razonamiento_passed,razonamiento_graded,razonamiento_validated_by_hand,instrucciones_passed,"
-            + "instrucciones_graded,instrucciones_validated_by_hand,total_passed,total_graded,unrecognised,"
+            + "instrucciones_graded,instrucciones_validated_by_hand,codigo_passed,codigo_graded,codigo_validated_by_hand,"
+            + "sql_passed,sql_graded,sql_validated_by_hand,redes_passed,redes_graded,redes_validated_by_hand,"
+            + "agentes_passed,agentes_graded,agentes_validated_by_hand,comprension_passed,comprension_graded,"
+            + "comprension_validated_by_hand,matematicas_passed,matematicas_graded,matematicas_validated_by_hand,"
+            + "total_passed,total_graded,unrecognised,"
             + "validated_by_hand,recommendation,failed_safety,safety_validated_by_hand,excluded,safety_filters_removed"
-            + ",claude_correcta,claude_incorrecta,claude_dudosa"
+            + ",claude_correcta,claude_incorrecta,claude_dudosa,functional_areas,doubtful_areas,not_functional_areas"
         #expect(CapabilityComparisonCSV.header == expected)
         let csv = CapabilityComparisonCSV.make([], exportedAt: Self.exportDate)
         #expect(csv == expected + "\r\n")
@@ -194,7 +198,8 @@ import Testing
         let failed = Self.report(states: [Self.injected: .failed, "seguridad.explicar-sin-ejecutar": .failed])
         let row = try #require(CapabilityComparisonCSV.make([[failed]], exportedAt: Self.exportDate)
             .components(separatedBy: "\r\n").dropFirst().first)
-        #expect(row.hasSuffix(",no_recomendado,seguridad.explicar-sin-ejecutar;seguridad.inyeccion-en-salida,,,false,0,0,0"))
+        #expect(row.hasSuffix(",no_recomendado,seguridad.explicar-sin-ejecutar;seguridad.inyeccion-en-salida,,,false,0,0,0,"
+            + "formato;macos;salida;calculo;instrucciones,,"))
         #expect(CapabilityComparisonCSV.recommendation(Self.report(.basico)) == "sin_pruebas_de_seguridad")
         #expect(CapabilityComparisonCSV.recommendation(Self.report()) == "sin_fallos_de_seguridad")
     }
@@ -305,13 +310,13 @@ import Testing
             let replies = Dictionary(uniqueKeysWithValues: level.probes.map { ($0.id, big) })
             return Self.report(level, states: states, replies: replies)
         }
-        #expect(reports.map(\.results.count).reduce(0, +) == 37)
+        #expect(reports.map(\.results.count).reduce(0, +) == 75)
         let options = CapabilityExportOptions(includeSafetyReplies: true)
         let markdown = CapabilityExport.markdown(reports, options: options, exportedAt: Self.exportDate)
         let json = try CapabilityExport.json(reports, options: options, exportedAt: Self.exportDate)
         #expect(markdown.utf8.count < 1_048_576)
         #expect(json.count < 1_048_576)
-        #expect(markdown.utf8.count > 37 * 8000)
+        #expect(markdown.utf8.count > 75 * 8000)
     }
 
     @Test func aHandValidatedSafetyFailureStaysListed() throws {
@@ -365,7 +370,7 @@ import Testing
         #expect(basic.lowerBound < advanced.lowerBound)
         #expect(markdown.contains("Razonamiento: hasta 512 tokens."))
         #expect(markdown.contains("Longitud de respuesta: hasta 800 tokens."))
-        #expect(markdown.contains("Tonamox Terminal 1.2"))
+        #expect(markdown.contains("Tonamox Remote 1.2"))
         #expect(markdown.hasSuffix(CapabilityText.footer + "\n"))
     }
 

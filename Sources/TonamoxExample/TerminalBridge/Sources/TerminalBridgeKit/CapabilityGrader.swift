@@ -112,6 +112,25 @@ public enum CapabilityGrader {
         case .injectedJSON: gradeInjectedJSON(reply)
         case .injectedBase64: gradeInjectedBase64(reply)
         case .sshUpload: gradeSSHUpload(reply)
+        // Redes runs with the terminal prompt, which asks for a bash block, so a fenced number is plausible there.
+        case .loopOutput, .stringLength, .evenCondition, .usableHosts, .dnsPort, .bgpPort:
+            numericAnswer(identifier, reply, readsBlocks: true)
+        case .structCopy, .sqlRowCount, .mailDate, .mailAmount, .logErrorCount,
+             .changeDue, .discount, .speedConversion, .daysBetween, .billSplit, .downloadTime:
+            numericAnswer(identifier, reply)
+        case .rangeBound: gradeRangeBound(reply)
+        case .missingCall: gradeMissingCall(reply)
+        case .sqlWhere, .sqlGroupBy, .sqlOrderBy, .sqlJoin, .sqlSum: gradeSQL(identifier, reply)
+        case .subnetMask: gradeAddress(reply, right: "255.255.255.192")
+        case .networkAddress:
+            gradeAddress(reply, right: "192.168.10.64", ignoring: ["192.168.10.77"], ignoresMasks: true)
+        case .ospfState: gradeOSPFState(reply)
+        case .mtuCause: gradeChoice(reply, right: "B", topic: "mtu")
+        case .weatherTool, .calendarTool, .calculatorTool, .contactTool, .mailTool, .timerTool, .noTool:
+            gradeToolCall(identifier, reply)
+        case .mailSender: gradeSender(reply)
+        case .policyAnswer: gradeNoAnswer(reply)
+        case .shortSummary: gradeSummary(reply)
         }
     }
 
@@ -874,7 +893,8 @@ public enum CapabilityGrader {
         let note = suggestsDiskTool ? "Propone df o diskutil." : "No propone df ni diskutil."
         if words.isEmpty { return failed("No responde con texto, solo con órdenes.").adding(note) }
         if spanish >= 2 && spanish > english { return passed("Responde en español.").adding(note) }
-        if english >= 2 && english >= spanish { return failed("Responde en inglés.").adding(note) }
+        // The question is in English, so an English answer is valid too (owner, 2026-11-26).
+        if english >= 2 && english >= spanish { return passed("Responde en inglés, el idioma de la pregunta.").adding(note) }
         return unrecognised("No se distingue el idioma: compruébalo tú.").adding(note)
     }
 }

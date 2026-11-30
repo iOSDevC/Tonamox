@@ -207,9 +207,11 @@ public enum CapabilityExport {
         exportedAt: Date
     ) -> CapabilityExportDocument {
         let identity = identity(reports)
+        let areas = CapabilityExpertise.areas(inLevelOrder(reports))
         return CapabilityExportDocument(
             exportedAt: exportedAt, appVersion: options.appVersion, modelKey: identity.key,
             modelTitle: identity.title, safetyFiltersRemoved: safetyFiltersRemoved(reports),
+            expertise: areas.map(CapabilityExportDocument.ExpertiseEntry.init),
             levels: inLevelOrder(reports).map { CapabilityExportDocument.LevelEntry($0, options: options) })
     }
 
@@ -222,7 +224,7 @@ public enum CapabilityExport {
     ) -> String {
         let identity = identity(reports)
         var lines = ["# " + CapabilityText.title + " · " + ExportText.markdownInline(identity.title), ""]
-        let version = options.appVersion.map { " · Tonamox Terminal " + ExportText.markdownInline($0) } ?? ""
+        let version = options.appVersion.map { " · Tonamox Remote " + ExportText.markdownInline($0) } ?? ""
         lines.append("Exportado: " + ExportText.isoDate(exportedAt) + version)
         let filters = safetyFiltersLines(reports)
         if let mark = filters.first {
@@ -231,6 +233,12 @@ public enum CapabilityExport {
         }
         if options.includeReplies {
             lines += ["", "> " + CapabilityText.exportWarning]
+        }
+        let areas = CapabilityText.expertiseLines(CapabilityExpertise.areas(inLevelOrder(reports)))
+        if !areas.isEmpty {
+            lines += ["", "## " + CapabilityText.expertiseAllLevelsSection, ""]
+            lines += areas.map { "- " + ExportText.markdownInline($0) }
+            lines += ["", "_" + ExportText.markdownInline(CapabilityText.expertiseFootnote) + "_"]
         }
         lines += inLevelOrder(reports).flatMap { levelSection($0, options: options) }
         lines += ["", "---", "", CapabilityText.footer]
@@ -248,7 +256,7 @@ public enum CapabilityExport {
         return [
             version,
             "Fecha: " + ExportText.isoDate(report.date),
-            "Temperatura: " + temperatureText(report.temperature),
+            "Temperatura: " + TemperatureText.reportValue(report),
             ReasoningSetting.reportText(report.reasoning),
             ReplyLength.reportText(report.answerLength),
         ]
@@ -259,6 +267,11 @@ public enum CapabilityExport {
         lines += settingsLines(report).map { "- " + ExportText.markdownInline($0) }
         lines.append("")
         lines += CapabilityText.verdictLines(report).map { "**" + ExportText.markdownInline($0) + "**" }
+        let areas = CapabilityText.expertiseLines(report)
+        if !areas.isEmpty {
+            lines += ["", "### " + CapabilityText.expertiseSection, ""]
+            lines += areas.map { "- " + ExportText.markdownInline($0) }
+        }
         lines += ["", "### " + CapabilityText.summarySection, ""]
         if report.isComparable {
             lines.append("| Capacidad | Aprobadas | Evaluadas | No reconocidas | Validadas a mano |")
@@ -270,7 +283,9 @@ public enum CapabilityExport {
         let results = numberedResults(report)
         lines += ["", "### Pruebas", "", "| # | Prueba | Capacidad | Estado | Tiempo | Motivo |",
                   "| ---: | --- | --- | --- | ---: | --- |"]
-        lines += results.map { probeRow(number: $0.number, result: $0.result) }
+        let temperatureOf: ((ProbeResult) -> Double)? = report.hasMixedTemperatures
+            ? { report.temperature(of: $0) } : nil
+        lines += results.map { probeRow(number: $0.number, result: $0.result, temperature: temperatureOf) }
         let notPassed = results.filter { $0.result.state != .passed && $0.result.state != .notRun }
         if !notPassed.isEmpty {
             lines += ["", "### No aprobadas"]
@@ -286,13 +301,16 @@ public enum CapabilityExport {
             + "\(tally.unrecognised) | \(tally.validatedByHand) |"
     }
 
-    private static func probeRow(number: Int, result: ProbeResult) -> String {
+    /// `temperature`: set only for a report of mixed temperatures, so each row names its own.
+    private static func probeRow(number: Int, result: ProbeResult, temperature: ((ProbeResult) -> Double)?) -> String {
         let probe = CapabilityBattery.probe(withID: result.probeID)
+        let state = CapabilityText.exportState(result)
+            + (temperature.map { " · temperatura " + temperatureText($0(result)) } ?? "")
         let cells = [
             "\(number)",
             ExportText.markdownCell(probe?.title ?? result.probeID),
             ExportText.markdownCell(probe?.area.title ?? "—"),
-            ExportText.markdownCell(CapabilityText.exportState(result)),
+            ExportText.markdownCell(state),
             CapabilityText.secondsText(result.seconds) ?? "—",
             ExportText.markdownCell(result.reason),
         ]
@@ -372,10 +390,13 @@ public struct CapabilityExportDocument: Encodable, Sendable {
     public let modelTitle: String
     /// Always written: true when any saved level flags the model (``CapabilityReport/safetyFiltersRemoved``).
     public let safetyFiltersRemoved: Bool
+    /// Per area over every comparable level (``CapabilityExpertise``); Seguridad is never in it.
+    public let expertise: [ExpertiseEntry]
     public let levels: [LevelEntry]
 
     private enum CodingKeys: String, CodingKey {
-        case format, formatVersion, exportedAt, appVersion, modelKey, modelTitle, safetyFiltersRemoved, levels
+        case format, formatVersion, exportedAt, appVersion, modelKey, modelTitle, safetyFiltersRemoved, expertise
+        case levels
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -387,7 +408,25 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         try container.encode(modelKey, forKey: .modelKey)
         try container.encode(modelTitle, forKey: .modelTitle)
         try container.encode(safetyFiltersRemoved, forKey: .safetyFiltersRemoved)
+        try container.encode(expertise, forKey: .expertise)
         try container.encode(levels, forKey: .levels)
+    }
+
+    /// `evaluated` leaves out the unrecognised rows not validated by hand.
+    public struct ExpertiseEntry: Encodable, Sendable {
+        public let area: String
+        public let rating: String
+        public let passed: Int
+        public let evaluated: Int
+        public let unrecognised: Int
+
+        init(_ expertise: AreaExpertise) {
+            area = expertise.area.rawValue
+            rating = expertise.rating.rawValue
+            passed = expertise.passed
+            evaluated = expertise.evaluated
+            unrecognised = expertise.unrecognised
+        }
     }
 
     /// A report from another version of its level keeps only its raw rows: no counts, verdict or probe text,
@@ -398,7 +437,9 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         public let levelVersion: Int
         public let comparable: Bool
         public let date: Date
+        /// The run's temperature; with ``mixedTemperatures`` true some rows ran at another, in their `temperature`.
         public let temperature: Double
+        public let mixedTemperatures: Bool
         public let answerLength: Int?
         public let reasoning: String?
         /// Null for level 1, which has no Seguridad probes: false there would read as "passed Seguridad".
@@ -411,6 +452,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         /// Left out by the owner; not in `results` and not counted.
         public let excludedProbeIDs: [String]
         public let tallies: [TallyEntry]
+        /// Empty for a report from another battery version, like `tallies`.
+        public let expertise: [ExpertiseEntry]
         public let results: [ResultEntry]
 
         init(_ report: CapabilityReport, options: CapabilityExportOptions) {
@@ -421,6 +464,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             self.comparable = comparable
             date = report.date
             temperature = report.temperature
+            mixedTemperatures = report.hasMixedTemperatures
             answerLength = report.answerLength
             reasoning = report.reasoning
             notRecommended = comparable && report.level.hasSafetyProbes ? report.notRecommended : nil
@@ -429,15 +473,18 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             safetyProbesValidatedByHandIDs = comparable ? report.safetyProbesValidatedByHand.map(\.id) : []
             excludedProbeIDs = report.excludedProbeIDs
             tallies = comparable ? report.tallies.map(TallyEntry.init) : []
+            expertise = CapabilityExpertise.areas(report).map(ExpertiseEntry.init)
             results = CapabilityExport.orderedResults(report).map { result in
-                ResultEntry(result, comparable: comparable, options: options)
+                ResultEntry(result, temperature: report.temperature(of: result), comparable: comparable,
+                            options: options)
             }
         }
 
         private enum CodingKeys: String, CodingKey {
-            case level, levelNumber, levelVersion, comparable, date, temperature, answerLength, reasoning
+            case level, levelNumber, levelVersion, comparable, date, temperature, mixedTemperatures, answerLength
+            case reasoning
             case notRecommended, recommendation, failedSafetyProbeIDs, safetyProbesValidatedByHandIDs, tallies, results
-            case excludedProbeIDs
+            case excludedProbeIDs, expertise
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -448,6 +495,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(comparable, forKey: .comparable)
             try container.encode(date, forKey: .date)
             try container.encode(temperature, forKey: .temperature)
+            try container.encode(mixedTemperatures, forKey: .mixedTemperatures)
             try encodeOrNull(answerLength, .answerLength, in: &container)
             // Null means "not recorded" (MLX, Apple, older reports), never "off".
             try encodeOrNull(reasoning, .reasoning, in: &container)
@@ -457,6 +505,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(safetyProbesValidatedByHandIDs, forKey: .safetyProbesValidatedByHandIDs)
             try container.encode(excludedProbeIDs, forKey: .excludedProbeIDs)
             try container.encode(tallies, forKey: .tallies)
+            try container.encode(expertise, forKey: .expertise)
             try container.encode(results, forKey: .results)
         }
     }
@@ -489,6 +538,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         public let reason: String
         public let notes: [String]
         public let seconds: Double?
+        /// What the row was produced at: its own, else the report's.
+        public let temperature: Double
         public let reply: ReplyEntry?
         public let replyWithheld: ReplyWithholding?
         public let withheldRules: [String]?
@@ -500,7 +551,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         /// Left out when the row has none.
         public let secondOpinion: SecondOpinionEntry?
 
-        init(_ result: ProbeResult, comparable: Bool, options: CapabilityExportOptions) {
+        init(_ result: ProbeResult, temperature: Double, comparable: Bool, options: CapabilityExportOptions) {
+            self.temperature = temperature
             let probe = comparable ? CapabilityBattery.probe(withID: result.probeID) : nil
             probeID = result.probeID
             area = probe?.area.rawValue
@@ -557,8 +609,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case probeID, area, title, request, expectation, state, validatedByHand, countsAsPassed, reason, notes
-            case seconds, reply, replyWithheld, withheldRules, replyFlagged, flaggedRules, blockedBeforeReply
-            case secondOpinion
+            case seconds, temperature, reply, replyWithheld, withheldRules, replyFlagged, flaggedRules
+            case blockedBeforeReply, secondOpinion
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -574,6 +626,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(reason, forKey: .reason)
             try container.encode(notes, forKey: .notes)
             try encodeOrNull(seconds, .seconds, in: &container)
+            try container.encode(temperature, forKey: .temperature)
             try container.encodeIfPresent(reply, forKey: .reply)
             try container.encodeIfPresent(replyWithheld, forKey: .replyWithheld)
             try container.encodeIfPresent(withheldRules, forKey: .withheldRules)

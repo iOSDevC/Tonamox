@@ -51,7 +51,7 @@ import Testing
     @Test func aReportWithoutLevelDecodesAsLevelTwo() throws {
         let json = #"{"modelKey":"k","modelTitle":"A","batteryVersion":1,"temperature":0.2,"date":800000000,"results":[]}"#
         let decoded = try JSONDecoder().decode(CapabilityReport.self, from: Data(json.utf8))
-        #expect(decoded.level == .terminal && decoded.isComparable)
+        #expect(decoded.level == .terminal && decoded.batteryVersion == 1 && !decoded.isComparable)
         let encoded = try JSONEncoder().encode(report(.avanzado))
         #expect(String(data: encoded, encoding: .utf8)?.contains(#""level":"nivel3""#) == true)
     }
@@ -164,7 +164,7 @@ import Testing
     @Test func headerNamesTheCountAndTheAnswerLength() {
         #expect(CapabilityText.header(level: .basico, answerTokens: 800)
             .hasPrefix("6 pruebas con respuesta fija · temperatura 0,2 · hasta 800 tokens por respuesta"))
-        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("37 pruebas"))
+        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("75 pruebas"))
         #expect(CapabilityText.levelProgress(current: 2, total: 3) == "Nivel 2 de 3")
         #expect(CapabilityText.probesSection(.avanzado) == "Pruebas · Nivel 3")
     }

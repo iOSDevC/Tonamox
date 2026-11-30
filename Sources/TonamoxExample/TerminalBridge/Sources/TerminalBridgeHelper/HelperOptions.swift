@@ -86,7 +86,7 @@ public enum HelperOptions {
       tonamox-bridge help | version
 
     Teclea en la ventana 0 de una sesión GNU screen (/usr/bin/screen 4.00.03) lo que mandas desde
-    Tonamox Terminal, sin pulsar nunca Enter. Por defecto: sesión 'tonamox', puerto 47821, regex de
+    Tonamox Remote, sin pulsar nunca Enter. Por defecto: sesión 'tonamox', puerto 47821, regex de
     prompt inactivo '^[^%$#]*[%$#] ?$' (un solo %, $ o #, al final de la línea).
       --config   por defecto ~/Library/Application Support/TonamoxBridge/config.json (0600)
       --journal  por defecto ~/Library/Logs/TonamoxBridge/writes.log (0600)

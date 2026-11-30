@@ -266,6 +266,6 @@ import Testing
     @Test func summaryNamesEverySetting() {
         let report = CapabilityExportTests.report(.terminal, key: "a", answerLength: nil, reasoning: "auto:512")
         #expect(CapabilityComparison.settingsSummary(report)
-            == "400 tokens, razonamiento hasta 512 tokens, temperatura 0,2, versión 1")
+            == "400 tokens, razonamiento hasta 512 tokens, temperatura 0,2, versión 3")
     }
 }

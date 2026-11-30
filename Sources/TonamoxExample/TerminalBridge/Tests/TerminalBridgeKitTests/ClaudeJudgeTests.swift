@@ -594,7 +594,7 @@ private let verdictText = #"{\"verdict\":\"correcta\",\"formatting_only\":true,\
     @Test func csvCountsTheVerdictsAtTheEnd() throws {
         let csv = CapabilityComparisonCSV.make([reports()], exportedAt: judgedAt)
         let row = try #require(csv.components(separatedBy: "\r\n").dropFirst().first)
-        #expect(row.components(separatedBy: ",").suffix(3) == ["0", "0", "1"])
+        #expect(row.components(separatedBy: ",").dropLast(3).suffix(3) == ["0", "0", "1"])
     }
 
     @Test func pdfLinesShowInvisiblesAndNameTheJudge() throws {

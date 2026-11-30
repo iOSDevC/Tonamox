@@ -16,7 +16,7 @@ public enum TestModeExport {
     ) -> String? {
         guard !session.results.isEmpty else { return nil }
         var lines = ["# Modo Test · " + ExportText.markdownInline(modelTitle), ""]
-        let version = options.appVersion.map { " · Tonamox Terminal " + ExportText.markdownInline($0) } ?? ""
+        let version = options.appVersion.map { " · Tonamox Remote " + ExportText.markdownInline($0) } ?? ""
         lines.append("Exportado: " + ExportText.isoDate(exportedAt) + version)
         if options.includeReplies {
             lines += ["", "> " + CapabilityText.exportWarning]

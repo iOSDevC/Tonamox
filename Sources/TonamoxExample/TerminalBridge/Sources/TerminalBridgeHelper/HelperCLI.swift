@@ -116,7 +116,7 @@ public enum HelperCLI {
             guard let parsed = parseCode(text, io: streams) else { return HelperExitCode.configuration }
             code = parsed
         case .standardInput:
-            streams.err("Escribe el código que muestra Tonamox Terminal › Emparejar (no se mostrará):")
+            streams.err("Escribe el código que muestra Tonamox Remote › Emparejar (no se mostrará):")
             guard let line = streams.readLine(true), let parsed = parseCode(line, io: streams) else {
                 return HelperExitCode.configuration
             }
@@ -132,7 +132,7 @@ public enum HelperCLI {
         }
         if source == .generate {
             streams.out("Código de emparejamiento: \(code.formatted)")
-            streams.out("Escríbelo en Tonamox Terminal › Emparejar (o pásalo al simulador en DEBUG).")
+            streams.out("Escríbelo en Tonamox Remote › Emparejar (o pásalo al simulador en DEBUG).")
         }
         streams.out("Huella: \(code.fingerprint)")
         streams.out("Emparejado. Guardado en \(store.path) (0600).")

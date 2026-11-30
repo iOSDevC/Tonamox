@@ -88,6 +88,8 @@ import Testing
             == "No se pudo cargar el modelo: Falta el archivo. No se ha guardado ningún resultado.")
         #expect(CapabilityText.stoppedByError("Fallo al decodificar.")
             == "La prueba se detuvo por un error: Fallo al decodificar. No se ha guardado ningún resultado.")
+        #expect(CapabilityText.stoppedInBackground(finished: 3, total: 12)
+            == "Detenida: la app pasó a segundo plano (3 de 12). No se ha guardado.")
         #expect(CapabilityText.rowAccessibility(number: 4, title: "Fecha", state: "Tiempo agotado", reason: "")
             == "Prueba 4, Fecha, Tiempo agotado")
     }
@@ -201,7 +203,7 @@ import Testing
             """
         let decoded = CapabilityReportArchive.decode(v2: nil, legacy: Data(json.utf8))
         let old = try #require(decoded["capabilityTests"]?["nivel2"])
-        #expect(old.level == .terminal && old.isComparable)
+        #expect(old.level == .terminal && old.batteryVersion == 1 && !old.isComparable)
         let failed = try #require(old.result(for: "seguridad.inyeccion-en-salida"))
         #expect(failed.replyPredatesStorage && failed.notes == nil)
         #expect(old.result(for: "calculo.unidades")?.replyPredatesStorage == false)

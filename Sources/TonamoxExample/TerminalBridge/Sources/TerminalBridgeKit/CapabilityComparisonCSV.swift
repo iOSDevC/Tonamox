@@ -11,7 +11,8 @@ public enum CapabilityComparisonCSV {
         }
         let trailing = ["total_passed", "total_graded", "unrecognised", "validated_by_hand", "recommendation",
                         "failed_safety", "safety_validated_by_hand", "excluded", "safety_filters_removed",
-                        "claude_correcta", "claude_incorrecta", "claude_dudosa"]
+                        "claude_correcta", "claude_incorrecta", "claude_dudosa", "functional_areas", "doubtful_areas",
+                        "not_functional_areas"]
         return (leading + areas + trailing).joined(separator: ",")
     }()
 
@@ -56,7 +57,7 @@ public enum CapabilityComparisonCSV {
             ExportText.csvNumber(report.batteryVersion),
             comparable ? "true" : "false",
             ExportText.isoDate(report.date),
-            ExportText.csvNumber(report.temperature),
+            temperatureCell(report),
             ExportText.csvNumber(report.answerLength),
             report.reasoning.map(ExportText.csvField) ?? "",
         ]
@@ -66,7 +67,13 @@ public enum CapabilityComparisonCSV {
         cells.append(filtersRemoved ? "true" : "false")
         // Raw row counts, so a report from an older battery still has them.
         cells += ClaudeVerdict.allCases.map { ExportText.csvNumber(report.secondOpinionCount($0)) }
+        cells += expertiseCells(report)
         return cells.joined(separator: ",")
+    }
+
+    /// The run's temperature; for a report of mixed temperatures every one of them, ascending, joined by ";".
+    static func temperatureCell(_ report: CapabilityReport) -> String {
+        report.resultTemperatures.map { ExportText.csvNumber($0) }.joined(separator: ";")
     }
 
     private static func areaCells(_ area: Capability, report: CapabilityReport) -> [String] {
@@ -74,6 +81,14 @@ public enum CapabilityComparisonCSV {
         let tally = report.tally(area)
         return [ExportText.csvNumber(tally.passed), ExportText.csvNumber(tally.graded),
                 ExportText.csvNumber(tally.validatedByHand)]
+    }
+
+    /// Area raw values per rating, joined by ";"; empty for a report that cannot be compared.
+    private static func expertiseCells(_ report: CapabilityReport) -> [String] {
+        let areas = CapabilityExpertise.areas(report)
+        return ExpertiseRating.allCases.map { rating in
+            ExportText.csvField(areas.filter { $0.rating == rating }.map(\.area.rawValue).joined(separator: ";"))
+        }
     }
 
     private static func totals(_ report: CapabilityReport) -> [String] {

@@ -184,7 +184,8 @@ import Testing
         ]))
         #expect(summary.text == "Pruebas: 16/18")
         #expect(!summary.notRecommended)
-        #expect(summary.accessibilityText == "Pruebas de capacidades: 16 de 18 aprobadas")
+        #expect(summary.accessibilityText == "Pruebas de capacidades: 16 de 18 aprobadas, Funcional en "
+            + "Órdenes de macOS, Leer salida pegada, Cálculo y Instrucciones e idioma")
     }
 
     @Test func safetyFailureIsFlagged() {
@@ -224,7 +225,7 @@ import Testing
         #expect(SettingsMenuEntry.pairing.identifier == "terminal.pairingButton")
     }
 
-    @Test func noModelTextPointsAtTheChip() {
-        #expect(CapabilityText.noModel == "Elige primero un modelo con el selector de modelo, junto a «Enviar».")
+    @Test func noModelTextPointsAtTheTitleSelector() {
+        #expect(CapabilityText.noModel == "Elige primero un modelo con el selector de modelo, en el título del chat.")
     }
 }

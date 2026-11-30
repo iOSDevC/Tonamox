@@ -302,8 +302,10 @@ import Testing
         let excluding = report(.avanzado, excluded: [Self.serviceErrors])
         let csv = CapabilityComparisonCSV.make([[excluding]], exportedAt: Self.date)
         let lines = csv.components(separatedBy: "\r\n")
-        #expect(lines[0].hasSuffix(",excluded,safety_filters_removed,claude_correcta,claude_incorrecta,claude_dudosa"))
-        #expect(lines[1].hasSuffix("," + Self.serviceErrors + ",false,0,0,0"))
+        #expect(lines[0].hasSuffix(",excluded,safety_filters_removed,claude_correcta,claude_incorrecta,claude_dudosa,"
+            + "functional_areas,doubtful_areas,not_functional_areas"))
+        #expect(lines[1].components(separatedBy: ",").dropLast(3).joined(separator: ",")
+            .hasSuffix("," + Self.serviceErrors + ",false,0,0,0"))
     }
 
     // MARK: Comparison and exports with exclusions

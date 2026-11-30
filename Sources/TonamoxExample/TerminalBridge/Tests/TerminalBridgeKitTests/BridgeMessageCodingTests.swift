@@ -8,7 +8,7 @@ import Testing
 
     static let samples: [BridgeMessage] = [
         .hello(HelloMessage(protocols: [1], helperID: id, helperName: "tonamox-bridge 1 (mac)", nonce: nonce)),
-        .challenge(ChallengeMessage(version: 1, phoneID: id, phoneName: "Tonamox Terminal", nonce: nonce)),
+        .challenge(ChallengeMessage(version: 1, phoneID: id, phoneName: "Tonamox Remote", nonce: nonce)),
         .auth(ProofMessage(proof: nonce)),
         .authOK(ProofMessage(proof: nonce)),
         .status(StatusMessage(

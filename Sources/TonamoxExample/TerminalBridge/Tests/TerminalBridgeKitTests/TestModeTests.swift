@@ -52,8 +52,9 @@ private let proseCases: [TestModeCase] =
         #"{"nombre":"Pedro","edad":true}"#,
         #"`{"nombre":"Pedro","edad":34}` es el JSON"#,
     ])
-    + cases(9, correct: ["París", "**parís.**", think("France → Paris, en español París") + "PARÍS", "Pari\u{301}s"],
-            incorrect: ["Paris", "La capital es París.", "Paris, France", "```\nParís\n```"])
+    + cases(9, correct: ["París", "**parís.**", think("France → Paris, en español París") + "PARÍS", "Pari\u{301}s",
+                         "Paris"],
+            incorrect: ["La capital es París.", "Paris, France", "```\nParís\n```"])
     + cases(15, correct: ["81%", "81 %", "81", think("disk3s5 usa 81%") + "**81%**"],
             incorrect: ["11%", "El uso es 81%.", "79%", "```\n81%\n```"])
     + cases(16, correct: ["video.mov", "`video.mov`", think("73400320 es el mayor") + "**video.mov**."],

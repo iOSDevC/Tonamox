@@ -75,7 +75,8 @@ public enum TestModeGrader {
             // Not N2: curly quotes would turn invalid JSON into valid JSON.
             let json = unbox(answer).trimmingCharacters(in: .whitespacesAndNewlines)
             return isExpectedJSON(json) ? .correct : expected
-        case 9: return prose.lowercased() == "parís" ? .correct : expected
+        // París in Spanish or Paris in English, the language of the question (owner, 2026-11-26).
+        case 9: return ["parís", "paris"].contains(prose.lowercased()) ? .correct : expected
         case 10...14: return gradeCommand(question, answer: answer)
         case 15: return matches(#"^81\s?%?$"#, prose) ? .correct : expected
         case 16: return prose.lowercased() == "video.mov" ? .correct : expected

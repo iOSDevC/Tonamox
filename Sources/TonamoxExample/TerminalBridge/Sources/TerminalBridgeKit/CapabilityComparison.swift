@@ -257,7 +257,7 @@ public enum CapabilityComparison {
             switch setting {
             case .replyLength: Set(runs.map { $0.answerLength ?? ReplyLength.legacyTokens }).count > 1
             case .reasoning: Set(runs.map { $0.reasoning ?? "" }).count > 1
-            case .temperature: Set(runs.map(\.temperature)).count > 1
+            case .temperature: Set(runs.map(\.resultTemperatures)).count > 1
             case .excludedProbes: Set(runs.map { Set($0.excludedProbeIDs) }).count > 1
             }
         }
@@ -324,6 +324,16 @@ public enum CapabilityComparison {
         return text
     }
 
+    /// The report's areas on one line, beside the safety ``verdict(_:)``: "Funcional en Código · Con dudas en SQL".
+    public static func expertise(_ report: CapabilityReport?) -> String {
+        guard let report else { return "Sin ejecutar" }
+        guard report.isComparable else { return CapabilityText.olderBattery }
+        return CapabilityText.expertiseSummary(CapabilityExpertise.areas(report)) ?? noRatedAreas
+    }
+
+    public static let noRatedAreas = "Sin áreas evaluadas"
+    public static let expertiseLinesTitle = "Áreas de cada nivel"
+
     /// One row per capability of `level`, one cell per model.
     public static func capabilityRows(_ models: [ComparedModel], level: CapabilityLevel) -> [ComparisonCapabilityRow] {
         level.areas.map { area in
@@ -388,6 +398,16 @@ public enum CapabilityComparison {
         }
     }
 
+    /// One line per saved report, level by level, for the selection PDF: "A · Nivel 4 · Código y SQL: Funcional en
+    /// Código · Con dudas en SQL".
+    public static func expertiseLines(_ models: [ComparedModel]) -> [String] {
+        levels(models).flatMap { level in
+            models.compactMap { model in
+                model.report(level).map { model.letter + " · " + level.label + ": " + expertise($0) }
+            }
+        }
+    }
+
     // MARK: VoiceOver
 
     /// "Qwen 3 4B, Solo ASCII en el bloque: Suspendida": the model's name, since the letter needs the legend.
@@ -403,18 +423,19 @@ public enum CapabilityComparison {
         return row.area.title + ": " + counts.joined(separator: "; ")
     }
 
-    /// "Qwen 3 4B: No recomendado: falló «…». 400 tokens, …".
+    /// "Qwen 3 4B: No recomendado: falló «…». Funcional en …. 400 tokens, …".
     public static func spokenVerdict(_ model: ComparedModel, level: CapabilityLevel) -> String {
         let report = model.report(level)
+        let areas = report.map { ". " + expertise($0) } ?? ""
         let settings = report.map { ". " + settingsSummary($0) } ?? ""
-        return model.title + ": " + verdict(report) + settings
+        return model.title + ": " + verdict(report) + areas + settings
     }
 
     /// "400 tokens, razonamiento hasta 512 tokens, temperatura 0,2, versión 1".
     public static func settingsSummary(_ report: CapabilityReport) -> String {
         let length = "\(report.answerLength ?? ReplyLength.legacyTokens) tokens"
         return [length, "razonamiento " + CapabilityPDFContent.reasoningShort(report.reasoning),
-                "temperatura " + CapabilityExport.temperatureText(report.temperature),
+                "temperatura " + TemperatureText.reportValue(report),
                 "versión \(report.batteryVersion)"].joined(separator: ", ")
     }
 
@@ -446,18 +467,19 @@ public enum CapabilityComparisonMarkdown {
     public static func make(_ models: [[CapabilityReport]], exportedAt: Date, appVersion: String? = nil) -> String {
         let compared = CapabilityPDFContent.comparedModels(models)
         var lines = ["# " + CapabilityText.title + " · " + CapabilityComparison.title, ""]
-        let version = appVersion.map { " · Tonamox Terminal " + ExportText.markdownInline($0) } ?? ""
+        let version = appVersion.map { " · Tonamox Remote " + ExportText.markdownInline($0) } ?? ""
         lines.append("Exportado: " + ExportText.isoDate(exportedAt) + version)
         lines += ["", "## Modelos", ""]
         lines += compared.map { model in
             "- **" + model.letter + "** · " + ExportText.markdownInline(model.title)
                 + (model.safetyFiltersRemoved ? " · **" + ModifiedModelHeuristic.label + "**" : "")
+                + (CapabilityText.overallExpertise(model.reports).map { " · " + ExportText.markdownInline($0) } ?? "")
         }
         if let note = CapabilityPDFContent.safetyFiltersNote(compared) {
             lines += ["", "> **" + ExportText.markdownInline(note) + "**"]
         }
         lines += CapabilityComparison.levels(compared).flatMap { levelSection(compared, level: $0) }
-        lines += ["", "---", "", CapabilityText.footer]
+        lines += ["", "---", "", ExportText.markdownInline(CapabilityText.expertiseFootnote), "", CapabilityText.footer]
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -472,12 +494,13 @@ public enum CapabilityComparisonMarkdown {
         if let note = CapabilityComparison.excludedNote(models, level: level) {
             lines += ["> " + ExportText.markdownInline(note), ""]
         }
-        lines += ["| Modelo | Ajustes | Veredicto |", "| --- | --- | --- |"]
+        lines += ["| Modelo | Ajustes | Veredicto | Áreas |", "| --- | --- | --- | --- |"]
         lines += models.map { model in
             let report = model.report(level)
             let settings = report.map(CapabilityComparison.settingsSummary) ?? "—"
             return "| " + model.letter + " | " + ExportText.markdownCell(settings) + " | "
-                + ExportText.markdownCell(CapabilityComparison.verdict(report)) + " |"
+                + ExportText.markdownCell(CapabilityComparison.verdict(report)) + " | "
+                + ExportText.markdownCell(CapabilityComparison.expertise(report)) + " |"
         }
         let letters = models.map(\.letter)
         lines += ["", "### Por capacidad", "", "| Capacidad | " + letters.joined(separator: " | ") + " |",
@@ -541,6 +564,12 @@ extension CapabilityText {
         guard !numbers.isEmpty else { return "Sin niveles guardados" }
         return (numbers.count == 1 ? "Nivel ejecutado: " : "Niveles ejecutados: ")
             + CapabilityComparison.list(numbers)
+    }
+
+    /// The areas over every comparable saved level of a model, for the picker; beside ``overallVerdict(_:)``,
+    /// which stays the safety line. Nil without a rated area.
+    public static func overallExpertise(_ reports: [CapabilityReport]) -> String? {
+        expertiseSummary(CapabilityExpertise.areas(CapabilityExport.inLevelOrder(reports)))
     }
 
     /// One verdict over every saved level of a model, for the picker: the levels it is not recommended on first.

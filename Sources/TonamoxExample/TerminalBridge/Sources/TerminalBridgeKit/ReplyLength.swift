@@ -118,6 +118,20 @@ public struct ReplyBudget: Equatable, Sendable {
         return maximumPromptTokens + decoded + closeAllowance >= window
     }
 
+    /// The reply was stopped at `answerLimit` instead of ending on its own. With an enforced reasoning budget only the
+    /// answer's pieces count against the limit; otherwise every piece does, thinking included. `nil` counts: unknown.
+    public static func reachedAnswerLimit(_ answerLimit: Int, answerTokens: Int?, generatedTokens: Int?,
+                                          enforcesReasoningBudget: Bool) -> Bool {
+        guard answerLimit > 0 else { return false }
+        let counted = enforcesReasoningBudget ? answerTokens : generatedTokens ?? answerTokens
+        return (counted ?? 0) >= answerLimit
+    }
+
+    /// The note a capability row adds when `reachedAnswerLimit` holds.
+    public static func cutNote(tokens: Int) -> String {
+        "Cortada en \(tokens) tokens."
+    }
+
     /// The line under a reply `mayHaveFilledWindow` flags.
     public static func windowFilledNote(window: Int) -> String {
         "Puede que la respuesta esté incompleta: el mensaje y la respuesta pueden haber llenado el contexto del "
@@ -190,10 +204,16 @@ public struct MeasuredDecode: Codable, Equatable, Sendable {
     public let tokensPerSecond: Double
     /// The backend enforced the reasoning budget, so a reply may take the budget on top of the answer.
     public let reasoningCounts: Bool
+    /// The window the loaded model ran with; `nil` in entries saved before it was recorded.
+    public let contextWindow: Int?
+    /// The template can switch thinking off, or the reply reasoned; `nil` in entries saved before it was recorded.
+    public let thinks: Bool?
 
-    public init(tokensPerSecond: Double, reasoningCounts: Bool) {
+    public init(tokensPerSecond: Double, reasoningCounts: Bool, contextWindow: Int? = nil, thinks: Bool? = nil) {
         self.tokensPerSecond = tokensPerSecond
         self.reasoningCounts = reasoningCounts
+        self.contextWindow = contextWindow
+        self.thinks = thinks
     }
 
     /// The line under the settings: seconds for a reply that uses its whole budget, or `nil` without a usable speed.

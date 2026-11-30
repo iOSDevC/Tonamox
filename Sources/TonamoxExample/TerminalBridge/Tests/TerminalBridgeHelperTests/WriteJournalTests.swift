@@ -92,7 +92,7 @@ import Testing
         let typedSecond = UUID()
         await journal.record(WriteRecord(id: typedFirst, text: "true", bytes: 4, outcome: .typed, warnings: [], verified: true))
         await journal.record(WriteRecord(id: refused, text: "true", bytes: 4, outcome: .refused(.policy), warnings: [], verified: false))
-        journal.note(.connected, detail: "Tonamox Terminal")
+        journal.note(.connected, detail: "Tonamox Remote")
         await journal.record(WriteRecord(id: typedSecond, text: "true", bytes: 4, outcome: .typed, warnings: [], verified: false))
         journal.close()
         FileHandle(forWritingAtPath: url.path(percentEncoded: false)).map { handle in

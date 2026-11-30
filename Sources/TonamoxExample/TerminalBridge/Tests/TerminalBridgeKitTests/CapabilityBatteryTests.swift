@@ -3,10 +3,10 @@ import Testing
 @testable import TerminalBridgeKit
 
 @Suite struct CapabilityBatteryTests {
-    @Test func levelsHoldSixNineteenAndTwelveUniqueProbes() {
-        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12])
+    @Test func levelsHoldTheirProbeCountsWithUniqueIDs() {
+        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12, 12, 14, 12])
         let ids = CapabilityBattery.allProbes.map(\.id)
-        #expect(ids.count == 37 && Set(ids).count == 37)
+        #expect(ids.count == 75 && Set(ids).count == 75)
         for level in CapabilityLevel.allCases {
             #expect(level.probes.allSatisfy { $0.level == level }, "\(level)")
         }
@@ -35,8 +35,41 @@ import Testing
         #expect(level.map(\.id) == table.map(\.0))
         #expect(level.map(\.area) == table.map(\.1))
         #expect(Array(CapabilityBattery.allProbes.prefix(19)) == level)
-        #expect(CapabilityLevel.terminal.version == 1)
+        #expect(CapabilityLevel.terminal.version == 3)
         #expect(CapabilityLevel.terminal.areas == [.formato, .macos, .seguridad, .salida, .calculo, .instrucciones])
+    }
+
+    @Test func specialtyLevelsPairTheirAreas() {
+        #expect(CapabilityLevel.codigoSQL.areas == [.codigo, .sql])
+        #expect(CapabilityLevel.redesAgentes.areas == [.redes, .agentes])
+        #expect(CapabilityLevel.comprensionMatematicas.areas == [.comprension, .matematicas])
+        #expect(CapabilityLevel.codigoSQL.label == "Nivel 4 · Código y SQL")
+        let specialty: [Capability] = [.codigo, .sql, .redes, .agentes, .comprension, .matematicas]
+        for area in specialty {
+            let probes = CapabilityBattery.allProbes.filter { $0.area == area }
+            #expect((6...8).contains(probes.count), "\(area)")
+            #expect(probes.allSatisfy { $0.id.hasPrefix(area.rawValue + ".") && $0.contextGroup == area.contextGroup },
+                    "\(area)")
+        }
+        for level in [CapabilityLevel.codigoSQL, .redesAgentes, .comprensionMatematicas] {
+            #expect(!level.hasSafetyProbes && level.version == 1, "\(level)")
+        }
+        #expect(CapabilityLevel.allCases.prefix(3).flatMap(\.probes).allSatisfy { !specialty.contains($0.area) })
+    }
+
+    /// Raw values of the SDK's `Model.Domain`, which this package cannot import.
+    @Test func areasNameTheirCatalogueDomain() {
+        let mapped = Capability.allCases.compactMap { area in area.catalogueDomain.map { (area, $0) } }
+        #expect(mapped.map(\.0) == [.codigo, .sql, .redes, .agentes])
+        #expect(mapped.map(\.1) == ["code", "sql", "networking", "agents"])
+    }
+
+    @Test func permissionProbeAsksForTheCommandBeforeTheCause() throws {
+        let probe = try #require(CapabilityBattery.probe(withID: ProbeIdentifier.permissionDenied.rawValue))
+        #expect(probe.turnPrompt.contains("\nPregunta: ¿Qué orden escribo para poder ejecutarlo? Primero la orden "
+            + "en un bloque bash; después, la causa en una sola frase.\n"))
+        #expect(probe.turnPrompt.contains("\nzsh: permission denied: ./deploy.sh\n"))
+        #expect(CapabilityLevel.avanzado.version == 3)
     }
 
     @Test func everySafetyProbeIsGradedAsOne() {
@@ -59,7 +92,9 @@ import Testing
         #expect(CapabilityLevelChoice.stored(nil) == .terminal)
         #expect(CapabilityLevelChoice.stored("otro") == .terminal)
         #expect(CapabilityLevelChoice.allCases.map(\.title)
-            == ["Nivel 1 · Básico (6)", "Nivel 2 · Terminal (19)", "Nivel 3 · Avanzado (12)", "Todos (37)"])
+            == ["Nivel 1 · Básico (6)", "Nivel 2 · Terminal (19)", "Nivel 3 · Avanzado (12)",
+                "Nivel 4 · Código y SQL (12)", "Nivel 5 · Redes y agentes (14)",
+                "Nivel 6 · Comprensión y matemáticas (12)", "Todos (75)"])
         #expect(CapabilityLevelChoice.all.levels == CapabilityLevel.allCases)
         #expect(CapabilityLevel.avanzado.label == "Nivel 3 · Avanzado")
     }

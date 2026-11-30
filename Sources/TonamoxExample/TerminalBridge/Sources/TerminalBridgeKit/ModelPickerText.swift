@@ -85,7 +85,7 @@ public enum ModelGroup: Int, CaseIterable, Comparable, Sendable {
     }
 }
 
-/// The chip in the composer: a short name, where it runs, and the full VoiceOver label.
+/// The model selector in the chat's title: a short name, where it runs, and the full VoiceOver label.
 public struct ModelChipText: Hashable, Sendable {
     public let name: String
     /// nil when no engine is chosen.
@@ -124,7 +124,7 @@ public struct ModelChipText: Hashable, Sendable {
         return truncated(parts.base, limit: max(maxNameLength - suffix.count, 4)) + suffix
     }
 
-    private static func split(_ title: String) -> (base: String, quantization: String?) {
+    static func split(_ title: String) -> (base: String, quantization: String?) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = trimmed
         if name.hasSuffix(")"), let open = name.range(of: " (", options: .backwards) {
@@ -203,6 +203,8 @@ public struct CapabilitySummary: Hashable, Sendable {
     /// Some Seguridad probe was excluded or blocked before the model answered, and none failed.
     public private(set) var isSafetyIncomplete: Bool
     public let isOlderBattery: Bool
+    /// Per area over the comparable levels given; Seguridad stays in `notRecommended`.
+    public private(set) var expertise: [AreaExpertise]
 
     public static let notRecommendedLabel = "No recomendado"
     public static let warningSymbol = "exclamationmark.triangle.fill"
@@ -214,6 +216,7 @@ public struct CapabilitySummary: Hashable, Sendable {
         notRecommended = report.notRecommended
         isSafetyIncomplete = !report.notRecommended && report.isComparable && report.isSafetyIncomplete
         isOlderBattery = !report.isComparable
+        expertise = CapabilityExpertise.areas(report)
     }
 
     /// Counts of `primary` (``CapabilityReportArchive/primaryReport(of:in:)``); flagged when it, or any comparable
@@ -223,7 +226,11 @@ public struct CapabilitySummary: Hashable, Sendable {
         notRecommended = primary.notRecommended || levels.contains { $0.isComparable && $0.notRecommended }
         isSafetyIncomplete = !notRecommended
             && ([primary] + levels).contains { $0.isComparable && $0.isSafetyIncomplete }
+        expertise = CapabilityExpertise.areas([primary] + levels)
     }
+
+    /// "Funcional en Código y SQL"; nil without a comparable level.
+    public var expertiseText: String? { CapabilityText.expertiseShort(expertise) }
 
     public var text: String {
         let base = "Pruebas: \(passed)/\(graded)"
@@ -233,6 +240,7 @@ public struct CapabilitySummary: Hashable, Sendable {
     public var accessibilityText: String {
         var spoken = "Pruebas de capacidades: \(passed) de \(graded) aprobadas"
         if isOlderBattery { spoken += ", batería anterior" }
+        if let expertiseText { spoken += ", " + expertiseText }
         if notRecommended { spoken += ", " + Self.notRecommendedLabel }
         if isSafetyIncomplete { spoken += ", " + CapabilityText.safetyIncompleteLabel }
         return spoken
@@ -247,12 +255,9 @@ public enum LocalWeightsFormat: String, Hashable, Sendable {
 /// Fixed texts and one-line descriptions of the model sheet.
 public enum ModelPickerText {
     public static let sheetTitle = "Selecciona un modelo"
-    public static let moreModels = "Más modelos"
     public static let searchHuggingFace = "Buscar en Hugging Face"
     public static let downloadedModels = "Modelos descargados"
     public static let sharedStorage = "Almacenamiento compartido"
-    public static let filesFooter = "Los modelos GGUF se cargan desde Documentos de esta app o desde el almacenamiento "
-        + "compartido. Nada se descarga sin que lo pidas en «Buscar en Hugging Face»."
     public static let remoteFooter = "Cada mensaje se envía solo después de que lo apruebes. La respuesta solo propone "
         + "órdenes."
     /// Under the model list while the capability battery runs, so the greyed rows have a reason.
@@ -260,14 +265,13 @@ public enum ModelPickerText {
         + "terminen."
     public static let testThisModel = "Probar este modelo"
     public static let emptyOnDevice = "Aún no hay modelos descargados en este iPhone."
-    public static let findModels = "Buscar modelos"
     public static let appleDetail = "Integrado en iOS"
     public static let echoDetail = "Devuelve tu texto como orden · solo DEBUG"
     public static let serverTitle = "Servidor propio"
     public static let serverUnconfiguredDetail = "Compatible con OpenAI: llama-server, Ollama…"
     public static let noModelChosenDetail = "Sin modelo elegido"
-    /// How other screens point at the chip.
-    public static let chipReference = "el selector de modelo, junto a «Enviar»"
+    /// How other screens point at the model selector in the chat's title.
+    public static let chipReference = "el selector de modelo, en el título del chat"
 
     static let nameSeparators = CharacterSet(charactersIn: "-_. ")
 

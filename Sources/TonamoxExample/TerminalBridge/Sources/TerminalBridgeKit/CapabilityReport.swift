@@ -51,6 +51,9 @@ public struct ProbeResult: Codable, Hashable, Sendable {
     /// Claude's judgment, asked for from an explicit button; nil (not written) otherwise and in reports saved
     /// before it existed.
     public private(set) var secondOpinion: ClaudeJudgment?
+    /// The temperature the row was produced at; nil (not written) in reports saved before it was kept, where the
+    /// report's ``CapabilityReport/temperature`` applies (``CapabilityReport/temperature(of:)``).
+    public private(set) var temperature: Double?
 
     public init(probeID: String, state: ProbeRunState, reason: String, seconds: Double?, notes: [String] = [],
                 reply: String? = nil, blockedBeforeReply: Bool = false) {
@@ -112,6 +115,13 @@ public struct ProbeResult: Codable, Hashable, Sendable {
         guard judgment == nil || canBeValidatedByHand else { return self }
         var copy = self
         copy.secondOpinion = judgment
+        return copy
+    }
+
+    /// A copy recorded as produced at `temperature`, rounded to hundredths like the report's.
+    public func produced(at temperature: Double?) -> ProbeResult {
+        var copy = self
+        copy.temperature = temperature.map(CapabilityReport.roundedTemperature)
         return copy
     }
 }
@@ -403,6 +413,26 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
     public func result(for probeID: String) -> ProbeResult? {
         results.first { $0.probeID == probeID }
     }
+
+    /// Hundredths, so 0.2 from a slider and 0.2 read back from JSON compare equal.
+    public static func roundedTemperature(_ value: Double) -> Double {
+        (value * 100).rounded() / 100
+    }
+
+    /// The temperature `result` was produced at: its own, else the report's.
+    public func temperature(of result: ProbeResult) -> Double {
+        result.temperature ?? temperature
+    }
+
+    /// Distinct temperatures of the rows that ran, ascending; the report's alone when none ran.
+    public var resultTemperatures: [Double] {
+        let ran = results.filter { $0.state != .notRun }.map(temperature(of:))
+        let distinct = Set(ran.isEmpty ? [temperature] : ran)
+        return distinct.sorted()
+    }
+
+    /// Some rows were produced at another temperature than the rest, after «Repetir fallidas».
+    public var hasMixedTemperatures: Bool { resultTemperatures.count > 1 }
 
     /// One per capability with an included probe, so a level never shows "Cálculo: 0 de 0".
     public var tallies: [CapabilityTally] {

@@ -111,7 +111,8 @@ import Testing
 
     @Test func formOffersThePresetsThenOther() {
         #expect(ProviderFormChoice.allCases.map(\.title)
-            == ["Claude (Anthropic)", "OpenAI", "Gemini (Google)", "OpenRouter", "Otro compatible con OpenAI"])
+            == ["Claude (Anthropic)", "OpenAI", "Gemini (Google)", "Grok (xAI)", "Mistral", "DeepSeek", "MiniMax",
+                "OpenRouter", "OrcaRouter", "Otro compatible con OpenAI"])
         #expect(Set(ProviderFormChoice.allCases.map(\.id)).count == ProviderFormChoice.allCases.count)
         #expect(!ProviderFormChoice.allCases.map(\.title).contains { $0.localizedCaseInsensitiveContains("copilot") })
     }

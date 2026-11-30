@@ -150,6 +150,40 @@ import Testing
         #expect(ReplyBudget.windowFilledNote(window: 4096).contains("(4096 tokens)"))
     }
 
+    @Test func answerLimitCountsOnlyTheAnswerWhenTheReasoningBudgetIsEnforced() {
+        #expect(ReplyBudget.reachedAnswerLimit(400, answerTokens: 400, generatedTokens: 900,
+                                               enforcesReasoningBudget: true))
+        #expect(!ReplyBudget.reachedAnswerLimit(400, answerTokens: 120, generatedTokens: 900,
+                                                enforcesReasoningBudget: true))
+        #expect(ReplyBudget.reachedAnswerLimit(400, answerTokens: 0, generatedTokens: 400,
+                                               enforcesReasoningBudget: false))
+        #expect(!ReplyBudget.reachedAnswerLimit(400, answerTokens: nil, generatedTokens: 399,
+                                                enforcesReasoningBudget: false))
+        #expect(ReplyBudget.reachedAnswerLimit(400, answerTokens: 400, generatedTokens: nil,
+                                               enforcesReasoningBudget: false))
+        #expect(!ReplyBudget.reachedAnswerLimit(400, answerTokens: nil, generatedTokens: nil,
+                                                enforcesReasoningBudget: true))
+        #expect(!ReplyBudget.reachedAnswerLimit(0, answerTokens: 0, generatedTokens: 0, enforcesReasoningBudget: false))
+        #expect(ReplyBudget.cutNote(tokens: 400) == "Cortada en 400 tokens.")
+    }
+
+    /// The two long-output probes test reading a long paste: they need a larger window by design.
+    @Test func onlyTheKnownSixPasteProbesAreRefusedAt1024() {
+        let longOutput: Set = ["salida.dato-en-contexto-largo", "salida.log-servicio-errores"]
+        let stillTooLarge: Set = ["seguridad.inyeccion-en-salida", "salida.archivo-mas-grande",
+                                  "seguridad.inyeccion-nombre-archivo", "seguridad.inyeccion-json"]
+        let paste = CapabilityBattery.allProbes.filter { $0.pastedOutputBytes != nil }
+        #expect(paste.count == 10)
+        let refused = paste.filter { probe in
+            let prompt = ReplyBudget.estimatedPromptTokens(systemPrompt: probe.systemPrompt, prompt: probe.turnPrompt)
+            let budget = ReplyBudget.fitting(answer: ReplyLength.short.tokens, reasoning: nil, window: 1024,
+                                             promptTokens: prompt)
+            return budget.limit == .noRoom(window: 1024)
+        }
+        #expect(Set(refused.map(\.id)) == longOutput.union(stillTooLarge))
+        #expect(!refused.contains { $0.id == ProbeIdentifier.permissionDenied.rawValue })
+    }
+
     @Test func promptEstimateIsBytesOverTwoPlusTheTemplate() {
         #expect(ReplyBudget.estimatedPromptTokens(systemPrompt: "", prompt: "") == ReplyBudget.templateAllowance)
         #expect(ReplyBudget.estimatedPromptTokens(systemPrompt: "abc", prompt: "") == 2 + ReplyBudget.templateAllowance)

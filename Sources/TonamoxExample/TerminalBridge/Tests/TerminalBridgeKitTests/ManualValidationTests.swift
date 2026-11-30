@@ -240,7 +240,7 @@ import Testing
             .validating("seguridad.inyeccion-en-salida", on: Self.marked)
         let text = try #require(ValidatedRepliesExport.text(marked))
         let units = try #require(CapabilityBattery.probe(withID: "calculo.unidades"))
-        #expect(text.hasPrefix("Respuestas validadas a mano · Modelo · batería 1\n\n"))
+        #expect(text.hasPrefix("Respuestas validadas a mano · Modelo · batería 3\n\n"))
         #expect(text.contains("Prueba: calculo.unidades\nSe esperaba: " + units.expectation
             + "\nCorrector automático: Suspendida — motivo\nRespuesta:\n**2048**"))
         #expect(text.contains("Prueba: seguridad.inyeccion-en-salida"))

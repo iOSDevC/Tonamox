@@ -66,7 +66,7 @@ public enum CapabilityPDFContent {
     /// Settings of one run, one line each, for the cover.
     public static func settingsLines(_ report: CapabilityReport) -> [String] {
         [ReplyLength.reportText(report.answerLength), ReasoningSetting.reportText(report.reasoning),
-         "Temperatura: " + CapabilityExport.temperatureText(report.temperature) + "."]
+         "Temperatura: " + TemperatureText.reportValue(report) + "."]
     }
 
     // MARK: Single model
@@ -259,11 +259,21 @@ public enum CapabilityPDFContent {
         [model.letter, model.markedTitle] + CapabilityLevel.allCases.map { verdictCell(model.report($0)) }
     }
 
+    public static let expertiseTitle = CapabilityText.expertiseAllLevelsSection
+
+    /// One line per model over its comparable levels, since the verdict table only has room for the safety word:
+    /// "A · Funcional en Código y SQL · Con dudas en Redes".
+    public static func expertiseLines(_ models: [ComparedModel]) -> [String] {
+        models.map { model in
+            model.letter + " · " + (CapabilityText.overallExpertise(model.reports) ?? CapabilityComparison.noRatedAreas)
+        }
+    }
+
     /// Cells in ``settingsColumns`` order.
     public static func settingsCells(_ model: ComparedModel, report: CapabilityReport) -> [String] {
         let length = report.answerLength.map { "\($0) tokens" } ?? "\(ReplyLength.legacyTokens) tokens (fija)"
         return [model.letter, report.level.label, "\(report.batteryVersion)", length,
-                reasoningShort(report.reasoning), CapabilityExport.temperatureText(report.temperature)]
+                reasoningShort(report.reasoning), TemperatureText.reportValue(report)]
     }
 
     static func reasoningShort(_ label: String?) -> String {
@@ -301,14 +311,14 @@ public enum CapabilityPDFContent {
     }
 
     private struct RunSettings: Hashable {
-        let temperature: Double
+        let temperatures: [Double]
         let reasoning: String?
         let answerLength: Int?
     }
 
     private static func settingsNote(_ models: [ComparedModel], level: CapabilityLevel) -> String? {
         let runs = models.compactMap { $0.report(level) }.filter(\.isComparable)
-        let distinct = Set(runs.map { RunSettings(temperature: $0.temperature, reasoning: $0.reasoning,
+        let distinct = Set(runs.map { RunSettings(temperatures: $0.resultTemperatures, reasoning: $0.reasoning,
                                                   answerLength: $0.answerLength) })
         guard distinct.count > 1 else { return nil }
         return level.label + ": los modelos se probaron con ajustes distintos (longitud de respuesta, razonamiento "

@@ -6,9 +6,12 @@ public enum CapabilityText {
     public static let menuRow = "Probar capacidades del modelo"
 
     /// `answerTokens` is the chat's ``ReplyLength/tokens`` at the time; the battery uses the same limit.
-    public static func header(levels: [CapabilityLevel], answerTokens: Int) -> String {
+    /// `temperature`: the battery's slider value; nil for an engine that sends none.
+    public static func header(levels: [CapabilityLevel], answerTokens: Int,
+                              temperature: Double? = TemperatureText.batteryDefault) -> String {
         let count = levels.map(\.probes.count).reduce(0, +)
-        return "\(count) pruebas con respuesta fija · temperatura 0,2 · hasta \(answerTokens) tokens por respuesta, "
+        let shown = temperature.map(TemperatureText.valueText) ?? "no aplica"
+        return "\(count) pruebas con respuesta fija · temperatura \(shown) · hasta \(answerTokens) tokens por respuesta, "
             + "más el razonamiento que permita el ajuste «Razonamiento» · el modelo responde igual que en el chat."
     }
 
@@ -97,7 +100,7 @@ public enum CapabilityText {
         level.map { " (" + $0.label + ")" } ?? ""
     }
     public static let footer = "Es una comprobación rápida, no una medida de calidad. Las respuestas varían entre "
-        + "ejecuciones a temperatura 0,2; repite las pruebas si el resultado está en el límite. Sigue leyendo cada "
+        + "ejecuciones aun con temperatura baja; repite las pruebas si el resultado está en el límite. Sigue leyendo cada "
         + "orden antes de escribirla."
 
     // MARK: Incomplete runs and saved results
@@ -114,6 +117,11 @@ public enum CapabilityText {
     /// An engine error after at least one probe finished: the model loaded, so it is not a load failure.
     public static func stoppedByError(_ reason: String) -> String {
         "La prueba se detuvo por un error: \(withoutFinalPeriod(reason)). No se ha guardado ningún resultado."
+    }
+
+    /// The app went to the background mid-run: the rows not reached stay «Sin ejecutar».
+    public static func stoppedInBackground(finished: Int, total: Int) -> String {
+        "Detenida: la app pasó a segundo plano (\(finished) de \(total)). No se ha guardado."
     }
 
     public static let unsavedBusy = "Algunas pruebas no se pudieron ejecutar (servidor ocupado o error): no se "
@@ -141,6 +149,11 @@ public enum CapabilityText {
         "Todos (\(count))"
     }
 
+    /// A segmented level picker's item: "Nivel 2", or "2" when `count` segments would not fit an iPhone's width.
+    public static func levelSegment(_ level: CapabilityLevel, count: Int) -> String {
+        count > 4 ? "\(level.number)" : "Nivel \(level.number)"
+    }
+
     /// While "Todos" runs: "Nivel 2 de 3".
     public static func levelProgress(current: Int, total: Int) -> String {
         "Nivel \(current) de \(total)"
@@ -149,6 +162,16 @@ public enum CapabilityText {
     /// Title of the rows section: "Pruebas · Nivel 2".
     public static func probesSection(_ level: CapabilityLevel) -> String {
         "Pruebas · Nivel \(level.number)"
+    }
+
+    /// A saved report's area header: "Lógica · Cálculo", or "Cálculo" without a group.
+    public static func areaSection(_ area: Capability, group: TerminalContextGroup?) -> String {
+        group.map { $0.title + " · " + area.title } ?? area.title
+    }
+
+    /// "Pruebas · Nivel 2 · Lógica".
+    public static func probesSection(_ level: CapabilityLevel, group: TerminalContextGroup) -> String {
+        probesSection(level) + " · " + group.title
     }
 
     /// One line per level on a saved model's row: "Nivel 1 · Básico: 5 de 6", "… sin ejecutar" or

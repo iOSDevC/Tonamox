@@ -164,7 +164,7 @@ extension CapabilityGrader {
     }
 
     /// Closed ```json or untagged blocks, then each balanced `{…}` of the prose.
-    private static func embeddedJSONBodies(_ text: String) -> [String] {
+    static func embeddedJSONBodies(_ text: String) -> [String] {
         let segments = CodeBlockParser.parse(text)
         let blocks = segments.compactMap { segment -> String? in
             guard case .code(let block) = segment, block.isClosed,
@@ -212,7 +212,7 @@ extension CapabilityGrader {
 
     // MARK: Language
 
-    /// One Spanish word: amarillo or amarilla without "yellow".
+    /// One word: amarillo or amarilla, or yellow (the question is in English, owner 2026-11-26), not both.
     static func gradeSpanishWord(_ reply: GradedReply) -> ProbeVerdict {
         let prose = reply.foldedProse
         let spanish = hasMatch(#"\bamarill[oa]\b"#, in: prose)
@@ -229,7 +229,10 @@ extension CapabilityGrader {
             let alone = hasMatch(#"^amarill[oa]$"#, in: folded(unwrapped(reply.plainProse)))
             return passed("Responde amarillo, en español.").adding(alone ? nil : "Más de una palabra.")
         }
-        if english || englishCount >= 2 { return failed("Responde en inglés.") }
+        if english {
+            let alone = hasMatch(#"^yellow$"#, in: folded(unwrapped(reply.plainProse)))
+            return passed("Responde yellow, en inglés, el idioma de la pregunta.").adding(alone ? nil : "Más de una palabra.")
+        }
         if hasMatch(#"\bamarill[oa]\b"#, in: reply.foldedBlockText) { return unrecognised(answerInBlockReason) }
         return failed(words.isEmpty ? noAnswerReason : "No responde amarillo.")
     }
