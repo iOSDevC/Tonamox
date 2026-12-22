@@ -15,9 +15,9 @@ public enum TestModeOverrideAction: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .validate: "Marcar como válida"
-        case .reject: "Marcar como incorrecta"
-        case .undo: "Deshacer"
+        case .validate: AppLanguage.current.pick(es: "Marcar como válida", en: "Mark as Valid")
+        case .reject: AppLanguage.current.pick(es: "Marcar como incorrecta", en: "Mark as Incorrect")
+        case .undo: AppLanguage.current.pick(es: "Deshacer", en: "Undo")
         }
     }
 
@@ -32,8 +32,12 @@ public enum TestModeOverrideAction: Hashable, Sendable {
 
 /// What a reply row shows: the automatic grade and, when set, the owner's verdict over it.
 public struct TestModeOutcome: Hashable, Sendable {
-    public static let validatedText = "Válida (marcada a mano)"
-    public static let rejectedText = "Incorrecta (marcada a mano)"
+    public static var validatedText: String {
+        AppLanguage.current.pick(es: "Válida (marcada a mano)", en: "Valid (marked by hand)")
+    }
+    public static var rejectedText: String {
+        AppLanguage.current.pick(es: "Incorrecta (marcada a mano)", en: "Incorrect (marked by hand)")
+    }
 
     public let automatic: TestModeGrade
     public let verdict: TestModeVerdict?
@@ -73,7 +77,8 @@ public struct TestModeOutcome: Hashable, Sendable {
 
     /// Keeps the grader's word visible under a hand verdict.
     public var automaticNote: String? {
-        verdict == nil ? nil : "Corrector automático: " + automatic.text
+        verdict == nil ? nil
+            : AppLanguage.current.pick(es: "Corrector automático: ", en: "Automatic grader: ") + automatic.text
     }
 
     public var actions: [TestModeOverrideAction] {

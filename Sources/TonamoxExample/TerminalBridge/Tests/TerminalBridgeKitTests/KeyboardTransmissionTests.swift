@@ -5,7 +5,8 @@ import Testing
     private static let interval = HIDKeyboardDescriptor.reportInterval
 
     private func plan(_ text: String) throws -> KeyboardTypingPlan {
-        try KeyboardTypingPlan.make(text: text, layout: .layout(.macUS), acknowledged: []).get()
+        try KeyboardTypingPlan.make(text: text, layout: .layout(.macUS), acknowledged: [], caution: .none,
+            confirmedCaution: nil).get()
     }
 
     /// Sends up to `count` reports, one per interval from `start`; returns what went out.

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "6F1C2B3A-4D5E-4F60-8172-93A4B5C6D7E8",
+  "createdAt": 1764590400,
+  "updatedAt": 1764590460,
+  "modelName": "Qwen3 1.7B",
+  "futureKey": "ignored by v1 readers",
+  "entries": [
+    {
+      "author": "user",
+      "text": "¿Qué ocupa espacio en mi carpeta?",
+      "createdAt": 1764590400,
+      "hadImage": true,
+      "unknownTurnKey": 7
+    },
+    {
+      "author": "assistant",
+      "text": "Prueba esto:\n```bash\ndu -sh ~/Downloads\nls -la",
+      "createdAt": 1764590410,
+      "reasoning": {
+        "text": "El usuario quiere ver tamaños.",
+        "durationSeconds": 1.5,
+        "endedWithoutAnswer": false,
+        "wasInterrupted": false,
+        "wasCut": true
+      },
+      "isError": false,
+      "webOrigin": {
+        "question": "tamaño carpeta mac",
+        "results": [
+          { "number": 1, "host": "support.apple.com", "url": "https://support.apple.com/es-es/guide" }
+        ]
+      },
+      "remoteUsage": { "line": "120 tokens · 0,01 $", "spoken": "120 tokens, un céntimo" },
+      "sentInClear": true,
+      "isPossiblyTruncated": true
+    },
+    {
+      "author": "user",
+      "text": "¿Qué significa esta salida?",
+      "createdAt": 1764590420,
+      "paste": {
+        "title": "Salida pegada",
+        "byteCount": 42,
+        "prompt": "Salida del ordenador:\n4.0G\t/Users/demo/Downloads",
+        "includesCommand": true
+      },
+      "spokenText": "Salida pegada de 42 bytes"
+    },
+    {
+      "author": "capture",
+      "text": "Línea de la app para macOS: borra los archivos de captura de esta app.",
+      "createdAt": 1764590430,
+      "captureLines": ["rm -f \"$HOME/.tonamox-capture\"/c-*.txt"]
+    },
+    {
+      "author": "notice",
+      "text": "Interrumpido: la app pasó a segundo plano.",
+      "createdAt": 1764590460,
+      "isError": true
+    }
+  ]
+}

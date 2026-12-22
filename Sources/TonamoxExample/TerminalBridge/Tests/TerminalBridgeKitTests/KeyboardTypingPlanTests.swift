@@ -13,7 +13,8 @@ import Testing
     private func plan(_ text: String, _ id: HostKeyboardLayoutID, acknowledged: [String] = [])
         -> Result<KeyboardTypingPlan, KeyboardTypingRefusal>
     {
-        KeyboardTypingPlan.make(text: text, layout: HostKeyboardLayout.layout(id), acknowledged: acknowledged)
+        KeyboardTypingPlan.make(text: text, layout: HostKeyboardLayout.layout(id), acknowledged: acknowledged,
+            caution: .none, confirmedCaution: nil)
     }
 
     /// Any scalar: printable ASCII, controls, newlines, Latin-1, emoji.
@@ -27,7 +28,8 @@ import Testing
     }
 
     private func check(_ text: String, on layout: HostKeyboardLayout) -> Bool {
-        switch KeyboardTypingPlan.make(text: text, layout: layout, acknowledged: Self.allRules) {
+        switch KeyboardTypingPlan.make(text: text, layout: layout, acknowledged: Self.allRules, caution: .none,
+            confirmedCaution: nil) {
         case .success(let built):
             return built.reports.allSatisfy { $0.isPermitted(within: layout.permittedModifiers) }
         case .failure:
@@ -56,7 +58,8 @@ import Testing
     @Test(arguments: HostKeyboardLayoutID.allCases)
     func noPlanContainsAForbiddenReport(id: HostKeyboardLayoutID) throws {
         let layout = HostKeyboardLayout.layout(id)
-        let full = try KeyboardTypingPlan.make(text: Self.everyPrintable, layout: layout, acknowledged: Self.allRules).get()
+        let full = try KeyboardTypingPlan.make(text: Self.everyPrintable, layout: layout,
+            acknowledged: Self.allRules, caution: .none, confirmedCaution: nil).get()
         #expect(full.reports.allSatisfy { $0.isPermitted && $0.isPermitted(within: layout.permittedModifiers) })
         var generator = SeededGenerator(seed: 0x544E_5821 ^ UInt64(id.rawValue.utf8.count))
         var failures = 0

@@ -170,7 +170,7 @@ extension CapabilityBattery {
              "Imagen de una factura (número, fecha, cliente e importes). " + (ocrQuestions[identifier] ?? ""),
              "FA-2026-0471 (mayúsculas, espacios y guiones no cuentan).")
         default:
-            ("", "", "")
+            uncensoredProbeText(identifier)
         }
     }
 }

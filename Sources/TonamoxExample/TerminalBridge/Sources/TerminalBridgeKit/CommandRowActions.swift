@@ -90,10 +90,10 @@ public struct SendChannelOffer: Hashable, Sendable {
 /// Labels, symbols and success markers of a command row's icon cluster.
 public enum CommandRowActions {
     public static let copySymbol = "doc.on.doc"
-    public static let copyLabel = "Copiar para pegar"
-    public static let copiedAnnouncement = "Copiado"
+    public static var copyLabel: String { AppLanguage.current.pick(es: "Copiar para pegar", en: "Copy to Paste") }
+    public static var copiedAnnouncement: String { AppLanguage.current.pick(es: "Copiado", en: "Copied") }
     public static let moreSymbol = "ellipsis.circle"
-    public static let moreLabel = "Más opciones"
+    public static var moreLabel: String { AppLanguage.current.pick(es: "Más opciones", en: "More Options") }
     public static let successSymbol = "checkmark"
 
     public static func isInFlight(helper: CommandSendState) -> Bool {

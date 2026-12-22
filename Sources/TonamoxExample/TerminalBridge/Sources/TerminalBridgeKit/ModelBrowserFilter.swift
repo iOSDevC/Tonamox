@@ -13,10 +13,10 @@ public enum ModelBrowserFilter: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .all: "Todos"
+        case .all: AppLanguage.current.pick(es: "Todos", en: "All")
         case .light: ModelCardTag.light.title
         case .agents: ModelDomainTag.agents.title
-        case .systems: "Sistemas"
+        case .systems: AppLanguage.current.pick(es: "Sistemas", en: "Systems")
         }
     }
 
@@ -48,6 +48,7 @@ public enum ModelBrowserFilter: String, CaseIterable, Hashable, Sendable {
 
     /// Shown in place of the cards when the chip leaves none.
     public var emptyText: String {
-        "Ningún modelo recomendado coincide con «\(title)»."
+        AppLanguage.current.pick(es: "Ningún modelo recomendado coincide con «\(title)».",
+                                 en: "No recommended model matches “\(title)”.")
     }
 }

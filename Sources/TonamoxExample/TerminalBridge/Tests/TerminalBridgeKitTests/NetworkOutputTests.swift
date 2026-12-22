@@ -113,7 +113,7 @@ import Testing
     @Test func withNetworkTheOutgoingTextIsTheLineWithSuffix() throws {
         let line = try network("git status")
         let outgoing = try OutgoingLine.make(candidate: candidate("git status"), isPossiblyTruncated: false,
-                                             capture: nil, network: line).get()
+                                             capture: nil, network: line, webOrigin: nil).get()
         #expect(outgoing.text == line.line)
         #expect(outgoing.network == line)
         #expect(outgoing.capture == nil)
@@ -122,29 +122,31 @@ import Testing
     @Test func captureAndNetworkTogetherAreRefused() throws {
         let capture = try CaptureWrapper.wrap("git status", host: .macOS, id: CaptureID("1a2b3c4d")!).get()
         let made = OutgoingLine.make(candidate: candidate("git status"), isPossiblyTruncated: false,
-                                     capture: capture, network: try network("git status"))
+                                     capture: capture, network: try network("git status"), webOrigin: nil)
         #expect(made == .failure(.captureAndNetwork))
     }
 
     @Test func networkBuiltForAnotherTextIsRefused() throws {
         let made = OutgoingLine.make(candidate: candidate("git log"), isPossiblyTruncated: false, capture: nil,
-                                     network: try network("git status"))
+                                     network: try network("git status"), webOrigin: nil)
         #expect(made == .failure(.networkMismatch))
     }
 
     @Test func riskyRulesOfTheOriginalStillApply() throws {
         let outgoing = try OutgoingLine.make(candidate: candidate("sudo ls"), isPossiblyTruncated: false,
-                                             capture: nil, network: try network("sudo ls")).get()
+                                             capture: nil, network: try network("sudo ls"), webOrigin: nil).get()
         #expect(outgoing.localWarnings.contains(RiskyRule.sudo.id))
     }
 
     @Test func clipboardPlanChecksTheLineWithSuffix() throws {
         let outgoing = try OutgoingLine.make(candidate: candidate("sudo ls"), isPossiblyTruncated: false,
-                                             capture: nil, network: try network("sudo ls")).get()
-        let refused = ClipboardCopyPlan.make(line: outgoing, acknowledged: [], helper: .none, keyboard: .none,
+                                             capture: nil, network: try network("sudo ls"), webOrigin: nil).get()
+        let refused = ClipboardCopyPlan.make(line: outgoing, acknowledged: [], confirmedCaution: nil,
+            helper: .none, keyboard: .none,
                                              now: Date(timeIntervalSince1970: 0))
         #expect(refused == .failure(.unacknowledgedWarnings([.sudo])))
-        let plan = try ClipboardCopyPlan.make(line: outgoing, acknowledged: [RiskyRule.sudo.id], helper: .none,
+        let plan = try ClipboardCopyPlan.make(line: outgoing, acknowledged: [RiskyRule.sudo.id],
+            confirmedCaution: nil, helper: .none,
                                               keyboard: .none, now: Date(timeIntervalSince1970: 0)).get()
         #expect(plan.text == outgoing.text)
     }
@@ -288,6 +290,18 @@ import Testing
         queue.remove(1)
         #expect(queue.waiting.isEmpty)
         #expect(queue.dropped == 0)
+    }
+
+    @Test func removeWhereDropsOnlyTheMatchingArrivals() {
+        var queue = IncomingOutputQueue<Item>()
+        queue.append(Item(id: 1))
+        queue.append(Item(id: 2))
+        queue.append(Item(id: 3))
+        let leftConversation: Set = [1, 3]
+        queue.removeAll { leftConversation.contains($0.id) }
+        #expect(queue.waiting == [Item(id: 2)])
+        #expect(queue.dropped == 0)
+        #expect(queue.takeForAutomaticOpen(isPresenting: false) == Item(id: 2))
     }
 }
 

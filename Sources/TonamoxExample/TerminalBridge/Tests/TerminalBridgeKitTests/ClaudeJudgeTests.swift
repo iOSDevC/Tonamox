@@ -305,7 +305,7 @@ private let verdictText = #"{\"verdict\":\"correcta\",\"formatting_only\":true,\
 
 @Suite struct ClaudeJudgePricingTests {
     @Test func theTableHoldsTheDatedPrices() {
-        #expect(ClaudeJudgePrices.checkedOn == "2026-11-03")
+        #expect(ClaudeJudgePrices.checkedOn == "2026-12-01")
         #expect(ClaudeJudgePrices.price(for: .opus) == ClaudeTokenPrice(inputUSDPerMillion: 4, outputUSDPerMillion: 20))
         #expect(ClaudeJudgePrices.price(for: .sonnet)
             == ClaudeTokenPrice(inputUSDPerMillion: 2, outputUSDPerMillion: 10))
@@ -348,9 +348,10 @@ private let verdictText = #"{\"verdict\":\"correcta\",\"formatting_only\":true,\
         #expect(message.hasSuffix("límite de la sesión ($0.0000)."))
     }
 
-    @Test func theDefaultCapFitsADozenOpusRequestsWithShortAnswers() {
+    @Test func theDefaultCapFitsEightOpusRequestsOnceTheFallbackCeilingIsFable51() {
         let requests = (0..<12).map { _ in ClaudeJudgeRequest(subject: subject(), model: .opus) }
-        #expect(!ClaudeJudgeEstimate(requests: requests).exceedsCap(1, spentUSD: 0))
+        #expect(ClaudeJudgeEstimate(requests: requests).exceedsCap(1, spentUSD: 0))
+        #expect(ClaudeJudgeEstimate.affordableCount(of: requests, capUSD: 1, spentUSD: 0) == 8)
     }
 
     @Test func aBatchPastTheCapOffersTheLargestPrefixThatFits() {
@@ -594,7 +595,7 @@ private let verdictText = #"{\"verdict\":\"correcta\",\"formatting_only\":true,\
     @Test func csvCountsTheVerdictsAtTheEnd() throws {
         let csv = CapabilityComparisonCSV.make([reports()], exportedAt: judgedAt)
         let row = try #require(csv.components(separatedBy: "\r\n").dropFirst().first)
-        #expect(row.components(separatedBy: ",").dropLast(3).suffix(3) == ["0", "0", "1"])
+        #expect(row.withoutPerfCells.components(separatedBy: ",").dropLast(4).suffix(3) == ["0", "0", "1"])
     }
 
     @Test func pdfLinesShowInvisiblesAndNameTheJudge() throws {

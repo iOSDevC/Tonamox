@@ -11,14 +11,22 @@ let package = Package(
     ],
     products: [
         .library(name: "TerminalBridgeKit", targets: ["TerminalBridgeKit"]),
+        // macOS only (empty elsewhere): usbmuxd client for the Mac app's iPhones tab and the helper.
+        .library(name: "TerminalBridgeUSB", targets: ["TerminalBridgeUSB"]),
         .executable(name: "tonamox-bridge", targets: ["tonamox-bridge"]),
     ],
     dependencies: [],
     targets: [
         .target(name: "TerminalBridgeKit"),
+        .target(name: "TerminalBridgeUSB"),
         .target(
             name: "TerminalBridgeHelper",
-            dependencies: ["TerminalBridgeKit"]
+            dependencies: ["TerminalBridgeKit", "TerminalBridgeUSB"]
+        ),
+        .target(
+            name: "USBMuxTestSupport",
+            dependencies: ["TerminalBridgeUSB"],
+            path: "Tests/USBMuxTestSupport"
         ),
         .executableTarget(
             name: "tonamox-bridge",
@@ -31,7 +39,11 @@ let package = Package(
         ),
         .testTarget(
             name: "TerminalBridgeHelperTests",
-            dependencies: ["TerminalBridgeHelper", "TerminalBridgeKit"]
+            dependencies: ["TerminalBridgeHelper", "TerminalBridgeKit", "TerminalBridgeUSB", "USBMuxTestSupport"]
+        ),
+        .testTarget(
+            name: "TerminalBridgeUSBTests",
+            dependencies: ["TerminalBridgeUSB", "USBMuxTestSupport"]
         ),
     ]
 )

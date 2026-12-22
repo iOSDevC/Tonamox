@@ -32,10 +32,12 @@ public enum LocalGGUFFiles {
         let stem = lower.hasSuffix(".gguf") ? String(lower.dropLast(5)) : lower
         let words = stem.split { !$0.isLetter && !$0.isNumber }.map(String.init)
         return words.contains { word in draftWords.contains(word) || draftWordPrefixes.contains { word.hasPrefix($0) } }
+            || zip(words, words.dropFirst()).contains { draftWordPairs.contains([$0, $1]) }
     }
 
     static let draftWords: Set<String> = ["dspark", "speculator"]
-    static let draftWordPrefixes = ["dflash", "eagle3"]
+    static let draftWordPrefixes = ["dflash", "eagle3", "fastmtp"]
+    static let draftWordPairs: Set<[String]> = [["fast", "mtp"]]
 
     /// True when `url` is still a regular file right now.
     public static func exists(_ url: URL, fileManager: FileManager = .default) -> Bool {

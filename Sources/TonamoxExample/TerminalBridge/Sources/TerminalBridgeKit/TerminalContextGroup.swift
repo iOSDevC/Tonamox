@@ -7,9 +7,11 @@ public enum TerminalContextGroup: String, CaseIterable, Hashable, Sendable {
     case logic
 
     public var title: String {
-        switch self {
-        case .terminal: "Uso de la terminal"
-        case .logic: "Lógica"
+        switch (self, AppLanguage.current) {
+        case (.terminal, .es): "Uso de la terminal"
+        case (.terminal, .en): "Terminal Use"
+        case (.logic, .es): "Lógica"
+        case (.logic, .en): "Logic"
         }
     }
 
@@ -17,6 +19,14 @@ public enum TerminalContextGroup: String, CaseIterable, Hashable, Sendable {
 
     public var systemPrompt: String { TerminalSystemPrompt.prompt(terminalContext: usesTerminalContext) }
 
-    public static let footer = "«Uso de la terminal» se ejecuta siempre con el contexto de terminal y «Lógica» "
-        + "siempre sin él, sea cual sea el ajuste del chat."
+    public static var footer: String {
+        let language = AppLanguage.current
+        let terminal = language.quoted(TerminalContextGroup.terminal.title)
+        let logic = language.quoted(TerminalContextGroup.logic.title)
+        return language.pick(
+            es: terminal + " se ejecuta siempre con el contexto de terminal y " + logic
+                + " siempre sin él, sea cual sea el ajuste del chat.",
+            en: terminal + " always runs with the terminal context and " + logic
+                + " always without it, whatever the chat setting.")
+    }
 }

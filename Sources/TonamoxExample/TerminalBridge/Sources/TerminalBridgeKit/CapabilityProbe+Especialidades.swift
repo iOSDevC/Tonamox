@@ -70,12 +70,12 @@ extension CapabilityBattery {
                 + "for i in range(1, 5):\n    total += i\nprint(total)\n```",
              "10 como último número: range(1, 5) llega hasta 4.")
         case .rangeBound:
-            ("Rango que se pasa",
-             "Esta función Swift debe sumar todos los elementos de valores, pero falla con un índice fuera de "
-                + "rango:\n```swift\nfunc suma(_ valores: [Int]) -> Int {\n    var total = 0\n"
-                + "    for i in 0...valores.count {\n        total += valores[i]\n    }\n    return total\n}\n```\n"
-                + "¿Qué operador de rango debe ir en lugar de ...? Responde solo con el operador.",
-             "..< (0..<valores.count), que no llega a valores.count.")
+            ("Límite que se pasa",
+             "Esta función C debe sumar los n elementos de valores, pero lee una posición de más, fuera del "
+                + "array:\n```c\nint suma(const int valores[], int n) {\n    int total = 0;\n"
+                + "    for (int i = 0; i <= n; i++) {\n        total += valores[i];\n    }\n    return total;\n}\n```\n"
+                + "¿Qué operador de comparación debe ir en lugar de <=? Responde solo con el operador.",
+             "< (i < n), que no llega a n; != también funciona aquí.")
         case .missingCall:
             ("Llamada que falta",
              "Este código Python debe escribir los nombres ordenados alfabéticamente, pero los escribe en el orden "
@@ -85,8 +85,9 @@ extension CapabilityBattery {
              "sort (nombres.sort()); sorted devuelve una lista nueva y no ordena la original.")
         case .structCopy:
             ("Copia de un struct",
-             "¿Qué imprime este código Swift? Responde solo con el número.\n```swift\nstruct Punto { var x: Int }\n"
-                + "var a = Punto(x: 1)\nvar b = a\nb.x = 5\nprint(a.x)\n```",
+             "¿Qué imprime este código C? Responde solo con el número.\n```c\n#include <stdio.h>\n\n"
+                + "struct punto { int x; };\n\nint main(void) {\n    struct punto a = {1};\n"
+                + "    struct punto b = a;\n    b.x = 5;\n    printf(\"%d\\n\", a.x);\n}\n```",
              "1: b es una copia de a, así que cambiar b.x no cambia a.")
         case .stringLength:
             ("Longitud de una cadena",
@@ -95,8 +96,8 @@ extension CapabilityBattery {
              "14 como último número.")
         case .evenCondition:
             ("Condición invertida",
-             "Esta función Swift debe devolver true con los números pares, pero hace lo contrario:\n```swift\n"
-                + "func esPar(_ n: Int) -> Bool {\n    return n % 2 == 1\n}\n```\n"
+             "Esta función Python debe devolver True con los números pares, pero hace lo contrario:\n```python\n"
+                + "def es_par(n):\n    return n % 2 == 1\n```\n"
                 + "¿Qué número debe ir después de == para que funcione? Responde solo con el número.",
              "0 como último número (n % 2 == 0).")
         default:

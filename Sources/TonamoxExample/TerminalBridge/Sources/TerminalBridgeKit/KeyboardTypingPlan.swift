@@ -25,6 +25,8 @@ public enum HIDReportSequencer {
 public enum KeyboardTypingRefusal: Error, Hashable, Sendable {
     case policy([CommandTextViolation])
     case unacknowledgedWarnings([RiskyRule])
+    /// The line's web mark or network/install class was not confirmed in a dialog.
+    case unconfirmedCaution
     case unmappable([UnmappableCharacter], layoutTitle: String)
     /// The layout differs from the one the confirmation dialog showed.
     case layoutChanged
@@ -39,6 +41,8 @@ public enum KeyboardTypingRefusal: Error, Hashable, Sendable {
             reason = "No se puede teclear: " + Self.list(violations.map(\.message)) + "."
         case .unacknowledgedWarnings(let rules):
             reason = "Faltan por confirmar los avisos: " + rules.map(\.title).joined(separator: ", ") + "."
+        case .unconfirmedCaution:
+            reason = LineCautionText.unconfirmed
         case .unmappable(let characters, let layoutTitle):
             reason = "La distribución «\(layoutTitle)» no puede escribir: "
                 + Self.list(characters.map(\.message)) + "."
@@ -70,16 +74,20 @@ public struct KeyboardTypingPlan: Hashable, Sendable {
     /// A macOS plan with at least one Option chord (Terminal "Option as Meta" turns these into ESC + key).
     public let usesOptionChords: Bool
 
-    /// Policy, unacknowledged risky rules, encoder, sequencer, then the per-layout allow-list on every report.
+    /// Policy, unacknowledged risky rules, an unconfirmed `caution`, encoder, sequencer, then the per-layout
+    /// allow-list on every report. `caution` is the outgoing line's; `confirmedCaution` the one its dialog showed.
     public static func make(
         text: String,
         layout: HostKeyboardLayout,
-        acknowledged: [String]
+        acknowledged: [String],
+        caution: LineCaution,
+        confirmedCaution: LineCaution?
     ) -> Result<KeyboardTypingPlan, KeyboardTypingRefusal> {
         let violations = CommandTextPolicy.validate(text)
         guard violations.isEmpty else { return .failure(.policy(violations)) }
         let pending = RiskyCommandRules.unacknowledged(in: text, acknowledged: acknowledged)
         guard pending.isEmpty else { return .failure(.unacknowledgedWarnings(pending)) }
+        guard caution.isSatisfied(by: confirmedCaution) else { return .failure(.unconfirmedCaution) }
         let keystrokes: [HIDKeystroke]
         switch HIDTextEncoder.encode(text, layout: layout) {
         case .success(let encoded):

@@ -9,11 +9,14 @@ public enum CapabilityChartStyle: String, CaseIterable, Sendable {
     public static let defaultsKey = "capabilityExports.chartStyle"
     public static let fallback = CapabilityChartStyle.donuts
 
-    public static let choiceTitle = "Gráficos del PDF"
-    public static let screenPickerTitle = "Gráficos"
-    public static let choiceFooter = "Solo cambia los gráficos del PDF. Markdown, CSV y JSON no llevan gráficos."
-    public static let generateAction = "Generar PDF"
-    public static let cancelAction = "Cancelar"
+    public static var choiceTitle: String { AppLanguage.current.pick(es: "Gráficos del PDF", en: "PDF Charts") }
+    public static var screenPickerTitle: String { AppLanguage.current.pick(es: "Gráficos", en: "Charts") }
+    public static var choiceFooter: String {
+        AppLanguage.current.pick(es: "Solo cambia los gráficos del PDF. Markdown, CSV y JSON no llevan gráficos.",
+                                 en: "Only changes the PDF's charts. Markdown, CSV and JSON have no charts.")
+    }
+    public static var generateAction: String { AppLanguage.current.pick(es: "Generar PDF", en: "Create PDF") }
+    public static var cancelAction: String { CapabilityText.cancel }
 
     /// The stored choice; donuts when nothing valid is stored.
     public static func stored(_ raw: String?) -> CapabilityChartStyle {
@@ -35,8 +38,8 @@ public enum CapabilityChartStyle: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .donuts: "Donas"
-        case .bars: "Barras"
+        case .donuts: AppLanguage.current.pick(es: "Donas", en: "Donuts")
+        case .bars: AppLanguage.current.pick(es: "Barras", en: "Bars")
         }
     }
 }
@@ -53,12 +56,13 @@ public enum DonutSliceKind: String, CaseIterable, Sendable {
     case timedOut
 
     public var title: String {
-        switch self {
-        case .passed: "Aprobadas"
-        case .validatedByHand: "Validadas a mano"
-        case .unrecognised: "No reconocidas"
-        case .failed: "Suspendidas"
-        case .timedOut: "Tiempo agotado"
+        let language = AppLanguage.current
+        return switch self {
+        case .passed: language.pick(es: "Aprobadas", en: "Passed")
+        case .validatedByHand: language.pick(es: "Validadas a mano", en: "Validated by hand")
+        case .unrecognised: language.pick(es: "No reconocidas", en: "Not recognised")
+        case .failed: language.pick(es: "Suspendidas", en: "Failed")
+        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out")
         }
     }
 
@@ -81,12 +85,13 @@ public enum DonutSliceKind: String, CaseIterable, Sendable {
 
     /// Under a small donut, where the full title does not fit: "1 susp.".
     public var shortTitle: String {
-        switch self {
-        case .passed: "aprob."
-        case .validatedByHand: "a mano"
-        case .unrecognised: "no rec."
-        case .failed: "susp."
-        case .timedOut: "t. agot."
+        let language = AppLanguage.current
+        return switch self {
+        case .passed: language.pick(es: "aprob.", en: "passed")
+        case .validatedByHand: language.pick(es: "a mano", en: "by hand")
+        case .unrecognised: language.pick(es: "no rec.", en: "not rec.")
+        case .failed: language.pick(es: "susp.", en: "failed")
+        case .timedOut: language.pick(es: "t. agot.", en: "timed out")
         }
     }
 
@@ -120,6 +125,9 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
         case notApplicable
         case notRun
         case notComparable
+        /// No probe of the capability is in the comparison's common set: the compared reports' exclusions
+        /// together cover it.
+        case outsideComparison
     }
 
     public let id: String
@@ -159,7 +167,7 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
     }
 
     /// "83 %" in the hole; "—" when there is nothing to chart.
-    public var centreText: String { passedPercent.map { "\($0) %" } ?? "—" }
+    public var centreText: String { passedPercent.map(AppLanguage.current.percent) ?? "—" }
 
     /// "5/6", "sin datos", "excluida", "no aplica", "sin ejecutar", "no comparable".
     public var countText: String {
@@ -169,7 +177,8 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
         case .excluded: CapabilityPDFContent.excludedArea
         case .notApplicable: CapabilityPDFContent.notApplicable
         case .notRun: CapabilityText.levelNotRun
-        case .notComparable: "no comparable"
+        case .notComparable: AppLanguage.current.pick(es: "no comparable", en: "not comparable")
+        case .outsideComparison: CapabilityComparison.outsideShort
         }
     }
 
@@ -196,8 +205,9 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
     public var spokenText: String {
         let name = [title, subtitle, context].filter { !$0.isEmpty }.joined(separator: ", ")
         guard let percent = passedPercent else { return name + ": " + countText + "." }
-        return name + ": \(passed) de \(graded) aprobadas (\(percent) %). "
-            + slices.map(\.legend).joined(separator: ", ") + "."
+        let language = AppLanguage.current
+        let counts = language.pick(es: ": \(passed) de \(graded) aprobadas (", en: ": \(passed) of \(graded) passed (")
+        return name + counts + language.percent(percent) + "). " + slices.map(\.legend).joined(separator: ", ") + "."
     }
 }
 
@@ -233,18 +243,21 @@ public enum CapabilityDonuts {
     }
 
     /// One per compared model, in letter order, so a model keeps its place from level to level; a model without a
-    /// comparable report of `level` gets an empty donut that says why.
+    /// comparable report of `level` gets an empty donut that says why. Rows outside
+    /// ``CapabilityComparison/commonProbes(_:level:)`` are left out.
     public static func comparison(_ models: [ComparedModel], level: CapabilityLevel) -> [CapabilityDonut] {
-        models.map { model in
+        let common = Set(CapabilityComparison.commonProbes(models, level: level).map(\.id))
+        return models.map { model in
             guard let report = model.report(level) else {
                 return placeholder(model, status: .notRun, context: spokenLevel(level))
             }
             guard report.isComparable else {
                 return placeholder(model, status: .notComparable, context: spokenLevel(level))
             }
-            let parts = slices(report.results)
+            let parts = slices(report.results.filter { common.contains($0.probeID) })
             return CapabilityDonut(id: model.letter, title: model.letter, subtitle: model.title,
-                                   context: spokenLevel(level), slices: parts, status: status(report, slices: parts))
+                                   context: spokenLevel(level), slices: parts,
+                                   status: common.isEmpty ? .outsideComparison : status(report, slices: parts))
         }
     }
 
@@ -255,30 +268,38 @@ public enum CapabilityDonuts {
         area: Capability
     ) -> [CapabilityDonut] {
         let context = spokenLevel(level) + ", " + area.title
+        let common = Set(CapabilityComparison.commonProbes(models, level: level).map(\.id))
         return models.map { model in
             guard let report = model.report(level) else {
                 return placeholder(model, status: .notRun, context: context)
             }
             guard report.isComparable else { return placeholder(model, status: .notComparable, context: context) }
             return capability(report, area: area, id: model.letter, title: model.letter, subtitle: model.title,
-                              context: context)
+                              context: context, common: common)
         }
     }
 
+    /// `common`: the comparison's common probe ids; nil counts every row of the report.
     private static func capability(
         _ report: CapabilityReport,
         area: Capability,
         id: String,
         title: String,
         subtitle: String = "",
-        context: String
+        context: String,
+        common: Set<String>? = nil
     ) -> CapabilityDonut {
-        let rows = report.results.filter { CapabilityBattery.probe(withID: $0.probeID)?.area == area }
+        let rows = report.results.filter { result in
+            CapabilityBattery.probe(withID: result.probeID)?.area == area
+                && common.map { $0.contains(result.probeID) } ?? true
+        }
         let parts = slices(rows)
         let status: CapabilityDonut.Coverage = if !parts.isEmpty {
             .counted
         } else if report.excludesEveryProbe(of: area) {
             .excluded
+        } else if let common, !report.probes.contains(where: { $0.area == area && common.contains($0.id) }) {
+            .outsideComparison
         } else if report.isNotApplicable(area) {
             .notApplicable
         } else {
@@ -298,7 +319,9 @@ public enum CapabilityDonuts {
     }
 
     /// "Nivel 2": the label's "·" would be read out.
-    private static func spokenLevel(_ level: CapabilityLevel) -> String { "Nivel \(level.number)" }
+    private static func spokenLevel(_ level: CapabilityLevel) -> String {
+        CapabilityText.levelPicker + " \(level.number)"
+    }
 
     private static func status(_ report: CapabilityReport, slices: [DonutSlice]) -> CapabilityDonut.Coverage {
         guard report.isComparable else { return .notComparable }

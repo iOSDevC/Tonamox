@@ -150,7 +150,7 @@ import Testing
             .contains(". Funcional en Código · Con dudas en SQL. "))
         let markdown = CapabilityComparisonMarkdown.make([[saved], [report(key: "mlx:b")]],
                                                          exportedAt: CapabilityExportTests.exportDate)
-        #expect(markdown.contains("| Modelo | Ajustes | Veredicto | Áreas |"))
+        #expect(markdown.contains("| Modelo | Ajustes | Motor | Veredicto | Áreas |"))
         #expect(markdown.contains(" | Funcional en Código · Con dudas en SQL |"))
     }
 
@@ -180,8 +180,9 @@ import Testing
         let saved = report(states: ["sql.join": .failed, "sql.group-by": .failed])
         let csv = CapabilityComparisonCSV.make([[saved]], exportedAt: CapabilityExportTests.exportDate)
         let row = try #require(csv.components(separatedBy: "\r\n").dropFirst().first)
-        #expect(row.hasSuffix(",codigo,sql,"))
-        #expect(CapabilityComparisonCSV.header.hasSuffix(",functional_areas,doubtful_areas,not_functional_areas"))
+        #expect(row.withoutPerfCells.components(separatedBy: ",").dropLast().joined(separator: ",").hasSuffix(",codigo,sql,"))
+        #expect(CapabilityComparisonCSV.header.withoutPerfCells.hasSuffix(
+            ",functional_areas,doubtful_areas,not_functional_areas,included_probes"))
     }
 
     @Test func markdownHasTheAreasOfEveryLevelAndOfEachOne() {

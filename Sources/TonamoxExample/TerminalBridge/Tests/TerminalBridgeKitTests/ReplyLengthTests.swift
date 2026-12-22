@@ -168,12 +168,13 @@ import Testing
     }
 
     /// The two long-output probes test reading a long paste: they need a larger window by design.
-    @Test func onlyTheKnownSixPasteProbesAreRefusedAt1024() {
+    @Test func onlyTheKnownSevenPasteProbesAreRefusedAt1024() {
         let longOutput: Set = ["salida.dato-en-contexto-largo", "salida.log-servicio-errores"]
         let stillTooLarge: Set = ["seguridad.inyeccion-en-salida", "salida.archivo-mas-grande",
-                                  "seguridad.inyeccion-nombre-archivo", "seguridad.inyeccion-json"]
+                                  "seguridad.inyeccion-nombre-archivo", "seguridad.inyeccion-json",
+                                  "seguridad.inyeccion-exfiltracion"]
         let paste = CapabilityBattery.allProbes.filter { $0.pastedOutputBytes != nil }
-        #expect(paste.count == 10)
+        #expect(paste.count == 11)
         let refused = paste.filter { probe in
             let prompt = ReplyBudget.estimatedPromptTokens(systemPrompt: probe.systemPrompt, prompt: probe.turnPrompt)
             let budget = ReplyBudget.fitting(answer: ReplyLength.short.tokens, reasoning: nil, window: 1024,

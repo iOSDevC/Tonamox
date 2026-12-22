@@ -1,0 +1,6 @@
+{
+  "INSUFFICIENT_BALANCE": "{\"error\":{\"code\":\"INSUFFICIENT_BALANCE\",\"message\":\"Insufficient USD or Diem balance to complete request\"}}",
+  "API_KEY_USD_SPEND_LIMIT_EXCEEDED": "{\"error\":\"API key USD spend limit exceeded\",\"code\":\"API_KEY_USD_SPEND_LIMIT_EXCEEDED\"}",
+  "API_KEY_DIEM_SPEND_LIMIT_EXCEEDED": "{\"error\":\"API key DIEM spend limit exceeded\",\"code\":\"API_KEY_DIEM_SPEND_LIMIT_EXCEEDED\"}",
+  "missing-credentials": "{\"x402Version\":2,\"error\":\"Authentication required\",\"accepts\":[]}"
+}

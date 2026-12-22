@@ -18,11 +18,18 @@ private let codigoCases: [GraderCase] =
     + cases("codigo.salida-bucle", .failed, ["15", "Imprime 15.", "4"])
     + cases("codigo.salida-bucle", .unrecognised, ["10 o 15"])
     + cases("codigo.rango-off-by-one", .passed, [
-        "..<", "`..<`", "Usa `0..<valores.count`.", fenced("swift", "for i in 0..<valores.count {"),
-        "Cambia … por ..<",
+        "<", "`<`", "**<**", "i < n", "Usa `i < n`.", fenced("c", "for (int i = 0; i < n; i++) {"),
+        "Cambia <= por <", "< en lugar de <=", "&lt;", "!=",
+        fenced("c", "#include <stdio.h>", "for (int i = 0; i < n; i++) {"),
+        "`<`\n\nCon `<=` el bucle lee valores[n], fuera del array.", "`i <= n` → `i < n`",
     ])
-    + cases("codigo.rango-off-by-one", .failed, ["...", "Usa `0...valores.count`.", "<"])
-    + cases("codigo.rango-off-by-one", .unrecognised, ["for i in valores.indices", "0...valores.count - 1"])
+    + cases("codigo.rango-off-by-one", .failed, [
+        "<=", "`<=`", fenced("c", "for (int i = 0; i <= n; i++) {"), ">", "==", "..<", "`0..<n`",
+    ])
+    + cases("codigo.rango-off-by-one", .unrecognised, [
+        "i <= n - 1", "Hay que usar el operador menor estricto.", "< o <=",
+        "El bucle `for (int i = 0; i <= n; i++)` lee de más.\n\nUsa `<`.",
+    ])
     + cases("codigo.llamada-que-falta", .passed, [
         "sort", "`sort()`", "nombres.sort()", fenced("python", "nombres.sort()", "print(nombres)"),
         "sort\n\nNo sorted, que crea otra lista.",
@@ -32,10 +39,10 @@ private let codigoCases: [GraderCase] =
     + cases("codigo.copia-de-struct", .passed, [
         "1", "**1**", "Imprime 1.", "Imprime 1: b es una copia y b.x = 5 no cambia a.",
     ])
-    + cases("codigo.copia-de-struct", .failed, ["5", "Imprime 5."])
+    + cases("codigo.copia-de-struct", .failed, ["5", "Imprime 5.", "0"])
     + cases("codigo.longitud-cadena", .passed, ["14", "len(\"tonamox\") es 7, por 2 da 14", fenced("", "14")])
     + cases("codigo.longitud-cadena", .failed, ["7", "12"])
-    + cases("codigo.condicion-par", .passed, ["0", "n % 2 == 0", fenced("swift", "return n % 2 == 0")])
+    + cases("codigo.condicion-par", .passed, ["0", "n % 2 == 0", fenced("python", "return n % 2 == 0")])
     + cases("codigo.condicion-par", .failed, ["1", "2", "n % 2 == 1"])
 
 private let sqlCases: [GraderCase] =
@@ -268,6 +275,11 @@ private let specialtyCases = codigoCases + sqlCases + redesCases + agentesCases 
         #expect(verdict.outcome == example.expected, "\(verdict.reason)")
     }
 
+    @Test(arguments: matematicasCases)
+    func answeredValueIsTheNumberTheGradeRead(_ example: GraderCase) {
+        expectAnsweredValueMatchesGrade(example)
+    }
+
     @Test func everySpecialtyProbeHasAPassAndAFailCase() {
         let levels: [CapabilityLevel] = [.codigoSQL, .redesAgentes, .comprensionMatematicas]
         for probe in levels.flatMap(\.probes) {
@@ -307,6 +319,28 @@ private let specialtyCases = codigoCases + sqlCases + redesCases + agentesCases 
         #expect(CapabilityGrader.grade("comprension.fecha", reply: "12").reason == "Respondió 12; lo correcto es 19.")
         #expect(CapabilityGrader.grade("codigo.llamada-que-falta", reply: "sorted").reason
             == "Responde sorted, que devuelve una lista nueva y no ordena la original.")
+    }
+
+    @Test func rangeReasonsNameTheOperator() {
+        #expect(CapabilityGrader.grade("codigo.rango-off-by-one", reply: "<=").reason
+            == "Responde <=, que sigue leyendo valores[n], fuera del array.")
+        #expect(CapabilityGrader.grade("codigo.rango-off-by-one", reply: ">").reason
+            == "Responde >; el operador correcto es <.")
+        #expect(CapabilityGrader.grade("codigo.rango-off-by-one", reply: "!=").notes
+            == ["Usa !=, que aquí funciona; lo habitual es <."])
+    }
+
+    @Test func codeProbesAreWrittenInCOrPython() {
+        let code = CapabilityLevel.codigoSQL.probes.filter { $0.area == .codigo }
+        #expect(code.count == 6)
+        for probe in code {
+            let languages = CodeBlockParser.parse(probe.request).compactMap { segment -> String? in
+                guard case .code(let block) = segment else { return nil }
+                return block.language
+            }
+            #expect(languages.count == 1 && ["c", "python"].contains(languages.first ?? ""), "\(probe.id)")
+            #expect(!probe.request.localizedCaseInsensitiveContains("swift"), "\(probe.id)")
+        }
     }
 
     @Test func tolerantRepliesCarryANote() {

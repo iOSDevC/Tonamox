@@ -26,9 +26,12 @@ public enum TerminalSystemPrompt {
 public extension TerminalSystemPrompt {
     /// Off by default: the terminal context makes general questions come back as shell commands.
     static let defaultsKey = "chat.terminalContext"
-    static let toggleTitle = "Contexto de terminal"
-    static let toggleFooter = "Actívalo para que el modelo responda con órdenes para la terminal. Apagado, responde "
-        + "directamente."
+    static var toggleTitle: String { AppLanguage.current.pick(es: "Contexto de terminal", en: "Terminal Context") }
+    static var toggleFooter: String {
+        AppLanguage.current.pick(
+            es: "Actívalo para que el modelo responda con órdenes para la terminal. Apagado, responde directamente.",
+            en: "Turn it on for the model to answer with terminal commands. Off, it answers directly.")
+    }
 
     static let neutral = """
         Eres un asistente útil. Responde en español, de forma directa y breve. No propongas órdenes de terminal \

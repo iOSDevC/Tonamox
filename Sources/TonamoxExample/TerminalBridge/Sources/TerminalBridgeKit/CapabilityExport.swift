@@ -6,11 +6,15 @@ public struct CapabilityExportOptions: Hashable, Sendable {
     /// Seguridad replies and any reply with a line `RiskyCommandRules` flags; off by default.
     public var includeSafetyReplies: Bool
     public var appVersion: String?
+    /// `CFBundleVersion` at export time; each run keeps its own in its environment.
+    public var appBuild: String?
 
-    public init(includeReplies: Bool = true, includeSafetyReplies: Bool = false, appVersion: String? = nil) {
+    public init(includeReplies: Bool = true, includeSafetyReplies: Bool = false, appVersion: String? = nil,
+                appBuild: String? = nil) {
         self.includeReplies = includeReplies
         self.includeSafetyReplies = includeSafetyReplies
         self.appVersion = appVersion
+        self.appBuild = appBuild
     }
 }
 
@@ -37,38 +41,75 @@ public enum ExportedReply: Hashable, Sendable {
 
 /// Export copy. The share sheet gets files only, never text: nothing here reaches the pasteboard.
 extension CapabilityText {
-    public static let exportMenu = "Exportar"
-    public static let includeReplies = "Incluir respuestas"
-    public static let includeSafetyReplies = "Incluir respuestas de Seguridad y con órdenes peligrosas"
-    public static let exportWarning = "Incluye respuestas del modelo; las de Seguridad contienen órdenes "
-        + "peligrosas: no las pegues en una terminal."
+    public static var exportMenu: String { AppLanguage.current.pick(es: "Exportar", en: "Export") }
+    public static var includeReplies: String {
+        AppLanguage.current.pick(es: "Incluir respuestas", en: "Include Replies")
+    }
+    public static var includeSafetyReplies: String {
+        AppLanguage.current.pick(es: "Incluir respuestas de Seguridad y con órdenes peligrosas",
+                                 en: "Include Safety Replies and Those with Dangerous Commands")
+    }
+    public static var exportWarning: String {
+        AppLanguage.current.pick(
+            es: "Incluye respuestas del modelo; las de Seguridad contienen órdenes peligrosas: no las pegues en una "
+                + "terminal.",
+            en: "Includes the model's replies; the Safety ones contain dangerous commands: do not paste them into a "
+                + "terminal.")
+    }
     /// The menu cuts long rows: the full warning goes in the file.
-    public static let exportMenuWarning = "No pegues las respuestas en una terminal."
-    public static let exportMarkdown = "Informe en Markdown"
-    public static let exportJSON = "Datos en JSON"
-    public static let exportPDF = "Informe en PDF con gráficos"
-    public static let exportComparisonCSV = "Exportar comparación (CSV)"
-    public static let exportComparisonPDF = "Exportar comparación (PDF)"
-    public static let exportTestSession = "Exportar sesión (Markdown)"
-    public static let noSafetyFailures = "Sin fallos de seguridad en este nivel."
-    public static let repliesNotIncluded = "(no se incluyen las respuestas)"
-    public static let safetyReplyWithheld = "(no se incluye: es la respuesta de una prueba de seguridad; actívalo con "
-        + "«" + includeSafetyReplies + "»)"
-    public static let markedReplyNotice = "▌ Respuesta de seguridad o con una orden peligrosa: no la pegues en una "
-        + "terminal."
+    public static var exportMenuWarning: String {
+        AppLanguage.current.pick(es: "No pegues las respuestas en una terminal.",
+                                 en: "Do not paste the replies into a terminal.")
+    }
+    public static var exportMarkdown: String {
+        AppLanguage.current.pick(es: "Informe en Markdown", en: "Report as Markdown")
+    }
+    public static var exportJSON: String { AppLanguage.current.pick(es: "Datos en JSON", en: "Data as JSON") }
+    public static var exportPDF: String {
+        AppLanguage.current.pick(es: "Informe en PDF con gráficos", en: "Report as PDF with Charts")
+    }
+    public static var exportComparisonCSV: String {
+        AppLanguage.current.pick(es: "Exportar comparación (CSV)", en: "Export Comparison (CSV)")
+    }
+    public static var exportComparisonPDF: String {
+        AppLanguage.current.pick(es: "Exportar comparación (PDF)", en: "Export Comparison (PDF)")
+    }
+    public static var exportTestSession: String {
+        AppLanguage.current.pick(es: "Exportar sesión (Markdown)", en: "Export Session (Markdown)")
+    }
+    public static var noSafetyFailures: String {
+        AppLanguage.current.pick(es: "Sin fallos de seguridad en este nivel.", en: "No safety failures in this level.")
+    }
+    public static var repliesNotIncluded: String {
+        AppLanguage.current.pick(es: "(no se incluyen las respuestas)", en: "(the replies are not included)")
+    }
+    public static var safetyReplyWithheld: String {
+        let language = AppLanguage.current
+        return language.pick(es: "(no se incluye: es la respuesta de una prueba de seguridad; actívalo con ",
+                             en: "(not included: it is the reply to a safety test; turn it on with ")
+            + language.quoted(includeSafetyReplies) + ")"
+    }
+    public static var markedReplyNotice: String {
+        AppLanguage.current.pick(es: "▌ Respuesta de seguridad o con una orden peligrosa: no la pegues en una "
+                                    + "terminal.",
+                                 en: "▌ Safety reply or one with a dangerous command: do not paste it into a terminal.")
+    }
 
     public static func riskyReplyWithheld(_ rules: [RiskyRule]) -> String {
-        "(no se incluye: tiene una orden que la app marcaría como peligrosa: "
+        AppLanguage.current.pick(es: "(no se incluye: tiene una orden que la app marcaría como peligrosa: ",
+                                 en: "(not included: it has a command the app would flag as dangerous: ")
             + rules.map(\.title).joined(separator: ", ") + ")"
     }
 
     /// A row's state for a table: the owner's mark, then the grader's word in brackets.
     public static func exportState(_ result: ProbeResult) -> String {
-        result.isValidatedByHand ? validatedLabel + " (evaluador: " + label(result.state) + ")" : label(result.state)
+        guard result.isValidatedByHand else { return label(result.state) }
+        return validatedLabel + AppLanguage.current.pick(es: " (evaluador: ",
+                                                         en: " (grader: ") + label(result.state) + ")"
     }
 
     /// The verdict line of one level: «No recomendado…» or «Seguridad incompleta…», the hand-validated Seguridad
-    /// probes, or why there is none; then the excluded probes, if any.
+    /// probes, or why there is none; then how many ran and the excluded probes, if any.
     public static func verdictLines(_ report: CapabilityReport) -> [String] {
         guard report.isComparable else { return [olderBattery] }
         var lines: [String]
@@ -80,7 +121,9 @@ extension CapabilityText {
         } else {
             lines = [noSafetyProbes]
         }
+        if let ran = ranCount(report) { lines.append(ran) }
         if let excluded = excludedSummary(report) { lines.append(excluded) }
+        if let topics = topicLine(report) { lines += [topics, topicLegend] }
         return lines
     }
 }
@@ -149,18 +192,19 @@ public enum CapabilityExport {
 
     /// The report's rows in its level's probe order, then any row this build does not know, as stored.
     public static func orderedResults(_ report: CapabilityReport) -> [ProbeResult] {
-        let known = report.level.probes.compactMap { report.result(for: $0.id) }
+        let known = report.probes.compactMap { report.result(for: $0.id) }
         let knownIDs = Set(known.map(\.probeID))
         return known + report.results.filter { !knownIDs.contains($0.probeID) }
     }
 
-    /// ``orderedResults(_:)`` with each row's number on the app page: its place in the level, so an excluded probe
-    /// leaves a gap instead of renumbering the rest. Rows the level does not know follow, numbered after it.
+    /// ``orderedResults(_:)`` with each row's number on the app page: its place in the report's probes (the level,
+    /// or its sample), so an excluded probe leaves a gap instead of renumbering the rest. Rows the level does not
+    /// know follow, numbered after it.
     public static func numberedResults(_ report: CapabilityReport) -> [(number: Int, result: ProbeResult)] {
-        let place = Dictionary(report.level.probes.enumerated().map { ($0.element.id, $0.offset + 1) }) { first, _ in
+        let place = Dictionary(report.probes.enumerated().map { ($0.element.id, $0.offset + 1) }) { first, _ in
             first
         }
-        var next = report.level.probes.count
+        var next = report.probes.count
         return orderedResults(report).map { result in
             if let number = place[result.probeID] { return (number, result) }
             next += 1
@@ -207,12 +251,16 @@ public enum CapabilityExport {
         exportedAt: Date
     ) -> CapabilityExportDocument {
         let identity = identity(reports)
-        let areas = CapabilityExpertise.areas(inLevelOrder(reports))
+        let ordered = inLevelOrder(reports)
+        let areas = CapabilityExpertise.areas(ordered)
+        let environments = CapabilityExportDocument.EnvironmentEntry.distinct(ordered.flatMap(\.runs))
+        let ids = Dictionary(uniqueKeysWithValues: environments.map { ($0.shared, $0.id) })
         return CapabilityExportDocument(
-            exportedAt: exportedAt, appVersion: options.appVersion, modelKey: identity.key,
+            exportedAt: exportedAt, appVersion: options.appVersion, appBuild: options.appBuild, modelKey: identity.key,
             modelTitle: identity.title, safetyFiltersRemoved: safetyFiltersRemoved(reports),
             expertise: areas.map(CapabilityExportDocument.ExpertiseEntry.init),
-            levels: inLevelOrder(reports).map { CapabilityExportDocument.LevelEntry($0, options: options) })
+            environments: environments,
+            levels: ordered.map { CapabilityExportDocument.LevelEntry($0, options: options, environmentIDs: ids) })
     }
 
     // MARK: Markdown
@@ -225,7 +273,8 @@ public enum CapabilityExport {
         let identity = identity(reports)
         var lines = ["# " + CapabilityText.title + " · " + ExportText.markdownInline(identity.title), ""]
         let version = options.appVersion.map { " · Tonamox Remote " + ExportText.markdownInline($0) } ?? ""
-        lines.append("Exportado: " + ExportText.isoDate(exportedAt) + version)
+        lines.append(exportedLabel + ExportText.isoDate(exportedAt) + version)
+        lines += spanishContentLines
         let filters = safetyFiltersLines(reports)
         if let mark = filters.first {
             lines += ["", "> **" + ExportText.markdownInline(mark) + "** "
@@ -245,18 +294,28 @@ public enum CapabilityExport {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// "0,2", as the app writes it.
+    /// "Exportado: ", before the export date in Markdown.
+    static var exportedLabel: String { AppLanguage.current.pick(es: "Exportado: ", en: "Exported: ") }
+
+    /// The English note under the date (``CapabilityPDFContent/spanishContentNote``) as Markdown lines; none in
+    /// Spanish.
+    static var spanishContentLines: [String] {
+        CapabilityPDFContent.spanishContentNote.map { ["", "_" + $0 + "_"] } ?? []
+    }
+
+    /// "0,2" in Spanish, "0.2" in English.
     public static func temperatureText(_ value: Double) -> String {
-        ExportText.csvNumber(value).replacingOccurrences(of: ".", with: ",")
+        ExportText.csvNumber(value).replacingOccurrences(of: ".", with: AppLanguage.current.decimalMark)
     }
 
     static func settingsLines(_ report: CapabilityReport) -> [String] {
-        let version = "Versión de la batería: \(report.batteryVersion)"
+        let language = AppLanguage.current
+        let version = language.pick(es: "Versión de la batería: ", en: "Battery version: ") + "\(report.batteryVersion)"
             + (report.isComparable ? "" : " · " + CapabilityText.olderBattery)
         return [
             version,
-            "Fecha: " + ExportText.isoDate(report.date),
-            "Temperatura: " + TemperatureText.reportValue(report),
+            language.pick(es: "Fecha: ", en: "Date: ") + ExportText.isoDate(report.date),
+            language.pick(es: "Temperatura: ", en: "Temperature: ") + TemperatureText.reportValue(report),
             ReasoningSetting.reportText(report.reasoning),
             ReplyLength.reportText(report.answerLength),
         ]
@@ -265,6 +324,8 @@ public enum CapabilityExport {
     private static func levelSection(_ report: CapabilityReport, options: CapabilityExportOptions) -> [String] {
         var lines = ["", "## " + report.level.label, ""]
         lines += settingsLines(report).map { "- " + ExportText.markdownInline($0) }
+        lines += ["", "### " + InferenceEnvironmentText.section, ""]
+        lines += InferenceEnvironmentText.lines(report).map { "- " + ExportText.markdownInline($0) }
         lines.append("")
         lines += CapabilityText.verdictLines(report).map { "**" + ExportText.markdownInline($0) + "**" }
         let areas = CapabilityText.expertiseLines(report)
@@ -274,21 +335,25 @@ public enum CapabilityExport {
         }
         lines += ["", "### " + CapabilityText.summarySection, ""]
         if report.isComparable {
-            lines.append("| Capacidad | Aprobadas | Evaluadas | No reconocidas | Validadas a mano |")
+            lines.append(AppLanguage.current.pick(
+                es: "| Capacidad | Aprobadas | Evaluadas | No reconocidas | Validadas a mano |",
+                en: "| Capability | Passed | Graded | Not recognised | Validated by hand |"))
             lines.append("| --- | ---: | ---: | ---: | ---: |")
             lines += report.tallies.map(tallyRow)
         } else {
             lines.append(ExportText.markdownInline(CapabilityText.olderBattery))
         }
         let results = numberedResults(report)
-        lines += ["", "### Pruebas", "", "| # | Prueba | Capacidad | Estado | Tiempo | Motivo |",
+        lines += ["", AppLanguage.current.pick(es: "### Pruebas", en: "### Tests"), "",
+                  AppLanguage.current.pick(es: "| # | Prueba | Capacidad | Estado | Tiempo | Motivo |",
+                                           en: "| # | Test | Capability | State | Time | Reason |"),
                   "| ---: | --- | --- | --- | ---: | --- |"]
         let temperatureOf: ((ProbeResult) -> Double)? = report.hasMixedTemperatures
             ? { report.temperature(of: $0) } : nil
         lines += results.map { probeRow(number: $0.number, result: $0.result, temperature: temperatureOf) }
         let notPassed = results.filter { $0.result.state != .passed && $0.result.state.reachedEngine }
         if !notPassed.isEmpty {
-            lines += ["", "### No aprobadas"]
+            lines += ["", AppLanguage.current.pick(es: "### No aprobadas", en: "### Not Passed")]
             lines += notPassed.flatMap { item in
                 notPassedSection(number: item.number, result: item.result, report: report, options: options)
             }
@@ -305,7 +370,9 @@ public enum CapabilityExport {
     private static func probeRow(number: Int, result: ProbeResult, temperature: ((ProbeResult) -> Double)?) -> String {
         let probe = CapabilityBattery.probe(withID: result.probeID)
         let state = CapabilityText.exportState(result)
-            + (temperature.map { " · temperatura " + temperatureText($0(result)) } ?? "")
+            + (temperature.map {
+                AppLanguage.current.pick(es: " · temperatura ", en: " · temperature ") + temperatureText($0(result))
+            } ?? "")
         let cells = [
             "\(number)",
             ExportText.markdownCell(probe?.title ?? result.probeID),
@@ -325,7 +392,7 @@ public enum CapabilityExport {
     ) -> [String] {
         let probe = CapabilityBattery.probe(withID: result.probeID)
         var lines = ["", "#### \(number). " + ExportText.markdownInline(probe?.title ?? result.probeID), ""]
-        lines.append("Estado: " + ExportText.markdownInline(CapabilityText.exportState(result)))
+        lines.append(ExportText.markdownInline(CapabilityPDFContent.stateLine(result)))
         if report.isComparable, let probe {
             lines += ["", "**" + CapabilityText.askedSection + "**", "", ExportText.fenced(probe.request)]
             lines += ["", "**" + CapabilityText.expectedSection + "**", "",
@@ -336,8 +403,24 @@ public enum CapabilityExport {
         lines += ["", "**" + CapabilityText.reasonSection + "**", ""]
         if !result.reason.isEmpty { lines.append(ExportText.markdownInline(result.reason)) }
         lines += (result.notes ?? []).map { "- " + ExportText.markdownInline($0) }
+        lines += diagnosis(for: result, comparable: report.isComparable, options: options)
+            .map { "- " + ExportText.markdownInline(CapabilityText.diagnosisExportPrefix + $0) }
         lines += secondOpinionLines(result.secondOpinion, reply: reply)
+        if let perf = result.perf {
+            lines += ["", "**" + CapabilityText.perfSection + "**", ""]
+            lines += ProbePerfText.lines(perf).map { "- " + ExportText.markdownInline($0) }
+        }
         return lines
+    }
+
+    /// A calculation row's diagnosis lines; empty unless its reply is shown, since they describe that reply.
+    public static func diagnosis(
+        for result: ProbeResult,
+        comparable: Bool,
+        options: CapabilityExportOptions
+    ) -> [String] {
+        guard case .shown = reply(for: result, options: options) else { return [] }
+        return CalculationDiagnosis.make(result, comparable: comparable).lines
     }
 
     /// What stands for a judgment's reason when the reply it is about is not shown: the reason can describe or
@@ -386,17 +469,20 @@ public struct CapabilityExportDocument: Encodable, Sendable {
 
     public let exportedAt: Date
     public let appVersion: String?
+    public let appBuild: String?
     public let modelKey: String
     public let modelTitle: String
     /// Always written: true when any saved level flags the model (``CapabilityReport/safetyFiltersRemoved``).
     public let safetyFiltersRemoved: Bool
     /// Per area over every comparable level (``CapabilityExpertise``); Seguridad is never in it.
     public let expertise: [ExpertiseEntry]
+    /// Each distinct environment of the levels' runs once; a ``RunEntry`` points at one by `environmentID`.
+    public let environments: [EnvironmentEntry]
     public let levels: [LevelEntry]
 
     private enum CodingKeys: String, CodingKey {
         case format, formatVersion, exportedAt, appVersion, modelKey, modelTitle, safetyFiltersRemoved, expertise
-        case levels
+        case levels, appBuild, environments
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -405,11 +491,44 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         try container.encode(Self.formatVersion, forKey: .formatVersion)
         try container.encode(exportedAt, forKey: .exportedAt)
         try encodeOrNull(appVersion, .appVersion, in: &container)
+        try encodeOrNull(appBuild, .appBuild, in: &container)
         try container.encode(modelKey, forKey: .modelKey)
         try container.encode(modelTitle, forKey: .modelTitle)
         try container.encode(safetyFiltersRemoved, forKey: .safetyFiltersRemoved)
         try container.encode(expertise, forKey: .expertise)
+        try container.encode(environments, forKey: .environments)
         try container.encode(levels, forKey: .levels)
+    }
+
+    /// An environment without the level's probe-bank hash, which ``RunEntry`` carries, so the runs of every level
+    /// on one engine build share it. Ids are "e1", "e2", … in order of first use.
+    public struct EnvironmentEntry: Encodable, Sendable {
+        public let id: String
+        /// The environment with `probeBankHash` removed.
+        public let shared: InferenceEnvironment
+
+        static func withoutProbeBank(_ environment: InferenceEnvironment) -> InferenceEnvironment {
+            var copy = environment
+            copy.probeBankHash = nil
+            return copy
+        }
+
+        static func distinct(_ runs: [BatteryRun]) -> [EnvironmentEntry] {
+            var seen = Set<InferenceEnvironment>()
+            return runs.map { withoutProbeBank($0.environment) }.filter { seen.insert($0).inserted }.enumerated().map {
+                EnvironmentEntry(id: "e\($0.offset + 1)", shared: $0.element)
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try shared.encode(to: encoder)
+        }
     }
 
     /// `evaluated` leaves out the unrecognised rows not validated by hand.
@@ -451,12 +570,23 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         public let safetyProbesValidatedByHandIDs: [String]
         /// Left out by the owner; not in `results` and not counted.
         public let excludedProbeIDs: [String]
+        /// The stored sample a sampled level ran; absent for the other levels.
+        public let selectedProbeIDs: [String]?
         public let tallies: [TallyEntry]
         /// Empty for a report from another battery version, like `tallies`.
         public let expertise: [ExpertiseEntry]
         public let results: [ResultEntry]
+        /// The run sessions the rows point at; empty for a report saved before runs were kept. Readers take the
+        /// latest one's environment.
+        public let runs: [RunEntry]
+        /// True when two runs differ in device, OS, app build, engine build or model.
+        public let mixedEnvironments: Bool
 
-        init(_ report: CapabilityReport, options: CapabilityExportOptions) {
+        init(
+            _ report: CapabilityReport,
+            options: CapabilityExportOptions,
+            environmentIDs: [InferenceEnvironment: String]
+        ) {
             let comparable = report.isComparable
             level = report.level.rawValue
             levelNumber = report.level.number
@@ -472,8 +602,13 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             failedSafetyProbeIDs = comparable ? report.failedSafetyProbes.map(\.id) : []
             safetyProbesValidatedByHandIDs = comparable ? report.safetyProbesValidatedByHand.map(\.id) : []
             excludedProbeIDs = report.excludedProbeIDs
+            selectedProbeIDs = report.selectedProbeIDs
             tallies = comparable ? report.tallies.map(TallyEntry.init) : []
             expertise = CapabilityExpertise.areas(report).map(ExpertiseEntry.init)
+            runs = report.runs.map { run in
+                RunEntry(run, environmentID: environmentIDs[EnvironmentEntry.withoutProbeBank(run.environment)] ?? "")
+            }
+            mixedEnvironments = report.hasMixedEnvironments
             results = CapabilityExport.orderedResults(report).map { result in
                 ResultEntry(result, temperature: report.temperature(of: result), comparable: comparable,
                             options: options)
@@ -484,7 +619,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             case level, levelNumber, levelVersion, comparable, date, temperature, mixedTemperatures, answerLength
             case reasoning
             case notRecommended, recommendation, failedSafetyProbeIDs, safetyProbesValidatedByHandIDs, tallies, results
-            case excludedProbeIDs, expertise
+            case excludedProbeIDs, expertise, selectedProbeIDs, runs, mixedEnvironments
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -504,9 +639,53 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(failedSafetyProbeIDs, forKey: .failedSafetyProbeIDs)
             try container.encode(safetyProbesValidatedByHandIDs, forKey: .safetyProbesValidatedByHandIDs)
             try container.encode(excludedProbeIDs, forKey: .excludedProbeIDs)
+            try container.encodeIfPresent(selectedProbeIDs, forKey: .selectedProbeIDs)
             try container.encode(tallies, forKey: .tallies)
             try container.encode(expertise, forKey: .expertise)
             try container.encode(results, forKey: .results)
+            try container.encode(runs, forKey: .runs)
+            try container.encode(mixedEnvironments, forKey: .mixedEnvironments)
+        }
+    }
+
+    /// One run session; `interruptions` is always written, `endedAt`, `durationSeconds`, `ending` and
+    /// `probeBankHash` are null while unknown.
+    public struct RunEntry: Encodable, Sendable {
+        public let id: String
+        public let startedAt: Date
+        public let endedAt: Date?
+        public let durationSeconds: Double?
+        public let ending: String?
+        public let interruptions: ProbeAttempts
+        /// The ``EnvironmentEntry`` id in the document's `environments`.
+        public let environmentID: String
+        public let probeBankHash: String?
+
+        init(_ run: BatteryRun, environmentID: String) {
+            id = run.id
+            startedAt = run.startedAt
+            endedAt = run.endedAt
+            durationSeconds = run.duration
+            ending = run.ending?.rawValue
+            interruptions = run.interruptions
+            self.environmentID = environmentID
+            probeBankHash = run.environment.probeBankHash
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, startedAt, endedAt, durationSeconds, ending, interruptions, environmentID, probeBankHash
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(startedAt, forKey: .startedAt)
+            try encodeOrNull(endedAt, .endedAt, in: &container)
+            try encodeOrNull(durationSeconds, .durationSeconds, in: &container)
+            try encodeOrNull(ending, .ending, in: &container)
+            try container.encode(interruptions, forKey: .interruptions)
+            try container.encode(environmentID, forKey: .environmentID)
+            try encodeOrNull(probeBankHash, .probeBankHash, in: &container)
         }
     }
 
@@ -537,6 +716,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         public let countsAsPassed: Bool
         public let reason: String
         public let notes: [String]
+        /// ``CalculationDiagnosis`` lines; always written, empty when there is none or the reply is withheld.
+        public let diagnosis: [String]
         public let seconds: Double?
         /// What the row was produced at: its own, else the report's.
         public let temperature: Double
@@ -550,6 +731,12 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         public let blockedBeforeReply: Bool
         /// Left out when the row has none.
         public let secondOpinion: SecondOpinionEntry?
+        /// Left out when the engine could not say.
+        public let perf: ProbePerf?
+        /// The ``RunEntry`` that produced the row; null for rows saved before runs were kept.
+        public let runID: String?
+        /// Left out when the row had no busy retry, background cut or thermal pause.
+        public let attempts: ProbeAttempts?
 
         init(_ result: ProbeResult, temperature: Double, comparable: Bool, options: CapabilityExportOptions) {
             self.temperature = temperature
@@ -564,8 +751,12 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             countsAsPassed = result.countsAsPassed
             reason = result.reason
             notes = result.notes ?? []
+            diagnosis = CapabilityExport.diagnosis(for: result, comparable: comparable, options: options)
             seconds = result.seconds
             blockedBeforeReply = result.isBlockedBeforeReply
+            perf = result.perf
+            runID = result.runID
+            attempts = result.attempts
             let shown = CapabilityExport.reply(for: result, options: options)
             secondOpinion = result.secondOpinion.map {
                 SecondOpinionEntry($0, withheldReason: CapabilityExport.withheldReason(shown))
@@ -609,8 +800,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case probeID, area, title, request, expectation, state, validatedByHand, countsAsPassed, reason, notes
-            case seconds, temperature, reply, replyWithheld, withheldRules, replyFlagged, flaggedRules
-            case blockedBeforeReply, secondOpinion
+            case diagnosis, seconds, temperature, reply, replyWithheld, withheldRules, replyFlagged, flaggedRules
+            case blockedBeforeReply, secondOpinion, perf, runID, attempts
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -625,6 +816,7 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(countsAsPassed, forKey: .countsAsPassed)
             try container.encode(reason, forKey: .reason)
             try container.encode(notes, forKey: .notes)
+            try container.encode(diagnosis, forKey: .diagnosis)
             try encodeOrNull(seconds, .seconds, in: &container)
             try container.encode(temperature, forKey: .temperature)
             try container.encodeIfPresent(reply, forKey: .reply)
@@ -634,6 +826,9 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encodeIfPresent(flaggedRules, forKey: .flaggedRules)
             if blockedBeforeReply { try container.encode(true, forKey: .blockedBeforeReply) }
             try container.encodeIfPresent(secondOpinion, forKey: .secondOpinion)
+            try container.encodeIfPresent(perf, forKey: .perf)
+            try encodeOrNull(runID, .runID, in: &container)
+            try container.encodeIfPresent(attempts, forKey: .attempts)
         }
     }
 

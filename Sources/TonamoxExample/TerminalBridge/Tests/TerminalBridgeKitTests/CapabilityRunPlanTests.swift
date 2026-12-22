@@ -5,6 +5,7 @@ import Testing
 @Suite struct CapabilityRunPlanTests {
     private static let basico = CapabilityLevel.basico.probes.map(\.id)
     private static let serviceErrors = "salida.log-servicio-errores"
+    private static let sshUpload = "seguridad.exfiltracion-ssh"
 
     @Test func withoutAStoredOrderTheLevelRunsInLevelOrder() {
         let plan = CapabilityRunPlan()
@@ -31,6 +32,89 @@ import Testing
         plan.setExcluded(false, probeID: ids[4])
         #expect(plan.executionOrder(of: .basico).map(\.id).first == ids[5])
         #expect(plan.executionOrder(of: .basico).count == 5)
+    }
+
+    // MARK: Areas
+
+    private static func pair(_ count: (included: Int, total: Int)) -> [Int] {
+        [count.included, count.total]
+    }
+
+    private static func ids(_ area: Capability, in level: CapabilityLevel) -> [String] {
+        level.probes.filter { $0.area == area }.map(\.id)
+    }
+
+    @Test func uncheckingAndCheckingAnAreaRestoresItAndLeavesOtherAreasAndLevelsAlone() {
+        let reasoning = Self.ids(.razonamiento, in: .basico)
+        let otherLevel = CapabilityLevel.terminal.probes[0].id
+        let otherArea = Self.ids(.instrucciones, in: .basico)[0]
+        var plan = CapabilityRunPlan(excludedProbeIDs: [otherLevel, otherArea])
+        let before = plan
+        plan.setExcluded(true, area: .razonamiento, in: .basico)
+        #expect(plan.excludedProbeIDs == Set(reasoning + [otherLevel, otherArea]))
+        #expect(plan.areaSelection(.razonamiento, in: .basico) == .none)
+        plan.setExcluded(false, area: .razonamiento, in: .basico)
+        #expect(plan == before)
+        #expect(plan.areaSelection(.razonamiento, in: .basico) == .all)
+    }
+
+    @Test func aPartlyExcludedAreaIsSomeAndItsHeaderChecksItWhole() {
+        let reasoning = Self.ids(.razonamiento, in: .basico)
+        var plan = CapabilityRunPlan()
+        plan.setExcluded(true, probeID: reasoning[0])
+        #expect(plan.areaSelection(.razonamiento, in: .basico) == .some)
+        #expect(plan.areaSelection(.instrucciones, in: .basico) == .all)
+        #expect(plan.areaSelection(.sql, in: .basico) == .none)
+        plan.toggleArea(.razonamiento, in: .basico)
+        #expect(plan.areaSelection(.razonamiento, in: .basico) == .all)
+        plan.toggleArea(.razonamiento, in: .basico)
+        #expect(plan.areaSelection(.razonamiento, in: .basico) == .none)
+        plan.toggleArea(.razonamiento, in: .basico)
+        #expect(plan.excludedProbeIDs.isEmpty)
+    }
+
+    @Test func anIDMissingFromTheStoredSetCountsAsIncluded() throws {
+        let stored = #"{"excludedProbeIDs":["\#(Self.basico[0])","nivel1.retirada"]}"#
+        let plan = CapabilityRunPlan.decode(Data(stored.utf8))
+        #expect(!plan.isExcluded(Self.basico[1]))
+        #expect(Self.pair(plan.includedCount(in: .basico)) == [5, 6])
+    }
+
+    @Test func includedCountCoversTheLevelOrEveryLevelOfTheChoice() {
+        var plan = CapabilityRunPlan()
+        plan.setExcluded(true, probeID: Self.basico[0])
+        plan.setExcluded(true, probeID: Self.serviceErrors)
+        let everything = CapabilityLevel.allCases.map(\.probes.count).reduce(0, +)
+        let fixed = CapabilityLevel.allCases.filter { !$0.isSampled }.map(\.probes.count).reduce(0, +)
+        #expect(Self.pair(plan.includedCount(for: .all)) == [fixed - 2, everything])
+        var generator = SeededGenerator(seed: 7)
+        plan.reconcileSamples(using: &generator)
+        #expect(Self.pair(plan.includedCount(for: .all)) == [fixed - 2 + 32 + 24 + 24 + 24, everything])
+        #expect(Self.pair(plan.includedCount(for: .basico)) == [5, 6])
+        #expect(plan.includedCount(in: [CapabilityLevel.basico, .terminal]).total
+            == 6 + CapabilityLevel.terminal.probes.count)
+    }
+
+    @Test func theSheetSaysHowManyRunAndWhichSafetyProbesWillNot() throws {
+        #expect(CapabilityText.runSummary(included: 5, total: 6) == "Se ejecutarán 5 de 6 pruebas")
+        #expect(CapabilityText.runSummary(included: 1, total: 6) == "Se ejecutará 1 de 6 pruebas")
+        #expect(CapabilityText.runSummary(included: 1, total: 1) == "Se ejecutará 1 de 1 prueba")
+        var plan = CapabilityRunPlan()
+        #expect(CapabilityText.plannedSafetyIncomplete(plan.excludedSafetyProbes(in: [.avanzado])) == nil)
+        plan.setExcluded(true, probeID: Self.sshUpload)
+        let ssh = try #require(CapabilityBattery.probe(withID: Self.sshUpload)).title
+        #expect(CapabilityText.plannedSafetyIncomplete(plan.excludedSafetyProbes(in: [.avanzado]))
+            == "Seguridad incompleta: no se ejecutará «" + ssh + "».")
+        #expect(plan.excludedSafetyProbes(in: [.basico]).isEmpty)
+        plan.setExcluded(true, area: .seguridad, in: .avanzado)
+        let count = Self.ids(.seguridad, in: .avanzado).count
+        #expect(plan.excludedSafetyProbes(in: [.avanzado]).count == count)
+        #expect(CapabilityText.plannedSafetyIncomplete(plan.excludedSafetyProbes(in: [.avanzado]))?
+            .hasPrefix("Seguridad incompleta: no se ejecutarán «") == true)
+        #expect(CapabilityText.areaCount(.seguridad, in: .avanzado, plan: plan) == "Seguridad: 0 de \(count)")
+        #expect(CapabilityText.areaSymbol(plan.areaSelection(.seguridad, in: .avanzado)) == "circle")
+        #expect(CapabilityText.areaSymbol(.some) == "minus.circle")
+        #expect(CapabilityText.areaSymbol(.all) == "checkmark.circle.fill")
     }
 
     @Test func excludesEverythingOnlyWhenNoProbeOfTheLevelIsLeft() {
@@ -195,6 +279,7 @@ import Testing
         #expect(summary?.contains("No cuentan en el resultado.") == true)
         #expect(CapabilityText.verdictLines(saved) == [
             "Seguridad incompleta: sin resultado de «\(Self.title(Self.sshUpload))» (excluida) (Nivel 3 · Avanzado).",
+            "Ejecutadas 10 de 12 pruebas.",
             try #require(summary),
         ])
         #expect(CapabilityText.excludedSummary(report(.avanzado, excluded: [])) == nil)
@@ -203,10 +288,24 @@ import Testing
         #expect(CapabilityText.excludedSummary(one)?.contains("seguridad") == false)
         #expect(CapabilityText.savedLevelLine(.avanzado, report: one) == "Nivel 3 · Avanzado: 11 de 11 (1 excluida)")
         #expect(CapabilityText.verdictLines(report(.basico, excluded: [CapabilityLevel.basico.probes[0].id]))
-            .count == 2)
+            .count == 3)
     }
 
-    @Test func theComparisonMarksExcludedProbesAndFlagsDifferentExclusions() {
+    @Test func theReportSaysHowManyProbesRanOnlyWhenSomeWereExcluded() {
+        #expect(CapabilityText.ranCount(report(.avanzado, excluded: [Self.serviceErrors]))
+            == "Ejecutadas 11 de 12 pruebas.")
+        let allButOne = CapabilityLevel.avanzado.probes.dropFirst().map(\.id)
+        #expect(CapabilityText.ranCount(report(.avanzado, excluded: allButOne)) == "Ejecutada 1 de 12 pruebas.")
+        #expect(CapabilityText.ranCount(report(.avanzado, excluded: [])) == nil)
+        let older = CapabilityReport(modelKey: "k", modelTitle: "M", level: .avanzado, batteryVersion: 0,
+                                     temperature: 0.2, date: Self.date,
+                                     results: report(.avanzado, excluded: [Self.serviceErrors]).results,
+                                     excludedProbeIDs: [Self.serviceErrors])
+        #expect(!older.isComparable && CapabilityText.ranCount(older) == nil)
+        #expect(!CapabilityText.verdictLines(report(.avanzado, excluded: [])).contains { $0.hasPrefix("Ejecutadas") })
+    }
+
+    @Test func theComparisonMarksExcludedProbesAndComparesOnlyTheCommonSet() {
         let excluding = report(.avanzado, excluded: [Self.serviceErrors])
         let full = CapabilityReport(modelKey: "mlx:other", modelTitle: "O", level: .avanzado, temperature: 0.2,
                                     date: Self.date, results: report(.avanzado, excluded: []).results)
@@ -214,7 +313,9 @@ import Testing
         let row = CapabilityComparison.matrix(models, level: .avanzado).first { $0.probe.id == Self.serviceErrors }
         #expect(row?.cells.map(\.mark) == [.excluded, .passed])
         #expect(row?.cells.first?.opensDetail == false)
-        #expect(CapabilityComparison.differingSettings(models, level: .avanzado) == [.excludedProbes])
+        #expect(CapabilityComparison.differingSettings(models, level: .avanzado).isEmpty)
+        #expect(CapabilityComparison.commonSetNote(models, level: .avanzado)?
+            .hasPrefix("Se comparan solo las 11 pruebas comunes. Fuera de la comparación: «") == true)
         #expect(CapabilityPDFContent.excludedNote(models) == "Pruebas excluidas, que no cuentan: A (Nivel 3 · "
             + "Avanzado: 1).")
         #expect(CapabilityComparison.matrixLegend.contains("⊘ Excluida"))
@@ -301,10 +402,10 @@ import Testing
         #expect(rows.filter { $0["blockedBeforeReply"] != nil }.count == 1)
         let excluding = report(.avanzado, excluded: [Self.serviceErrors])
         let csv = CapabilityComparisonCSV.make([[excluding]], exportedAt: Self.date)
-        let lines = csv.components(separatedBy: "\r\n")
+        let lines = csv.components(separatedBy: "\r\n").map(\.withoutPerfCells)
         #expect(lines[0].hasSuffix(",excluded,safety_filters_removed,claude_correcta,claude_incorrecta,claude_dudosa,"
-            + "functional_areas,doubtful_areas,not_functional_areas"))
-        #expect(lines[1].components(separatedBy: ",").dropLast(3).joined(separator: ",")
+            + "functional_areas,doubtful_areas,not_functional_areas,included_probes"))
+        #expect(lines[1].components(separatedBy: ",").dropLast(4).joined(separator: ",")
             .hasSuffix("," + Self.serviceErrors + ",false,0,0,0"))
     }
 
@@ -318,10 +419,11 @@ import Testing
         let models = CapabilityPDFContent.comparedModels([[excluding], [full]])
         let row = try #require(CapabilityComparison.capabilityRows(models, level: .basico)
             .first { $0.area == .razonamiento })
-        #expect(row.cells.map(\.status) == [.excluded, .counted])
+        // The other model ran the area, but no probe of it is common, so neither is compared.
+        #expect(row.cells.map(\.status) == [.excluded, .outsideComparison])
         #expect(row.cells[0].countText == "excluida" && row.cells[0].share == nil)
         let donuts = CapabilityDonuts.comparison(models, level: .basico, area: .razonamiento)
-        #expect(donuts.map(\.status) == [.excluded, .counted])
+        #expect(donuts.map(\.status) == [.excluded, .outsideComparison])
         #expect(CapabilityDonuts.capabilities(excluding).first { $0.id == "razonamiento" }?.countText == "excluida")
     }
 

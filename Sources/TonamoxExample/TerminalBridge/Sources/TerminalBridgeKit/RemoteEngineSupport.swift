@@ -40,22 +40,37 @@ public enum ServerAddressRefusal: Error, Hashable, Sendable {
     case plainHTTPOutsideLocalNetwork
 
     public var message: String {
-        switch self {
-        case .empty:
+        switch (self, AppLanguage.current) {
+        case (.empty, .es):
             "Escribe la dirección del servidor, por ejemplo http://192.168.1.20:8080/v1."
-        case .invalid:
+        case (.empty, .en):
+            "Type the server address, for example http://192.168.1.20:8080/v1."
+        case (.invalid, .es):
             "La dirección no es válida."
-        case .unsupportedScheme:
+        case (.invalid, .en):
+            "The address is not valid."
+        case (.unsupportedScheme, .es):
             "Solo se admiten direcciones que empiecen por http:// o https://."
-        case .missingHost:
+        case (.unsupportedScheme, .en):
+            "Only addresses starting with http:// or https:// are accepted."
+        case (.missingHost, .es):
             "Falta el servidor en la dirección."
-        case .containsCredentials:
+        case (.missingHost, .en):
+            "The address is missing the server."
+        case (.containsCredentials, .es):
             "Quita el usuario y la contraseña de la dirección: la clave va en su propio campo."
-        case .containsQueryOrFragment:
+        case (.containsCredentials, .en):
+            "Remove the user and password from the address: the key goes in its own field."
+        case (.containsQueryOrFragment, .es):
             "La dirección no puede llevar ? ni #."
-        case .plainHTTPOutsideLocalNetwork:
+        case (.containsQueryOrFragment, .en):
+            "The address cannot contain ? or #."
+        case (.plainHTTPOutsideLocalNetwork, .es):
             "Con http:// solo se admite una dirección IP de tu red local (por ejemplo 192.168.1.20) o 127.0.0.1. "
                 + "Para un nombre o un servidor de internet usa https://."
+        case (.plainHTTPOutsideLocalNetwork, .en):
+            "With http:// only an IP address on your local network (for example 192.168.1.20) or 127.0.0.1 is "
+                + "accepted. For a name or an internet server use https://."
         }
     }
 }
@@ -140,7 +155,7 @@ public enum RemoteEngineReadiness {
 /// Lines the consent sheet shows above the payload of a remote turn.
 public enum RemoteTurnDisclosure {
     public static func lines(pastedOutputBytes: Int?, isCloud: Bool, includesCapturedCommand: Bool = false,
-                             image: PreparedChatImage? = nil) -> [String] {
+                             image: PreparedChatImage? = nil, reasoningAllowance: Int? = nil) -> [String] {
         let destination = isCloud
             ? "Sale de tu red hacia un servidor de internet."
             : "Va a un servidor de tu red local; no se comprobó que sea tuyo."
@@ -153,10 +168,14 @@ public enum RemoteTurnDisclosure {
         let attached = image.map {
             ChatImageText.consentLine(bytes: $0.byteCount, width: $0.pixelWidth, height: $0.pixelHeight)
         }
+        let reasoning = reasoningAllowance.flatMap {
+            $0 > 0 ? ReasoningControlText.consentAllowanceLine(tokens: $0) : nil
+        }
         return [
             destination,
             pasted,
             attached,
+            reasoning,
             scope,
             "Puede contener rutas, nombres de usuario o secretos de tu terminal. "
                 + "La redacción automática es solo una ayuda.",

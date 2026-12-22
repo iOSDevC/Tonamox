@@ -27,7 +27,8 @@ public struct LocalWeightsSummary: Hashable, Sendable {
     /// "3,2 GB" or "aprox. 1,1 GB"; nil when the size is unknown.
     public var sizeText: String? {
         guard let byteCount, byteCount > 0 else { return nil }
-        return (sizeIsApproximate ? "aprox. " : "") + ModelPickerText.sizeText(byteCount)
+        return (sizeIsApproximate ? AppLanguage.current.pick(es: "aprox. ", en: "approx. ") : "")
+            + ModelPickerText.sizeText(byteCount)
     }
 
     /// The quantization, or a neutral word when the name carries none.
@@ -48,7 +49,7 @@ public enum ModelSheetTab: String, CaseIterable, Hashable, Sendable {
     public var title: String {
         switch self {
         case .local: "Local"
-        case .remote: "Remoto"
+        case .remote: AppLanguage.current.pick(es: "Remoto", en: "Remote")
         }
     }
 
@@ -99,13 +100,13 @@ public enum ModelDomainTag: String, Hashable, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .code: "Código"
-        case .security: "Seguridad"
-        case .finance: "Finanzas"
-        case .medicine: "Medicina"
-        case .agents: "Agentes"
+        case .code: AppLanguage.current.pick(es: "Código", en: "Code")
+        case .security: AppLanguage.current.pick(es: "Seguridad", en: "Security")
+        case .finance: AppLanguage.current.pick(es: "Finanzas", en: "Finance")
+        case .medicine: AppLanguage.current.pick(es: "Medicina", en: "Medicine")
+        case .agents: AppLanguage.current.pick(es: "Agentes", en: "Agents")
         case .ocr: "OCR"
-        case .networking: "Redes"
+        case .networking: AppLanguage.current.pick(es: "Redes", en: "Networking")
         case .sql: "SQL"
         }
     }
@@ -160,14 +161,14 @@ public enum ModelCardTag: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .reasoning: "Razonamiento"
-        case .vision: "Visión"
-        case .tools: "Herramientas"
-        case .documents: "Documentos"
+        case .reasoning: AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning")
+        case .vision: AppLanguage.current.pick(es: "Visión", en: "Vision")
+        case .tools: AppLanguage.current.pick(es: "Herramientas", en: "Tools")
+        case .documents: AppLanguage.current.pick(es: "Documentos", en: "Documents")
         case .domain(let domain): domain.title
-        case .mixtureOfExperts: "Mezcla de expertos"
-        case .efficient: "Eficiente"
-        case .light: "Ligero"
+        case .mixtureOfExperts: AppLanguage.current.pick(es: "Mezcla de expertos", en: "Mixture of experts")
+        case .efficient: AppLanguage.current.pick(es: "Eficiente", en: "Efficient")
+        case .light: AppLanguage.current.pick(es: "Ligero", en: "Light")
         }
     }
 
@@ -221,18 +222,33 @@ public struct DeviceLimits: Hashable, Sendable {
     }
 
     private var contextPhrase: String {
-        isApproximate ? "contexto de unos \(contextTokens) tokens" : "contexto de \(contextTokens) tokens"
+        switch (AppLanguage.current, isApproximate) {
+        case (.es, true): "contexto de unos \(contextTokens) tokens"
+        case (.es, false): "contexto de \(contextTokens) tokens"
+        case (.en, true): "context of about \(contextTokens) tokens"
+        case (.en, false): "context of \(contextTokens) tokens"
+        }
     }
 
     /// «En este iPhone: contexto de 2048 tokens · respuesta de hasta 400 tokens».
     public var line: String {
-        let reply = replyTokens > 0 ? "respuesta de hasta \(replyTokens) tokens" : "sin sitio para la respuesta"
-        return "En este iPhone: " + contextPhrase + " · " + reply
+        let language = AppLanguage.current
+        let reply = replyTokens > 0
+            ? language.pick(es: "respuesta de hasta \(replyTokens) tokens", en: "reply of up to \(replyTokens) tokens")
+            : noRoom
+        return language.pick(es: "En este iPhone: ", en: "On this iPhone: ") + contextPhrase + " · " + reply
     }
 
     public var spokenLine: String {
-        let reply = replyTokens > 0 ? "respuestas de hasta \(replyTokens) tokens" : "sin sitio para la respuesta"
-        return "en este iPhone, " + contextPhrase + ", " + reply
+        let language = AppLanguage.current
+        let reply = replyTokens > 0
+            ? language.pick(es: "respuestas de hasta \(replyTokens) tokens", en: "replies of up to \(replyTokens) tokens")
+            : noRoom
+        return language.pick(es: "en este iPhone, ", en: "on this iPhone, ") + contextPhrase + ", " + reply
+    }
+
+    private var noRoom: String {
+        AppLanguage.current.pick(es: "sin sitio para la respuesta", en: "no room for the reply")
     }
 }
 
@@ -246,11 +262,12 @@ public enum DeviceFit: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .excellent: "Cabe con holgura"
-        case .good: "Cabe bien"
-        case .marginal: "Ajustado a la memoria"
-        case .layerStreamingOnly: "Solo por capas, mucho más lento"
-        case .tooLarge: "No funcionará aquí: no cabe en la memoria de este iPhone"
+        case .excellent: AppLanguage.current.pick(es: "Cabe con holgura", en: "Fits with room to spare")
+        case .good: AppLanguage.current.pick(es: "Cabe bien", en: "Fits well")
+        case .marginal: AppLanguage.current.pick(es: "Ajustado a la memoria", en: "Tight on memory")
+        case .layerStreamingOnly: AppLanguage.current.pick(es: "Solo por capas, mucho más lento", en: "Layer by layer only, much slower")
+        case .tooLarge: AppLanguage.current.pick(es: "No funcionará aquí: no cabe en la memoria de este iPhone",
+                            en: "Will not work here: it does not fit in this iPhone's memory")
         }
     }
 
@@ -283,11 +300,14 @@ public enum ModelCardText {
     public static func originLine(_ origin: ModelOrigin) -> String {
         switch origin {
         case .catalogue(let repoID, let license):
-            return repoID + " · " + (license.map { "licencia " + $0 } ?? "licencia no indicada")
+            let language = AppLanguage.current
+            return repoID + " · " + (license.map { language.pick(es: "licencia ", en: "licence ") + $0 }
+                ?? language.pick(es: "licencia no indicada", en: "licence not stated"))
         case .sharedStorage(let repoID):
-            return repoID.isEmpty ? "En el almacenamiento compartido" : "De " + repoID
+            return repoID.isEmpty ? AppLanguage.current.pick(es: "En el almacenamiento compartido", en: "In shared storage")
+                : AppLanguage.current.pick(es: "De ", en: "From ") + repoID
         case .documents:
-            return "En Documentos de esta app"
+            return AppLanguage.current.pick(es: "En Documentos de esta app", en: "In this app's Documents")
         }
     }
 
@@ -332,7 +352,8 @@ public enum ModelCardText {
     /// «Q4_K_M · unos 4 bits por peso».
     public static func precisionLine(_ weights: LocalWeightsSummary) -> String {
         guard let bits = weights.bitsPerWeight else { return weights.versionText }
-        return weights.versionText + " · unos \(bits) bits por peso"
+        return weights.versionText
+            + AppLanguage.current.pick(es: " · unos \(bits) bits por peso", en: " · about \(bits) bits per weight")
     }
 
     /// One VoiceOver element for the card's text rows.
@@ -357,6 +378,6 @@ public enum ModelCardText {
     }
 
     public static func versionLabel(_ weights: LocalWeightsSummary) -> String {
-        "Versión: " + weights.versionText
+        AppLanguage.current.pick(es: "Versión: ", en: "Version: ") + weights.versionText
     }
 }

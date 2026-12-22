@@ -53,8 +53,12 @@ public struct NetworkOutputLine: Hashable, Sendable {
     /// curl posts to the computer's own 127.0.0.1.
     public static func loopbackForwardHint(port: UInt16) -> (command: String, explanation: String) {
         ("iproxy -s 127.0.0.1 \(port):\(port)",
-         "El servidor escucha solo en 127.0.0.1: antes de ejecutar la orden, deja corriendo en el ordenador este "
-            + "reenvío por cable USB. Sin él, curl envía la salida al propio ordenador y no llega al iPhone.")
+         AppLanguage.current.pick(
+            es: "El servidor escucha solo en 127.0.0.1: antes de ejecutar la orden, deja corriendo en el ordenador "
+                + "este reenvío por cable USB. Sin él, curl envía la salida al propio ordenador y no llega al iPhone.",
+            en: "The server listens only on 127.0.0.1: before running the command, keep this USB cable forward "
+                + "running on the computer. Without it, curl sends the output to the computer itself and it never "
+                + "reaches the iPhone."))
     }
 }
 
@@ -67,22 +71,34 @@ public enum NetworkOutputRefusal: Error, Hashable, Sendable {
     /// The suffix is not a single printable-ASCII line starting with ` 2>&1 | curl `.
     case invalidSuffix
 
-    static let sendWithout = " Se puede enviar sin el envío por red."
+    static var sendWithout: String {
+        AppLanguage.current.pick(es: " Se puede enviar sin el envío por red.",
+                                 en: " It can be sent without network sending.")
+    }
 
-    /// Spanish; says how to go on where there is a way.
+    /// Says how to go on where there is a way. The capture rule's own text stays as `CaptureRefusal` writes it.
     public var message: String {
-        switch self {
-        case .rule(let refusal):
-            "Sin envío por red (mismas reglas que «Capturar salida»): "
+        switch (self, AppLanguage.current) {
+        case (.rule(let refusal), let language):
+            language.pick(es: "Sin envío por red (mismas reglas que «Capturar salida»): ",
+                          en: "No network sending (same rules as “Capture Output”): ")
                 + refusal.message.replacingOccurrences(of: CaptureRefusal.sendWithoutCapture, with: Self.sendWithout)
-        case .windows:
+        case (.windows, .es):
             "El envío por red usa curl y una tubería de shell POSIX; en Windows (PowerShell) no funciona. Elige macOS "
                 + "o Linux como sistema del ordenador si es el caso."
-        case .tooLong(let bytes, let suffixBytes):
+        case (.windows, .en):
+            "Network sending uses curl and a POSIX shell pipe; it does not work on Windows (PowerShell). Choose "
+                + "macOS or Linux as the computer's system if that is the case."
+        case (.tooLong(let bytes, let suffixBytes), .es):
             "Con el envío por red la línea ocuparía \(bytes) bytes; el máximo es \(CommandTextPolicy.maxBytes) y el "
                 + "final con el enlace ocupa \(suffixBytes)." + Self.sendWithout
-        case .invalidSuffix:
+        case (.tooLong(let bytes, let suffixBytes), .en):
+            "With network sending the line would take \(bytes) bytes; the maximum is \(CommandTextPolicy.maxBytes) "
+                + "and the ending with the link takes \(suffixBytes)." + Self.sendWithout
+        case (.invalidSuffix, .es):
             "El enlace del servidor no tiene la forma esperada; no se ha añadido nada."
+        case (.invalidSuffix, .en):
+            "The server's link does not have the expected form; nothing was added."
         }
     }
 }
@@ -117,8 +133,35 @@ public enum NetworkTicketPhase: Hashable, Sendable {
         return .used(receivedAt: receivedAt, laterPostRefused: true)
     }
 
-    /// Spanish status line under the command; `time` formats a date as hours and minutes.
+    /// The status line under the command; `time` formats a date as hours and minutes.
     public func text(now: Date, time: (Date) -> String) -> String {
+        switch AppLanguage.current {
+        case .es: spanishText(now: now, time: time)
+        case .en: englishText(now: now, time: time)
+        }
+    }
+
+    private func englishText(now: Date, time: (Date) -> String) -> String {
+        switch self {
+        case .open(let expiresAt) where now >= expiresAt:
+            "Link expired at \(time(expiresAt)): the server no longer accepts it. Turn “Send Output to the iPhone "
+                + "over the Network” off and on again to get a new one."
+        case .open(let expiresAt):
+            "Single-use link, expires at \(time(expiresAt)). When you run the command on the computer, the output "
+                + "reaches this iPhone and you review it before sending it to the model. The link is secret, but "
+                + "while the command runs it shows in the computer's “ps”, and if you copy the line it travels "
+                + "through Universal Clipboard (2 minutes): if another program uses it first, you will see a warning."
+        case .used(let receivedAt, false):
+            "Link used: the output arrived at \(time(receivedAt)). Another post with the same link is refused."
+        case .used(let receivedAt, true):
+            "Link used: the output arrived at \(time(receivedAt)) and another post with the same link was refused "
+                + "afterwards. Another program or device may have seen it: check that the output received is yours."
+        case .cancelledByServerStop:
+            "Link cancelled: the web server stopped. If you already typed the line, curl will fail when it runs."
+        }
+    }
+
+    private func spanishText(now: Date, time: (Date) -> String) -> String {
         switch self {
         case .open(let expiresAt) where now >= expiresAt:
             "Enlace caducado a las \(time(expiresAt)): el servidor ya no lo acepta. Desactiva y vuelve a activar "
@@ -189,8 +232,13 @@ public struct NetworkPaste: Hashable, Sendable {
     /// The command whose line carried the ticket, when the app made the ticket for a line.
     public let command: String?
 
-    public static let emptyMessage = "La salida recibida por red no tiene texto visible después de quitar códigos "
-        + "de control. No se ha enviado nada al modelo."
+    public static var emptyMessage: String {
+        AppLanguage.current.pick(
+            es: "La salida recibida por red no tiene texto visible después de quitar códigos de control. No se ha "
+                + "enviado nada al modelo.",
+            en: "The output received over the network has no visible text after removing control codes. Nothing was "
+                + "sent to the model.")
+    }
 
     /// `text` is the server's lossy UTF-8 decoding (U+FFFD for invalid sequences, NUL removed); the sanitiser
     /// removes the replacement characters and counts them.
@@ -204,32 +252,47 @@ public struct NetworkPaste: Hashable, Sendable {
         NetworkPaste(output: output, facts: facts.markingLaterPostRefused(), command: command)
     }
 
-    /// Spanish provenance lines for the preview, in a fixed order.
+    /// Provenance lines for the preview, in a fixed order.
     public var provenanceLines: [String] {
+        let language = AppLanguage.current
         var lines = [
-            "Enlace: «\(facts.label)»",
-            "Enviada desde: \(facts.peer)",
-            "Recibidos: \(facts.receivedBytes) bytes",
+            language.pick(es: "Enlace: ", en: "Link: ") + language.quoted(facts.label),
+            language.pick(es: "Enviada desde: ", en: "Sent from: ") + facts.peer,
+            language.pick(es: "Recibidos: \(facts.receivedBytes) bytes", en: "Received: \(facts.receivedBytes) bytes"),
         ]
-        if let status = facts.exitStatus { lines.append("Estado de salida: \(status)") }
-        if facts.invalidSequences > 0 {
-            lines.append("Secuencias UTF-8 no válidas sustituidas: \(facts.invalidSequences)")
+        if let status = facts.exitStatus {
+            lines.append(language.pick(es: "Estado de salida: ", en: "Exit status: ") + "\(status)")
         }
-        lines.append(output.wasCut
-            ? "Recortada: sí, al modelo solo llegan los últimos \(output.byteCount) bytes"
-            : "Recortada: no")
+        if facts.invalidSequences > 0 {
+            lines.append(language.pick(es: "Secuencias UTF-8 no válidas sustituidas: ",
+                                       en: "Invalid UTF-8 sequences replaced: ") + "\(facts.invalidSequences)")
+        }
+        let cut = switch (language, output.wasCut) {
+        case (.es, true): "Recortada: sí, al modelo solo llegan los últimos \(output.byteCount) bytes"
+        case (.es, false): "Recortada: no"
+        case (.en, true): "Truncated: yes, only the last \(output.byteCount) bytes reach the model"
+        case (.en, false): "Truncated: no"
+        }
+        lines.append(cut)
         return lines
     }
 
     public var warnings: [String] {
         var warnings: [String] = []
         if !facts.peerMatchesLock {
-            warnings.append("Llegó de un equipo que no es el permitido (o aún no había ninguno): puede no ser la "
-                + "salida que esperas.")
+            warnings.append(AppLanguage.current.pick(
+                es: "Llegó de un equipo que no es el permitido (o aún no había ninguno): puede no ser la salida que "
+                    + "esperas.",
+                en: "It came from a device that is not the allowed one (or there was none yet): it may not be the "
+                    + "output you expect."))
         }
         if facts.laterPostRefused {
-            warnings.append("Alguien volvió a enviar con este enlace, a la vez o después, y se rechazó: otro programa "
-                + "o equipo pudo verlo (por ejemplo en «ps»). Esta salida puede no ser la de tu orden.")
+            warnings.append(AppLanguage.current.pick(
+                es: "Alguien volvió a enviar con este enlace, a la vez o después, y se rechazó: otro programa o equipo "
+                    + "pudo verlo (por ejemplo en «ps»). Esta salida puede no ser la de tu orden.",
+                en: "Someone posted with this link again, at the same time or later, and it was refused: another "
+                    + "program or device may have seen it (for example in “ps”). This output may not be your "
+                    + "command's."))
         }
         return warnings
     }
@@ -283,11 +346,27 @@ public struct IncomingOutputQueue<Item: Identifiable & Sendable>: Sendable where
         waiting.removeAll()
     }
 
-    /// Spanish badge text; nil when nothing waits.
+    /// Drops every waiting item that matches, for example the outputs of a conversation's cancelled tickets.
+    public mutating func removeAll(where shouldRemove: (Item) -> Bool) {
+        waiting.removeAll(where: shouldRemove)
+    }
+
+    /// Badge text; nil when nothing waits.
     public var badgeText: String? {
         guard !waiting.isEmpty else { return nil }
-        let count = waiting.count == 1 ? "1 salida recibida" : "\(waiting.count) salidas recibidas"
-        let lost = dropped == 0 ? "" : dropped == 1 ? " (se descartó 1 antigua)" : " (se descartaron \(dropped) antiguas)"
+        let count = switch (AppLanguage.current, waiting.count == 1) {
+        case (.es, true): "1 salida recibida"
+        case (.es, false): "\(waiting.count) salidas recibidas"
+        case (.en, true): "1 output received"
+        case (.en, false): "\(waiting.count) outputs received"
+        }
+        let lost = switch (AppLanguage.current, dropped) {
+        case (_, 0): ""
+        case (.es, 1): " (se descartó 1 antigua)"
+        case (.es, _): " (se descartaron \(dropped) antiguas)"
+        case (.en, 1): " (1 old one dropped)"
+        case (.en, _): " (\(dropped) old ones dropped)"
+        }
         return count + lost
     }
 }

@@ -10,10 +10,15 @@ public enum WebServerPortRefusal: Error, Hashable, Sendable {
     case outOfRange
 
     public var message: String {
-        switch self {
-        case .empty: "Escribe un número de puerto, por ejemplo \(WebServerPort.defaultPort)."
-        case .notANumber: "El puerto solo puede llevar cifras."
-        case .outOfRange: "Usa un puerto entre \(WebServerPort.range.lowerBound) y \(WebServerPort.range.upperBound)."
+        let low = WebServerPort.range.lowerBound
+        let high = WebServerPort.range.upperBound
+        return switch (self, AppLanguage.current) {
+        case (.empty, .es): "Escribe un número de puerto, por ejemplo \(WebServerPort.defaultPort)."
+        case (.empty, .en): "Type a port number, for example \(WebServerPort.defaultPort)."
+        case (.notANumber, .es): "El puerto solo puede llevar cifras."
+        case (.notANumber, .en): "The port can only contain digits."
+        case (.outOfRange, .es): "Usa un puerto entre \(low) y \(high)."
+        case (.outOfRange, .en): "Use a port between \(low) and \(high)."
         }
     }
 }
@@ -43,11 +48,12 @@ public enum WebServerInterfaceKind: Hashable, Sendable {
     case other
 
     public var title: String {
-        switch self {
+        let language = AppLanguage.current
+        return switch self {
         case .wifi: "Wi-Fi"
-        case .personalHotspot: "Punto de acceso personal"
-        case .wired: "Cable (USB o Ethernet)"
-        case .other: "Otra red local"
+        case .personalHotspot: language.pick(es: "Punto de acceso personal", en: "Personal Hotspot")
+        case .wired: language.pick(es: "Cable (USB o Ethernet)", en: "Cable (USB or Ethernet)")
+        case .other: language.pick(es: "Otra red local", en: "Other local network")
         }
     }
 
@@ -58,18 +64,35 @@ public enum WebServerInterfaceKind: Hashable, Sendable {
 
     /// Shown before starting on this network: no encryption, so the conversation is readable there.
     public var networkWarning: String {
-        let who = switch self {
-        case .wifi: "cualquier equipo conectado a esta misma Wi-Fi"
-        case .personalHotspot: "cualquier equipo conectado a tu punto de acceso personal"
-        case .wired: "cualquier equipo conectado por este cable o red"
-        case .other: "cualquier equipo de esta red"
+        switch AppLanguage.current {
+        case .es:
+            let who = switch self {
+            case .wifi: "cualquier equipo conectado a esta misma Wi-Fi"
+            case .personalHotspot: "cualquier equipo conectado a tu punto de acceso personal"
+            case .wired: "cualquier equipo conectado por este cable o red"
+            case .other: "cualquier equipo de esta red"
+            }
+            return "Sin cifrado: \(who) puede leer y cambiar lo que viaja, la conversación y las claves incluidas. "
+                + "Úsalo solo en una red en la que confíes."
+        case .en:
+            let who = switch self {
+            case .wifi: "any device on this same Wi-Fi"
+            case .personalHotspot: "any device connected to your Personal Hotspot"
+            case .wired: "any device connected through this cable or network"
+            case .other: "any device on this network"
+            }
+            return "No encryption: \(who) can read and change what travels, including the conversation and the "
+                + "keys. Use it only on a network you trust."
         }
-        return "Sin cifrado: \(who) puede leer y cambiar lo que viaja, la conversación y las claves incluidas. "
-            + "Úsalo solo en una red en la que confíes."
     }
 
-    public static let peerLockExplanation = "Bloqueo de equipo: el primer ordenador que se empareje o use una clave "
-        + "pasa a ser el único que puede conectarse. «Permitir otro equipo» deja entrar a uno más durante 2 minutos."
+    public static var peerLockExplanation: String {
+        AppLanguage.current.pick(
+            es: "Bloqueo de equipo: el primer ordenador que se empareje o use una clave pasa a ser el único que puede "
+                + "conectarse. «Permitir otro equipo» deja entrar a uno más durante 2 minutos.",
+            en: "Device lock: the first computer that pairs or uses a key becomes the only one that can connect. "
+                + "“Allow Another Device” lets one more in for 2 minutes.")
+    }
 }
 
 public enum WebServerSuspendReason: Hashable, Sendable {
@@ -101,27 +124,37 @@ public enum WebServerStatus: Hashable, Sendable {
     case failed(WebServerFailure)
 
     public var title: String {
-        switch self {
-        case .stopped: "Detenido"
-        case .starting: "Arrancando…"
-        case .listening: "Escuchando"
-        case .suspended: "En pausa"
-        case .failed: "No pudo arrancar"
+        let language = AppLanguage.current
+        return switch self {
+        case .stopped: language.pick(es: "Detenido", en: "Stopped")
+        case .starting: language.pick(es: "Arrancando…", en: "Starting…")
+        case .listening: language.pick(es: "Escuchando", en: "Listening")
+        case .suspended: language.pick(es: "En pausa", en: "Paused")
+        case .failed: language.pick(es: "No pudo arrancar", en: "Could Not Start")
         }
     }
 
     public var detail: String {
-        switch self {
+        let language = AppLanguage.current
+        return switch self {
         case .stopped:
-            "Nadie puede conectarse. El servidor solo arranca cuando tocas «Iniciar» y no vuelve a arrancar solo "
-                + "al abrir la app otra vez."
+            language.pick(
+                es: "Nadie puede conectarse. El servidor solo arranca cuando tocas «Iniciar» y no vuelve a arrancar "
+                    + "solo al abrir la app otra vez.",
+                en: "Nobody can connect. The server only starts when you tap “Start” and does not start again by "
+                    + "itself when you reopen the app.")
         case .starting:
-            "Abriendo el puerto…"
+            language.pick(es: "Abriendo el puerto…", en: "Opening the port…")
         case .listening(_, let observable):
             observable
-                ? "Abre esta dirección en el navegador del otro equipo. La conexión no está cifrada."
-                : "Solo este iPhone, o un ordenador conectado por cable con un reenvío a 127.0.0.1, puede abrir "
-                    + "esta dirección."
+                ? language.pick(es: "Abre esta dirección en el navegador del otro equipo. La conexión no está cifrada.",
+                                en: "Open this address in the other device's browser. The connection is not "
+                                    + "encrypted.")
+                : language.pick(
+                    es: "Solo este iPhone, o un ordenador conectado por cable con un reenvío a 127.0.0.1, puede abrir "
+                        + "esta dirección.",
+                    en: "Only this iPhone, or a computer connected by cable with a forward to 127.0.0.1, can open "
+                        + "this address.")
         case .suspended(let reason):
             Self.describe(reason)
         case .failed(let failure):
@@ -147,27 +180,43 @@ public enum WebServerStatus: Hashable, Sendable {
     }
 
     public static func describe(_ reason: WebServerSuspendReason) -> String {
-        switch reason {
-        case .appBackgrounded:
+        switch (reason, AppLanguage.current) {
+        case (.appBackgrounded, .es):
             "La app pasó a segundo plano: el puerto se cerró y se volverá a abrir al volver a la app."
-        case .interfaceLost(let name):
+        case (.appBackgrounded, .en):
+            "The app went to the background: the port closed and will reopen when you return to the app."
+        case (.interfaceLost(let name), .es):
             "La red elegida (\(name)) cambió de dirección o desapareció. Detén el servidor y elige la red de nuevo."
-        case .idle(let minutes):
+        case (.interfaceLost(let name), .en):
+            "The chosen network (\(name)) changed its address or disappeared. Stop the server and choose the network "
+                + "again."
+        case (.idle(let minutes), .es):
             "Se pausó tras \(minutes) \(minutes == 1 ? "minuto" : "minutos") sin uso en la red. Detén el servidor y "
                 + "vuelve a iniciarlo para seguir."
+        case (.idle(let minutes), .en):
+            "Paused after \(minutes) \(minutes == 1 ? "minute" : "minutes") without network use. Stop the server and "
+                + "start it again to continue."
         }
     }
 
     public static func describe(_ failure: WebServerFailure) -> String {
-        switch failure {
-        case .portInUse(let port):
+        switch (failure, AppLanguage.current) {
+        case (.portInUse(let port), .es):
             "Otra app ya usa el puerto \(port). Elige otro puerto y vuelve a iniciar."
-        case .alreadyRunning:
+        case (.portInUse(let port), .en):
+            "Another app already uses port \(port). Choose another port and start again."
+        case (.alreadyRunning, .es):
             "El servidor ya estaba en marcha."
-        case .listener:
+        case (.alreadyRunning, .en):
+            "The server was already running."
+        case (.listener, .es):
             "El sistema no dejó abrir el puerto. Vuelve a intentarlo o elige otro puerto."
-        case .interfaceUnavailable(let name):
+        case (.listener, .en):
+            "The system did not allow opening the port. Try again or choose another port."
+        case (.interfaceUnavailable(let name), .es):
             "La red elegida (\(name)) ya no está disponible. Elige otra o usa «Solo este iPhone»."
+        case (.interfaceUnavailable(let name), .en):
+            "The chosen network (\(name)) is no longer available. Choose another or use “Only This iPhone”."
         }
     }
 }
@@ -177,9 +226,18 @@ public enum WebServerScreenAwake {
     public static let defaultsKey = "webServer.keepsScreenAwake"
     public static let defaultEnabled = true
 
-    public static let toggleTitle = "Mantener la pantalla encendida mientras sirve"
-    public static let footer = "Evita que el bloqueo automático mande la app a segundo plano. Gasta más batería. Si "
-        + "sales de la app o bloqueas el iPhone, el puerto se cierra igual."
+    public static var toggleTitle: String {
+        AppLanguage.current.pick(es: "Mantener la pantalla encendida mientras sirve",
+                                 en: "Keep the Screen On While Serving")
+    }
+
+    public static var footer: String {
+        AppLanguage.current.pick(
+            es: "Evita que el bloqueo automático mande la app a segundo plano. Gasta más batería. Si sales de la app o "
+                + "bloqueas el iPhone, el puerto se cierra igual.",
+            en: "Keeps Auto-Lock from sending the app to the background. Uses more battery. If you leave the app or "
+                + "lock the iPhone, the port closes anyway.")
+    }
 
     /// A missing value is the default, so the toggle starts on.
     public static func isEnabled(stored: Bool?) -> Bool {
@@ -214,7 +272,8 @@ public enum APIKeyLabelRefusal: Error, Hashable, Sendable {
     case empty
 
     public var message: String {
-        "Escribe un nombre para la clave, por ejemplo «editor» o «Mac del trabajo»."
+        AppLanguage.current.pick(es: "Escribe un nombre para la clave, por ejemplo «editor» o «Mac del trabajo».",
+                                 en: "Type a name for the key, for example “editor” or “work Mac”.")
     }
 }
 

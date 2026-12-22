@@ -87,11 +87,13 @@ public enum ChatImageEngine: Hashable, Sendable {
 /// Whether the selected engine can take an image, with the Spanish reason when it cannot.
 public enum ChatImageSupport {
     /// Presets whose default and suggested models all take images through the request encoding the SDK has.
-    /// The others route to models that may not (DeepSeek, MiniMax) or to any model (OpenRouter, OrcaRouter).
+    /// The others route to models that may not (DeepSeek, MiniMax, Venice AI; Bedrock's Ergo is text only)
+    /// or to any model (OpenRouter, OrcaRouter).
     public static func acceptsImages(_ preset: ProviderPresetID) -> Bool {
         switch preset {
         case .anthropic, .openAI, .gemini: true
-        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter: false
+        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter, .silkCompute, .zAI, .morse, .venice,
+             .bedrock: false
         }
     }
 
@@ -121,44 +123,84 @@ public enum ChatImageSupport {
 
 /// Spanish copy of the chat's image attachment.
 public enum ChatImageText {
-    public static let photosTitle = "Fotos"
-    public static let photosDetail = "Elige una imagen de tu fototeca. Se reduce a 1024 px y se le quitan los "
-        + "metadatos (ubicación incluida) antes de usarla."
+    public static var photosTitle: String { AppLanguage.current.pick(es: "Fotos", en: "Photos") }
+    public static var photosDetail: String {
+        AppLanguage.current.pick(
+            es: "Elige una imagen de tu fototeca. Se reduce a 1024 px y se le quitan los metadatos (ubicación "
+                + "incluida) antes de usarla.",
+            en: "Choose an image from your photo library. It is scaled down to 1024 px and its metadata (location "
+                + "included) is removed before it is used.")
+    }
     public static let photosSymbol = "photo.on.rectangle"
-    public static let cameraTitle = "Cámara"
-    public static let cameraDetail = "Haz una foto para este mensaje. No se guarda en tu fototeca."
+    public static var cameraTitle: String { AppLanguage.current.pick(es: "Cámara", en: "Camera") }
+    public static var cameraDetail: String {
+        AppLanguage.current.pick(es: "Haz una foto para este mensaje. No se guarda en tu fototeca.",
+                                 en: "Take a photo for this message. It is not saved to your photo library.")
+    }
     public static let cameraSymbol = "camera"
-    public static let cameraUnavailable = "Este dispositivo no tiene cámara disponible."
-    public static let onePerTurn = "Una imagen por mensaje: la nueva sustituye a la anterior."
-    public static let removeImage = "Quitar imagen"
-    public static let attachedImage = "Imagen adjunta"
-    public static let unreadable = "No se pudo leer la imagen; no se adjuntó nada."
+    public static var cameraUnavailable: String {
+        AppLanguage.current.pick(es: "Este dispositivo no tiene cámara disponible.",
+                                 en: "This device has no camera available.")
+    }
+    public static var onePerTurn: String {
+        AppLanguage.current.pick(es: "Una imagen por mensaje: la nueva sustituye a la anterior.",
+                                 en: "One image per message: a new one replaces the previous one.")
+    }
+    public static var removeImage: String { AppLanguage.current.pick(es: "Quitar imagen", en: "Remove Image") }
+    public static var attachedImage: String { AppLanguage.current.pick(es: "Imagen adjunta", en: "Attached image") }
+    public static var unreadable: String {
+        AppLanguage.current.pick(es: "No se pudo leer la imagen; no se adjuntó nada.",
+                                 en: "The image could not be read; nothing was attached.")
+    }
     public static let removeSymbol = "xmark.circle.fill"
-    /// The image the user sent still goes with the turn when it carries no text.
+    /// The image the user sent still goes with the turn when it carries no text. Model-facing: stays Spanish.
     public static let defaultQuestion = "Describe la imagen."
 
-    public static let noModel = "Elige un modelo para adjuntar imágenes."
-    public static let ggufTextOnly = "Los modelos GGUF solo leen texto en esta app: no reciben imágenes."
-    public static let localTextOnly = "Este modelo solo lee texto. Para adjuntar imágenes elige un modelo de visión "
-        + "en formato MLX."
-    public static let appleTextOnly = "Apple Intelligence no recibe imágenes en este sistema."
-    public static let serverUnknown = "Tonamox no envía imágenes al servidor compatible: no sabe si su modelo las "
-        + "acepta."
-    public static let echoTextOnly = "El motor de prueba no recibe imágenes."
+    public static var noModel: String {
+        AppLanguage.current.pick(es: "Elige un modelo para adjuntar imágenes.", en: "Choose a model to attach images.")
+    }
+    public static var ggufTextOnly: String {
+        AppLanguage.current.pick(es: "Los modelos GGUF solo leen texto en esta app: no reciben imágenes.",
+                                 en: "GGUF models only read text in this app: they do not receive images.")
+    }
+    public static var localTextOnly: String {
+        AppLanguage.current.pick(
+            es: "Este modelo solo lee texto. Para adjuntar imágenes elige un modelo de visión en formato MLX.",
+            en: "This model only reads text. To attach images, choose a vision model in MLX format.")
+    }
+    public static var appleTextOnly: String {
+        AppLanguage.current.pick(es: "Apple Intelligence no recibe imágenes en este sistema.",
+                                 en: "Apple Intelligence does not receive images on this system.")
+    }
+    public static var serverUnknown: String {
+        AppLanguage.current.pick(
+            es: "Tonamox no envía imágenes al servidor compatible: no sabe si su modelo las acepta.",
+            en: "Tonamox does not send images to the compatible server: it does not know whether its model "
+                + "accepts them.")
+    }
+    public static var echoTextOnly: String {
+        AppLanguage.current.pick(es: "El motor de prueba no recibe imágenes.", en: "The test engine does not receive images.")
+    }
 
     public static func presetUnknown(_ provider: String) -> String {
-        "Tonamox no envía imágenes a \(provider): no sabe si sus modelos las aceptan."
+        AppLanguage.current.pick(es: "Tonamox no envía imágenes a \(provider): no sabe si sus modelos las aceptan.",
+                                 en: "Tonamox does not send images to \(provider): it does not know whether its "
+                                    + "models accept them.")
     }
 
     /// The consent sheet's line for a turn with an image.
     public static func consentLine(bytes: Int, width: Int, height: Int) -> String {
-        "Este mensaje incluye una imagen (JPEG de \(width)×\(height) px, "
-            + ModelPickerText.sizeText(Int64(bytes))
-            + ", sin metadatos). Puede mostrar datos personales: revisa qué se ve antes de enviarla."
+        let size = ModelPickerText.sizeText(Int64(bytes))
+        return AppLanguage.current.pick(
+            es: "Este mensaje incluye una imagen (JPEG de \(width)×\(height) px, " + size
+                + ", sin metadatos). Puede mostrar datos personales: revisa qué se ve antes de enviarla.",
+            en: "This message includes an image (\(width)×\(height) px JPEG, " + size
+                + ", no metadata). It may show personal data: check what is visible before sending it.")
     }
 
     /// VoiceOver label of the thumbnail in a bubble or above the field.
     public static func thumbnailLabel(width: Int, height: Int) -> String {
-        "\(attachedImage), \(width) por \(height) píxeles"
+        AppLanguage.current.pick(es: "\(attachedImage), \(width) por \(height) píxeles",
+                                 en: "\(attachedImage), \(width) by \(height) pixels")
     }
 }

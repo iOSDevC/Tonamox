@@ -4,13 +4,16 @@ import Network
 import Testing
 @testable import TerminalBridgeKit
 
-/// A non-loopback IPv4 address of this Mac, or nil when it has none (offline).
+/// An IPv4 address of this Mac on a LAN interface, or nil when it has none (offline).
 func lanAddress() -> IPv4Address? {
     var head: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&head) == 0, let first = head else { return nil }
     defer { freeifaddrs(head) }
     for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
-        if let address = ipv4Address(of: entry.pointee), address.rawValue.first != 127 { return address }
+        // A VPN tunnel answers for its own address, so neither LAN test holds there.
+        guard entry.pointee.ifa_flags & UInt32(IFF_POINTOPOINT | IFF_LOOPBACK) == 0,
+              let address = ipv4Address(of: entry.pointee), !address.isLinkLocal, !address.isLoopback else { continue }
+        return address
     }
     return nil
 }

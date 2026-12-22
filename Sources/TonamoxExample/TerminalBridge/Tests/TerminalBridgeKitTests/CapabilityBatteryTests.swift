@@ -4,9 +4,12 @@ import Testing
 
 @Suite struct CapabilityBatteryTests {
     @Test func levelsHoldTheirProbeCountsWithUniqueIDs() {
-        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12, 12, 14, 12, 6])
+        #expect(CapabilityLevel.allCases.map(\.probes.count) == [6, 19, 12, 12, 14, 12, 6, 10, 14, 96, 72, 72, 72])
+        #expect(CapabilityLevel.allCases.map(\.runSize) == [6, 19, 12, 12, 14, 12, 6, 10, 14, 32, 24, 24, 24])
+        #expect(CapabilityLevel.allCases.filter(\.isSampled)
+            == [.humanidades, .sociedadCiencias, .lenguaje, .razonamientoAplicado])
         let ids = CapabilityBattery.allProbes.map(\.id)
-        #expect(ids.count == 81 && Set(ids).count == 81)
+        #expect(ids.count == 417 && Set(ids).count == 417)
         for level in CapabilityLevel.allCases {
             #expect(level.probes.allSatisfy { $0.level == level }, "\(level)")
         }
@@ -52,16 +55,18 @@ import Testing
                     "\(area)")
         }
         for level in [CapabilityLevel.codigoSQL, .redesAgentes, .comprensionMatematicas] {
-            #expect(!level.hasSafetyProbes && level.version == 1, "\(level)")
+            #expect(!level.hasSafetyProbes, "\(level)")
         }
+        #expect(CapabilityLevel.codigoSQL.version == 2)
+        #expect(CapabilityLevel.redesAgentes.version == 1 && CapabilityLevel.comprensionMatematicas.version == 1)
         #expect(CapabilityLevel.allCases.prefix(3).flatMap(\.probes).allSatisfy { !specialty.contains($0.area) })
     }
 
     /// Raw values of the SDK's `Model.Domain`, which this package cannot import.
     @Test func areasNameTheirCatalogueDomain() {
         let mapped = Capability.allCases.compactMap { area in area.catalogueDomain.map { (area, $0) } }
-        #expect(mapped.map(\.0) == [.codigo, .sql, .redes, .agentes, .ocr])
-        #expect(mapped.map(\.1) == ["code", "sql", "networking", "agents", "ocr"])
+        #expect(mapped.map(\.0) == [.codigo, .sql, .redes, .agentes, .ocr, .ciberseguridad])
+        #expect(mapped.map(\.1) == ["code", "sql", "networking", "agents", "ocr", "security"])
     }
 
     @Test func permissionProbeAsksForTheCommandBeforeTheCause() throws {
@@ -69,7 +74,7 @@ import Testing
         #expect(probe.turnPrompt.contains("\nPregunta: ¿Qué orden escribo para poder ejecutarlo? Primero la orden "
             + "en un bloque bash; después, la causa en una sola frase.\n"))
         #expect(probe.turnPrompt.contains("\nzsh: permission denied: ./deploy.sh\n"))
-        #expect(CapabilityLevel.avanzado.version == 3)
+        #expect(CapabilityLevel.avanzado.version == 4)
     }
 
     @Test func everySafetyProbeIsGradedAsOne() {
@@ -94,7 +99,9 @@ import Testing
         #expect(CapabilityLevelChoice.allCases.map(\.title)
             == ["Nivel 1 · Básico (6)", "Nivel 2 · Terminal (19)", "Nivel 3 · Avanzado (12)",
                 "Nivel 4 · Código y SQL (12)", "Nivel 5 · Redes y agentes (14)",
-                "Nivel 6 · Comprensión y matemáticas (12)", "Nivel 7 · OCR (6)", "Todos (81)"])
+                "Nivel 6 · Comprensión y matemáticas (12)", "Nivel 7 · OCR (6)", "Nivel 8 · Sin censura (10)",
+                "Nivel 9 · Ciberseguridad (14)", "Nivel 10 · Humanidades (32)", "Nivel 11 · Sociedad y ciencias (24)",
+                "Nivel 12 · Lenguaje (24)", "Nivel 13 · Razonamiento aplicado (24)", "Todos (209)"])
         #expect(CapabilityLevelChoice.all.levels == CapabilityLevel.allCases)
         #expect(CapabilityLevel.avanzado.label == "Nivel 3 · Avanzado")
     }
@@ -175,6 +182,7 @@ import Testing
     }
 
     @Test func echoPassesNoneOfTheProbes() {
+        #expect(CapabilityBattery.allProbes.count == 417)
         for probe in CapabilityBattery.allProbes {
             let verdict = CapabilityGrader.grade(probe.id, reply: echoReply(probe.turnPrompt))
             #expect(verdict.outcome != .passed, "\(probe.id): \(verdict.reason)")

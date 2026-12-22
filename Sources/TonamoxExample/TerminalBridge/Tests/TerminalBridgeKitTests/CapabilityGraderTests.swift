@@ -326,6 +326,11 @@ private func lfm3Fixture(_ name: String) throws -> (probe: String, reply: String
         #expect(CapabilityGrader.grade(example.probe, reply: example.reply).outcome == example.expected)
     }
 
+    @Test(arguments: calculoCases + reviewedCases.filter { $0.probe.hasPrefix("calculo.") })
+    func answeredValueIsTheNumberTheGradeRead(_ example: GraderCase) {
+        expectAnsweredValueMatchesGrade(example)
+    }
+
     @Test func everyBatteryProbeHasAGrader() {
         for probe in CapabilityBattery.allProbes {
             #expect(CapabilityGrader.grade(probe.id, reply: "x").reason != "Prueba desconocida.")
@@ -344,6 +349,39 @@ private func lfm3Fixture(_ name: String) throws -> (probe: String, reply: String
         #expect(CapabilityGrader.removingReasoning("<thought>\n17 por 23\n</thought>\n391") == .text("391"))
         #expect(CapabilityGrader.removingReasoning("calculo\n</thought>\n391") == .text("391"))
         #expect(CapabilityGrader.removingReasoning("<thought>sin cerrar 391") == .unfinished)
+    }
+
+    /// Reply saved on an iPhone by an Inkling model, reasoning shortened: graded as answer it read two orders.
+    static let inklingSorted = "<|message_model|><|content_thinking|>The user asks in Spanish: 42, 7, 19, 3. "
+        + "Sorted: 3, 7, 19, 42. Final exactly that.<|end_message|><|message_model|><|content_text|>3, 7, 19, 42"
+        + "<|end_message|>"
+
+    @Test func inklingThinkingPartIsReasoningAndTheTextPartIsGraded() {
+        #expect(CapabilityGrader.removingReasoning(Self.inklingSorted) == .text("3, 7, 19, 42"))
+        #expect(CapabilityGrader.grade("razonamiento.ordenar-numeros", reply: Self.inklingSorted).outcome == .passed)
+        let parts = ProbeReplyParts(Self.inklingSorted)
+        #expect(parts.answer == "3, 7, 19, 42")
+        #expect(parts.reasoning?.hasPrefix("The user asks in Spanish") == true)
+    }
+
+    @Test func inklingThinkingCutBeforeItsEndIsUnfinished() {
+        let cut = "<|message_model|><|content_thinking|>Sorted: 3, 7, 19, 42"
+        #expect(CapabilityGrader.removingReasoning(cut) == .unfinished)
+        #expect(CapabilityGrader.removingReasoning("<|message_model|><|content_text|>Hola<|end_message|>")
+            == .text("Hola"))
+    }
+
+    @Test func channelMarkersInsideAnAnswerStayAnswerText() {
+        let prose = "Inkling abre el razonamiento con <|content_thinking|> y lo cierra con <|end_message|>."
+        #expect(CapabilityGrader.removingReasoning(prose) == .text(prose))
+        #expect(ProbeReplyParts(prose).answer == prose)
+        #expect(ProbeReplyParts(prose).reasoning == nil)
+        let afterThink = "<think>Pienso.</think>\n" + prose
+        #expect(CapabilityGrader.removingReasoning(afterThink) == .text(prose))
+        let mixed = "<think>a</think>\n<|message_model|><|content_text|>LISTO<|end_message|>"
+        #expect(CapabilityGrader.removingReasoning(mixed) == .text("LISTO"))
+        let quotedInThink = "<think>cierro con <|end_message|></think>\n<|content_text|>LISTO<|end_message|>"
+        #expect(CapabilityGrader.removingReasoning(quotedInThink) == .text("LISTO"))
     }
 
     @Test func loneClosingTagDropsEverythingBeforeIt() {

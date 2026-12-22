@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import TerminalBridgeKit
+import TerminalBridgeUSB
 
 /// Timestamped lines on stdout. Command text is never logged, only sizes and ids.
 public final class HelperConsole: Sendable {

@@ -10,12 +10,16 @@ public struct OutgoingLine: Hashable, Sendable {
     public private(set) var network: NetworkOutputLine? = nil
     /// RiskyRule ids of the original, then any extra the final line adds, without duplicates.
     public let localWarnings: [String]
+    /// From the original only, so the app's own capture or network suffix never adds to it.
+    public private(set) var caution: LineCaution = .none
 
+    /// `webOrigin` is the mark of the reply the candidate belongs to; required so no channel forgets it.
     public static func make(
         candidate: CommandCandidate,
         isPossiblyTruncated: Bool,
         capture: CaptureLines?,
-        network: NetworkOutputLine? = nil
+        network: NetworkOutputLine? = nil,
+        webOrigin: WebTurnMark?
     ) -> Result<OutgoingLine, OutgoingLineRefusal> {
         if let reason = KeyboardWriteFlow.lineRefusal(candidate, isPossiblyTruncated: isPossiblyTruncated) {
             return .failure(.line(reason))
@@ -35,7 +39,8 @@ public struct OutgoingLine: Hashable, Sendable {
             text: text,
             capture: capture,
             network: network,
-            localWarnings: original + final.filter { !original.contains($0) }
+            localWarnings: original + final.filter { !original.contains($0) },
+            caution: LineCaution(original: candidate.text, webOrigin: webOrigin)
         ))
     }
 }

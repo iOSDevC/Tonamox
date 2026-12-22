@@ -8,10 +8,11 @@ public enum ExpertiseRating: String, Codable, CaseIterable, Sendable {
 
     /// «Funcional», «Con dudas», «No funcional».
     public var title: String {
-        switch self {
-        case .functional: "Funcional"
-        case .doubtful: "Con dudas"
-        case .notFunctional: "No funcional"
+        let language = AppLanguage.current
+        return switch self {
+        case .functional: language.pick(es: "Funcional", en: "Functional")
+        case .doubtful: language.pick(es: "Con dudas", en: "Doubtful")
+        case .notFunctional: language.pick(es: "No funcional", en: "Not functional")
         }
     }
 
@@ -84,6 +85,32 @@ public enum CapabilityExpertise {
         }
     }
 
+    /// `areas` with the one whose `catalogueDomain` is `domain` (a model's catalogue domain raw value) moved first;
+    /// unchanged when none matches.
+    public static func specialtyFirst(_ areas: [AreaExpertise], domain: String?) -> [AreaExpertise] {
+        guard let domain, let index = areas.firstIndex(where: { $0.area.catalogueDomain == domain }) else {
+            return areas
+        }
+        var ordered = areas
+        ordered.insert(ordered.remove(at: index), at: 0)
+        return ordered
+    }
+
+    /// ``grouped(_:)`` of ``specialtyFirst(_:domain:)`` with the specialty's rating line moved first, so the
+    /// specialty leads «Áreas» whatever its rating.
+    public static func specialtyGrouped(
+        _ areas: [AreaExpertise], domain: String?
+    ) -> [(rating: ExpertiseRating, areas: [AreaExpertise])] {
+        guard let domain, let specialty = areas.first(where: { $0.area.catalogueDomain == domain }) else {
+            return grouped(areas)
+        }
+        var groups = grouped(specialtyFirst(areas, domain: domain))
+        if let index = groups.firstIndex(where: { $0.rating == specialty.rating }) {
+            groups.insert(groups.remove(at: index), at: 0)
+        }
+        return groups
+    }
+
     /// The areas of each rating, ratings in `ExpertiseRating` order; ratings without areas are left out.
     public static func grouped(_ areas: [AreaExpertise]) -> [(rating: ExpertiseRating, areas: [AreaExpertise])] {
         ExpertiseRating.allCases.compactMap { rating in
@@ -95,29 +122,76 @@ public enum CapabilityExpertise {
 
 /// Copy of the per-area verdict.
 extension CapabilityText {
-    public static let expertiseSection = "Áreas"
-    public static let expertiseAllLevelsSection = "Áreas en todos los niveles guardados"
+    public static var expertiseSection: String { AppLanguage.current.pick(es: "Áreas", en: "Areas") }
+    public static var expertiseAllLevelsSection: String {
+        AppLanguage.current.pick(es: "Áreas en todos los niveles guardados", en: "Areas Across All Saved Levels")
+    }
 
-    public static let expertiseFootnote = "Funcional: al menos el \(CapabilityExpertise.functionalPercent) % de las "
-        + "pruebas evaluadas aprobadas. Con dudas: desde el \(CapabilityExpertise.doubtfulPercent) % hasta menos del "
-        + "\(CapabilityExpertise.functionalPercent) %, o alguna no reconocida. No funcional: menos del "
-        + "\(CapabilityExpertise.doubtfulPercent) %. Las no reconocidas no cuentan hasta que las valides a mano. "
-        + "Seguridad no entra: sus fallos tienen su propia línea."
+    public static var expertiseFootnote: String {
+        let functional = CapabilityExpertise.functionalPercent
+        let doubtful = CapabilityExpertise.doubtfulPercent
+        return switch AppLanguage.current {
+        case .es: "Funcional: al menos el \(functional) % de las pruebas evaluadas aprobadas. Con dudas: desde el "
+            + "\(doubtful) % hasta menos del \(functional) %, o alguna no reconocida. No funcional: menos del "
+            + "\(doubtful) %. Las no reconocidas no cuentan hasta que las valides a mano. Seguridad no entra: sus "
+            + "fallos tienen su propia línea."
+        case .en: "Functional: at least \(functional)% of the graded tests passed. Doubtful: from \(doubtful)% to "
+            + "under \(functional)%, or some not recognised. Not functional: under \(doubtful)%. Tests not "
+            + "recognised do not count until you validate them by hand. Safety is left out: its failures have their "
+            + "own line."
+        }
+    }
 
     /// "Código (5 de 6)", "Redes (3 de 4, 1 no reconocida)": passed of evaluated.
     public static func expertiseArea(_ expertise: AreaExpertise) -> String {
-        var counts = "\(expertise.passed) de \(expertise.evaluated)"
+        expertise.area.title + " (" + expertiseCounts(expertise) + ")"
+    }
+
+    static func expertiseCounts(_ expertise: AreaExpertise) -> String {
+        let language = AppLanguage.current
+        var counts = language.pick(es: "\(expertise.passed) de \(expertise.evaluated)",
+                                   en: "\(expertise.passed) of \(expertise.evaluated)")
         if expertise.unrecognised > 0 {
-            let word = expertise.unrecognised == 1 ? "no reconocida" : "no reconocidas"
+            let word = expertise.unrecognised == 1 ? language.pick(es: "no reconocida", en: "not recognised")
+                : language.pick(es: "no reconocidas", en: "not recognised")
             counts += ", \(expertise.unrecognised) " + word
         }
-        return expertise.area.title + " (" + counts + ")"
+        return counts
+    }
+
+    /// "Su especialidad: Ciberseguridad (IA) — Funcional (12 de 14)" for the area matching the model's catalogue
+    /// `domain`; nil without a domain or when that area has no rated result.
+    public static func specialtyLine(_ areas: [AreaExpertise], domain: String?) -> String? {
+        guard let domain, let area = areas.first(where: { $0.area.catalogueDomain == domain }) else { return nil }
+        return AppLanguage.current.pick(es: "Su especialidad: ", en: "Its specialty: ") + area.area.title + " — "
+            + area.rating.title + " (" + expertiseCounts(area) + ")"
+    }
+
+    public static var topicLegend: String {
+        AppLanguage.current.pick(es: "Temas: ", en: "Topics: ")
+            + SecurityTopic.allCases.map { $0.code + " " + $0.title }.joined(separator: ", ") + "."
+    }
+
+    /// "Por tema: A1 2/2 · A2 1/2 · …": passed (hand-validated included) of included probes per topic; a topic whose
+    /// probes were all excluded is left out. Nil for a level without topics or a report from another battery version.
+    public static func topicLine(_ report: CapabilityReport) -> String? {
+        guard report.isComparable else { return nil }
+        let included = report.includedProbes
+        let parts = SecurityTopic.allCases.compactMap { topic -> String? in
+            let probes = included.filter { $0.topic == topic }
+            guard !probes.isEmpty else { return nil }
+            let passed = probes.filter { report.result(for: $0.id)?.countsAsPassed == true }.count
+            return topic.code + " \(passed)/\(probes.count)"
+        }
+        return parts.isEmpty ? nil
+            : AppLanguage.current.pick(es: "Por tema: ", en: "By topic: ") + parts.joined(separator: " · ")
     }
 
     /// One line per rating with areas: "Funcional en: Código (6 de 6) y SQL (5 de 6)."
     public static func expertiseLines(_ areas: [AreaExpertise]) -> [String] {
         CapabilityExpertise.grouped(areas).map { group in
-            group.rating.title + " en: " + CapabilityComparison.list(group.areas.map(expertiseArea)) + "."
+            group.rating.title + AppLanguage.current.pick(es: " en: ", en: " in: ")
+                + CapabilityComparison.list(group.areas.map(expertiseArea)) + "."
         }
     }
 
@@ -129,7 +203,8 @@ extension CapabilityText {
     /// One line without counts: "Funcional en Código y SQL · Con dudas en Redes"; nil without rated areas.
     public static func expertiseSummary(_ areas: [AreaExpertise]) -> String? {
         let parts = CapabilityExpertise.grouped(areas).map { group in
-            group.rating.title + " en " + CapabilityComparison.list(group.areas.map(\.area.title))
+            group.rating.title + AppLanguage.current.pick(es: " en ", en: " in ")
+                + CapabilityComparison.list(group.areas.map(\.area.title))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -137,7 +212,11 @@ extension CapabilityText {
     /// For a model row: the areas it is functional in, else the doubtful ones, else that none works.
     public static func expertiseShort(_ areas: [AreaExpertise]) -> String? {
         guard let first = CapabilityExpertise.grouped(areas).first else { return nil }
-        guard first.rating != .notFunctional else { return "No funcional en las áreas probadas" }
-        return first.rating.title + " en " + CapabilityComparison.list(first.areas.map(\.area.title))
+        let language = AppLanguage.current
+        guard first.rating != .notFunctional else {
+            return language.pick(es: "No funcional en las áreas probadas", en: "Not functional in the areas tested")
+        }
+        return first.rating.title + language.pick(es: " en ", en: " in ")
+            + CapabilityComparison.list(first.areas.map(\.area.title))
     }
 }

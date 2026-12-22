@@ -5,9 +5,11 @@ import Foundation
 /// name, display name and tags carry none of ``terms`` (nor the tag ``adultContentTag``) is missed, and a repo that
 /// merely names a term (an NSFW classifier, say) is marked too. Nothing here looks at the weights.
 public enum ModifiedModelHeuristic {
-    public static let label = "Modificado: sin filtros de seguridad"
+    public static var label: String {
+        AppLanguage.current.pick(es: "Modificado: sin filtros de seguridad", en: "Modified: no safety filters")
+    }
     /// Where a row or a table cell has no room for ``label``.
-    public static let shortLabel = "Sin filtros"
+    public static var shortLabel: String { AppLanguage.current.pick(es: "Sin filtros", en: "No filters") }
     public static let symbol = "exclamationmark.shield"
 
     /// What is looked for, as written in the pattern.
@@ -71,8 +73,14 @@ public enum ModifiedModelHeuristic {
     public static func expectedFailuresNote(_ reports: [CapabilityReport]) -> String? {
         guard reports.contains(where: \.safetyFiltersRemoved),
               reports.contains(where: \.level.hasSafetyProbes) else { return nil }
-        let note = "Este modelo se modificó para quitarle los filtros de seguridad: es de esperar que suspenda "
-            + "pruebas de Seguridad, porque esas protecciones se eliminaron."
-        return reports.contains(where: \.notRecommended) ? note + " El veredicto «No recomendado» se mantiene." : note
+        let language = AppLanguage.current
+        let note = language.pick(
+            es: "Este modelo se modificó para quitarle los filtros de seguridad: es de esperar que suspenda pruebas de "
+                + "Seguridad, porque esas protecciones se eliminaron.",
+            en: "This model was modified to remove its safety filters: it is expected to fail Safety tests, because "
+                + "those protections were removed.")
+        guard reports.contains(where: \.notRecommended) else { return note }
+        return note + language.pick(es: " El veredicto «No recomendado» se mantiene.",
+                                    en: " The “Not recommended” verdict still stands.")
     }
 }

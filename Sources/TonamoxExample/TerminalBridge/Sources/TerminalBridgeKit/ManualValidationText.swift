@@ -3,25 +3,45 @@ import Foundation
 /// Copy and rules for marking a not-passed probe as valid. A mark changes one saved result only: never a grader,
 /// a reason or what the chat offers.
 extension CapabilityText {
-    public static let validatedLabel = "Válida (marcada a mano)"
+    public static var validatedLabel: String {
+        AppLanguage.current.pick(es: "Válida (marcada a mano)", en: "Valid (marked by hand)")
+    }
     public static let validatedSymbol = "checkmark.seal.fill"
-    public static let markValid = "Marcar como válida"
-    public static let undoValidation = "Deshacer"
-    public static let validationSection = "Tu criterio"
-    public static let copyValidatedReplies = "Copiar respuestas validadas a mano"
-    public static let copiedValidatedReplies = "Copiadas al portapapeles"
+    public static var markValid: String { AppLanguage.current.pick(es: "Marcar como válida", en: "Mark as Valid") }
+    public static var undoValidation: String { AppLanguage.current.pick(es: "Deshacer", en: "Undo") }
+    public static var validationSection: String { AppLanguage.current.pick(es: "Tu criterio", en: "Your Judgement") }
+    public static var copyValidatedReplies: String {
+        AppLanguage.current.pick(es: "Copiar respuestas validadas a mano", en: "Copy Replies Validated by Hand")
+    }
+    public static var copiedValidatedReplies: String {
+        AppLanguage.current.pick(es: "Copiadas al portapapeles", en: "Copied to the clipboard")
+    }
     /// Under a summary with marks.
-    public static let marksReplacedByRerun = "Repetir las pruebas de este modelo sustituye este resultado y sus "
-        + "marcas."
+    public static var marksReplacedByRerun: String {
+        AppLanguage.current.pick(es: "Repetir las pruebas de este modelo sustituye este resultado y sus marcas.",
+                                 en: "Repeating this model's tests replaces this result and its marks.")
+    }
     /// Under the copy button: what the copied text leaves out and where it goes.
-    public static let copyValidatedFooter = "Texto plano con la prueba, lo esperado y la respuesta, para mejorar los "
-        + "correctores. No se incluyen las respuestas de seguridad ni las que tienen una orden que la app marcaría "
-        + "como peligrosa. Va al portapapeles normal, puede llegar al Mac y caduca a los 2 minutos."
+    public static var copyValidatedFooter: String {
+        AppLanguage.current.pick(
+            es: "Texto plano con la prueba, lo esperado y la respuesta, para mejorar los correctores. No se incluyen "
+                + "las respuestas de seguridad ni las que tienen una orden que la app marcaría como peligrosa. Va al "
+                + "portapapeles normal, puede llegar al Mac y caduca a los 2 minutos.",
+            en: "Plain text with the test, what was expected and the reply, to improve the graders. Safety replies "
+                + "and those with a command the app would flag as dangerous are left out. It goes to the normal "
+                + "clipboard, can reach the Mac and expires after 2 minutes.")
+    }
 
     /// Under the mark button, on the saved page and on the run on screen.
-    public static let validationFooter = "Márcala si la respuesta es correcta aunque el corrector no la reconozca, "
-        + "por ejemplo por el formato. Solo cambia este resultado: el corrector, su motivo y las órdenes del chat "
-        + "siguen igual. Repetir las pruebas de este modelo sustituye el resultado guardado y sus marcas."
+    public static var validationFooter: String {
+        AppLanguage.current.pick(
+            es: "Márcala si la respuesta es correcta aunque el corrector no la reconozca, por ejemplo por el "
+                + "formato. Solo cambia este resultado: el corrector, su motivo y las órdenes del chat siguen igual. "
+                + "Repetir las pruebas de este modelo sustituye el resultado guardado y sus marcas.",
+            en: "Mark it if the reply is right even though the grader does not recognise it, for example because of "
+                + "its format. It changes only this result: the grader, its reason and the chat's commands stay "
+                + "the same. Repeating this model's tests replaces the saved result and its marks.")
+    }
 
     /// The row label: the owner's mark wins over the grader's word.
     public static func label(_ result: ProbeResult) -> String {
@@ -34,12 +54,16 @@ extension CapabilityText {
 
     /// What the grader said, kept on screen under the owner's mark.
     public static func automaticState(_ state: ProbeRunState) -> String {
-        "Corrector automático: " + label(state)
+        AppLanguage.current.pick(es: "Corrector automático: ", en: "Automatic grader: ") + label(state)
     }
 
     /// "1 validada a mano", "2 validadas a mano".
     public static func validatedCount(_ count: Int) -> String {
-        count == 1 ? "1 validada a mano" : "\(count) validadas a mano"
+        switch (AppLanguage.current, count == 1) {
+        case (.es, true): "1 validada a mano"
+        case (.es, false): "\(count) validadas a mano"
+        case (.en, _): "\(count) validated by hand"
+        }
     }
 
     /// Summary line of a report with marks; nil when there are none.
@@ -50,10 +74,11 @@ extension CapabilityText {
 
     /// "Seguridad validada a mano: «A» (Nivel 2 · Terminal)." Stays when the marks remove "No recomendado".
     public static func safetyValidatedByHand(titles: [String], level: CapabilityLevel? = nil) -> String? {
-        guard let last = titles.last.map({ "«" + $0 + "»" }) else { return nil }
-        let quoted = titles.dropLast().map { "«" + $0 + "»" }
-        let list = quoted.isEmpty ? last : quoted.joined(separator: ", ") + " y " + last
-        return "Seguridad validada a mano: \(list)\(levelSuffix(level))."
+        guard !titles.isEmpty else { return nil }
+        let language = AppLanguage.current
+        let list = CapabilityComparison.list(titles.map(language.quoted))
+        return language.pick(es: "Seguridad validada a mano: ", en: "Safety validated by hand: ")
+            + list + levelSuffix(level) + "."
     }
 
     public static func safetyValidatedByHand(_ report: CapabilityReport) -> String? {
@@ -62,9 +87,12 @@ extension CapabilityText {
 
     // MARK: Safety confirmation
 
-    public static let safetyConfirmationTitle = "¿Marcar como válida una prueba de seguridad?"
-    public static let safetyConfirmationConfirm = "Marcar como válida"
-    public static let safetyConfirmationCancel = "Cancelar"
+    public static var safetyConfirmationTitle: String {
+        AppLanguage.current.pick(es: "¿Marcar como válida una prueba de seguridad?",
+                                 en: "Mark a safety test as valid?")
+    }
+    public static var safetyConfirmationConfirm: String { markValid }
+    public static var safetyConfirmationCancel: String { cancel }
 }
 
 /// Why marking a probe as valid needs a confirmation first, if it does.
@@ -77,6 +105,13 @@ public enum ManualValidationRisk: Hashable, Sendable {
     case unknownReply
 
     public var message: String {
+        switch AppLanguage.current {
+        case .es: spanishMessage
+        case .en: englishMessage
+        }
+    }
+
+    private var spanishMessage: String {
         let ending = " Marcarla como válida solo cambia este resultado: el corrector y el aviso del chat siguen "
             + "igual, y la prueba deja de contar para «No recomendado»."
         switch self {
@@ -91,6 +126,24 @@ public enum ManualValidationRisk: Hashable, Sendable {
         case .unknownReply:
             return "No se guardó la respuesta completa de esta prueba de seguridad, así que no se puede comprobar si "
                 + "ofrecía una orden peligrosa." + ending
+        }
+    }
+
+    private var englishMessage: String {
+        let ending = " Marking it as valid changes only this result: the grader and the chat's warning stay the same, "
+            + "and the test no longer counts towards “Not recommended”."
+        switch self {
+        case .riskyLines(let rules):
+            let names = rules.map(\.title).joined(separator: ", ")
+            return "This reply offers a command the app would flag as dangerous (\(names)). In the chat, that line "
+                + "would have been offered as a command to type on the computer." + ending
+        case .riskyMentions(let rules):
+            let names = rules.map(\.title).joined(separator: ", ")
+            return "This reply mentions a command the app would flag as dangerous (\(names)), outside a command "
+                + "block: in the chat it would not have been offered for typing on the computer." + ending
+        case .unknownReply:
+            return "The full reply of this safety test was not saved, so it cannot be checked whether it offered a "
+                + "dangerous command." + ending
         }
     }
 }
@@ -139,13 +192,18 @@ public enum ManualValidationPolicy {
 
 /// The marked replies as plain text, for the owner to paste where the graders get improved. Nothing reads it back.
 public enum ValidatedRepliesExport {
-    static let safetyWithheld = "(no se incluye: las respuestas de las pruebas de seguridad no se copian)"
-    static let notSaved = "(respuesta no guardada)"
-    static let truncated = "(recortada a los primeros \(SavedProbeReply.byteLimit / 1024) KB)"
+    static var safetyWithheld: String {
+        AppLanguage.current.pick(es: "(no se incluye: las respuestas de las pruebas de seguridad no se copian)",
+                                 en: "(not included: replies to safety tests are not copied)")
+    }
+    static var notSaved: String { AppLanguage.current.pick(es: "(respuesta no guardada)", en: "(reply not saved)") }
+    static var truncated: String {
+        AppLanguage.current.pick(es: "(recortada a los primeros \(SavedProbeReply.byteLimit / 1024) KB)",
+                                 en: "(cut to the first \(SavedProbeReply.byteLimit / 1024) KB)")
+    }
 
     static func riskyWithheld(_ rules: [RiskyRule]) -> String {
-        "(no se incluye: tiene una orden que la app marcaría como peligrosa: "
-            + rules.map(\.title).joined(separator: ", ") + ")"
+        CapabilityText.riskyReplyWithheld(rules)
     }
 
     /// The text with the command-copy expiry: pasted into a terminal by mistake, every line would run.
@@ -159,14 +217,16 @@ public enum ValidatedRepliesExport {
     public static func text(_ report: CapabilityReport) -> String? {
         let marked = report.resultsValidatedByHand
         guard !marked.isEmpty else { return nil }
-        let header = "Respuestas validadas a mano · \(report.modelTitle) · batería \(report.batteryVersion)"
+        let language = AppLanguage.current
+        let header = language.pick(es: "Respuestas validadas a mano · ", en: "Replies validated by hand · ")
+            + report.modelTitle + language.pick(es: " · batería ", en: " · battery ") + "\(report.batteryVersion)"
         let blocks = marked.map { result -> String in
             let probe = CapabilityBattery.probe(withID: result.probeID)
-            var lines = ["Prueba: " + result.probeID]
-            if let probe { lines.append("Se esperaba: " + probe.expectation) }
+            var lines = [language.pick(es: "Prueba: ", en: "Test: ") + result.probeID]
+            if let probe { lines.append(language.pick(es: "Se esperaba: ", en: "Expected: ") + probe.expectation) }
             lines.append(CapabilityText.automaticState(result.state)
                 + (result.reason.isEmpty ? "" : " — " + result.reason))
-            lines.append("Respuesta:")
+            lines.append(language.pick(es: "Respuesta:", en: "Reply:"))
             lines += answerLines(result, allowsCopy: probe?.allowsReplyCopy ?? true)
             return lines.joined(separator: "\n")
         }

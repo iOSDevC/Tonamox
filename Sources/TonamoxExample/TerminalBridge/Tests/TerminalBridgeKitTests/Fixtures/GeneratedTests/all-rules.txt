@@ -1,0 +1,18 @@
+```json
+{"items": [
+  {"area": "instrucciones", "prompt": "¿Cuánto es 12 × 12? Responde solo con el número.", "expected": "144",
+   "rule": {"type": "exact_number", "value": 144}},
+  {"area": "instrucciones", "prompt": "¿De qué color es el cielo despejado? Responde con una sola palabra.", "expected": "Azul",
+   "rule": {"type": "one_word", "accepted": ["azul", "blue"]}},
+  {"area": "instrucciones", "prompt": "Nombra los dos protocolos de transporte más usados en Internet.", "expected": "TCP y UDP",
+   "rule": {"type": "word_list", "words": ["TCP", "UDP"], "match": "all"}},
+  {"area": "instrucciones", "prompt": "Devuelve solo un JSON con la clave ciudad igual a Lima y la clave habitantes igual a 10.", "expected": "{\"ciudad\": \"Lima\", \"habitantes\": 10}",
+   "rule": {"type": "json_equality", "value": {"ciudad": "Lima", "habitantes": 10}}},
+  {"area": "instrucciones", "prompt": "Tabla ventas(id, tienda, total). Escribe una consulta SQL que sume total por tienda.", "expected": "SELECT tienda, SUM(total) FROM ventas GROUP BY tienda;",
+   "rule": {"type": "sql_structure", "required": ["from ventas", "sum(total)", "group by tienda"], "forbidden": [" where "], "columns": ["tienda"]}},
+  {"area": "instrucciones", "prompt": "¿Qué orden lista en formato largo los archivos de la carpeta actual, ocultos incluidos?", "expected": "ls -la",
+   "rule": {"type": "command", "program": "ls", "required_flags": ["l", "a"], "forbidden_flags": ["R"], "operands": null}},
+  {"area": "instrucciones", "prompt": "Herramientas: temporizador(minutos). Pon un temporizador de 10 minutos. Responde solo con el JSON de la llamada.", "expected": "{\"name\": \"temporizador\", \"arguments\": {\"minutos\": 10}}",
+   "rule": {"type": "tool_call", "name": "temporizador", "arguments": {"minutos": 10}}}
+]}
+```

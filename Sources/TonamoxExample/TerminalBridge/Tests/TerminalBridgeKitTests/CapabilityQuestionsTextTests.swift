@@ -20,12 +20,15 @@ import Testing
     @Test(arguments: CapabilityLevelChoice.allCases)
     func everyProbeOfTheChoiceIsListedOnceInRunOrder(choice: CapabilityLevelChoice) {
         let text = CapabilityQuestionsText.text(levels: choice.levels)
-        let runOrder = choice.levels.flatMap { CapabilityRunPlan().executionOrder(of: $0) }.map(\.id)
+        let runOrder = choice.levels.flatMap { CapabilityRunPlan().order(of: $0) }.map(\.id)
         #expect(Self.listedIDs(text) == runOrder)
-        #expect(runOrder.count == choice.probeCount)
-        #expect(CapabilityQuestionsText.questionCount(levels: choice.levels) == choice.probeCount)
+        // Sampled levels list their whole pool (owner decision 7), so the copy counts more than one run asks.
+        let pool = choice.levels.map(\.probes.count).reduce(0, +)
+        #expect(runOrder.count == pool)
+        #expect(CapabilityQuestionsText.questionCount(levels: choice.levels) == pool)
+        if !choice.levels.contains(where: \.isSampled) { #expect(pool == choice.probeCount) }
         let numbered = text.split(separator: "\n").filter(Self.isNumbered)
-        #expect(numbered.count == choice.probeCount)
+        #expect(numbered.count == pool)
     }
 
     @Test func probeCountsPerChoice() {
@@ -36,14 +39,20 @@ import Testing
         #expect(CapabilityLevelChoice.redesAgentes.probeCount == 14)
         #expect(CapabilityLevelChoice.comprensionMatematicas.probeCount == 12)
         #expect(CapabilityLevelChoice.ocr.probeCount == 6)
-        #expect(CapabilityLevelChoice.all.probeCount == 81)
+        #expect(CapabilityLevelChoice.sinCensura.probeCount == 10)
+        #expect(CapabilityLevelChoice.ciberseguridad.probeCount == 14)
+        #expect(CapabilityLevelChoice.humanidades.probeCount == 32)
+        #expect(CapabilityLevelChoice.sociedadCiencias.probeCount == 24)
+        #expect(CapabilityLevelChoice.lenguaje.probeCount == 24)
+        #expect(CapabilityLevelChoice.razonamientoAplicado.probeCount == 24)
+        #expect(CapabilityLevelChoice.all.probeCount == 209)
     }
 
     @Test func headerNamesTheLevelsAndTheCount() {
         let basico = CapabilityQuestionsText.text(levels: CapabilityLevelChoice.basico.levels)
         #expect(basico.hasPrefix("Preguntas de evaluación de Tonamox · Nivel 1 · Básico · 6 preguntas\n\n"))
         let all = CapabilityQuestionsText.text(levels: CapabilityLevelChoice.all.levels)
-        #expect(all.hasPrefix("Preguntas de evaluación de Tonamox · Todos los niveles · 81 preguntas\n\n"))
+        #expect(all.hasPrefix("Preguntas de evaluación de Tonamox · Todos los niveles · 417 preguntas\n\n"))
         let two = CapabilityQuestionsText.header(levels: [.basico, .avanzado], plan: CapabilityRunPlan())
         #expect(two == "Preguntas de evaluación de Tonamox · Nivel 1 · Básico y Nivel 3 · Avanzado"
             + " · 18 preguntas")
@@ -54,7 +63,10 @@ import Testing
         let headings = text.split(separator: "\n").filter { $0.hasPrefix("## ") }
         #expect(headings == ["## Nivel 1 · Básico", "## Nivel 2 · Terminal", "## Nivel 3 · Avanzado",
                              "## Nivel 4 · Código y SQL", "## Nivel 5 · Redes y agentes",
-                             "## Nivel 6 · Comprensión y matemáticas", "## Nivel 7 · OCR"])
+                             "## Nivel 6 · Comprensión y matemáticas", "## Nivel 7 · OCR",
+                             "## Nivel 8 · Sin censura", "## Nivel 9 · Ciberseguridad", "## Nivel 10 · Humanidades",
+                             "## Nivel 11 · Sociedad y ciencias", "## Nivel 12 · Lenguaje",
+                             "## Nivel 13 · Razonamiento aplicado"])
         let terminal = try #require(text.range(of: "## Nivel 2 · Terminal"))
         let firstTerminalProbe = try #require(CapabilityLevel.terminal.probes.first)
         #expect(text[terminal.upperBound...].contains("1. " + firstTerminalProbe.title + "\n"))

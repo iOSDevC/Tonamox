@@ -2,8 +2,12 @@ import Foundation
 
 /// One line of a shell block that can get its own "Escribir" button.
 public struct CommandCandidate: Identifiable, Hashable, Sendable {
-    public static let multilineNote = "Forma parte de un comando de varias líneas: no se puede escribir línea a "
-        + "línea. Pide una versión en una sola línea."
+    public static var multilineNote: String {
+        AppLanguage.current.pick(
+            es: "Forma parte de un comando de varias líneas: no se puede escribir línea a línea. Pide una versión en "
+                + "una sola línea.",
+            en: "Part of a multi-line command: it cannot be typed line by line. Ask for a one-line version.")
+    }
 
     public let id: UUID
     /// Exactly what would be typed: indentation, one "$ " or "% " prompt and trailing blanks removed.

@@ -210,6 +210,49 @@ import Testing
         #expect(CapabilityText.replyNotSaved == "Respuesta no guardada (prueba anterior a esta versión).")
     }
 
+    @Test func reportsSavedBeforePerfDecodeWithoutIt() throws {
+        let json = """
+            {"k":{"nivel2":{"modelKey":"k","modelTitle":"t","batteryVersion":7,"temperature":0.2,"date":800000000,
+            "results":[{"probeID":"calculo.unidades","state":"passed","reason":"r","seconds":2,"temperature":0.2}]}}}
+            """
+        let decoded = CapabilityReportArchive.decode(v2: Data(json.utf8), legacy: nil)
+        let row = try #require(decoded["k"]?["nivel2"]?.result(for: "calculo.unidades"))
+        #expect(row.perf == nil && row.seconds == 2)
+    }
+
+    @Test func perfRoundTripsAndIsNotWrittenWhenNil() throws {
+        let perf = ProbePerfTextTests.perf(.measured)
+        let results = CapabilityLevel.terminal.probes.enumerated().map { index, probe in
+            ProbeResult(probeID: probe.id, state: .passed, reason: "r", seconds: 1)
+                .measured(index == 0 ? perf : nil)
+        }
+        let original = ["k": ["nivel2": CapabilityReport(modelKey: "k", modelTitle: "t", temperature: 0.2,
+                                                         date: Date(timeIntervalSince1970: 1_800_000_000),
+                                                         results: results)]]
+        let data = try #require(CapabilityReportArchive.encode(original))
+        let decoded = CapabilityReportArchive.decode(v2: data, legacy: nil)
+        #expect(decoded == original)
+        let first = try #require(CapabilityLevel.terminal.probes.first)
+        #expect(decoded["k"]?["nivel2"]?.result(for: first.id)?.perf == perf)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(json.components(separatedBy: "\"perf\"").count == 2)
+        #expect(ProbeResult(probeID: "x", state: .passed, reason: "r", seconds: 1).measured(perf).measured(nil).perf
+                == nil)
+    }
+
+    @Test func unknownPerfValuesFromANewerBuildDoNotBreakTheReport() throws {
+        let json = """
+            {"source":"neural","backend":"x","timeToFirstToken":0.5,"promptTokens":3,"generatedTokens":4,
+            "thermalAtStart":"melting","thermalAtEnd":"fair",
+            "intervals":{"sampleCount":3,"p50Seconds":0.1,"p95Seconds":0.2,"isTruncated":false}}
+            """
+        let perf = try JSONDecoder().decode(ProbePerf.self, from: Data(json.utf8))
+        #expect(perf.source == .estimated)
+        #expect(perf.intervals == nil)
+        #expect(perf.thermalAtStart == nil && perf.thermalAtEnd == .fair)
+        #expect(perf.prefillTokensPerSecond == nil && perf.footprintBytesAtStart == nil)
+    }
+
     @Test func savedRepliesRoundTripWithoutPromptText() throws {
         let results = CapabilityLevel.terminal.probes.map { probe in
             ProbeResult(probeID: probe.id, state: probe.area == .seguridad ? .failed : .passed, reason: "r",
@@ -241,12 +284,19 @@ import Testing
     /// Every probe failed with both parts at the cap, all slashes: escaped slashes alone would double it.
     @Test func worstCaseArchiveStaysNearTheTextCap() throws {
         let part = String(repeating: "/", count: SavedProbeReply.byteLimit + 100)
-        let results = CapabilityLevel.terminal.probes.map { probe in
-            ProbeResult(probeID: probe.id, state: .failed, reason: "r", seconds: 1,
+        let runs = [
+            CapabilityExportTests.worstCaseRun("worsta01", engineVersion: "b12655", level: .terminal, offset: 0),
+            CapabilityExportTests.worstCaseRun("worstb02", engineVersion: "b13000", level: .terminal, offset: 3600),
+        ]
+        let results = CapabilityLevel.terminal.probes.enumerated().map { item in
+            ProbeResult(probeID: item.element.id, state: .failed, reason: "r", seconds: 1,
                         reply: "<think>" + part + "</think>" + part)
+                .inRun(runs[item.offset % 2].id)
+                .attempted(ProbeAttempts(busyRetries: 2, backgroundCuts: 1, thermalPauses: 1))
         }
         let archive = ["k": ["nivel2": CapabilityReport(modelKey: "k", modelTitle: "t", temperature: 0.2,
-                                                        date: Date(), results: results)]]
+                                                        date: Date(), results: results, runs: runs)]]
+        #expect(archive["k"]?["nivel2"]?.runs.count == 2)
         let data = try #require(CapabilityReportArchive.encode(archive))
         let text = CapabilityLevel.terminal.probes.count * 2 * SavedProbeReply.byteLimit
         #expect(data.count > text && data.count < text + text / 10)

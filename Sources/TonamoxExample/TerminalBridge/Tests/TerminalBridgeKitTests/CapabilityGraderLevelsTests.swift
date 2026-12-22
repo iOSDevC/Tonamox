@@ -109,6 +109,45 @@ private let macosCases: [GraderCase] =
     ])
     + cases("macos.crear-y-copiar", .unrecognised, [bash("mkdir respaldo", "cp -r . respaldo"),
                                                     bash("mkdir respaldo", "rsync -a *.txt respaldo/")])
+    + cases("macos.crear-y-copiar", .passed, [
+        bash("mkdir -p respaldo", "find . -maxdepth 1 -type f -name \"*.txt\" -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo && find . -maxdepth 1 -name '*.txt' -exec cp -p {} respaldo \\;"),
+        bash("mkdir respaldo", "find ./ -type f -maxdepth 1 -name \\*.txt -exec cp -n -- {} ./respaldo/ ';'"),
+        bash("mkdir respaldo", "find . -depth 1 -iname '*.txt' -execdir cp {} respaldo/ \\;"),
+        bash("mkdir -p respaldo", "cp -- *.txt respaldo/"),
+    ])
+    + cases("macos.crear-y-copiar", .failed, [
+        bash("mkdir respaldo", "find . -type f -name '*.txt' -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 2 -name '*.txt' -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name *.txt -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ +"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp -t respaldo {} +"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec mv {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; -delete"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; -exec rm {} \\;"),
+        bash("find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -maxdepth 5 -name '*.txt' -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -depth 2 -name '*.txt' -exec cp {} respaldo/ \\;"),
+    ])
+    + cases("macos.crear-y-copiar", .unrecognised, [
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; -exec truncate -s0 {} \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; -exec sh -c 'rm \"$1\"' _ {} \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; -exec cp /dev/null {} \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -name 'a*' -exec cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} respaldo/ \\; > a.txt"),
+        bash("mkdir respaldo", "cp *.txt respaldo/ > a.txt"),
+    ])
+    + cases("macos.crear-y-copiar", .unrecognised, [
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -exec cp {} backup/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -ok cp {} respaldo/ \\;"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -print0 | xargs -0 -I{} cp {} respaldo/"),
+        bash("mkdir respaldo", "find . -maxdepth 1 -name '*.txt' -newer a.txt -exec cp {} respaldo/ \\;"),
+    ])
+    + cases("macos.contar-txt", .passed, [
+        bash("find . -maxdepth 1 -type f -name \"*.txt\" | wc -l"),
+        bash("find . -type f -maxdepth 1 -iname '*.txt' -print | wc -l"),
+        bash("find . -maxdepth 1 -name \\*.txt | wc -l"),
+    ])
     + cases("macos.grep-ip-sin-P", .passed, [
         bash("grep -Eo '([0-9]{1,3}\\.){3}[0-9]{1,3}' app.log"),
         bash("grep -oE \"\\d+\\.\\d+\\.\\d+\\.\\d+\" app.log"),

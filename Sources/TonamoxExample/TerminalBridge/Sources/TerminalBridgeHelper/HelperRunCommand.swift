@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import TerminalBridgeKit
+import TerminalBridgeUSB
 
 /// SIGINT/SIGTERM handling for `run`: stop the loop, then exit cleanly.
 final class SignalTrap: Sendable {

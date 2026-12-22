@@ -43,6 +43,15 @@ public enum ModelParameterEstimate {
         }
         return estimate < recommendedMinimumBillions
     }
+
+    /// Catalogue entries the owner chose to recommend despite the floor (2026-11-30).
+    public static let recommendedDespiteSize: Set<String> = ["qwen35_0_8b", "lfm2_5_230m_gguf", "lfm2_5_350m_gguf"]
+
+    public static func isBelowRecommendedSize(catalogueID: String, names: [String], byteCount: Int64?,
+                                              bitsPerWeight: Int?) -> Bool {
+        guard !recommendedDespiteSize.contains(catalogueID) else { return false }
+        return isBelowRecommendedSize(names: names, byteCount: byteCount, bitsPerWeight: bitsPerWeight)
+    }
 }
 
 /// A download a card shows, mirrored from TonamoxCore's `ModelDownloadStatus`, which the Kit cannot import.
@@ -84,64 +93,93 @@ public enum CardDownloadState: Hashable, Sendable {
 }
 
 public enum ModelCardDownloadText {
-    public static let pause = "Pausar"
-    public static let resume = "Reanudar"
-    public static let retry = "Reintentar"
-    public static let cancel = "Cancelar"
+    public static var pause: String { AppLanguage.current.pick(es: "Pausar", en: "Pause") }
+    public static var resume: String { AppLanguage.current.pick(es: "Reanudar", en: "Resume") }
+    public static var retry: String { AppLanguage.current.pick(es: "Reintentar", en: "Retry") }
+    public static var cancel: String { AppLanguage.current.pick(es: "Cancelar", en: "Cancel") }
     public static let pauseSymbol = "pause.fill"
     public static let resumeSymbol = "play.fill"
     public static let retrySymbol = "arrow.clockwise"
     public static let cancelSymbol = "xmark"
-    public static let cancelRefusalTitle = "No se puede cancelar"
-    public static let resumeBlockedHint = "Otra descarga está en curso; reanuda esta cuando termine."
-    public static let retryBlockedHint = "Otra descarga está en curso; reinténtalo cuando termine."
+    public static var cancelRefusalTitle: String {
+        AppLanguage.current.pick(es: "No se puede cancelar", en: "Cannot Cancel")
+    }
+    public static var resumeBlockedHint: String {
+        AppLanguage.current.pick(es: "Otra descarga está en curso; reanuda esta cuando termine.",
+                                 en: "Another download is in progress; resume this one when it finishes.")
+    }
+    public static var retryBlockedHint: String {
+        AppLanguage.current.pick(es: "Otra descarga está en curso; reinténtalo cuando termine.",
+                                 en: "Another download is in progress; retry when it finishes.")
+    }
     /// The file is downloading, but from another screen of the app that owns its controls.
-    public static let downloadingElsewhere = "Se está descargando desde otra pantalla de la app."
+    public static var downloadingElsewhere: String {
+        AppLanguage.current.pick(es: "Se está descargando desde otra pantalla de la app.",
+                                 en: "It is downloading from another screen of the app.")
+    }
 
-    /// «42 %» with a no-break space, rounded down so a nearly finished download never reads «100 %».
+    /// «42 %» with a no-break space ("42%" in English), rounded down so a nearly finished download never reads 100.
     public static func percent(_ fraction: Double) -> String {
-        "\(Int((min(max(fraction, 0), 1) * 100).rounded(.down)))\u{00A0}%"
+        let value = Int((min(max(fraction, 0), 1) * 100).rounded(.down))
+        return AppLanguage.current.pick(es: "\(value)\u{00A0}%", en: "\(value)%")
     }
 
     /// «Descargando · 42 %», «En pausa · 42 %», «Descargando…» before the size is known.
     public static func statusLine(_ state: CardDownloadState) -> String {
+        let language = AppLanguage.current
         switch state {
         case .downloading(let fraction):
-            fraction.map { "Descargando · " + percent($0) } ?? "Descargando…"
+            return fraction.map { statusWord(state) + " · " + percent($0) }
+                ?? language.pick(es: "Descargando…", en: "Downloading…")
         case .paused(let fraction):
-            fraction.map { "En pausa · " + percent($0) } ?? "En pausa"
+            return fraction.map { statusWord(state) + " · " + percent($0) } ?? statusWord(state)
         case .failed(let message, _):
-            "La descarga falló: " + message
+            return language.pick(es: "La descarga falló: ", en: "The download failed: ") + message
         }
     }
 
     /// The progress bar's value for VoiceOver.
     public static func spokenProgress(_ state: CardDownloadState) -> String {
-        state.fraction.map { percent($0) + " descargado" } ?? statusLine(state)
+        state.fraction.map { AppLanguage.current.pick(es: percent($0) + " descargado", en: percent($0) + " downloaded") }
+            ?? statusLine(state)
     }
 
     /// The status without the percentage, so VoiceOver does not read it twice next to the progress value.
     public static func statusWord(_ state: CardDownloadState) -> String {
-        if case .paused = state { return "En pausa" }
-        return "Descargando"
+        if case .paused = state { return AppLanguage.current.pick(es: "En pausa", en: "Paused") }
+        return AppLanguage.current.pick(es: "Descargando", en: "Downloading")
     }
 
-    public static let cancelConfirmTitle = "¿Cancelar la descarga?"
-    public static let cancelConfirmMessage = "Se descarta lo ya descargado y la próxima vez empieza de cero. "
-        + "Para seguir después, usa «Pausar»."
-    public static let cancelConfirm = "Descartar descarga"
+    public static var cancelConfirmTitle: String {
+        AppLanguage.current.pick(es: "¿Cancelar la descarga?", en: "Cancel the Download?")
+    }
+    public static var cancelConfirmMessage: String {
+        AppLanguage.current.pick(
+            es: "Se descarta lo ya descargado y la próxima vez empieza de cero. Para seguir después, usa «Pausar».",
+            en: "What was already downloaded is discarded and the next time starts from zero. To continue later, "
+                + "use “Pause”.")
+    }
+    public static var cancelConfirm: String { AppLanguage.current.pick(es: "Descartar descarga", en: "Discard Download") }
 
-    public static func pauseLabel(name: String) -> String { "Pausar la descarga de " + name }
-    public static func resumeLabel(name: String) -> String { "Reanudar la descarga de " + name }
-    public static func retryLabel(name: String) -> String { "Reintentar la descarga de " + name }
-    public static func cancelLabel(name: String) -> String { "Cancelar la descarga de " + name }
+    public static func pauseLabel(name: String) -> String {
+        AppLanguage.current.pick(es: "Pausar la descarga de " + name, en: "Pause the download of " + name)
+    }
+    public static func resumeLabel(name: String) -> String {
+        AppLanguage.current.pick(es: "Reanudar la descarga de " + name, en: "Resume the download of " + name)
+    }
+    public static func retryLabel(name: String) -> String {
+        AppLanguage.current.pick(es: "Reintentar la descarga de " + name, en: "Retry the download of " + name)
+    }
+    public static func cancelLabel(name: String) -> String {
+        AppLanguage.current.pick(es: "Cancelar la descarga de " + name, en: "Cancel the download of " + name)
+    }
 }
 
 public enum ModelCardDeleteText {
     public static let symbol = "trash"
-    public static let confirm = "Borrar"
-    public static let refusalTitle = "No se puede borrar"
-    public static let ok = "Aceptar"
+    public static var confirm: String { AppLanguage.current.pick(es: "Borrar", en: "Delete") }
+    public static var refusalTitle: String { AppLanguage.current.pick(es: "No se puede borrar", en: "Cannot Delete") }
+    public static var ok: String { AppLanguage.current.pick(es: "Aceptar", en: "OK") }
 
     /// «Gemma 4 E2B Q4_K_M».
     private static func fullName(_ name: String, weights: LocalWeightsSummary) -> String {
@@ -149,28 +187,43 @@ public enum ModelCardDeleteText {
     }
 
     public static func buttonLabel(name: String, weights: LocalWeightsSummary) -> String {
-        "Borrar " + fullName(name, weights: weights)
+        AppLanguage.current.pick(es: "Borrar ", en: "Delete ") + fullName(name, weights: weights)
     }
 
     public static func confirmTitle(name: String, weights: LocalWeightsSummary) -> String {
-        "¿Borrar " + fullName(name, weights: weights) + "?"
+        AppLanguage.current.pick(es: "¿Borrar ", en: "Delete ") + fullName(name, weights: weights) + "?"
     }
 
     /// Names the space it frees; an unknown size is not guessed.
     public static func confirmMessage(weights: LocalWeightsSummary) -> String {
-        let freed = weights.sizeText.map { "Se liberarán " + $0 + ". " } ?? ""
-        return freed + "Para volver a usarlo tendrás que descargarlo o importarlo de nuevo."
+        switch AppLanguage.current {
+        case .es:
+            let freed = weights.sizeText.map { "Se liberarán " + $0 + ". " } ?? ""
+            return freed + "Para volver a usarlo tendrás que descargarlo o importarlo de nuevo."
+        case .en:
+            let freed = weights.sizeText.map { $0 + " will be freed. " } ?? ""
+            return freed + "To use it again you will have to download or import it again."
+        }
     }
 
     /// The chat's model is loaded or about to be.
     public static func selectedRefusal(name: String) -> String {
-        name + " es el modelo elegido para el chat (y lo sirve el servidor web si está activo). Elige otro modelo antes de borrarlo."
+        AppLanguage.current.pick(
+            es: name + " es el modelo elegido para el chat (y lo sirve el servidor web si está activo). Elige otro "
+                + "modelo antes de borrarlo.",
+            en: name + " is the model chosen for the chat (and the web server serves it if it is on). Choose another "
+                + "model before deleting it.")
     }
 
-    public static let runningTestsRefusal = "Las pruebas de capacidades usan los modelos. Bórralo cuando terminen."
+    public static var runningTestsRefusal: String {
+        AppLanguage.current.pick(es: "Las pruebas de capacidades usan los modelos. Bórralo cuando terminen.",
+                                 en: "The capability tests are using the models. Delete it when they finish.")
+    }
 
     /// «Borrado. Se liberaron 3,2 GB.»; a symlink frees nothing on disk.
     public static func deleted(freedBytes: Int64) -> String {
-        freedBytes > 0 ? "Borrado. Se liberaron " + ModelPickerText.sizeText(freedBytes) + "." : "Borrado."
+        guard freedBytes > 0 else { return AppLanguage.current.pick(es: "Borrado.", en: "Deleted.") }
+        let size = ModelPickerText.sizeText(freedBytes)
+        return AppLanguage.current.pick(es: "Borrado. Se liberaron " + size + ".", en: "Deleted. " + size + " freed.")
     }
 }

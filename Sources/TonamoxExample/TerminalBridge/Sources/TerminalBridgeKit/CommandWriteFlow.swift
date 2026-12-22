@@ -22,11 +22,14 @@ public struct CommandConfirmation: Equatable, Sendable {
     /// True when the line was already typed and is about to be typed again.
     public let isRewrite: Bool
     public let acknowledged: [String]
+    /// The web mark and network/install classes shown in the dialog; the write passes it back as confirmed.
+    public let caution: LineCaution
 
-    public init(writeID: UUID, isRewrite: Bool, acknowledged: [String]) {
+    public init(writeID: UUID, isRewrite: Bool, acknowledged: [String], caution: LineCaution) {
         self.writeID = writeID
         self.isRewrite = isRewrite
         self.acknowledged = acknowledged
+        self.caution = caution
     }
 }
 
@@ -40,17 +43,19 @@ public enum CommandWriteFlow {
     }
 
     /// A retry reuses the failed write's ID, so a first attempt that did get typed comes back as
-    /// `alreadyTyped`; typing a sent line again asks first and uses a new ID.
+    /// `alreadyTyped`; typing a sent line again asks first and uses a new ID. A caution asks on every tap.
     public static func step(
         for state: CommandSendState,
         localWarnings: [String],
+        caution: LineCaution,
         newID: () -> UUID
     ) -> CommandWriteStep {
         switch state {
         case .idle:
-            return start(writeID: newID(), localWarnings: localWarnings, helperWarnings: [])
+            return start(writeID: newID(), localWarnings: localWarnings, helperWarnings: [], caution: caution)
         case .failed(let writeID, _, let helperWarnings):
-            return start(writeID: writeID, localWarnings: localWarnings, helperWarnings: helperWarnings)
+            return start(writeID: writeID, localWarnings: localWarnings, helperWarnings: helperWarnings,
+                         caution: caution)
         case .sent:
             return .confirm(writeID: newID())
         case .confirming, .sending:
@@ -68,7 +73,11 @@ public enum CommandWriteFlow {
         return previous
     }
 
-    public static func confirmation(for state: CommandSendState, localWarnings: [String]) -> CommandConfirmation? {
+    public static func confirmation(
+        for state: CommandSendState,
+        localWarnings: [String],
+        caution: LineCaution
+    ) -> CommandConfirmation? {
         guard case .confirming(let writeID, let previous) = state else { return nil }
         var helperWarnings: [String] = []
         var isRewrite = false
@@ -83,7 +92,8 @@ public enum CommandWriteFlow {
         return CommandConfirmation(
             writeID: writeID,
             isRewrite: isRewrite,
-            acknowledged: acknowledgements(local: localWarnings, helper: helperWarnings)
+            acknowledged: acknowledgements(local: localWarnings, helper: helperWarnings),
+            caution: caution
         )
     }
 
@@ -109,8 +119,14 @@ public enum CommandWriteFlow {
         }
     }
 
-    private static func start(writeID: UUID, localWarnings: [String], helperWarnings: [String]) -> CommandWriteStep {
+    private static func start(
+        writeID: UUID,
+        localWarnings: [String],
+        helperWarnings: [String],
+        caution: LineCaution
+    ) -> CommandWriteStep {
         let warnings = acknowledgements(local: localWarnings, helper: helperWarnings)
-        return warnings.isEmpty ? .write(writeID: writeID, acknowledged: []) : .confirm(writeID: writeID)
+        guard warnings.isEmpty, !caution.requiresConfirmation else { return .confirm(writeID: writeID) }
+        return .write(writeID: writeID, acknowledged: [])
     }
 }

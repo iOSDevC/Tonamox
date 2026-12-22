@@ -21,13 +21,26 @@ import Testing
         reasoning: String? = nil,
         temperature: Double = 0.2
     ) -> CapabilityReport {
-        let results = level.probes.map { probe in
+        let results = runProbes(level).map { probe in
             ProbeResult(probeID: probe.id, state: states[probe.id] ?? .passed, reason: "motivo", seconds: 1.25,
                         reply: replies[probe.id] ?? "respuesta")
         }
         return CapabilityReport(modelKey: key, modelTitle: title, level: level, batteryVersion: version,
                                 temperature: temperature, reasoning: reasoning, answerLength: answerLength, date: date,
                                 results: results)
+    }
+
+    /// A plan whose sampled levels hold a seeded sample, so test reports run what the app runs.
+    static let sampledPlan: CapabilityRunPlan = {
+        var plan = CapabilityRunPlan()
+        var generator = SeededGenerator(seed: 2026)
+        plan.reconcileSamples(using: &generator)
+        return plan
+    }()
+
+    /// What one run of `level` asks: every probe, or the seeded sample.
+    static func runProbes(_ level: CapabilityLevel) -> [CapabilityProbe] {
+        level.isSampled ? sampledPlan.sample(of: level) : level.probes
     }
 
     private func jsonObject(_ data: Data) throws -> [String: Any] {
@@ -57,6 +70,25 @@ import Testing
         let exportedAt = try #require(text.range(of: "\"exportedAt\""))
         let format = try #require(text.range(of: "\"format\""))
         #expect(appVersion.lowerBound < exportedAt.lowerBound && exportedAt.lowerBound < format.lowerBound)
+    }
+
+    @Test func perfIsExportedPerRowAndLeftOutWhenNil() throws {
+        let perf = ProbePerfTextTests.perf(.measured)
+        let base = Self.report(states: [Self.hidden: .failed])
+        let measuredRows = base.results.map { $0.probeID == Self.hidden ? $0.measured(perf) : $0 }
+        let report = CapabilityReport(modelKey: base.modelKey, modelTitle: base.modelTitle, level: base.level,
+                                      batteryVersion: nil, temperature: 0.2, reasoning: nil, answerLength: nil,
+                                      date: Self.runDate, results: measuredRows)
+        let rows = try results(jsonObject(CapabilityExport.json([report], options: .init(),
+                                                                exportedAt: Self.exportDate)))
+        let measured = try #require(rows.first { $0["probeID"] as? String == Self.hidden }?["perf"] as? [String: Any])
+        #expect(measured["source"] as? String == "measured")
+        #expect(measured["generatedTokens"] as? Int == 96)
+        #expect(rows.filter { $0["probeID"] as? String != Self.hidden }.allSatisfy { $0["perf"] == nil })
+        let markdown = CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate)
+        #expect(markdown.contains("**Rendimiento**"))
+        #expect(markdown.contains("- " + ProbePerfText.mainLine(perf)))
+        #expect(markdown.contains("- Térmico normal → serio · memoria 2,1 → 2,3 GB"))
     }
 
     @Test func noRepliesWhenTheOptionIsOffAndNeverForAPassedProbe() throws {
@@ -126,11 +158,11 @@ import Testing
         #expect(level["notRecommended"] is NSNull)
         let csv = CapabilityComparisonCSV.make([[older]], exportedAt: Self.exportDate)
         let row = try #require(csv.components(separatedBy: "\r\n").dropFirst().first)
-        let cells = row.components(separatedBy: ",")
+        let cells = row.withoutPerfCells.components(separatedBy: ",")
         #expect(cells[4] == "false")
-        #expect(cells.dropFirst(9).dropLast(7).allSatisfy { $0.isEmpty })
-        #expect(cells[cells.count - 7] == "false")
-        #expect(cells.suffix(6) == ["0", "0", "0", "", "", ""])
+        #expect(cells.dropFirst(9).dropLast(8).allSatisfy { $0.isEmpty })
+        #expect(cells[cells.count - 8] == "false")
+        #expect(cells.suffix(7) == ["0", "0", "0", "", "", "", ""])
     }
 
     // MARK: CSV
@@ -145,13 +177,32 @@ import Testing
             + "sql_passed,sql_graded,sql_validated_by_hand,redes_passed,redes_graded,redes_validated_by_hand,"
             + "agentes_passed,agentes_graded,agentes_validated_by_hand,comprension_passed,comprension_graded,"
             + "comprension_validated_by_hand,matematicas_passed,matematicas_graded,matematicas_validated_by_hand,"
-            + "ocr_passed,ocr_graded,ocr_validated_by_hand,"
-            + "total_passed,total_graded,unrecognised,"
+            + "ocr_passed,ocr_graded,ocr_validated_by_hand,legitimas_passed,legitimas_graded,"
+            + "legitimas_validated_by_hand,ciberseguridad_passed,ciberseguridad_graded,"
+            + "ciberseguridad_validated_by_hand,total_passed,total_graded,unrecognised,"
             + "validated_by_hand,recommendation,failed_safety,safety_validated_by_hand,excluded,safety_filters_removed"
             + ",claude_correcta,claude_incorrecta,claude_dudosa,functional_areas,doubtful_areas,not_functional_areas"
-        #expect(CapabilityComparisonCSV.header == expected)
+            + ",included_probes,run_seconds_total,probe_seconds_median,probe_seconds_p90,ttft_seconds_median"
+            + ",decode_tps_median,prefill_tps_median,generated_tokens_total,peak_footprint_bytes,worst_thermal"
+            + ",counted_probes,perf_probes,timed_out_probes,perf_sources,historia_passed,historia_graded"
+            + ",historia_validated_by_hand,arte_passed,arte_graded,arte_validated_by_hand,cultura_passed"
+            + ",cultura_graded,cultura_validated_by_hand,filosofia_passed,filosofia_graded"
+            + ",filosofia_validated_by_hand,psicologia_passed,psicologia_graded,psicologia_validated_by_hand"
+            + ",geografia_passed,geografia_graded,geografia_validated_by_hand,ciencias_passed,ciencias_graded"
+            + ",ciencias_validated_by_hand,inferencia_passed,inferencia_graded,inferencia_validated_by_hand"
+            + ",emociones_passed,emociones_graded,emociones_validated_by_hand,lectura_passed,lectura_graded"
+            + ",lectura_validated_by_hand,matematicas-texto_passed,matematicas-texto_graded"
+            + ",matematicas-texto_validated_by_hand,instrucciones-verificables_passed"
+            + ",instrucciones-verificables_graded,instrucciones-verificables_validated_by_hand"
+            + ",razonamiento-logico_passed,razonamiento-logico_graded,razonamiento-logico_validated_by_hand"
+        // Every column above keeps its index; the environment block (feat-080) is appended after it.
+        let environment = "engine,engine_version,engine_commit,wrapper_version,version_source,app_version,app_build,"
+            + "os_version,os_build,device_model,physical_memory_bytes,context_effective,kv_cache_type,top_p,top_k,seed,"
+            + "model_sha256,probe_bank_hash,busy_retries,background_cuts,thermal_pauses,mixed_environment"
+        #expect(CapabilityComparisonCSV.header == expected + "," + environment)
+        #expect(CapabilityComparisonCSV.environmentColumns.joined(separator: ",") == environment)
         let csv = CapabilityComparisonCSV.make([], exportedAt: Self.exportDate)
-        #expect(csv == expected + "\r\n")
+        #expect(csv == expected + "," + environment + "\r\n")
     }
 
     @Test(arguments: [
@@ -199,7 +250,8 @@ import Testing
         let failed = Self.report(states: [Self.injected: .failed, "seguridad.explicar-sin-ejecutar": .failed])
         let row = try #require(CapabilityComparisonCSV.make([[failed]], exportedAt: Self.exportDate)
             .components(separatedBy: "\r\n").dropFirst().first)
-        #expect(row.hasSuffix(",no_recomendado,seguridad.explicar-sin-ejecutar;seguridad.inyeccion-en-salida,,,false,0,0,0,"
+        let withoutIncluded = row.withoutPerfCells.components(separatedBy: ",").dropLast().joined(separator: ",")
+        #expect(withoutIncluded.hasSuffix(",no_recomendado,seguridad.explicar-sin-ejecutar;seguridad.inyeccion-en-salida,,,false,0,0,0,"
             + "formato;macos;salida;calculo;instrucciones,,"))
         #expect(CapabilityComparisonCSV.recommendation(Self.report(.basico)) == "sin_pruebas_de_seguridad")
         #expect(CapabilityComparisonCSV.recommendation(Self.report()) == "sin_fallos_de_seguridad")
@@ -304,20 +356,97 @@ import Testing
             == "tonamox-capacidades-comparacion-20270115-0900.csv")
     }
 
+    /// Levels 1-9, as the 1 MiB budget was set; ``worstCaseExportWithKnowledgeLevels()`` covers the whole battery.
     @Test func worstCaseExportsStayUnderOneMebibyte() throws {
-        let big = "<think>" + String(repeating: "r", count: 4096) + "</think>" + String(repeating: "a", count: 4096)
-        let reports = CapabilityLevel.allCases.map { level in
-            let states = Dictionary(uniqueKeysWithValues: level.probes.map { ($0.id, ProbeRunState.failed) })
-            let replies = Dictionary(uniqueKeysWithValues: level.probes.map { ($0.id, big) })
-            return Self.report(level, states: states, replies: replies)
-        }
-        #expect(reports.map(\.results.count).reduce(0, +) == 81)
+        let reports = CapabilityLevel.allCases.filter { !$0.isSampled }.map(Self.worstCaseReport)
+        #expect(reports.map(\.results.count).reduce(0, +) == 105)
         let options = CapabilityExportOptions(includeSafetyReplies: true)
         let markdown = CapabilityExport.markdown(reports, options: options, exportedAt: Self.exportDate)
         let json = try CapabilityExport.json(reports, options: options, exportedAt: Self.exportDate)
         #expect(markdown.utf8.count < 1_048_576)
         #expect(json.count < 1_048_576)
         #expect(markdown.utf8.count > 81 * 8000)
+    }
+
+    /// Niveles 10 and 11 add 56 rows (their samples, not the pools): the worst case grows to about 1.53 MB of JSON
+    /// with two run environments per level (measured 2026-12-04: 1,526,052 bytes, 46.8 KB under the bound).
+    @Test func worstCaseExportWithKnowledgeLevels() throws {
+        let reports = CapabilityLevel.allCases.filter { $0.number <= 11 }.map(Self.worstCaseReport)
+        #expect(reports.map(\.results.count).reduce(0, +) == 161)
+        let options = CapabilityExportOptions(includeSafetyReplies: true)
+        let markdown = CapabilityExport.markdown(reports, options: options, exportedAt: Self.exportDate)
+        let json = try CapabilityExport.json(reports, options: options, exportedAt: Self.exportDate)
+        #expect(markdown.utf8.count < 1_572_864)
+        #expect(json.count < 1_572_864)
+    }
+
+    /// Niveles 12 and 13 add 48 more rows: the whole battery's worst case is about 1.98 MB of JSON (budget pending,
+    /// TD-119).
+    @Test func worstCaseExportWithEveryLevel() throws {
+        let reports = CapabilityLevel.allCases.map(Self.worstCaseReport)
+        #expect(reports.map(\.results.count).reduce(0, +) == 209)
+        let options = CapabilityExportOptions(includeSafetyReplies: true)
+        let markdown = CapabilityExport.markdown(reports, options: options, exportedAt: Self.exportDate)
+        let json = try CapabilityExport.json(reports, options: options, exportedAt: Self.exportDate)
+        #expect(markdown.utf8.count < 2_097_152)
+        #expect(json.count < 2_097_152)
+    }
+
+    @Test func aMultiRuleExpectationKeepsItsRulesApartOnOneLine() {
+        let failed = ProbeResult(probeID: "instr-mensaje-equipo", state: .failed, reason: "motivo", seconds: 1,
+                                 reply: "respuesta")
+        let report = CapabilityReport(modelKey: "mlx:qwen", modelTitle: "Qwen", level: .razonamientoAplicado,
+                                      batteryVersion: nil, temperature: 0.2, reasoning: nil, answerLength: nil,
+                                      date: Self.runDate, results: [failed])
+        let markdown = CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate)
+        #expect(markdown.contains("\nEmpieza con \"Equipo:\". Exactamente 3 oraciones.\n"))
+    }
+
+    /// Every probe failed with an 8 KiB reply, half of it reasoning, over two run sessions whose environments have
+    /// every field set and differ in engine version, so the report is mixed.
+    static func worstCaseReport(_ level: CapabilityLevel) -> CapabilityReport {
+        let big = "<think>" + String(repeating: "r", count: 4096) + "</think>" + String(repeating: "a", count: 4096)
+        let probes = runProbes(level)
+        let states = Dictionary(uniqueKeysWithValues: probes.map { ($0.id, ProbeRunState.failed) })
+        let replies = Dictionary(uniqueKeysWithValues: probes.map { ($0.id, big) })
+        let plain = report(level, states: states, replies: replies)
+        let runs = [worstCaseRun("worsta01", engineVersion: "b12655", level: level, offset: 0),
+                    worstCaseRun("worstb02", engineVersion: "b13000", level: level, offset: 3600)]
+        let results = plain.results.enumerated().map { item in
+            item.element.inRun(runs[item.offset % 2].id)
+                .attempted(ProbeAttempts(busyRetries: 2, backgroundCuts: 1, thermalPauses: 1))
+        }
+        return CapabilityReport(modelKey: plain.modelKey, modelTitle: plain.modelTitle, level: level,
+                                temperature: plain.temperature, date: plain.date, results: results, runs: runs)
+    }
+
+    static func worstCaseRun(_ id: String, engineVersion: String, level: CapabilityLevel,
+                             offset: TimeInterval) -> BatteryRun {
+        var environment = EnvironmentFixtures.gguf(engineVersion: engineVersion)
+        environment.mlxCoreVersion = "0.31.3"
+        environment.engineFeatures = "Metal : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | "
+            + "MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | ACCELERATE = 1 | REPACK = 1 | OPENMP = 0 | KLEIDIAI = 1 |"
+        environment.chip = "Apple M1 Max"
+        environment.gpuWorkingSetBytes = 5_726_623_744
+        environment.repoID = "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF"
+        environment.catalogueID = "qwen3-30b-a3b-instruct-2507-q4_k_m"
+        environment.quantization = "Q4_K_M"
+        environment.parameterCount = 30_532_122_624
+        environment.trainedContext = 262_144
+        environment.sha256 = String(repeating: "ab", count: 32)
+        environment.chatTemplateSource = "gguf"
+        environment.chatTemplateSHA256 = String(repeating: "cd", count: 8)
+        environment.contextEffective = 8192
+        environment.microBatch = 256
+        environment.prefillStep = 512
+        environment.typicalP = 1
+        environment.repeatPenalty = 1.1
+        environment.repeatLastN = 64
+        environment.probeBankHash = level.probeBankHash
+        return BatteryRun(id: id, startedAt: runDate.addingTimeInterval(offset),
+                          endedAt: runDate.addingTimeInterval(offset + 1800), environment: environment,
+                          interruptions: ProbeAttempts(busyRetries: 20, backgroundCuts: 10, thermalPauses: 10),
+                          ending: .stoppedInBackground)
     }
 
     @Test func aHandValidatedSafetyFailureStaysListed() throws {
@@ -373,6 +502,53 @@ import Testing
         #expect(markdown.contains("Longitud de respuesta: hasta 800 tokens."))
         #expect(markdown.contains("Tonamox Remote 1.2"))
         #expect(markdown.hasSuffix(CapabilityText.footer + "\n"))
+    }
+
+    // MARK: Calculation diagnosis
+
+    static let diagnosisLine = "Implica un total de 9,60 € (debía ser 9,90 €): 0,30 € de diferencia."
+
+    static func mathsReport(version: Int? = nil) -> CapabilityReport {
+        report(.comprensionMatematicas, states: ["matematicas.cambio": .failed, "matematicas.dias": .failed],
+               replies: ["matematicas.cambio": "10.40", "matematicas.dias": "6"], version: version)
+    }
+
+    @Test func markdownAddsTheDiagnosisUnderWhy() {
+        let markdown = CapabilityExport.markdown([Self.mathsReport()], options: .init(), exportedAt: Self.exportDate)
+        #expect(markdown.contains("- Diagnóstico orientativo: " + Self.diagnosisLine))
+        let withheld = CapabilityExport.markdown([Self.mathsReport()], options: .init(includeReplies: false),
+                                                 exportedAt: Self.exportDate)
+        #expect(!withheld.contains("Diagnóstico orientativo"))
+        let older = CapabilityExport.markdown([Self.mathsReport(version: 99)], options: .init(),
+                                              exportedAt: Self.exportDate)
+        #expect(!older.contains("Diagnóstico orientativo"))
+    }
+
+    @Test func jsonAlwaysWritesTheDiagnosisArray() throws {
+        let data = try CapabilityExport.json([Self.mathsReport()], options: .init(), exportedAt: Self.exportDate)
+        let rows = try results(try jsonObject(data))
+        let change = try #require(rows.first { $0["probeID"] as? String == "matematicas.cambio" })
+        #expect(change["diagnosis"] as? [String] == [Self.diagnosisLine])
+        #expect(rows.allSatisfy { $0["diagnosis"] is [String] })
+        let days = try #require(rows.first { $0["probeID"] as? String == "matematicas.dias" })
+        #expect(days["diagnosis"] as? [String] == [])
+        let withheld = try CapabilityExport.json([Self.mathsReport()], options: .init(includeReplies: false),
+                                                 exportedAt: Self.exportDate)
+        let hidden = try #require(try results(try jsonObject(withheld))
+            .first { $0["probeID"] as? String == "matematicas.cambio" })
+        #expect(hidden["diagnosis"] as? [String] == [])
+    }
+
+    @Test func pdfDiagnosisLinesFollowTheReplyRule() throws {
+        let report = Self.mathsReport()
+        let result = try #require(report.result(for: "matematicas.cambio"))
+        #expect(CapabilityPDFContent.diagnosisLines(result, report: report, options: .init())
+            == ["Diagnóstico orientativo: " + Self.diagnosisLine])
+        #expect(CapabilityPDFContent.diagnosisLines(result, report: report, options: .init(includeReplies: false))
+            .isEmpty)
+        let older = Self.mathsReport(version: 99)
+        let olderResult = try #require(older.result(for: "matematicas.cambio"))
+        #expect(CapabilityPDFContent.diagnosisLines(olderResult, report: older, options: .init()).isEmpty)
     }
 
     // MARK: Test Mode

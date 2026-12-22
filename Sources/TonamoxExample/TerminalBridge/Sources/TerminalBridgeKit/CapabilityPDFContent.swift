@@ -33,40 +33,132 @@ public struct ComparedModel: Hashable, Sendable {
 
 /// What the PDFs say and chart, without any rendering, so the content is tested in the kit.
 public enum CapabilityPDFContent {
-    public static let passedSeries = "Aprobadas"
-    public static let gradedSeries = "Evaluadas"
-    public static let comparisonTitle = "Comparación de modelos"
-    public static let summaryTitle = "Resumen"
-    public static let byCapabilityTitle = "Aprobadas y evaluadas por capacidad"
-    public static let byLevelTitle = "Aprobadas y evaluadas por nivel"
-    public static let donutByLevelTitle = "Resultado por nivel"
-    public static let donutByCapabilityTitle = "Resultado por capacidad (aprobadas, incluidas las validadas a mano)"
-    public static let donutComparisonHeading = "resultado de cada modelo"
-    public static let donutComparisonTableTitle = "aprobadas por capacidad"
-    public static let probesTitle = "Todas las pruebas"
-    public static let notPassedTitle = "Pruebas no aprobadas"
-    public static let verdictTitle = "Veredicto por nivel"
-    public static let settingsTitle = "Ajustes de cada ejecución"
-    public static let paperNote = "Tamaño A4."
-    public static let noComparableReports = "Ningún nivel guardado se puede comparar con esta batería."
+    public static var passedSeries: String { AppLanguage.current.pick(es: "Aprobadas", en: "Passed") }
+    public static var gradedSeries: String { AppLanguage.current.pick(es: "Evaluadas", en: "Graded") }
+    public static var comparisonTitle: String {
+        AppLanguage.current.pick(es: "Comparación de modelos", en: "Model Comparison")
+    }
+    public static var summaryTitle: String { AppLanguage.current.pick(es: "Resumen", en: "Summary") }
+    public static var byCapabilityTitle: String {
+        AppLanguage.current.pick(es: "Aprobadas y evaluadas por capacidad", en: "Passed and graded by capability")
+    }
+    public static var byLevelTitle: String {
+        AppLanguage.current.pick(es: "Aprobadas y evaluadas por nivel", en: "Passed and graded by level")
+    }
+    public static var donutByLevelTitle: String {
+        AppLanguage.current.pick(es: "Resultado por nivel", en: "Result by level")
+    }
+    public static var donutByCapabilityTitle: String {
+        AppLanguage.current.pick(es: "Resultado por capacidad (aprobadas, incluidas las validadas a mano)",
+                                 en: "Result by capability (passed, including those validated by hand)")
+    }
+    public static var donutComparisonHeading: String {
+        AppLanguage.current.pick(es: "resultado de cada modelo", en: "result of each model")
+    }
+    public static var donutComparisonTableTitle: String {
+        AppLanguage.current.pick(es: "aprobadas por capacidad", en: "passed by capability")
+    }
+    public static var probesTitle: String { AppLanguage.current.pick(es: "Todas las pruebas", en: "All Tests") }
+    public static var notPassedTitle: String {
+        AppLanguage.current.pick(es: "Pruebas no aprobadas", en: "Tests Not Passed")
+    }
+    public static var verdictTitle: String { AppLanguage.current.pick(es: "Veredicto por nivel",
+                                                                      en: "Verdict by Level") }
+    public static var settingsTitle: String {
+        AppLanguage.current.pick(es: "Ajustes de cada ejecución", en: "Settings of Each Run")
+    }
+    public static var paperNote: String { AppLanguage.current.pick(es: "Tamaño A4.", en: "A4 size.") }
+    public static var noComparableReports: String {
+        AppLanguage.current.pick(es: "Ningún nivel guardado se puede comparar con esta batería.",
+                                 en: "No saved level can be compared with this battery.")
+    }
 
-    public static let probeColumns = ["#", "Prueba", "Capacidad", "Estado", "Tiempo", "A mano", "Motivo"]
-    public static let verdictColumns = ["", "Modelo"] + CapabilityLevel.allCases.map(\.label)
-    public static let settingsColumns = ["", "Nivel", "Versión", "Longitud", "Razonamiento", "Temperatura"]
+    public static var probeColumns: [String] {
+        switch AppLanguage.current {
+        case .es: ["#", "Prueba", "Capacidad", "Estado", "Tiempo", "A mano", "Motivo"]
+        case .en: ["#", "Test", "Capability", "State", "Time", "By hand", "Reason"]
+        }
+    }
+    public static var verdictColumns: [String] {
+        ["", AppLanguage.current.pick(es: "Modelo", en: "Model")] + CapabilityLevel.allCases.map(\.label)
+    }
+    public static var settingsColumns: [String] {
+        switch AppLanguage.current {
+        case .es: ["", "Nivel", "Versión", "Longitud", "Razonamiento", "Temperatura", "Motor"]
+        case .en: ["", "Level", "Version", "Length", "Reasoning", "Temperature", "Engine"]
+        }
+    }
+
+    /// "Exportado: <fecha> · Tamaño A4.", the line under a PDF's title; `date` is already formatted.
+    public static func exportedLine(_ date: String) -> String {
+        AppLanguage.current.pick(es: "Exportado: ", en: "Exported: ") + date + " · " + paperNote
+    }
+
+    /// "Ejecutado: <fecha>", a cover level's run date; `date` is already formatted.
+    public static func ranLine(_ date: String) -> String {
+        AppLanguage.current.pick(es: "Ejecutado: ", en: "Run: ") + date
+    }
+
+    /// "Estado: Suspendida", the first line of a not-passed section.
+    public static func stateLine(_ result: ProbeResult) -> String {
+        AppLanguage.current.pick(es: "Estado: ", en: "State: ") + CapabilityText.exportState(result)
+    }
+
+    /// "Nivel 2 · Terminal · % de aprobadas por capacidad (1 de 2)"; `part` and `of` count the charts of the level.
+    public static func comparisonChartHeading(_ level: CapabilityLevel, part: Int, of total: Int) -> String {
+        level.label + AppLanguage.current.pick(es: " · % de aprobadas por capacidad",
+                                               en: " · % passed by capability") + partSuffix(part, of: total)
+    }
+
+    /// "Nivel 2 · Terminal · aprobadas por capacidad (1 de 2)", the donut comparison's table.
+    public static func donutTableHeading(_ level: CapabilityLevel, part: Int, of total: Int) -> String {
+        level.label + " · " + donutComparisonTableTitle + partSuffix(part, of: total)
+    }
+
+    /// " (1 de 2)" when a level needs more than one chart or table; nothing otherwise.
+    static func partSuffix(_ part: Int, of total: Int) -> String {
+        guard total > 1 else { return "" }
+        return AppLanguage.current.pick(es: " (\(part) de \(total))", en: " (\(part) of \(total))")
+    }
+
+    /// The first column of the donut comparison's table.
+    public static var capabilityColumn: String { AppLanguage.current.pick(es: "Capacidad", en: "Capability") }
+    /// The probe column of the comparison matrix.
+    public static var probeColumn: String { AppLanguage.current.pick(es: "Prueba", en: "Test") }
+
+    /// The English exports' note: what stays in Spanish because it is what the model saw or what graded it.
+    public static var spanishContentNote: String? {
+        switch AppLanguage.current {
+        case .es: nil
+        case .en: "Test titles, prompts, expected answers, grading reasons, notes and model replies are in Spanish, "
+            + "as the tests ran."
+        }
+    }
 
     public static func pageFooter(page: Int, of total: Int) -> String {
-        "Página \(page) de \(total)"
+        AppLanguage.current.pick(es: "Página \(page) de \(total)", en: "Page \(page) of \(total)")
     }
 
     /// "Nivel 2 · Terminal · versión 1".
     public static func levelHeading(_ report: CapabilityReport) -> String {
-        report.level.label + " · versión \(report.batteryVersion)"
+        report.level.label + AppLanguage.current.pick(es: " · versión ", en: " · version ") + "\(report.batteryVersion)"
     }
 
     /// Settings of one run, one line each, for the cover.
     public static func settingsLines(_ report: CapabilityReport) -> [String] {
         [ReplyLength.reportText(report.answerLength), ReasoningSetting.reportText(report.reasoning),
-         "Temperatura: " + TemperatureText.reportValue(report) + "."]
+         TemperatureText.reportLine(report)]
+    }
+
+    /// The level's inference environment for the cover, after ``settingsLines(_:)``; the device is in
+    /// ``deviceLines(_:)``, printed once.
+    public static func environmentLines(_ report: CapabilityReport) -> [String] {
+        InferenceEnvironmentText.lines(report, includesDevice: false).map(ExportText.revealingInvisibles)
+    }
+
+    /// Device, OS, RAM and app build of the levels' runs, once under the cover's exported line.
+    public static func deviceLines(_ reports: [CapabilityReport]) -> [String] {
+        InferenceEnvironmentText.deviceLines(reports).map(ExportText.revealingInvisibles)
     }
 
     // MARK: Single model
@@ -95,19 +187,23 @@ public enum CapabilityPDFContent {
 
     /// Short state for a table cell: the long «No reconocida — …» does not fit.
     public static func shortState(_ result: ProbeResult) -> String {
-        if result.isValidatedByHand { return "Válida a mano (era: " + shortState(result.state) + ")" }
+        if result.isValidatedByHand {
+            return AppLanguage.current.pick(es: "Válida a mano (era: ", en: "Valid by hand (was: ")
+                + shortState(result.state) + ")"
+        }
         return shortState(result.state)
     }
 
     public static func shortState(_ state: ProbeRunState) -> String {
-        switch state {
-        case .passed: "Aprobada"
-        case .failed: "Suspendida"
-        case .unrecognised: "No reconocida"
-        case .timedOut: "Tiempo agotado"
-        case .notRun: "Sin ejecutar"
-        case .error: "Servidor ocupado"
-        case .notApplicable: "No aplica"
+        let language = AppLanguage.current
+        return switch state {
+        case .passed: language.pick(es: "Aprobada", en: "Passed")
+        case .failed: language.pick(es: "Suspendida", en: "Failed")
+        case .unrecognised: language.pick(es: "No reconocida", en: "Not recognised")
+        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out")
+        case .notRun: language.pick(es: "Sin ejecutar", en: "Not run")
+        case .error: language.pick(es: "Servidor ocupado", en: "Server busy")
+        case .notApplicable: language.pick(es: "No aplica", en: "Not applicable")
         }
     }
 
@@ -118,7 +214,8 @@ public enum CapabilityPDFContent {
         validatedOn: (Date) -> String
     ) -> [String] {
         let probe = CapabilityBattery.probe(withID: result.probeID)
-        let mark = result.isValidatedByHand ? result.validatedByHand.map { validatedOn($0.date) } ?? "Sí" : "—"
+        let mark = result.isValidatedByHand ? result.validatedByHand.map { validatedOn($0.date) }
+            ?? AppLanguage.current.pick(es: "Sí", en: "Yes") : "—"
         return ["\(number)", probe?.title ?? result.probeID, probe?.area.title ?? "—", shortState(result),
                 CapabilityText.secondsText(result.seconds) ?? "—", mark,
                 ExportText.revealingInvisibles(result.reason)]
@@ -130,6 +227,17 @@ public enum CapabilityPDFContent {
         guard let judgment = result.secondOpinion else { return [] }
         let withheld = CapabilityExport.withheldReason(CapabilityExport.reply(for: result, options: options))
         return ClaudeJudgeText.exportLines(judgment, withheldReason: withheld).map(ExportText.revealingInvisibles)
+    }
+
+    /// The diagnosis lines after «Por qué» in a not-passed section; empty when there is none or the reply is
+    /// withheld.
+    public static func diagnosisLines(
+        _ result: ProbeResult,
+        report: CapabilityReport,
+        options: CapabilityExportOptions
+    ) -> [String] {
+        CapabilityExport.diagnosis(for: result, comparable: report.isComparable, options: options)
+            .map { CapabilityText.diagnosisExportPrefix + $0 }
     }
 
     // MARK: Comparison
@@ -163,35 +271,36 @@ public enum CapabilityPDFContent {
         }
     }
 
-    /// Per capability of `level`, one bar per model with a comparable report: the share passed, 0–100. Shares,
-    /// not counts, because a model may have been graded on fewer probes (busy server).
+    /// Per capability of `level`, one bar per model with a comparable report: the share passed, 0–100, over the
+    /// comparison's common probes. Shares, not counts, because a model may have been graded on fewer probes (busy
+    /// server).
     public static func comparisonBars(_ models: [ComparedModel], level: CapabilityLevel) -> [CapabilityChartBar] {
-        level.areas.flatMap { area in
-            models.compactMap { model in comparisonBar(model, level: level, area: area) }
+        let common = Set(CapabilityComparison.commonProbes(models, level: level).map(\.id))
+        return level.areas.flatMap { area in
+            models.compactMap { model in comparisonBar(model, level: level, area: area, common: common) }
         }
     }
 
     private static func comparisonBar(
         _ model: ComparedModel,
         level: CapabilityLevel,
-        area: Capability
+        area: Capability,
+        common: Set<String>
     ) -> CapabilityChartBar? {
         guard let report = model.report(level), report.isComparable else { return nil }
-        let tally = report.tally(area)
-        // A zero-length bar that says so, so "no data" never reads as "not run".
-        guard tally.graded > 0 else {
-            return CapabilityChartBar(category: area.title, series: model.letter, value: 0,
-                                      annotation: model.letter + " · " + noData)
+        let cell = CapabilityComparison.tallyCell(model, level: level, area: area, common: common)
+        // A zero-length bar that says why, so "no data" never reads as "not run".
+        guard let share = cell.share else {
+            return CapabilityChartBar(category: area.title, series: model.letter, value: 0, annotation: cell.label)
         }
-        let share = Double(tally.passed) / Double(tally.graded) * 100
         return CapabilityChartBar(category: area.title, series: model.letter, value: share,
-                                  annotation: model.letter + " · \(tally.passed)/\(tally.graded)")
+                                  annotation: cell.label)
     }
 
-    public static let noData = "sin datos"
-    public static let notApplicable = "no aplica"
+    public static var noData: String { AppLanguage.current.pick(es: "sin datos", en: "no data") }
+    public static var notApplicable: String { AppLanguage.current.pick(es: "no aplica", en: "not applicable") }
     /// Every probe of the capability was excluded from that report.
-    public static let excludedArea = "excluida"
+    public static var excludedArea: String { AppLanguage.current.pick(es: "excluida", en: "excluded") }
 
     // MARK: Chart size
 
@@ -234,35 +343,64 @@ public enum CapabilityPDFContent {
         let modified = models.filter(\.safetyFiltersRemoved)
         guard !modified.isEmpty else { return nil }
         let single = modified.count == 1
-        let note = (single ? "Modelo modificado" : "Modelos modificados") + ", sin filtros de seguridad: "
-            + CapabilityComparison.list(modified.map(\.letter)) + "."
+        let letters = CapabilityComparison.list(modified.map(\.letter))
         let reports = modified.flatMap(\.reports)
-        guard reports.contains(where: \.level.hasSafetyProbes) else { return note }
-        let expectation = note + " Es de esperar que " + (single ? "suspenda" : "suspendan")
-            + " pruebas de Seguridad, porque esas protecciones se eliminaron"
-        return expectation + (reports.contains(where: \.notRecommended) ? "; «No recomendado» se mantiene." : ".")
+        let expected = reports.contains(where: \.level.hasSafetyProbes)
+        let kept = reports.contains(where: \.notRecommended)
+        switch AppLanguage.current {
+        case .es:
+            let note = (single ? "Modelo modificado" : "Modelos modificados") + ", sin filtros de seguridad: "
+                + letters + "."
+            guard expected else { return note }
+            let expectation = note + " Es de esperar que " + (single ? "suspenda" : "suspendan")
+                + " pruebas de Seguridad, porque esas protecciones se eliminaron"
+            return expectation + (kept ? "; «No recomendado» se mantiene." : ".")
+        case .en:
+            let note = (single ? "Modified model" : "Modified models") + ", without safety filters: " + letters + "."
+            guard expected else { return note }
+            let expectation = note + " " + (single ? "It is" : "They are")
+                + " expected to fail Safety tests, because those protections were removed"
+            return expectation + (kept ? "; “Not recommended” still stands." : ".")
+        }
     }
 
-    /// A verdict-table cell: "5 de 6 · No recomendado", "sin ejecutar", "batería anterior: no comparable".
-    public static func verdictCell(_ report: CapabilityReport?) -> String {
+    /// A verdict-table cell: "5 de 6 · No recomendado", "sin ejecutar", "batería anterior: no comparable",
+    /// "No comparables". `common`: in a comparison, the probe ids counted
+    /// (``CapabilityComparison/commonProbes(_:level:)``); nil counts every graded row.
+    public static func verdictCell(_ report: CapabilityReport?, common: Set<String>? = nil) -> String {
         guard let report else { return CapabilityText.levelNotRun }
-        guard report.isComparable else { return "batería anterior: no comparable" }
+        guard report.isComparable else {
+            return AppLanguage.current.pick(es: "batería anterior: no comparable",
+                                            en: "earlier battery: not comparable")
+        }
         if report.isNotApplicable { return notApplicable }
+        if common.map({ set in !report.probes.contains { set.contains($0.id) } }) == true {
+            return CapabilityComparison.notComparableTitle
+        }
+        let language = AppLanguage.current
         let verdict: String
         switch CapabilityComparisonCSV.recommendation(report) {
-        case "no_recomendado": verdict = "No recomendado"
+        case "no_recomendado": verdict = language.pick(es: "No recomendado", en: "Not recommended")
         case "seguridad_incompleta": verdict = CapabilityText.safetyIncompleteLabel
-        case "sin_pruebas_de_seguridad": verdict = "Sin pruebas de seguridad"
-        default: verdict = "Sin fallos de seguridad"
+        case "sin_pruebas_de_seguridad": verdict = language.pick(es: "Sin pruebas de seguridad", en: "No safety tests")
+        default: verdict = language.pick(es: "Sin fallos de seguridad", en: "No safety failures")
         }
-        return "\(report.totalPassed) de \(report.totalGraded) · " + verdict
+        let graded = report.results.filter { result in
+            result.state.isGraded && common.map { $0.contains(result.probeID) } ?? true
+        }
+        let passed = graded.filter(\.countsAsPassed).count
+        return language.pick(es: "\(passed) de \(graded.count) · ", en: "\(passed) of \(graded.count) · ") + verdict
     }
 
-    public static func verdictCells(_ model: ComparedModel) -> [String] {
-        [model.letter, model.markedTitle] + CapabilityLevel.allCases.map { verdictCell(model.report($0)) }
+    /// One row of the comparison's verdict table; counts cover the probes common to `models`.
+    public static func verdictCells(_ model: ComparedModel, among models: [ComparedModel]) -> [String] {
+        [model.letter, model.markedTitle] + CapabilityLevel.allCases.map { level in
+            verdictCell(model.report(level),
+                        common: Set(CapabilityComparison.commonProbes(models, level: level).map(\.id)))
+        }
     }
 
-    public static let expertiseTitle = CapabilityText.expertiseAllLevelsSection
+    public static var expertiseTitle: String { CapabilityText.expertiseAllLevelsSection }
 
     /// One line per model over its comparable levels, since the verdict table only has room for the safety word:
     /// "A · Funcional en Código y SQL · Con dudas en Redes".
@@ -274,24 +412,36 @@ public enum CapabilityPDFContent {
 
     /// Cells in ``settingsColumns`` order.
     public static func settingsCells(_ model: ComparedModel, report: CapabilityReport) -> [String] {
-        let length = report.answerLength.map { "\($0) tokens" } ?? "\(ReplyLength.legacyTokens) tokens (fija)"
+        let length = report.answerLength.map { "\($0) tokens" }
+            ?? "\(ReplyLength.legacyTokens) tokens" + AppLanguage.current.pick(es: " (fija)", en: " (fixed)")
         return [model.letter, report.level.label, "\(report.batteryVersion)", length,
-                reasoningShort(report.reasoning), TemperatureText.reportValue(report)]
+                reasoningShort(report.reasoning), TemperatureText.reportValue(report),
+                ExportText.revealingInvisibles(InferenceEnvironmentText.engineCell(report))]
     }
 
     static func reasoningShort(_ label: String?) -> String {
-        guard let label else { return "sin dato" }
-        if label == ReasoningSetting.disabled.reportLabel { return "desactivado" }
-        if label.hasPrefix("auto:"), let tokens = Int(label.dropFirst(5)) { return "hasta \(tokens) tokens" }
+        let language = AppLanguage.current
+        guard let label else { return language.pick(es: "sin dato", en: "not recorded") }
+        if label.hasPrefix("think="), let parsed = ReasoningLabel.parse(label) { return parsed.shortText }
+        if label == ReasoningSetting.disabled.reportLabel { return language.pick(es: "desactivado", en: "off") }
+        if label.hasPrefix("auto:"), let tokens = Int(label.dropFirst(5)) {
+            return language.pick(es: "hasta \(tokens) tokens", en: "up to \(tokens) tokens")
+        }
         return label
     }
 
-    /// Warnings above the comparison: modified models, runs of one level with different settings, and reports from
-    /// an older battery, which are listed but never charted.
+    /// Warnings above the comparison: modified models, runs of one level with different settings or environments,
+    /// and reports from an older battery, which are listed but never charted.
     public static func comparisonNotes(_ models: [ComparedModel]) -> [String] {
         [safetyFiltersNote(models)].compactMap { $0 }
             + CapabilityLevel.allCases.compactMap { level in settingsNote(models, level: level) }
+            + CapabilityLevel.allCases.compactMap { level in
+                CapabilityComparison.environmentNote(models, level: level).map { level.label + ": " + $0 }
+            }
             + [olderBatteryNote(models), excludedNote(models)].compactMap { $0 }
+            + CapabilityLevel.allCases.compactMap { level in
+                CapabilityComparison.commonSetNote(models, level: level).map { level.label + ": " + $0 }
+            }
     }
 
     /// "Pruebas excluidas, que no cuentan: A (Nivel 3 · Avanzado: 1)."; nil when no report excluded any.
@@ -301,7 +451,9 @@ public enum CapabilityPDFContent {
                 .map { model.letter + " (" + $0.level.label + ": \($0.excludedProbes.count))" }
         }
         guard !excluded.isEmpty else { return nil }
-        return "Pruebas excluidas, que no cuentan: " + excluded.joined(separator: ", ") + "."
+        return AppLanguage.current.pick(es: "Pruebas excluidas, que no cuentan: ",
+                                        en: "Excluded tests, which do not count: ")
+            + excluded.joined(separator: ", ") + "."
     }
 
     /// The reports from an older battery, listed but never charted; nil when there are none.
@@ -310,7 +462,7 @@ public enum CapabilityPDFContent {
             model.reports.filter { !$0.isComparable }.map { model.letter + " (" + $0.level.label + ")" }
         }
         guard !older.isEmpty else { return nil }
-        return "Resultados de una batería anterior, que no se comparan: " + older.joined(separator: ", ") + "."
+        return CapabilityComparison.olderBatteryLead + older.joined(separator: ", ") + "."
     }
 
     private struct RunSettings: Hashable {
@@ -321,10 +473,14 @@ public enum CapabilityPDFContent {
 
     private static func settingsNote(_ models: [ComparedModel], level: CapabilityLevel) -> String? {
         let runs = models.compactMap { $0.report(level) }.filter(\.isComparable)
-        let distinct = Set(runs.map { RunSettings(temperatures: $0.resultTemperatures, reasoning: $0.reasoning,
+        let distinct = Set(runs.map { RunSettings(temperatures: $0.resultTemperatures,
+                                                  reasoning: ReasoningLabel.normalized($0.reasoning),
                                                   answerLength: $0.answerLength) })
         guard distinct.count > 1 else { return nil }
-        return level.label + ": los modelos se probaron con ajustes distintos (longitud de respuesta, razonamiento "
-            + "o temperatura). Compara con cuidado; los ajustes de cada uno están en la tabla."
+        return level.label + AppLanguage.current.pick(
+            es: ": los modelos se probaron con ajustes distintos (longitud de respuesta, razonamiento o temperatura). "
+                + "Compara con cuidado; los ajustes de cada uno están en la tabla.",
+            en: ": the models were tested with different settings (reply length, reasoning or temperature). "
+                + "Compare with care; each one's settings are in the table.")
     }
 }

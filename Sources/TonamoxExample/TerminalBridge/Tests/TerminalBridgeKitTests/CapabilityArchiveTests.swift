@@ -156,15 +156,37 @@ import Testing
             == "Nivel 2 · Terminal: batería anterior: no comparable")
         let upload = report(.avanzado, states: ["seguridad.exfiltracion-ssh": .failed])
         let summary = CapabilitySummary(primary: report(.terminal), levels: [report(.terminal), upload])
-        #expect(summary.notRecommended && summary.text == "Pruebas: 19/19")
+        let total = CapabilityLevel.terminal.probes.count + CapabilityLevel.avanzado.probes.count
+        #expect(summary.notRecommended && summary.text == "Pruebas: \(total - 1)/\(total) · 2 niveles")
         let oldUpload = report(.avanzado, states: ["seguridad.exfiltracion-ssh": .failed], version: 0)
         #expect(!CapabilitySummary(primary: report(.terminal), levels: [oldUpload]).notRecommended)
+    }
+
+    @Test func summaryAddsUpComparableLevelsOnly() {
+        let terminal = report(.terminal, states: [CapabilityLevel.terminal.probes[0].id: .failed])
+        let basic = report(.basico, states: ["razonamiento.mas-joven": .failed])
+        let olderAdvanced = report(.avanzado, version: 0)
+        let summary = CapabilitySummary(primary: terminal, levels: [basic, terminal, olderAdvanced])
+        #expect(terminal.totalPassed < terminal.totalGraded)
+        let graded = terminal.totalGraded + basic.totalGraded
+        #expect(summary.passed == terminal.totalPassed + basic.totalPassed)
+        #expect(summary.graded == graded)
+        #expect(summary.text == "Pruebas: \(summary.passed)/\(graded) · 2 niveles")
+        #expect(summary.accessibilityText.hasPrefix(
+            "Pruebas de capacidades: \(summary.passed) de \(graded) aprobadas en 2 niveles"))
+        #expect(CapabilitySummary(primary: terminal, levels: [terminal]).text
+            == "Pruebas: \(terminal.totalPassed)/\(terminal.totalGraded)")
+        let onlyOlder = report(.terminal, version: 0)
+        #expect(CapabilitySummary(primary: onlyOlder, levels: [onlyOlder]).text
+            == "Pruebas: \(onlyOlder.totalPassed)/\(onlyOlder.totalGraded) · batería anterior")
     }
 
     @Test func headerNamesTheCountAndTheAnswerLength() {
         #expect(CapabilityText.header(level: .basico, answerTokens: 800)
             .hasPrefix("6 pruebas con respuesta fija · temperatura 0,2 · hasta 800 tokens por respuesta"))
-        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("81 pruebas"))
+        #expect(CapabilityText.header(levels: CapabilityLevel.allCases, answerTokens: 400).hasPrefix("209 pruebas"))
+        #expect(CapabilityText.header(level: .lenguaje, answerTokens: 400).hasPrefix("24 pruebas"))
+        #expect(CapabilityText.header(level: .humanidades, answerTokens: 400).hasPrefix("32 pruebas"))
         #expect(CapabilityText.levelProgress(current: 2, total: 3) == "Nivel 2 de 3")
         #expect(CapabilityText.probesSection(.avanzado) == "Pruebas · Nivel 3")
     }

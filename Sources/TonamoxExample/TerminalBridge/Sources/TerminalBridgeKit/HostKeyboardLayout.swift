@@ -33,13 +33,14 @@ public struct LayoutVerification: Hashable, Sendable {
     public let verifiedCharacters: Set<Character>
     /// Date, devices, the line typed.
     public let evidence: String?
-    /// Spanish: what was typed, as the badge names it ("lo que tecleó…"). Nil falls back to a count.
-    public let scope: String?
+    /// What was typed, as the badge names it ("lo que tecleó…"). Nil falls back to a count.
+    public var scope: String? { scopeNames?.text }
+    let scopeNames: BilingualText?
 
-    init(verifiedCharacters: Set<Character>, evidence: String?, scope: String? = nil) {
+    init(verifiedCharacters: Set<Character>, evidence: String?, scope: BilingualText? = nil) {
         self.verifiedCharacters = verifiedCharacters
         self.evidence = evidence
-        self.scope = scope
+        scopeNames = scope
     }
 
     static let unverified = LayoutVerification(verifiedCharacters: [], evidence: nil)
@@ -49,13 +50,20 @@ public struct LayoutVerification: Hashable, Sendable {
         HostKeyboardLayout.printableASCII.allSatisfy { verifiedCharacters.contains($0) }
     }
 
-    /// Spanish badge text.
     public var summary: String {
-        if isFullyVerified { return "Verificada en hardware." }
-        if verifiedCharacters.isEmpty { return "No verificada en hardware." }
-        if let scope { return "Verificado en hardware solo \(scope). El resto, no." }
+        let language = AppLanguage.current
+        if isFullyVerified { return language.pick(es: "Verificada en hardware.", en: "Verified on hardware.") }
+        if verifiedCharacters.isEmpty {
+            return language.pick(es: "No verificada en hardware.", en: "Not verified on hardware.")
+        }
+        if let scope {
+            return language.pick(es: "Verificado en hardware solo \(scope). El resto, no.",
+                                 en: "Verified on hardware only \(scope). The rest, not.")
+        }
+        let count = verifiedCharacters.count
         let total = HostKeyboardLayout.printableASCII.count
-        return "Verificados en hardware \(verifiedCharacters.count) de \(total) caracteres. El resto, no."
+        return language.pick(es: "Verificados en hardware \(count) de \(total) caracteres. El resto, no.",
+                             en: "Verified on hardware: \(count) of \(total) characters. The rest, not.")
     }
 
     /// Distinct characters of `text` outside verifiedCharacters, in order of first appearance.
@@ -70,10 +78,12 @@ public struct HostKeyboardLayout: Identifiable, Sendable {
     public let id: HostKeyboardLayoutID
     /// Not `hostOS`: `HostOS` is declared in the same file.
     public let host: HostOS
-    /// Spanish UI title, e.g. "Español - ISO".
-    public let title: String
-    /// What the user selects as input source on the computer.
-    public let hostInputSource: String
+    /// UI title, e.g. "Español - ISO".
+    public var title: String { names.text }
+    /// What the user selects as input source on the computer, as that OS names it in each language.
+    public var hostInputSource: String { inputSourceNames.text }
+    let names: BilingualText
+    let inputSourceNames: BilingualText
     public let permittedModifiers: HIDModifierSet
     public let verification: LayoutVerification
     public let probeLine: String
@@ -83,8 +93,8 @@ public struct HostKeyboardLayout: Identifiable, Sendable {
     init(
         id: HostKeyboardLayoutID,
         host: HostOS,
-        title: String,
-        hostInputSource: String,
+        names: BilingualText,
+        inputSourceNames: BilingualText,
         permittedModifiers: HIDModifierSet,
         verification: LayoutVerification,
         probeLine: String,
@@ -93,8 +103,8 @@ public struct HostKeyboardLayout: Identifiable, Sendable {
     ) {
         self.id = id
         self.host = host
-        self.title = title
-        self.hostInputSource = hostInputSource
+        self.names = names
+        self.inputSourceNames = inputSourceNames
         self.permittedModifiers = permittedModifiers
         self.verification = verification
         self.probeLine = probeLine

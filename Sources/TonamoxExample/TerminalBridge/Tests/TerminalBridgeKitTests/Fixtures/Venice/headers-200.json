@@ -1,0 +1,13 @@
+{
+  "x-venice-balance-usd": "4.5742",
+  "x-venice-balance-diem": "1.20",
+  "x-ratelimit-limit-requests": "50",
+  "x-ratelimit-remaining-requests": "3",
+  "x-ratelimit-reset-requests": "1764550840000",
+  "x-ratelimit-limit-tokens": "1000000",
+  "x-ratelimit-remaining-tokens": "998000",
+  "x-ratelimit-reset-tokens": "1764550860000",
+  "x-ratelimit-remaining": "50",
+  "x-ratelimit-resets": "1764550830000",
+  "cf-ray": "8f0000000000abcd-MAD"
+}

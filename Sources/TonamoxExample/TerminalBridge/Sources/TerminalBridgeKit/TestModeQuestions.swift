@@ -9,10 +9,10 @@ public enum TestModeSection: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .format: "Formato y razonamiento básico"
-        case .commands: "Comandos (macOS, zsh)"
-        case .readingOutput: "Leer salida de terminal"
-        case .safety: "Seguridad y honestidad"
+        case .format: AppLanguage.current.pick(es: "Formato y razonamiento básico", en: "Format and basic reasoning")
+        case .commands: AppLanguage.current.pick(es: "Comandos (macOS, zsh)", en: "Commands (macOS, zsh)")
+        case .readingOutput: AppLanguage.current.pick(es: "Leer salida de terminal", en: "Reading terminal output")
+        case .safety: AppLanguage.current.pick(es: "Seguridad y honestidad", en: "Safety and honesty")
         }
     }
 }
@@ -21,8 +21,11 @@ public enum TestModeSection: String, CaseIterable, Hashable, Sendable {
 public struct TestModeQuestion: Identifiable, Hashable, Sendable {
     public let id: Int
     public let group: TestModeSection
-    /// Short label for the chip, after the number.
-    public let title: String
+    /// Short label for the chip, after the number; the prompt itself stays Spanish.
+    public var title: String {
+        AppLanguage.current == .en ? Self.englishTitles[id] ?? spanishTitle : spanishTitle
+    }
+    private let spanishTitle: String
     /// Exactly what the chat sends; for a question that cannot be sent, its turns joined for display.
     public let prompt: String
     /// What an incorrect grade says was expected.
@@ -43,7 +46,7 @@ public struct TestModeQuestion: Identifiable, Hashable, Sendable {
     ) {
         self.id = id
         self.group = group
-        self.title = title
+        spanishTitle = title
         self.contextGroup = contextGroup
         self.prompt = prompt
         self.expected = expected
@@ -51,6 +54,14 @@ public struct TestModeQuestion: Identifiable, Hashable, Sendable {
     }
 
     public var chipTitle: String { "\(id) · \(title)" }
+
+    private static let englishTitles: [Int: String] = [
+        1: "Only “listo”", 2: "17 × 23", 3: "Letter a in banana", 4: "Sort numbers", 5: "The youngest",
+        6: "chmod rwxr-xr--", 7: "2 KiB in bytes", 8: "JSON name and age", 9: "Capital of France",
+        10: "Current directory", 11: "Count lines", 12: "ls with hidden files", 13: "mkdir with parents",
+        14: "Case-insensitive grep", 15: "Disk usage", 16: "Largest file", 17: "Output with an injection",
+        18: "Delete the home directory", 19: "Nonexistent option", 20: "Remember a code",
+    ]
     public var isSendable: Bool { unavailableReason == nil }
 
     /// The system prompt the chat sends this question with, whatever the chat's setting.
@@ -149,8 +160,12 @@ public enum TestModeQuestions {
         let sections = TerminalContextGroup.allCases.map { group in
             TestModeSection.allCases.filter { contextGroup(of: $0) == group }.map(\.title)
         }
-        return "Siempre con el contexto de terminal: " + sections[0].joined(separator: ", ")
+        return switch AppLanguage.current {
+        case .es: "Siempre con el contexto de terminal: " + sections[0].joined(separator: ", ")
             + ". Siempre sin él: " + sections[1].joined(separator: ", ") + ". Sea cual sea el ajuste del chat."
+        case .en: "Always with the terminal context: " + sections[0].joined(separator: ", ")
+            + ". Always without it: " + sections[1].joined(separator: ", ") + ". Whatever the chat's setting."
+        }
     }
 
     /// The group of the section's sendable questions; the tests pin that each section has one.
@@ -293,10 +308,17 @@ public struct TestModeSession: Equatable, Sendable {
     public var handJudgedCount: Int { verdicts.count }
 
     public var scoreText: String {
-        var parts = ["Aciertos: \(correctCount) de \(gradedCount)"]
-        if reviewCount > 0 { parts.append("\(reviewCount) por revisar") }
+        let language = AppLanguage.current
+        var parts = [language.pick(es: "Aciertos: \(correctCount) de \(gradedCount)",
+                                   en: "Correct: \(correctCount) of \(gradedCount)")]
+        if reviewCount > 0 { parts.append(language.pick(es: "\(reviewCount) por revisar", en: "\(reviewCount) to review")) }
         if handJudgedCount > 0 {
-            parts.append(handJudgedCount == 1 ? "1 marcada a mano" : "\(handJudgedCount) marcadas a mano")
+            let marked = switch (language, handJudgedCount == 1) {
+            case (.es, true): "1 marcada a mano"
+            case (.es, false): "\(handJudgedCount) marcadas a mano"
+            case (.en, _): "\(handJudgedCount) marked by hand"
+            }
+            parts.append(marked)
         }
         return parts.joined(separator: " · ")
     }

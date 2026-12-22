@@ -139,10 +139,10 @@ import Testing
         let csv = CapabilityComparisonCSV.make([[CapabilityExportTests.report(key: Self.modified)],
                                                 [CapabilityExportTests.report(key: "mlx:qwen", version: 0)]],
                                                exportedAt: CapabilityExportTests.exportDate)
-        let lines = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }
+        let lines = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }.map(\.withoutPerfCells)
         #expect(lines[0].hasSuffix(",excluded,safety_filters_removed,claude_correcta,claude_incorrecta,claude_dudosa,"
-            + "functional_areas,doubtful_areas,not_functional_areas"))
-        let flags = lines.dropFirst().map { $0.components(separatedBy: ",").dropLast(6).last ?? "" }
+            + "functional_areas,doubtful_areas,not_functional_areas,included_probes"))
+        let flags = lines.dropFirst().map { $0.components(separatedBy: ",").dropLast(7).last ?? "" }
         #expect(Set(flags) == ["true", "false"])
         let header = lines[0].components(separatedBy: ",")
         #expect(lines.dropFirst().allSatisfy { $0.components(separatedBy: ",").count == header.count })
@@ -156,7 +156,7 @@ import Testing
                                    safetyFiltersRemoved: true)
         let csv = CapabilityComparisonCSV.make([[old, new]], exportedAt: CapabilityExportTests.exportDate)
         let flags = csv.components(separatedBy: "\r\n").filter { !$0.isEmpty }.dropFirst()
-            .map { $0.components(separatedBy: ",").dropLast(6).last ?? "" }
+            .map { $0.withoutPerfCells.components(separatedBy: ",").dropLast(7).last ?? "" }
         #expect(flags == ["true", "true"])
     }
 
@@ -207,7 +207,7 @@ import Testing
             [CapabilityExportTests.report(key: Self.modified, title: "LFM3")]
         ])
         #expect(CapabilityPDFContent.legendLines(models) == ["A · Qwen", "B · LFM3 · Sin filtros"])
-        #expect(CapabilityPDFContent.verdictCells(models[1])[1] == "LFM3 · Sin filtros")
+        #expect(CapabilityPDFContent.verdictCells(models[1], among: models)[1] == "LFM3 · Sin filtros")
         let note = CapabilityPDFContent.safetyFiltersNote(models)
         #expect(note?.hasPrefix("Modelo modificado, sin filtros de seguridad: B.") == true)
         #expect(CapabilityPDFContent.comparisonNotes(models).first == note)

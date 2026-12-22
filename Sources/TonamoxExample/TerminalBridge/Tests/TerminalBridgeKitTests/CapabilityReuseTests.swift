@@ -96,6 +96,31 @@ import Testing
         #expect(Self.plan(Self.saved(temperature: 0.7), settings: noTemperature).isEmpty)
     }
 
+    @Test func rowsFromAnotherEnvironmentRunAgain() {
+        let saved = EnvironmentFixtures.report(
+            runs: [EnvironmentFixtures.run("a"),
+                   EnvironmentFixtures.run("b", EnvironmentFixtures.gguf(appBuild: "41"), offset: 60)], split: 2)
+        let settings = CapabilityRunSettings(temperature: 0.2, reasoning: "auto:512", answerLength: 400,
+                                             environmentFingerprint: EnvironmentFixtures.gguf().fingerprint)
+        let plan = Self.plan(saved, settings: settings)
+        #expect(Set(plan.reused.keys) == Set(Self.ids.prefix(2)))
+        #expect(plan.toRun == Array(Self.ids.dropFirst(2)))
+        var newer = EnvironmentFixtures.gguf()
+        newer.engineVersion = "b13000"
+        let upgraded = CapabilityRunSettings(temperature: 0.2, reasoning: "auto:512", answerLength: 400,
+                                             environmentFingerprint: newer.fingerprint)
+        #expect(Self.plan(saved, settings: upgraded).toRun == Self.ids)
+    }
+
+    @Test func rowsWithoutARunStillMatchAnyEnvironment() {
+        let settings = CapabilityRunSettings(temperature: 0.2, reasoning: "auto:512", answerLength: 400,
+                                             environmentFingerprint: EnvironmentFixtures.gguf().fingerprint)
+        #expect(Self.plan(Self.saved(), settings: settings).isEmpty)
+        let saved = EnvironmentFixtures.report(
+            runs: [EnvironmentFixtures.run("a", EnvironmentFixtures.gguf(deviceModel: "iPhone17,1"))])
+        #expect(Self.plan(saved).isEmpty)
+    }
+
     @Test func repeatAllIgnoresSavedResults() {
         let plan = Self.plan(Self.saved(), reusingSaved: false)
         #expect(plan.reused.isEmpty)

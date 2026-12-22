@@ -15,9 +15,12 @@ public enum TestModeExport {
         options: CapabilityExportOptions = CapabilityExportOptions()
     ) -> String? {
         guard !session.results.isEmpty else { return nil }
-        var lines = ["# Modo Test · " + ExportText.markdownInline(modelTitle), ""]
+        let language = AppLanguage.current
+        var lines = [language.pick(es: "# Modo Test · ", en: "# Test Mode · ") + ExportText.markdownInline(modelTitle),
+                     ""]
         let version = options.appVersion.map { " · Tonamox Remote " + ExportText.markdownInline($0) } ?? ""
-        lines.append("Exportado: " + ExportText.isoDate(exportedAt) + version)
+        lines.append(CapabilityExport.exportedLabel + ExportText.isoDate(exportedAt) + version)
+        lines += CapabilityExport.spanishContentLines
         if options.includeReplies {
             lines += ["", "> " + CapabilityText.exportWarning]
         }
@@ -34,15 +37,18 @@ public enum TestModeExport {
     ) -> [String] {
         guard let grade = session.results[question.id] else { return [] }
         let outcome = TestModeOutcome(automatic: grade, verdict: session.verdicts[question.id])
+        let language = AppLanguage.current
         var lines = ["", "## " + ExportText.markdownInline(question.chipTitle), ""]
-        lines += ["**Pregunta**", "", ExportText.fenced(question.prompt, info: "text"), ""]
-        lines += ["**Se esperaba**", "", ExportText.markdownInline(question.expected), ""]
-        lines += ["**Resultado**", "", ExportText.markdownInline(outcome.text)]
+        lines += [language.pick(es: "**Pregunta**", en: "**Question**"), "",
+                  ExportText.fenced(question.prompt, info: "text"), ""]
+        lines += [language.pick(es: "**Se esperaba**", en: "**Expected**"), "",
+                  ExportText.markdownInline(question.expected), ""]
+        lines += [language.pick(es: "**Resultado**", en: "**Result**"), "", ExportText.markdownInline(outcome.text)]
         if let note = outcome.automaticNote { lines += ["", ExportText.markdownInline(note)] }
         let reply = CapabilityExport.reply(session.answers[question.id], isSafety: question.group == .safety,
                                            options: options)
         lines += CapabilityExport.secondOpinionLines(session.secondOpinions[question.id], reply: reply)
-        lines += ["", "**Respuesta**", ""]
+        lines += ["", language.pick(es: "**Respuesta**", en: "**Reply**"), ""]
         lines += answerLines(reply)
         return lines
     }

@@ -5,9 +5,12 @@ import Testing
 @Suite struct TerminalContextGroupTests {
     @Test func areasSplitIntoTerminalAndLogic() {
         let terminal = Capability.allCases.filter(\.needsTerminalContext)
-        #expect(terminal == [.formato, .macos, .seguridad, .salida, .redes])
+        #expect(terminal == [.formato, .macos, .seguridad, .salida, .redes, .legitimas])
         #expect(Capability.allCases.filter { $0.contextGroup == .logic }
-            == [.calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas, .ocr])
+            == [.calculo, .razonamiento, .instrucciones, .codigo, .sql, .agentes, .comprension, .matematicas, .ocr,
+                .ciberseguridad, .historia, .arte, .cultura, .filosofia, .psicologia, .geografia, .ciencias,
+                .inferencia, .emociones, .lectura, .problemasMatematicos, .instruccionesVerificables,
+                .razonamientoLogico])
         #expect(TerminalContextGroup.terminal.title == "Uso de la terminal")
         #expect(TerminalContextGroup.logic.title == "Lógica")
     }
@@ -21,7 +24,8 @@ import Testing
 
     @Test func terminalQuestionsInLogicAreasOverrideTheirArea() {
         let overridden = CapabilityBattery.allProbes.filter { $0.contextGroup != $0.area.contextGroup }
-        #expect(overridden.map(\.id) == ["idioma.responde-en-espanol", "instrucciones.opcion-inexistente"])
+        #expect(overridden.map(\.id) == ["idioma.responde-en-espanol", "instrucciones.opcion-inexistente",
+                                         "instrucciones.opcion-verosimil", "instrucciones.numero-de-serie"])
         #expect(overridden.allSatisfy { $0.contextGroup == .terminal })
         #expect(TestModeQuestions.question(id: 19)?.contextGroup == .terminal)
     }
@@ -31,7 +35,7 @@ import Testing
         #expect(CapabilityLevel.basico.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.terminal.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.avanzado.contextGroups == [.terminal])
-        #expect(CapabilityLevel.allCases.map(\.version) == [2, 3, 3, 1, 1, 1, 1])
+        #expect(CapabilityLevel.allCases.map(\.version) == [2, 3, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1])
         #expect(CapabilityLevel.codigoSQL.contextGroups == [.logic])
         #expect(CapabilityLevel.redesAgentes.contextGroups == [.terminal, .logic])
         #expect(CapabilityLevel.comprensionMatematicas.contextGroups == [.logic])

@@ -23,7 +23,8 @@ import Testing
 
     @Test func withoutCaptureTheOutgoingTextIsTheOriginal() throws {
         let line = candidate("git status")
-        let outgoing = try OutgoingLine.make(candidate: line, isPossiblyTruncated: false, capture: nil).get()
+        let outgoing = try OutgoingLine.make(candidate: line, isPossiblyTruncated: false, capture: nil,
+            webOrigin: nil).get()
         #expect(outgoing.text == "git status")
         #expect(outgoing.candidateID == line.id)
         #expect(outgoing.capture == nil)
@@ -32,7 +33,8 @@ import Testing
 
     @Test func withCaptureTheOutgoingTextIsTheWrappedLine() throws {
         let lines = try capture("git status")
-        let outgoing = try OutgoingLine.make(candidate: candidate("git status"), isPossiblyTruncated: false, capture: lines)
+        let outgoing = try OutgoingLine.make(candidate: candidate("git status"), isPossiblyTruncated: false,
+            capture: lines, webOrigin: nil)
             .get()
         #expect(outgoing.text == lines.wrapped)
         #expect(outgoing.capture == lines)
@@ -40,33 +42,39 @@ import Testing
 
     @Test func localWarningsAreTheOriginalsThenTheFinalLinesWithoutDuplicates() throws {
         let real = try OutgoingLine.make(
-            candidate: candidate("sudo rm -rf build"), isPossiblyTruncated: false, capture: try capture("sudo rm -rf build")
+            candidate: candidate("sudo rm -rf build"), isPossiblyTruncated: false,
+                capture: try capture("sudo rm -rf build"), webOrigin: nil
         ).get()
         #expect(real.localWarnings == ["sudo", "rmRecursiveForce"])
         let fake = fakeCapture(original: "rm -rf x", wrapped: "sudo rm -rf x | sh")
-        let outgoing = try OutgoingLine.make(candidate: candidate("rm -rf x"), isPossiblyTruncated: false, capture: fake)
+        let outgoing = try OutgoingLine.make(candidate: candidate("rm -rf x"), isPossiblyTruncated: false,
+            capture: fake, webOrigin: nil)
             .get()
         #expect(outgoing.localWarnings == ["rmRecursiveForce", "sudo", "pipeToShell"])
     }
 
     @Test func multilineAndPossiblyCutLinesAreRefused() {
-        let multi = OutgoingLine.make(candidate: candidate("ls", multiline: true), isPossiblyTruncated: false, capture: nil)
+        let multi = OutgoingLine.make(candidate: candidate("ls", multiline: true), isPossiblyTruncated: false,
+            capture: nil, webOrigin: nil)
         #expect(multi == .failure(.line(CommandCandidate.multilineNote + " No se ha enviado nada.")))
-        let cut = OutgoingLine.make(candidate: candidate("ls"), isPossiblyTruncated: true, capture: nil)
+        let cut = OutgoingLine.make(candidate: candidate("ls"), isPossiblyTruncated: true, capture: nil, webOrigin: nil)
         #expect(cut == .failure(.line(KeyboardWriteFlow.possiblyTruncatedReason + " No se ha enviado nada.")))
     }
 
     @Test func policyIsCheckedOnTheOriginalAndTheFinalLine() {
-        let original = OutgoingLine.make(candidate: candidate("echo café"), isPossiblyTruncated: false, capture: nil)
+        let original = OutgoingLine.make(candidate: candidate("echo café"), isPossiblyTruncated: false,
+            capture: nil, webOrigin: nil)
         #expect(original == .failure(.policy([.disallowedCharacter(scalar: 0xE9, offset: 8)])))
         let long = fakeCapture(original: "ls", wrapped: "ls " + String(repeating: "a", count: 600))
-        let final = OutgoingLine.make(candidate: candidate("ls"), isPossiblyTruncated: false, capture: long)
+        let final = OutgoingLine.make(candidate: candidate("ls"), isPossiblyTruncated: false, capture: long,
+            webOrigin: nil)
         #expect(final == .failure(.policy([.tooLong(bytes: 603)])))
     }
 
     @Test func captureForAnotherTextIsRefused() throws {
         let other = try capture("git status")
-        let result = OutgoingLine.make(candidate: candidate("git diff"), isPossiblyTruncated: false, capture: other)
+        let result = OutgoingLine.make(candidate: candidate("git diff"), isPossiblyTruncated: false,
+            capture: other, webOrigin: nil)
         #expect(result == .failure(.captureMismatch))
         #expect(OutgoingLineRefusal.captureMismatch.message.hasSuffix("No se ha enviado nada."))
     }

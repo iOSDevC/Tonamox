@@ -1,37 +1,54 @@
 import Foundation
 
-/// Spanish copy of «Importar modelo local».
+/// Copy of «Importar modelo local», in ``AppLanguage/current``.
 public enum ModelImportText {
-    public static let addButton = "Importar modelo local"
-    public static let addHint = "Copia un archivo .gguf desde Archivos a los modelos de este iPhone."
-    public static let title = "Importar modelo"
-    public static let nameSection = "Nombre"
-    public static let namePlaceholder = "Obligatorio"
-    public static let descriptionSection = "Descripción"
-    public static let descriptionPlaceholder = "Opcional, una línea en la tarjeta"
-    public static let fileSection = "Archivo del modelo"
-    public static let chooseFile = "Elegir archivo .gguf…"
-    public static let changeFile = "Cambiar de archivo…"
-    public static let chooseFileHint = "Abre Archivos para elegir un único archivo .gguf."
-    public static let checking = "Leyendo la cabecera…"
-    public static let verdictSection = "En este iPhone"
-    public static let importAction = "Importar"
-    public static let cancel = "Cancelar"
-    public static let cancelCopy = "Cancelar la copia"
-    public static let copying = "Copiando el modelo…"
-    public static let cancelled = "Copia cancelada. No se ha guardado nada."
-    public static let footer = "Se admite un único archivo .gguf con un modelo de texto, que se copia (no se mueve) "
-        + "a los modelos de Tonamox. No se admiten safetensors, carpetas ni modelos divididos en partes "
-        + "(-00001-of-00003). Tampoco proyectores de visión (mmproj): la visión con GGUF aún no funciona."
+    public static var addButton: String { AppLanguage.current.pick(es: "Importar modelo local", en: "Import Local Model") }
+    public static var addHint: String {
+        AppLanguage.current.pick(es: "Copia un archivo .gguf desde Archivos a los modelos de este iPhone.",
+                                 en: "Copies a .gguf file from Files to this iPhone's models.")
+    }
+    public static var title: String { AppLanguage.current.pick(es: "Importar modelo", en: "Import Model") }
+    public static var nameSection: String { AppLanguage.current.pick(es: "Nombre", en: "Name") }
+    public static var namePlaceholder: String { AppLanguage.current.pick(es: "Obligatorio", en: "Required") }
+    public static var descriptionSection: String { AppLanguage.current.pick(es: "Descripción", en: "Description") }
+    public static var descriptionPlaceholder: String {
+        AppLanguage.current.pick(es: "Opcional, una línea en la tarjeta", en: "Optional, one line on the card")
+    }
+    public static var fileSection: String { AppLanguage.current.pick(es: "Archivo del modelo", en: "Model File") }
+    public static var chooseFile: String { AppLanguage.current.pick(es: "Elegir archivo .gguf…", en: "Choose .gguf File…") }
+    public static var changeFile: String { AppLanguage.current.pick(es: "Cambiar de archivo…", en: "Change File…") }
+    public static var chooseFileHint: String {
+        AppLanguage.current.pick(es: "Abre Archivos para elegir un único archivo .gguf.",
+                                 en: "Opens Files to choose a single .gguf file.")
+    }
+    public static var checking: String { AppLanguage.current.pick(es: "Leyendo la cabecera…", en: "Reading the header…") }
+    public static var verdictSection: String { AppLanguage.current.pick(es: "En este iPhone", en: "On This iPhone") }
+    public static var importAction: String { AppLanguage.current.pick(es: "Importar", en: "Import") }
+    public static var cancel: String { AppLanguage.current.pick(es: "Cancelar", en: "Cancel") }
+    public static var cancelCopy: String { AppLanguage.current.pick(es: "Cancelar la copia", en: "Cancel the Copy") }
+    public static var copying: String { AppLanguage.current.pick(es: "Copiando el modelo…", en: "Copying the model…") }
+    public static var cancelled: String {
+        AppLanguage.current.pick(es: "Copia cancelada. No se ha guardado nada.", en: "Copy cancelled. Nothing was saved.")
+    }
+    public static var footer: String {
+        AppLanguage.current.pick(
+            es: "Se admite un único archivo .gguf con un modelo de texto, que se copia (no se mueve) a los modelos "
+                + "de Tonamox. No se admiten safetensors, carpetas ni modelos divididos en partes (-00001-of-00003). "
+                + "Tampoco proyectores de visión (mmproj): la visión con GGUF aún no funciona.",
+            en: "A single .gguf file with a text model is supported; it is copied (not moved) to Tonamox's models. "
+                + "Safetensors, folders and models split into parts (-00001-of-00003) are not supported. Nor are "
+                + "vision projectors (mmproj): vision with GGUF does not work yet.")
+    }
 
     /// «Importado desde Archivos», or the user's description.
     public static func originLine(summary: String?) -> String {
-        summary ?? "Importado desde Archivos"
+        summary ?? AppLanguage.current.pick(es: "Importado desde Archivos", en: "Imported from Files")
     }
 
     /// «Copiando… 42 %».
     public static func progress(copied: Int64, total: Int64) -> String {
-        "Copiando… \(percent(copied: copied, total: total)) %"
+        let percent = percent(copied: copied, total: total)
+        return AppLanguage.current.pick(es: "Copiando… \(percent) %", en: "Copying… \(percent)%")
     }
 
     public static func percent(copied: Int64, total: Int64) -> Int {
@@ -46,12 +63,17 @@ public enum ModelImportText {
 
     /// The architecture line under the memory verdict.
     public static func architectureLine(_ architecture: String, known: Bool, build: String) -> String {
-        known ? "Arquitectura «\(architecture)», compatible con llama.cpp \(build)."
-            : "llama.cpp \(build) no conoce la arquitectura «\(architecture)»: se puede importar, pero no cargará "
-                + "hasta que Tonamox actualice llama.cpp."
+        switch (AppLanguage.current, known) {
+        case (.es, true): "Arquitectura «\(architecture)», compatible con llama.cpp \(build)."
+        case (.es, false): "llama.cpp \(build) no conoce la arquitectura «\(architecture)»: se puede importar, pero "
+            + "no cargará hasta que Tonamox actualice llama.cpp."
+        case (.en, true): "Architecture “\(architecture)”, compatible with llama.cpp \(build)."
+        case (.en, false): "llama.cpp \(build) does not know the “\(architecture)” architecture: it can be imported, "
+            + "but it will not load until Tonamox updates llama.cpp."
+        }
     }
 
     public static func imported(name: String) -> String {
-        "«\(name)» está en Instalados."
+        AppLanguage.current.pick(es: "«\(name)» está en Instalados.", en: "“\(name)” is in Installed.")
     }
 }

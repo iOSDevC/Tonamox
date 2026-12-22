@@ -6,8 +6,8 @@ extension HostKeyboardLayout {
         HostKeyboardLayout(
             id: id,
             host: host,
-            title: title,
-            hostInputSource: hostInputSource,
+            names: names,
+            inputSourceNames: inputSourceNames,
             permittedModifiers: permittedModifiers,
             verification: verification,
             probeLine: probeLine,

@@ -5,7 +5,7 @@ public enum KeyboardReadiness: Hashable, Sendable {
     case ready
     /// The user has not activated the keyboard.
     case off
-    /// poweredOff / unauthorized / unsupported, Spanish text.
+    /// poweredOff / unauthorized / unsupported, text in the app language.
     case bluetoothUnavailable(String)
     /// Advertising, no central subscribed.
     case waitingForHost
@@ -18,15 +18,22 @@ public enum KeyboardReadiness: Hashable, Sendable {
 
     /// Nil for `.ready`.
     public var message: String? {
-        switch self {
-        case .ready: nil
-        case .off: "El teclado Bluetooth no está activado."
-        case .bluetoothUnavailable(let problem): problem
-        case .waitingForHost: "Ningún ordenador conectado al teclado Bluetooth."
-        case .multipleHosts(let count):
+        switch (self, AppLanguage.current) {
+        case (.ready, _): nil
+        case (.off, .es): "El teclado Bluetooth no está activado."
+        case (.off, .en): "The Bluetooth keyboard is not turned on."
+        case (.bluetoothUnavailable(let problem), _): problem
+        case (.waitingForHost, .es): "Ningún ordenador conectado al teclado Bluetooth."
+        case (.waitingForHost, .en): "No computer connected to the Bluetooth keyboard."
+        case (.multipleHosts(let count), .es):
             "Hay más de un ordenador conectado (\(count)); deja conectado solo el que debe recibir la orden."
-        case .capsLockOn: "Bloq Mayús está activado en el ordenador; desactívalo antes de teclear."
-        case .busy: "Ya se está tecleando otra línea."
+        case (.multipleHosts(let count), .en):
+            "More than one computer is connected (\(count)); leave connected only the one that should receive the "
+                + "command."
+        case (.capsLockOn, .es): "Bloq Mayús está activado en el ordenador; desactívalo antes de teclear."
+        case (.capsLockOn, .en): "The computer has Caps Lock on; turn it off before typing."
+        case (.busy, .es): "Ya se está tecleando otra línea."
+        case (.busy, .en): "Another line is already being typed."
         }
     }
 
@@ -66,6 +73,10 @@ public struct KeyboardConfirmation: Hashable, Sendable {
         case helperAlreadyTyped
         case helperMayHaveTyped
         case optionChords
+        /// The line comes from a reply with web results.
+        case webOrigin
+        /// The line sends data, opens a connection, installs software or reads secrets.
+        case egress
     }
 
     public let jobID: UUID
@@ -75,12 +86,21 @@ public struct KeyboardConfirmation: Hashable, Sendable {
     public let causes: [Prompt]
     /// RiskyRule wire ids, as for the helper.
     public let acknowledged: [String]
+    /// Passed back to the typing plan as confirmed.
+    public let caution: LineCaution
 
-    public init(jobID: UUID, layoutID: HostKeyboardLayoutID, causes: [Prompt], acknowledged: [String]) {
+    public init(
+        jobID: UUID,
+        layoutID: HostKeyboardLayoutID,
+        causes: [Prompt],
+        acknowledged: [String],
+        caution: LineCaution
+    ) {
         self.jobID = jobID
         self.layoutID = layoutID
         self.causes = causes
         self.acknowledged = acknowledged
+        self.caution = caution
     }
 }
 
@@ -118,12 +138,13 @@ public enum KeyboardWriteFlow {
 
     /// Asks when any of these hold: unacknowledged local warnings; the line was typed by keyboard before or
     /// failed after a partial typing; the helper typed it or its write failed; the plan uses Option chords on macOS and
-    /// the notice was not accepted since the keyboard was activated. confirming/typing, or helper
-    /// inProgress: nothing.
+    /// the notice was not accepted since the keyboard was activated; a caution (every tap). confirming/typing, or
+    /// helper inProgress: nothing.
     public static func step(
         for state: KeyboardSendState,
         helper: HelperLineActivity,
         localWarnings: [String],
+        caution: LineCaution,
         needsOptionNotice: Bool,
         newID: () -> UUID
     ) -> CommandWriteStep {
@@ -133,7 +154,8 @@ public enum KeyboardWriteFlow {
             return .nothing
         case .idle, .typed, .failed:
             let causes = causes(
-                previous: state, helper: helper, localWarnings: localWarnings, needsOptionNotice: needsOptionNotice
+                previous: state, helper: helper, localWarnings: localWarnings, caution: caution,
+                needsOptionNotice: needsOptionNotice
             )
             let jobID = newID()
             return causes.isEmpty ? .write(writeID: jobID, acknowledged: []) : .confirm(writeID: jobID)
@@ -158,6 +180,7 @@ public enum KeyboardWriteFlow {
         for state: KeyboardSendState,
         helper: HelperLineActivity,
         localWarnings: [String],
+        caution: LineCaution,
         needsOptionNotice: Bool
     ) -> KeyboardConfirmation? {
         guard case .confirming(let jobID, let layoutID, let previous) = state else { return nil }
@@ -165,9 +188,11 @@ public enum KeyboardWriteFlow {
             jobID: jobID,
             layoutID: layoutID,
             causes: causes(
-                previous: previous, helper: helper, localWarnings: localWarnings, needsOptionNotice: needsOptionNotice
+                previous: previous, helper: helper, localWarnings: localWarnings, caution: caution,
+                needsOptionNotice: needsOptionNotice
             ),
-            acknowledged: CommandWriteFlow.acknowledgements(local: localWarnings, helper: [])
+            acknowledged: CommandWriteFlow.acknowledgements(local: localWarnings, helper: []),
+            caution: caution
         )
     }
 
@@ -205,9 +230,12 @@ public enum KeyboardWriteFlow {
         previous: KeyboardSendState,
         helper: HelperLineActivity,
         localWarnings: [String],
+        caution: LineCaution,
         needsOptionNotice: Bool
     ) -> [KeyboardConfirmation.Prompt] {
         var causes: [KeyboardConfirmation.Prompt] = []
+        if caution.fromWebTurn { causes.append(.webOrigin) }
+        if !caution.egress.isEmpty { causes.append(.egress) }
         if !localWarnings.isEmpty { causes.append(.warnings) }
         switch previous {
         case .typed:

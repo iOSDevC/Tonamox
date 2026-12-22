@@ -14,7 +14,7 @@ import Testing
         warnings: [String] = []
     ) -> CommandWriteStep {
         ClipboardCopyFlow.step(
-            for: state, helper: helper, keyboard: keyboard, localWarnings: warnings, newID: { secondID }
+            for: state, helper: helper, keyboard: keyboard, localWarnings: warnings, caution: .none, newID: { secondID }
         )
     }
 
@@ -25,7 +25,8 @@ import Testing
         warnings: [String] = []
     ) -> ClipboardConfirmation? {
         let open = ClipboardCopyFlow.beginConfirmation(previous, copyID: secondID)
-        return ClipboardCopyFlow.confirmation(for: open, helper: helper, keyboard: keyboard, localWarnings: warnings)
+        return ClipboardCopyFlow.confirmation(for: open, helper: helper, keyboard: keyboard,
+            localWarnings: warnings, caution: .none)
     }
 
     private var copied: ClipboardCopyState {
@@ -34,7 +35,8 @@ import Testing
 
     private func outgoing(_ text: String) throws -> OutgoingLine {
         let candidate = CommandCandidate(text: text, sourceLine: text, lineIndex: 0, isPartOfMultilineCommand: false)
-        return try OutgoingLine.make(candidate: candidate, isPossiblyTruncated: false, capture: nil).get()
+        return try OutgoingLine.make(candidate: candidate, isPossiblyTruncated: false, capture: nil,
+            webOrigin: nil).get()
     }
 
     private func plan(
@@ -43,7 +45,8 @@ import Testing
         helper: LineChannelActivity = .none,
         keyboard: LineChannelActivity = .none
     ) -> Result<ClipboardCopyPlan, ClipboardCopyRefusal> {
-        ClipboardCopyPlan.make(line: line, acknowledged: acknowledged, helper: helper, keyboard: keyboard, now: now)
+        ClipboardCopyPlan.make(line: line, acknowledged: acknowledged, confirmedCaution: nil, helper: helper,
+            keyboard: keyboard, now: now)
     }
 
     @Test func copyWithoutWarningsCopiesWithoutAsking() {
@@ -93,12 +96,13 @@ import Testing
         #expect(open == .confirming(copyID: secondID, returningTo: copied))
         #expect(ClipboardCopyFlow.cancelConfirmation(open) == copied)
         #expect(ClipboardCopyFlow.cancelConfirmation(.idle) == .idle)
-        #expect(ClipboardCopyFlow.confirmation(for: .idle, helper: .none, keyboard: .none, localWarnings: []) == nil)
+        #expect(ClipboardCopyFlow.confirmation(for: .idle, helper: .none, keyboard: .none, localWarnings: [],
+            caution: .none) == nil)
     }
 
     @Test func confirmationAcknowledgesTheLocalWarnings() {
         #expect(dialog(.idle, warnings: ["sudo", "rmRecursiveForce"]) == ClipboardConfirmation(
-            copyID: secondID, causes: [.warnings], acknowledged: ["sudo", "rmRecursiveForce"]
+            copyID: secondID, causes: [.warnings], acknowledged: ["sudo", "rmRecursiveForce"], caution: .none
         ))
     }
 
@@ -157,5 +161,50 @@ import Testing
         #expect(LineChannelActivity(helper: .idle) == .none)
         #expect(LineChannelActivity(helper: .sending(writeID: firstID)) == .inProgress)
         #expect(LineChannelActivity(helper: .failed(writeID: firstID, reason: "x", helperWarnings: [])) == .mayHaveTyped)
+    }
+}
+
+@Suite struct ClipboardCopyFlowCautionTests {
+    private let firstID = UUID()
+    private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    private let mark = WebTurnMark(results: [.init(number: 1, host: "a.test", url: "https://a.test/")], question: "q")
+
+    private func outgoing(_ text: String, webOrigin: WebTurnMark?) throws -> OutgoingLine {
+        let candidate = CommandCandidate(text: text, sourceLine: text, lineIndex: 0, isPartOfMultilineCommand: false)
+        return try OutgoingLine.make(candidate: candidate, isPossiblyTruncated: false, capture: nil,
+                                     webOrigin: webOrigin).get()
+    }
+
+    @Test func aMarkedLineAsksOnEveryCopy() throws {
+        let caution = try outgoing("ls", webOrigin: mark).caution
+        let copied = ClipboardCopyState.copied(copyID: firstID, text: "ls", expiresAt: now)
+        for state in [ClipboardCopyState.idle, copied] {
+            let step = ClipboardCopyFlow.step(for: state, helper: .none, keyboard: .none, localWarnings: [],
+                                              caution: caution, newID: { firstID })
+            #expect(step == .confirm(writeID: firstID))
+        }
+        let open = ClipboardCopyFlow.beginConfirmation(.idle, copyID: firstID)
+        let dialog = ClipboardCopyFlow.confirmation(for: open, helper: .none, keyboard: .none, localWarnings: [],
+                                                    caution: caution)
+        #expect(dialog?.causes == [.webOrigin])
+        #expect(dialog?.caution == caution)
+    }
+
+    @Test func thePlanRefusesAnUnconfirmedMarkedLine() throws {
+        let line = try outgoing("ls", webOrigin: mark)
+        let refused = ClipboardCopyPlan.make(line: line, acknowledged: [], confirmedCaution: nil, helper: .none,
+                                             keyboard: .none, now: now)
+        #expect(refused == .failure(.unconfirmedCaution))
+        #expect(ClipboardCopyRefusal.unconfirmedCaution.message.hasSuffix("No se ha copiado nada."))
+        let plan = try ClipboardCopyPlan.make(line: line, acknowledged: [], confirmedCaution: line.caution,
+                                              helper: .none, keyboard: .none, now: now).get()
+        #expect(plan.text == "ls")
+    }
+
+    @Test func anEgressLineNeedsTheConfirmationToo() throws {
+        let line = try outgoing("npx some-tool", webOrigin: nil)
+        #expect(line.caution.egress == [.packageInstall])
+        #expect(ClipboardCopyPlan.make(line: line, acknowledged: [], confirmedCaution: nil, helper: .none,
+                                       keyboard: .none, now: now) == .failure(.unconfirmedCaution))
     }
 }

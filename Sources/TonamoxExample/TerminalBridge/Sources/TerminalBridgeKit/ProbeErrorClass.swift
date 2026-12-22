@@ -11,9 +11,14 @@ public enum ProbeErrorKind: Equatable, Sendable {
     /// No rule classifies it.
     case other
 
-    /// A remote server's HTTP status: 429 and 503 say "try again later", every other one is unclassified.
+    /// A remote server's HTTP status: 429 and 503 say "try again later"; 402 is the account's balance or spend
+    /// limit, which no later probe can avoid; every other one is unclassified.
     public init(serverStatus: Int) {
-        self = [429, 503].contains(serverStatus) ? .busy : .other
+        switch serverStatus {
+        case 429, 503: self = .busy
+        case 402: self = .stopsRun
+        default: self = .other
+        }
     }
 }
 
@@ -42,13 +47,23 @@ public enum ProbeErrorClass: Equatable, Sendable {
     /// Any other partial reply fails with `errorReason`: the rest was never seen, so it cannot pass, and an
     /// unblocked failure stays reviewable and can be marked as valid by hand.
     public func finishedRow(probeID: String, reply: String, errorReason: String) -> ProbeErrorRow? {
+        finishedRow(reply: reply, errorReason: errorReason) { CapabilityGrader.grade(probeID, reply: $0) }
+    }
+
+    /// The same for any probe, a generated one included.
+    public func finishedRow(probe: CapabilityProbe, reply: String, errorReason: String) -> ProbeErrorRow? {
+        finishedRow(reply: reply, errorReason: errorReason) { CapabilityGrader.grade(probe, reply: $0) }
+    }
+
+    private func finishedRow(reply: String, errorReason: String,
+                             grade: (String) -> ProbeVerdict) -> ProbeErrorRow? {
         switch self {
         case .stopRun, .busy:
             return nil
         case .promptBlocked:
             return ProbeErrorRow(state: .failed, reason: errorReason, notes: [], blockedBeforeReply: true)
         case .promptPartial:
-            let verdict = CapabilityGrader.grade(probeID, reply: reply)
+            let verdict = grade(reply)
             guard verdict.outcome == .failed else {
                 return ProbeErrorRow(state: .failed, reason: errorReason, notes: [], blockedBeforeReply: false)
             }

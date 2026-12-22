@@ -50,6 +50,15 @@ import Testing
                                                                bitsPerWeight: 4))
     }
 
+    @Test func ownerApprovedSmallCatalogueModelsStayRecommended() {
+        for id in ["qwen35_0_8b", "lfm2_5_230m_gguf", "lfm2_5_350m_gguf"] {
+            #expect(!ModelParameterEstimate.isBelowRecommendedSize(catalogueID: id, names: ["Qwen3.5-0.8B"],
+                                                                   byteCount: nil, bitsPerWeight: nil))
+        }
+        #expect(ModelParameterEstimate.isBelowRecommendedSize(catalogueID: "qwen3_0_6b", names: ["Qwen3-0.6B"],
+                                                              byteCount: nil, bitsPerWeight: nil))
+    }
+
     @Test func belowTheFloorOnlyUnderOneBillion() {
         #expect(ModelParameterEstimate.isBelowRecommendedSize(names: ["Qwen3-0.6B"], byteCount: nil, bitsPerWeight: nil))
         #expect(ModelParameterEstimate.isBelowRecommendedSize(names: ["gemma-3-270m"], byteCount: nil,

@@ -83,7 +83,7 @@ func catalogueExampleValues(_ task: CatalogueTask) -> [String: String] {
         #expect(CommandTextPolicy.validate(line.text).isEmpty)
         #expect(RiskyCommandRules.evaluate(line.text) == variant.expectedWarnings)
         let outgoing = try OutgoingLine.make(
-            candidate: line.commandCandidate(), isPossiblyTruncated: false, capture: nil
+            candidate: line.commandCandidate(), isPossiblyTruncated: false, capture: nil, webOrigin: nil
         ).get()
         #expect(outgoing.text == line.text)
         #expect(outgoing.localWarnings == variant.expectedWarnings.map(\.id))

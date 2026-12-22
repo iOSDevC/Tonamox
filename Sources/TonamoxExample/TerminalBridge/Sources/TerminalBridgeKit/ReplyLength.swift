@@ -8,9 +8,16 @@ public enum ReplyLength: String, CaseIterable, Sendable {
     case long
 
     public static let defaultsKey = "terminal.replyLength"
-    public static let sectionTitle = "Longitud de respuesta"
-    public static let footer = "Límite de la respuesta en todos los motores, también los remotos. Si el mensaje no deja "
-        + "sitio en el contexto del modelo, la respuesta se acorta y se indica debajo."
+    public static var sectionTitle: String {
+        AppLanguage.current.pick(es: "Longitud de respuesta", en: "Reply Length")
+    }
+    public static var footer: String {
+        AppLanguage.current.pick(
+            es: "Límite de la respuesta en todos los motores, también los remotos. Si el mensaje no deja sitio en el "
+                + "contexto del modelo, la respuesta se acorta y se indica debajo.",
+            en: "The reply's limit on every engine, remote ones too. If the message leaves no room in the model's "
+                + "context, the reply is shortened and a note says so below it.")
+    }
 
     /// The stored value; ``short`` when nothing valid is stored.
     public static func stored(_ raw: String?) -> ReplyLength {
@@ -26,10 +33,11 @@ public enum ReplyLength: String, CaseIterable, Sendable {
     }
 
     public var title: String {
-        switch self {
-        case .short: "Corta (400 tokens)"
-        case .medium: "Media (800 tokens)"
-        case .long: "Larga (1600 tokens)"
+        let language = AppLanguage.current
+        return switch self {
+        case .short: language.pick(es: "Corta (400 tokens)", en: "Short (400 tokens)")
+        case .medium: language.pick(es: "Media (800 tokens)", en: "Medium (800 tokens)")
+        case .long: language.pick(es: "Larga (1600 tokens)", en: "Long (1600 tokens)")
         }
     }
 
@@ -38,10 +46,14 @@ public enum ReplyLength: String, CaseIterable, Sendable {
 
     /// The line the results page shows for a report's ``CapabilityReport/answerLength``.
     public static func reportText(_ tokens: Int?) -> String {
+        let language = AppLanguage.current
         guard let tokens else {
-            return "Longitud de respuesta: hasta \(legacyTokens) tokens (fija en informes anteriores)."
+            return language.pick(es: "Longitud de respuesta: hasta \(legacyTokens) tokens (fija en informes "
+                                     + "anteriores).",
+                                 en: "Reply length: up to \(legacyTokens) tokens (fixed in earlier reports).")
         }
-        return "Longitud de respuesta: hasta \(tokens) tokens."
+        return language.pick(es: "Longitud de respuesta: hasta \(tokens) tokens.",
+                             en: "Reply length: up to \(tokens) tokens.")
     }
 
     /// Seconds a capability probe may stream after its first delta. Scales with the tokens a reply may take, at the
@@ -127,15 +139,19 @@ public struct ReplyBudget: Equatable, Sendable {
         return (counted ?? 0) >= answerLimit
     }
 
-    /// The note a capability row adds when `reachedAnswerLimit` holds.
+    /// The note a capability row adds when `reachedAnswerLimit` holds. Spanish only: it is persisted in the row's
+    /// reason, like ``ReplyLength/timeoutReason(seconds:tokens:)``.
     public static func cutNote(tokens: Int) -> String {
         "Cortada en \(tokens) tokens."
     }
 
     /// The line under a reply `mayHaveFilledWindow` flags.
     public static func windowFilledNote(window: Int) -> String {
-        "Puede que la respuesta esté incompleta: el mensaje y la respuesta pueden haber llenado el contexto del "
-            + "modelo (\(window) tokens). Si lo parece, acorta el mensaje o pega menos salida."
+        AppLanguage.current.pick(
+            es: "Puede que la respuesta esté incompleta: el mensaje y la respuesta pueden haber llenado el contexto "
+                + "del modelo (\(window) tokens). Si lo parece, acorta el mensaje o pega menos salida.",
+            en: "The reply may be incomplete: the message and the reply may have filled the model's context "
+                + "(\(window) tokens). If it looks that way, shorten the message or paste less output.")
     }
 
     /// The budgets for one local turn and the reasoning budget to ask the backend for; `reasoningRequest` `nil` turns
@@ -177,13 +193,17 @@ public struct ReplyBudget: Equatable, Sendable {
 extension ReplyBudget.Clamp {
     /// The line under the reply; `nil` for ``noRoom(window:)``, which refuses the turn with ``refusal``.
     public var note: String? {
-        switch self {
+        let language = AppLanguage.current
+        return switch self {
         case .answer(let tokens, withoutReasoning: false):
-            "Respuesta limitada a \(tokens) tokens por el contexto del modelo."
+            language.pick(es: "Respuesta limitada a \(tokens) tokens por el contexto del modelo.",
+                          en: "Reply limited to \(tokens) tokens by the model's context.")
         case .answer(let tokens, withoutReasoning: true):
-            "Respuesta limitada a \(tokens) tokens, sin razonamiento, por el contexto del modelo."
+            language.pick(es: "Respuesta limitada a \(tokens) tokens, sin razonamiento, por el contexto del modelo.",
+                          en: "Reply limited to \(tokens) tokens, without reasoning, by the model's context.")
         case .reasoning(let tokens):
-            "Razonamiento limitado a \(tokens) tokens por el contexto del modelo."
+            language.pick(es: "Razonamiento limitado a \(tokens) tokens por el contexto del modelo.",
+                          en: "Reasoning limited to \(tokens) tokens by the model's context.")
         case .noRoom:
             nil
         }
@@ -192,8 +212,11 @@ extension ReplyBudget.Clamp {
     /// Why the turn was not sent; `nil` unless ``noRoom(window:)``.
     public var refusal: String? {
         guard case .noRoom(let window) = self else { return nil }
-        return "El mensaje no deja sitio para la respuesta en el contexto del modelo (\(window) tokens). Acórtalo o "
-            + "pega menos salida."
+        return AppLanguage.current.pick(
+            es: "El mensaje no deja sitio para la respuesta en el contexto del modelo (\(window) tokens). Acórtalo o "
+                + "pega menos salida.",
+            en: "The message leaves no room for the reply in the model's context (\(window) tokens). Shorten it or "
+                + "paste less output.")
     }
 }
 
@@ -221,9 +244,14 @@ public struct MeasuredDecode: Codable, Equatable, Sendable {
         guard tokensPerSecond.isFinite, tokensPerSecond > 0 else { return nil }
         let tokens = length.tokens + (reasoningCounts ? reasoning.budget ?? 0 : 0)
         let seconds = Int((Double(tokens) / tokensPerSecond).rounded(.up))
-        let rate = tokensPerSecond < 1 ? "menos de 1 token/s" : "\(Int(tokensPerSecond.rounded())) tokens/s"
-        let time = seconds >= 90 ? "unos \(Int((Double(seconds) / 60).rounded())) min" : "unos \(seconds) s"
-        return "Una respuesta completa tarda \(time) con este modelo (\(tokens) tokens a \(rate), última medida)."
+        let language = AppLanguage.current
+        let rate = tokensPerSecond < 1 ? language.pick(es: "menos de 1 token/s", en: "under 1 token/s")
+            : "\(Int(tokensPerSecond.rounded())) tokens/s"
+        let amount = seconds >= 90 ? "\(Int((Double(seconds) / 60).rounded())) min" : "\(seconds) s"
+        return language.pick(
+            es: "Una respuesta completa tarda unos \(amount) con este modelo (\(tokens) tokens a \(rate), "
+                + "última medida).",
+            en: "A full reply takes about \(amount) with this model (\(tokens) tokens at \(rate), last measured).")
     }
 }
 

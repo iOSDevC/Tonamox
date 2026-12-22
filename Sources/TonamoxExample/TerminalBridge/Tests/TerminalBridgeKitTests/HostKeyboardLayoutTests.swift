@@ -221,7 +221,8 @@ import Testing
         let layout = HostKeyboardLayout.layout(id)
         #expect(CommandTextPolicy.validate(layout.probeLine).isEmpty)
         #expect(RiskyCommandRules.evaluate(layout.probeLine).isEmpty)
-        let plan = try KeyboardTypingPlan.make(text: layout.probeLine, layout: layout, acknowledged: []).get()
+        let plan = try KeyboardTypingPlan.make(text: layout.probeLine, layout: layout, acknowledged: [],
+            caution: .none, confirmedCaution: nil).get()
         #expect(plan.text == layout.probeLine)
     }
 

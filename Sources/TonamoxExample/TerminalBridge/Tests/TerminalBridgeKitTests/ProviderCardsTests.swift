@@ -6,8 +6,10 @@ import Testing
     private static let consoleHosts: Set<String> = [
         "platform.claude.com", "platform.openai.com", "aistudio.google.com", "openrouter.ai", "console.x.ai",
         "console.mistral.ai", "platform.deepseek.com", "platform.minimax.io", "www.orcarouter.ai",
+        "venice.ai", "docs.aws.amazon.com", "platform.silkcompute.com", "z.ai", "console.trymorse.ai",
     ]
-    private static let newPresets: [ProviderPreset] = [.xAI, .mistral, .deepSeek, .miniMax]
+    private static let newPresets: [ProviderPreset] = [.xAI, .mistral, .deepSeek, .miniMax, .zAI, .morse, .venice,
+                                                         .bedrock]
 
     @Test func accountsIDsAndDefaultsKeysAreUnique() {
         let all = ProviderPreset.all
@@ -63,12 +65,37 @@ import Testing
         #expect(ProviderPreset.miniMax.defaultModel == "MiniMax-M3.1-Flash")
     }
 
+    @Test func veniceMatchesItsDocumentation() {
+        let venice = ProviderPreset.venice
+        #expect(venice.baseURL.appending(path: "chat/completions").absoluteString
+            == "https://api.venice.ai/api/v1/chat/completions")
+        #expect(venice.keychainAccount == "cloud.venice")
+        #expect(venice.modelDefaultsKey == "remote.venice.model")
+        #expect(venice.choiceID == "remote:venice")
+        #expect(venice.defaultModel == "z-ai-glm-5-3")
+        #expect(venice.suggestions == ["zai-org-glm-5-2", "kimi-k2-6"])
+        #expect(venice.keyConsoleURL.absoluteString == "https://venice.ai/settings/api")
+        #expect(venice.streaming)
+        #expect(venice.honoursTemperature)
+        #expect(venice.extraBodyFields.isEmpty)
+        #expect(venice.iconName == "ProviderVenice")
+        #expect(!venice.suggestions.contains { $0.localizedCaseInsensitiveContains("uncensored") })
+        #expect(ProviderPreset.all.firstIndex(of: venice) == ProviderPreset.all.count - 2)
+    }
+
     @Test func providerQuirksAreDeclared() {
         #expect(!ProviderPreset.mistral.streaming)
         #expect(ProviderPreset.mistral.behaviourNote != nil)
-        #expect(ProviderPreset.deepSeek.extraBodyFields == ["reasoning_effort": "none"])
-        #expect(ProviderPreset.all.filter { !$0.honoursTemperature }.map(\.id) == [.gemini, .miniMax])
-        #expect(ProviderPreset.all.filter { !$0.extraBodyFields.isEmpty }.map(\.id) == [.deepSeek])
+        #expect(ProviderPreset.deepSeek.extraBodyFields.isEmpty)
+        #expect(ProviderPreset.deepSeek.reasoningDialect == .reasoningEffortWithThinkingObject)
+        #expect(ProviderPreset.deepSeek.sendsThinkingOffByDefault(model: "deepseek-flash"))
+        #expect(!ProviderPreset.deepSeek.sendsThinkingOffByDefault(model: "deepseek-chat"))
+        #expect(ProviderPreset.all.filter { !$0.honoursTemperature }.map(\.id) == [.gemini, .miniMax, .zAI])
+        #expect(ProviderPreset.all.allSatisfy { $0.extraBodyFields.isEmpty })
+        #expect(ProviderPreset.all.filter { $0.reasoningDialect != .omitted }.map(\.id)
+            == [.deepSeek, .silkCompute, .zAI, .morse, .venice, .bedrock])
+        #expect(ProviderPreset.all.filter { $0.sendsThinkingOffByDefault(model: $0.defaultModel ?? "") }.map(\.id)
+            == [.deepSeek])
     }
 
     @Test func extraFieldsNeverCollideWithTheFieldsTheProviderSends() {
@@ -102,6 +129,9 @@ import Testing
         #expect(ProviderPreset.xAI.retentionNote.contains("30 días"))
         #expect(ProviderPreset.deepSeek.retentionNote.contains("República Popular China"))
         #expect(ProviderPreset.miniMax.retentionNote.contains("política de conservación"))
+        #expect(ProviderPreset.venice.retentionNote.contains("no guarda ni registra el contenido"))
+        #expect(ProviderPreset.venice.retentionNote.contains("metadatos"))
+        #expect(ProviderPreset.venice.retentionNote.contains("anonimizado"))
         for preset in Self.newPresets {
             #expect(preset.retentionNote.hasPrefix("Se envía a "), "\(preset.id)")
         }
@@ -234,8 +264,18 @@ import Testing
         }
     }
 
+    @Test func everyIconNameHasAnImageSetWithContents() {
+        for name in ProviderPresetID.allCases.compactMap(\.iconName) {
+            let contents = Self.imageSet(name).appending(path: "Contents.json")
+            #expect(FileManager.default.fileExists(atPath: contents.path(percentEncoded: false)), "\(name)")
+        }
+    }
+
     /// OrcaRouter's logo is the raster PNG the maintainer supplied; every other icon stays a vector SVG.
     static let rasterIcons: Set<String> = ["ProviderOrcaRouter"]
+
+    /// Single-colour marks render as templates so they follow light and dark mode.
+    static let templateIcons: Set<String> = ["ProviderMiniMax", "ProviderZAI", "ProviderMorse"]
 
     @Test func everyIconIsASingleVectorSVG() throws {
         for name in ProviderPresetID.allCases.compactMap(\.iconName) where !Self.rasterIcons.contains(name) {
@@ -250,7 +290,7 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: svg.path(percentEncoded: false)), "\(name)")
             let properties = try #require(json["properties"] as? [String: Any], "\(name)")
             #expect(properties["preserves-vector-representation"] as? Bool == true, "\(name)")
-            let intent = name == "ProviderMiniMax" ? "template" : "original"
+            let intent = Self.templateIcons.contains(name) ? "template" : "original"
             #expect(properties["template-rendering-intent"] as? String == intent, "\(name)")
         }
     }

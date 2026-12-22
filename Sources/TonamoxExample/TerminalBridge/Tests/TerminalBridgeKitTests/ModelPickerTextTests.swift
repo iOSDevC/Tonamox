@@ -211,7 +211,7 @@ import Testing
     @Test func entriesFollowTheRequestedOrder() {
         #expect(SettingsMenuEntry.allCases.map(\.title) == [
             "Servidor web", "Teclado Bluetooth", "Emparejar Mac", "Claves API y envío remoto",
-            "Descargas", "Probar modelo", "Modo Test", "Licencias",
+            "Descargas", "Probar modelo", "Modo Test", "Mantener la pantalla encendida", "Licencias",
         ])
         let flattened = SettingsMenuEntry.MenuSection.allCases.flatMap(\.entries)
         #expect(flattened == SettingsMenuEntry.allCases)

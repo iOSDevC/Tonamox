@@ -1,7 +1,7 @@
 #if os(macOS)
 import Foundation
 import Testing
-@testable import TerminalBridgeHelper
+@testable import TerminalBridgeUSB
 
 @Suite struct USBMuxCodecTests {
     private func body(of packet: Data) throws -> [String: Any] {

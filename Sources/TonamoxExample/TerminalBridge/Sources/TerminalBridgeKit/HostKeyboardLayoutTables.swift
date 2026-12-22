@@ -6,8 +6,8 @@ extension HostKeyboardLayout {
     static let macUS = HostKeyboardLayout(
         id: .macUS,
         host: .macOS,
-        title: "EE. UU.",
-        hostInputSource: "U.S. («EE. UU.») o «ABC»",
+        names: BilingualText(es: "EE. UU.", en: "U.S."),
+        inputSourceNames: BilingualText(es: "U.S. («EE. UU.») o «ABC»", en: "“U.S.” or “ABC”"),
         permittedModifiers: .leftShift,
         verification: macUSVerification,
         probeLine: probeUS,
@@ -18,8 +18,8 @@ extension HostKeyboardLayout {
     static let macSpanishISO = HostKeyboardLayout(
         id: .macSpanishISO,
         host: .macOS,
-        title: "Español - ISO",
-        hostInputSource: "Español - ISO",
+        names: BilingualText(es: "Español - ISO", en: "Spanish - ISO"),
+        inputSourceNames: BilingualText(es: "Español - ISO", en: "“Spanish” (the Spanish - ISO layout)"),
         permittedModifiers: [.leftShift, .leftAlt],
         verification: macSpanishISOVerification,
         probeLine: probeSpanish,
@@ -30,8 +30,8 @@ extension HostKeyboardLayout {
     static let windowsUS = HostKeyboardLayout(
         id: .windowsUS,
         host: .windows,
-        title: "EE. UU.",
-        hostInputSource: "EE. UU. (00000409)",
+        names: BilingualText(es: "EE. UU.", en: "US"),
+        inputSourceNames: BilingualText(es: "EE. UU. (00000409)", en: "US (00000409)"),
         permittedModifiers: .leftShift,
         verification: .unverified,
         probeLine: probeUS,
@@ -42,8 +42,8 @@ extension HostKeyboardLayout {
     static let windowsSpanish = HostKeyboardLayout(
         id: .windowsSpanish,
         host: .windows,
-        title: "Español (España)",
-        hostInputSource: "Español (0000040A)",
+        names: BilingualText(es: "Español (España)", en: "Spanish (Spain)"),
+        inputSourceNames: BilingualText(es: "Español (0000040A)", en: "Spanish (0000040A)"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeSpanish,
@@ -54,8 +54,8 @@ extension HostKeyboardLayout {
     static let windowsLatinAmerican = HostKeyboardLayout(
         id: .windowsLatinAmerican,
         host: .windows,
-        title: "Español (Latinoamérica)",
-        hostInputSource: "Latinoamericano (0000080A)",
+        names: BilingualText(es: "Español (Latinoamérica)", en: "Spanish (Latin America)"),
+        inputSourceNames: BilingualText(es: "Latinoamericano (0000080A)", en: "Latin American (0000080A)"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeLatinAmerican,
@@ -66,8 +66,8 @@ extension HostKeyboardLayout {
     static let linuxUS = HostKeyboardLayout(
         id: .linuxUS,
         host: .linux,
-        title: "EE. UU.",
-        hostInputSource: "xkb us",
+        names: BilingualText(es: "EE. UU.", en: "US"),
+        inputSourceNames: BilingualText(es: "xkb us", en: "xkb us"),
         permittedModifiers: .leftShift,
         verification: .unverified,
         probeLine: probeUS,
@@ -78,8 +78,8 @@ extension HostKeyboardLayout {
     static let linuxSpanish = HostKeyboardLayout(
         id: .linuxSpanish,
         host: .linux,
-        title: "Español (España)",
-        hostInputSource: "xkb es",
+        names: BilingualText(es: "Español (España)", en: "Spanish (Spain)"),
+        inputSourceNames: BilingualText(es: "xkb es", en: "xkb es"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeSpanish,
@@ -90,8 +90,8 @@ extension HostKeyboardLayout {
     static let linuxLatinAmerican = HostKeyboardLayout(
         id: .linuxLatinAmerican,
         host: .linux,
-        title: "Español (Latinoamérica)",
-        hostInputSource: "xkb latam",
+        names: BilingualText(es: "Español (Latinoamérica)", en: "Spanish (Latin America)"),
+        inputSourceNames: BilingualText(es: "xkb latam", en: "xkb latam"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeLatinAmerican,
@@ -112,7 +112,9 @@ extension HostKeyboardLayout {
         verifiedCharacters: spikeVerifiedCharacters,
         evidence: "2026-11-18: iPhone con iOS 27 emparejado con una Mac con macOS 27.2.1; llegó bien "
             + "«tonamox ble hid ok 123». No se registró la fuente de entrada activa en la Mac.",
-        scope: "lo que tecleó la prueba del 2026-11-18 (17 caracteres: «tonamox ble hid ok 123»)"
+        scope: BilingualText(
+            es: "lo que tecleó la prueba del 2026-11-18 (17 caracteres: «tonamox ble hid ok 123»)",
+            en: "what the 2026-11-18 test typed (17 characters: “tonamox ble hid ok 123”)")
     )
 
     // Exactly the probe line: the spike's input source was not recorded, so its characters are not carried over.
@@ -120,8 +122,10 @@ extension HostKeyboardLayout {
         verifiedCharacters: Set(probeSpanish),
         evidence: "2026-11-18: iPhone con iOS 27 y Mac con macOS 27.2.1, fuente de entrada «Español - ISO»; "
             + "la línea de prueba llegó idéntica byte a byte.",
-        scope: "la línea de prueba de Español - ISO del 2026-11-18 (40 caracteres, símbolos con Opción y "
-            + "teclas muertas incluidos)"
+        scope: BilingualText(
+            es: "la línea de prueba de Español - ISO del 2026-11-18 (40 caracteres, símbolos con Opción y teclas "
+                + "muertas incluidos)",
+            en: "the Spanish - ISO test line of 2026-11-18 (40 characters, Option symbols and dead keys included)")
     )
 
     // MARK: - Sources

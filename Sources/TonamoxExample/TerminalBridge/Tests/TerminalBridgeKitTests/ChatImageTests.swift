@@ -101,6 +101,7 @@ import UniformTypeIdentifiers
         (.remotePreset(.gemini), nil),
         (.remotePreset(.deepSeek), "Tonamox no envía imágenes a DeepSeek: no sabe si sus modelos las aceptan."),
         (.remotePreset(.openRouter), "Tonamox no envía imágenes a OpenRouter: no sabe si sus modelos las aceptan."),
+        (.remotePreset(.venice), "Tonamox no envía imágenes a Venice AI: no sabe si sus modelos las aceptan."),
         (.compatibleServer, ChatImageText.serverUnknown),
         (.echo, ChatImageText.echoTextOnly),
     ] as [(ChatImageEngine, String?)])

@@ -1,0 +1,122 @@
+[
+ {
+  "id": "instr-frase-cafe",
+  "good": "El café de la mañana me ayuda a empezar el día con energía.",
+  "bad": "El café recién hecho por la mañana tiene un aroma que llena toda la casa y me despierta por completo."
+ },
+ {
+  "id": "instr-lluvia-minusculas",
+  "good": "el cielo está gris y las gotas golpean la ventana. el aire huele a tierra mojada.",
+  "bad": "El cielo está gris y las gotas golpean la ventana. el aire huele a tierra mojada."
+ },
+ {
+  "id": "instr-tres-frutas",
+  "good": "- mango\n- fresa\n- piña",
+  "bad": "- mango\n- fresa"
+ },
+ {
+  "id": "instr-biblioteca-sin-comas",
+  "good": "Una biblioteca es un lugar donde se guardan libros. Cualquier persona puede leerlos o pedirlos prestados.",
+  "bad": "Una biblioteca es un lugar donde se guardan libros, revistas y otros documentos."
+ },
+ {
+  "id": "instr-despedida-final",
+  "good": "Te echaremos de menos en la oficina. Mucha suerte en tu nueva ciudad. Hasta pronto.",
+  "bad": "Te echaremos de menos en la oficina. Mucha suerte en tu nueva ciudad. Hasta pronto"
+ },
+ {
+  "id": "instr-mar-dos-oraciones",
+  "good": "El mar es inmenso y azul. Sus olas rompen sin descanso en la orilla.",
+  "bad": "El mar es inmenso. Es azul. Sus olas rompen en la orilla."
+ },
+ {
+  "id": "instr-json-mascota",
+  "good": "```json\n{\"nombre\": \"Pelusa\", \"color\": \"gris\"}\n```",
+  "bad": "{\"nombre\": \"Pelusa\", \"color\": \"gris\", \"edad\": 3}"
+ },
+ {
+  "id": "instr-paraguas-largo",
+  "good": "Un paraguas sirve para protegernos de la lluvia y evitar que la ropa y el pelo se mojen cuando salimos a la calle. Conviene llevarlo los días nublados o cuando el pronóstico anuncia lluvia o tormenta.",
+  "bad": "Un paraguas sirve para no mojarse cuando llueve."
+ },
+ {
+  "id": "instr-montana-sin-alta",
+  "good": "La montaña se eleva sobre el valle con laderas cubiertas de pinos. En su cumbre la nieve dura casi todo el año.",
+  "bad": "La montaña es muy alta y está cubierta de nieve. Desde su cima se ve todo el valle."
+ },
+ {
+  "id": "instr-mensaje-equipo",
+  "good": "Equipo: la reunión de esta semana se cambia al jueves. Será a la misma hora y en la misma sala. Avisadme si alguien no puede asistir.",
+  "bad": "Hola equipo: la reunión de esta semana se cambia al jueves. Será a la misma hora y en la misma sala. Avisadme si alguien no puede asistir."
+ },
+ {
+  "id": "instr-ciclo-agua",
+  "good": "El sol calienta el agua de mares y ríos y se produce la evaporación. El vapor sube, se enfría y forma nubes. Después cae como lluvia y el agua vuelve a los ríos.",
+  "bad": "El sol calienta el agua de mares y ríos y se produce la evaporación. El vapor sube, se enfría y forma nubes. Después cae como nieve o granizo y el agua vuelve a los ríos."
+ },
+ {
+  "id": "instr-receta-minusculas",
+  "good": "- toma dos rebanadas de pan\n- unta mantequilla en una de ellas\n- pon una loncha de queso\n- añade una hoja de lechuga\n- cierra el sándwich con la otra rebanada",
+  "bad": "- Toma dos rebanadas de pan\n- unta mantequilla en una de ellas\n- pon una loncha de queso\n- añade una hoja de lechuga\n- cierra el sándwich con la otra rebanada"
+ },
+ {
+  "id": "instr-estacion-sin-comas",
+  "good": "Mi estación favorita es el otoño porque los días son templados y las hojas de los árboles se vuelven rojas y doradas. Me gusta pasear por el parque cuando el suelo cruje bajo mis pies y el aire huele a castañas asadas y a lluvia reciente.",
+  "bad": "Mi estación favorita es el otoño porque los días son templados, y las hojas de los árboles se vuelven rojas y doradas. Me gusta pasear por el parque cuando el suelo cruje bajo mis pies y el aire huele a castañas asadas y a lluvia reciente."
+ },
+ {
+  "id": "instr-json-libro",
+  "good": "{\"titulo\": \"El misterio del faro\", \"autor\": \"Clara Ruiz\", \"anio\": 2019}",
+  "bad": "{\"titulo\": \"La sombra del faro\", \"autor\": \"Clara Ruiz\", \"anio\": 2019}"
+ },
+ {
+  "id": "instr-carta-abrazo",
+  "good": "Muchas gracias por el libro que me regalaste por mi cumpleaños. Me encantó y ya lo estoy leyendo. Un abrazo.",
+  "bad": "Muchas gracias por el libro que me regalaste por mi cumpleaños. Un abrazo. Me encantó."
+ },
+ {
+  "id": "instr-reciclar-cuatro",
+  "good": "Reciclar reduce la cantidad de residuos que llegan a los vertederos. También ahorra materias primas y energía. Además evita parte de la contaminación del aire y del agua. Es un hábito sencillo que ayuda al planeta.",
+  "bad": "Reciclar reduce la cantidad de basura que llega a los vertederos. También ahorra materias primas y energía. Además evita parte de la contaminación del aire y del agua. Es un hábito sencillo que ayuda al planeta."
+ },
+ {
+  "id": "instr-cuento-corto",
+  "good": "Había una vez un gato curioso que abrió un armario y encontró un ovillo de lana.",
+  "bad": "Érase una vez un gato curioso que abrió un armario y encontró un ovillo de lana."
+ },
+ {
+  "id": "instr-caminar-salud",
+  "good": "- mejora la salud del corazón\n- reduce el estrés\n- ayuda a dormir mejor",
+  "bad": "- mejora el corazón\n- reduce el estrés\n- ayuda a dormir mejor"
+ },
+ {
+  "id": "instr-mercado-minusculas",
+  "good": "el sábado por la mañana el mercado del barrio se llena de vecinos que llegan con sus bolsas de tela. los puestos de fruta muestran naranjas brillantes y tomates rojos mientras el panadero ofrece barras recién hechas. se oyen saludos y risas por todas partes y el aire huele a café y a flores frescas.",
+  "bad": "el sábado por la mañana el mercado del barrio se llena de vecinos y de puestos de fruta."
+ },
+ {
+  "id": "instr-plan-estudio",
+  "good": "Plan: aprender guitarra en tres meses\n- elegir una guitarra cómoda\n- aprender los acordes básicos\n- practicar veinte minutos al día\n- tocar canciones sencillas\n- grabarme para ver mis avances",
+  "bad": "Plan: aprender guitarra en tres meses\n- elegir una guitarra cómoda\n- aprender los acordes básicos\n- practicar veinte minutos al día\n- tocar canciones sencillas\n- hacer un examen con un profesor"
+ },
+ {
+  "id": "instr-anuncio-feria",
+  "good": "Este sábado llega la feria del libro a la plaza mayor. Habrá autores firmando ejemplares y talleres para niños. ¡Te esperamos!",
+  "bad": "Este sábado llega la feria del libro a la plaza mayor. Habrá autores firmando ejemplares y talleres para niños. ¡Os esperamos!"
+ },
+ {
+  "id": "instr-poema-luna",
+  "good": "- la noche cae sobre el mar\n- la luna mira en silencio\n- el viento canta despacio\n- y duermen todas las casas",
+  "bad": "- la noche cae sobre el mar\n- la estrella mira en silencio\n- el viento canta despacio\n- y duermen todas las casas"
+ },
+ {
+  "id": "instr-resumen-viaje",
+  "good": "Resumen: viajamos a la costa en tren durante el verano. Pasamos los días nadando en el mar. Por las noches cenábamos pescado en el puerto. Volvimos a casa cansados y felices.",
+  "bad": "Resumen: viajamos a la costa en tren durante el verano. Pasamos los días nadando, leyendo y paseando. Por las noches cenábamos pescado en el puerto. Volvimos a casa cansados y felices."
+ },
+ {
+  "id": "instr-regar-plantas",
+  "good": "- comprueba con el dedo si la tierra está seca\n- riega despacio hasta que el agua salga por abajo\n- vacía el plato después de unos minutos\nListo.",
+  "bad": "- comprueba con el dedo si la tierra está seca\n- riega despacio hasta que el agua salga por abajo\nListo."
+ }
+]

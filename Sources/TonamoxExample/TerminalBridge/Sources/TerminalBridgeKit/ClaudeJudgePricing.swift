@@ -15,22 +15,36 @@ public struct ClaudeTokenPrice: Hashable, Sendable {
     }
 }
 
-/// List prices of the judge models and of the models a `fallbacks: "default"` reply can come from. Dated: the
-/// app passes them to `CostLedger.setPrice` explicitly instead of trusting its defaults.
+/// List prices of the judge models, of the models a `fallbacks: "default"` reply can come from and of every Claude
+/// model the «Proveedores» form suggests. Dated: the app registers them with `CostLedger.setPrice` at launch instead of
+/// trusting the SDK's defaults. One input rate per model: cache reads are over-priced, while cache writes (1.25×/2×),
+/// `inference_geo: "us"` (1.1×) and Haiku 5.5 prompts over 100K tokens (5×) are under-priced; Tonamox sends none of
+/// those today.
 public enum ClaudeJudgePrices {
-    public static let checkedOn = "2026-11-03"
+    public static let checkedOn = "2026-12-01"
 
-    /// Haiku's price holds for prompts up to 100K tokens; a judge prompt is a few thousand at most.
     static let table: [String: ClaudeTokenPrice] = [
         ClaudeJudgeModel.opus.rawValue: price(input: 400, output: 2000),
         ClaudeJudgeModel.sonnet.rawValue: price(input: 200, output: 1000),
         ClaudeJudgeModel.haiku.rawValue: price(input: 10, output: 50),
+        "claude-fable-5-2": price(input: 800, output: 4000),
+        "claude-fable-5-1": price(input: 1000, output: 5000),
         "claude-opus-5": price(input: 500, output: 2500),
         "claude-opus-4-8": price(input: 500, output: 2500),
+        "claude-sonnet-5": price(input: 200, output: 1000),
+        "claude-sonnet-4-6": price(input: 300, output: 1500),
+        "claude-haiku-4-5": price(input: 100, output: 500),
     ]
 
+    /// Every priced model, sorted by id, for registering in a cost ledger.
+    public static let allKnown: [(model: String, price: ClaudeTokenPrice)] =
+        table.sorted { $0.key < $1.key }.map { (model: $0.key, price: $0.value) }
+
     /// The dearest entry: what an attempt on a model missing from the table is charged.
-    public static let ceiling: ClaudeTokenPrice = price(input: 500, output: 2500)
+    public static let ceiling: ClaudeTokenPrice = {
+        let dearest = table.values.max { $0.outputUSDPerMillion < $1.outputUSDPerMillion }
+        return dearest ?? price(input: 1000, output: 5000)
+    }()
 
     public static func knownPrice(for modelID: String) -> ClaudeTokenPrice? {
         table[modelID]

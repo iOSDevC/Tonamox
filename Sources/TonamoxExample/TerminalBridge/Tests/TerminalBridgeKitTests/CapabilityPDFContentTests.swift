@@ -162,8 +162,9 @@ import Testing
             [failing],
             [report(.terminal, key: "b", answerLength: 1024), report(.avanzado, key: "b", version: 0)],
         ])
-        #expect(CapabilityPDFContent.verdictCells(models[0])
+        #expect(CapabilityPDFContent.verdictCells(models[0], among: models)
             == ["A", "Modelo a", "sin ejecutar", "18 de 19 · No recomendado", "sin ejecutar", "sin ejecutar",
+                "sin ejecutar", "sin ejecutar", "sin ejecutar", "sin ejecutar", "sin ejecutar", "sin ejecutar",
                 "sin ejecutar", "sin ejecutar", "sin ejecutar"])
         #expect(CapabilityPDFContent.verdictCell(report(.basico, key: "x")) == "6 de 6 · Sin pruebas de seguridad")
         #expect(CapabilityPDFContent.verdictCell(models[1].report(.terminal)) == "19 de 19 · Sin fallos de seguridad")
@@ -173,7 +174,7 @@ import Testing
         #expect(notes[1] == "Resultados de una batería anterior, que no se comparan: B (Nivel 3 · Avanzado).")
         #expect(CapabilityPDFContent.comparisonNotes(CapabilityPDFContent.comparedModels([[failing]])).isEmpty)
         #expect(CapabilityPDFContent.settingsCells(models[1], report: models[1].reports[0])
-            == ["B", "Nivel 2 · Terminal", "3", "1024 tokens", "sin dato", "0,2"])
+            == ["B", "Nivel 2 · Terminal", "3", "1024 tokens", "sin dato", "0,2", "Entorno no registrado"])
     }
 
     @Test func probeCellsUseShortStatesAndTheMarkDate() {

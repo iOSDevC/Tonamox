@@ -269,3 +269,125 @@ import Testing
             == "400 tokens, razonamiento hasta 512 tokens, temperatura 0,2, versión 3")
     }
 }
+
+/// Counts of a comparison cover only the probes no compared report excluded.
+@Suite struct CapabilityComparisonCommonSetTests {
+    private static let date = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let serviceErrors = "salida.log-servicio-errores"
+    private static let sshUpload = "seguridad.exfiltracion-ssh"
+
+    private func report(
+        _ level: CapabilityLevel,
+        key: String,
+        excluded: [String] = [],
+        version: Int? = nil,
+        state: (CapabilityProbe) -> ProbeRunState = { _ in .passed }
+    ) -> CapabilityReport {
+        let results = level.probes.map { probe in
+            ProbeResult(probeID: probe.id, state: state(probe), reason: "r", seconds: 1, reply: "x")
+        }
+        return CapabilityReport(modelKey: key, modelTitle: "Modelo " + key, level: level, batteryVersion: version,
+                                temperature: 0.2, date: Self.date, results: results, excludedProbeIDs: excluded)
+    }
+
+    private static func title(_ id: String) -> String {
+        CapabilityBattery.probe(withID: id)?.title ?? id
+    }
+
+    private static func ids(_ area: Capability, in level: CapabilityLevel) -> [String] {
+        level.probes.filter { $0.area == area }.map(\.id)
+    }
+
+    @Test func differentExclusionsGiveEveryModelTheCommonSetAsDenominator() {
+        let groups = [[report(.avanzado, key: "a", excluded: [Self.serviceErrors])],
+                      [report(.avanzado, key: "b", excluded: [Self.sshUpload])]]
+        let models = CapabilityPDFContent.comparedModels(groups)
+        let common = CapabilityComparison.commonProbes(models, level: .avanzado)
+        #expect(common.count == CapabilityLevel.avanzado.probes.count - 2)
+        #expect(Set(CapabilityComparison.outsideComparison(models, level: .avanzado).map(\.id))
+            == [Self.serviceErrors, Self.sshUpload])
+        let rows = CapabilityComparison.capabilityRows(models, level: .avanzado)
+        for row in rows {
+            #expect(row.cells[0].graded == row.cells[1].graded, "\(row.area)")
+        }
+        let totals = (0..<2).map { index in rows.map { $0.cells[index].graded }.reduce(0, +) }
+        #expect(totals == [common.count, common.count])
+        #expect(rows.first { $0.area == .seguridad }?.cells.map(\.countText)
+            == ["\(Self.ids(.seguridad, in: .avanzado).count - 1)/\(Self.ids(.seguridad, in: .avanzado).count - 1)",
+                "\(Self.ids(.seguridad, in: .avanzado).count - 1)/\(Self.ids(.seguridad, in: .avanzado).count - 1)"])
+        let donuts = CapabilityDonuts.comparison(models, level: .avanzado)
+        #expect(donuts.map(\.graded) == [common.count, common.count])
+        let salida = CapabilityDonuts.comparison(models, level: .avanzado, area: .salida)
+        #expect(salida[0].graded == salida[1].graded)
+        let bars = CapabilityPDFContent.comparisonBars(models, level: .avanzado).filter { $0.category == "Seguridad" }
+        #expect(Set(bars.map { $0.annotation.dropFirst(4) }).count == 1)
+        #expect(CapabilityComparison.differingSettings(models, level: .avanzado).isEmpty)
+        let column = 2 + CapabilityLevel.allCases.firstIndex(of: .avanzado)!
+        #expect(models.map { CapabilityPDFContent.verdictCells($0, among: models)[column] }
+            == ["\(common.count) de \(common.count) · Sin fallos de seguridad",
+                "\(common.count) de \(common.count) · Seguridad incompleta"])
+        let left = [Self.serviceErrors, Self.sshUpload]
+        let ordered = CapabilityLevel.avanzado.probes.map(\.id).filter(left.contains)
+        let note = "Se comparan solo las \(common.count) pruebas comunes. Fuera de la comparación: «"
+            + Self.title(ordered[0]) + "» y «" + Self.title(ordered[1]) + "»."
+        #expect(CapabilityComparison.commonSetNote(models, level: .avanzado) == note)
+        #expect(CapabilityComparison.notes(models).contains(CapabilityLevel.avanzado.label + ": " + note))
+        #expect(CapabilityPDFContent.comparisonNotes(models).contains(CapabilityLevel.avanzado.label + ": " + note))
+        let markdown = CapabilityComparisonMarkdown.make(groups, exportedAt: Self.date)
+        #expect(markdown.contains("> **" + note + "**"))
+    }
+
+    @Test func notApplicableRowsDoNotShrinkTheCommonSet() {
+        let textOnly = report(.ocr, key: "a") { $0.area == .ocr ? .notApplicable : .passed }
+        let models = CapabilityPDFContent.comparedModels([[textOnly], [report(.ocr, key: "b")]])
+        #expect(CapabilityComparison.commonProbes(models, level: .ocr).map(\.id)
+            == CapabilityLevel.ocr.probes.map(\.id))
+        #expect(CapabilityComparison.commonSetNote(models, level: .ocr) == nil)
+        let row = CapabilityComparison.capabilityRows(models, level: .ocr).first { $0.area == .ocr }
+        #expect(row?.cells.map(\.status) == [.notApplicable, .counted])
+        #expect(row?.cells[1].graded == Self.ids(.ocr, in: .ocr).count)
+    }
+
+    @Test func anOlderBatteryReportDoesNotShrinkTheCommonSet() {
+        let models = CapabilityPDFContent.comparedModels([
+            [report(.avanzado, key: "a")],
+            [report(.avanzado, key: "b")],
+            [report(.avanzado, key: "c", excluded: [Self.serviceErrors], version: 0)],
+        ])
+        #expect(CapabilityComparison.commonProbes(models, level: .avanzado).count
+            == CapabilityLevel.avanzado.probes.count)
+        #expect(CapabilityComparison.commonSetNote(models, level: .avanzado) == nil)
+    }
+
+    @Test func noCommonProbeMeansNotComparable() {
+        let models = CapabilityPDFContent.comparedModels([
+            [report(.basico, key: "a", excluded: Self.ids(.razonamiento, in: .basico))],
+            [report(.basico, key: "b", excluded: Self.ids(.instrucciones, in: .basico))],
+        ])
+        #expect(CapabilityComparison.commonProbes(models, level: .basico).isEmpty)
+        #expect(CapabilityComparison.commonSetNote(models, level: .basico)?.hasPrefix("No comparables: ") == true)
+        let rows = CapabilityComparison.capabilityRows(models, level: .basico)
+        #expect(rows.first { $0.area == .razonamiento }?.cells.map(\.status) == [.excluded, .outsideComparison])
+        #expect(rows.first { $0.area == .instrucciones }?.cells.map(\.status) == [.outsideComparison, .excluded])
+        #expect(rows.first { $0.area == .razonamiento }?.cells[1].countText == "fuera de la comparación")
+        #expect(CapabilityDonuts.comparison(models, level: .basico).map(\.status)
+            == [.outsideComparison, .outsideComparison])
+        #expect(CapabilityDonuts.comparison(models, level: .basico, area: .razonamiento).map(\.status)
+            == [.excluded, .outsideComparison])
+        #expect(CapabilityPDFContent.verdictCells(models[0], among: models)[2] == "No comparables")
+    }
+
+    @Test func theCSVListsEachRunsIncludedProbesSortedAndJoined() throws {
+        let excluding = report(.basico, key: "a", excluded: [CapabilityLevel.basico.probes[0].id])
+        let csv = CapabilityComparisonCSV.make([[excluding]], exportedAt: Self.date)
+        let lines = csv.components(separatedBy: "\r\n").map(\.withoutPerfCells)
+        #expect(lines[0].hasSuffix(",not_functional_areas,included_probes"))
+        let row = try #require(lines.dropFirst().first)
+        #expect(CapabilityLevel.basico.probes[0].id == "razonamiento.letras-banana")
+        #expect(row.hasSuffix(",idioma.una-palabra-espanol;instrucciones.opcion-inexistente;instrucciones.solo-json;"
+            + "razonamiento.mas-joven;razonamiento.ordenar-numeros"))
+        #expect(lines[0].components(separatedBy: ",").count == row.components(separatedBy: ",").count)
+        let older = report(.basico, key: "b", version: 0)
+        #expect(CapabilityComparisonCSV.includedProbes(older) == "")
+    }
+}

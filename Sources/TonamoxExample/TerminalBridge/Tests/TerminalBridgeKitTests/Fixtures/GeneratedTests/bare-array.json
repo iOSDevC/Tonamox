@@ -1,0 +1,1 @@
+[{"prompt": "¿Cuánto es 2 + 2? Responde solo con el número.", "expected": "4", "rule": {"type": "exact_number", "value": 4}}]

@@ -7,10 +7,11 @@ public enum ClaudeVerdict: String, Codable, CaseIterable, Hashable, Sendable {
     case dudosa
 
     public var title: String {
-        switch self {
-        case .correcta: "Correcta"
-        case .incorrecta: "Incorrecta"
-        case .dudosa: "Dudosa"
+        let language = AppLanguage.current
+        return switch self {
+        case .correcta: language.pick(es: "Correcta", en: "Correct")
+        case .incorrecta: language.pick(es: "Incorrecta", en: "Incorrect")
+        case .dudosa: language.pick(es: "Dudosa", en: "Doubtful")
         }
     }
 
@@ -49,12 +50,14 @@ public struct ClaudeJudgment: Codable, Hashable, Sendable {
 
     /// «Claude: Correcta (solo formato)», without the reason.
     public var verdictText: String {
-        "Claude: " + verdict.title + (formattingOnly ? " (solo formato)" : "")
+        "Claude: " + verdict.title
+            + (formattingOnly ? AppLanguage.current.pick(es: " (solo formato)", en: " (formatting only)") : "")
     }
 
     /// «Modelo juez: Opus 5.5»; an id this build does not know is shown as is.
     public var judgeModelText: String {
-        "Modelo juez: " + (ClaudeJudgeModel(rawValue: judgeModel)?.title ?? judgeModel)
+        AppLanguage.current.pick(es: "Modelo juez: ", en: "Judge model: ")
+            + (ClaudeJudgeModel(rawValue: judgeModel)?.title ?? judgeModel)
     }
 
     /// Whitespace runs folded to one space, cut to ``reasonLimit`` characters.
@@ -90,7 +93,8 @@ extension CapabilityReport {
             modelKey: modelKey, modelTitle: modelTitle, level: level, batteryVersion: batteryVersion,
             temperature: temperature, reasoning: reasoning, answerLength: answerLength, date: date,
             results: results.map { $0.probeID == probeID ? $0.judged(judgment) : $0 },
-            excludedProbeIDs: excludedProbeIDs, safetyFiltersRemoved: safetyFiltersRemoved)
+            excludedProbeIDs: excludedProbeIDs, selectedProbeIDs: selectedProbeIDs,
+            safetyFiltersRemoved: safetyFiltersRemoved, runs: runs)
     }
 
     /// How many rows carry each verdict, for the comparison CSV.

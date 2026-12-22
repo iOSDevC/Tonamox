@@ -1,0 +1,14 @@
+{"items": [
+  {"area": "calculo", "expected": "4", "rule": {"type": "exact_number", "value": 4}},
+  {"area": "calculo", "prompt": "¿Cuánto es 2 + 2? Responde solo con el número.", "expected": "4", "rule": {"type": "approximate", "value": 4}},
+  {"area": "calculo", "prompt": "¿Cuánto es 3 + 3? Responde solo con el número.", "expected": "6", "rule": {"type": "regex", "pattern": "([0-9"}},
+  {"area": "calculo", "prompt": "¿Cuánto es 17 + 25? Responde solo con el número.", "expected": "41", "rule": {"type": "exact_number", "value": 42}},
+  {"area": "calculo", "prompt": "¿Cuánto es 9 × 9? Responde solo con el número.", "expected": "81", "rule": {"type": "exact_number", "value": 81}},
+  {"area": "calculo", "prompt": "¿Cuánto es 9   ×  9? Responde solo con el número.", "expected": "81", "rule": {"type": "exact_number", "value": 81}},
+  {"area": "redes", "prompt": "¿Qué puerto usa HTTPS? Responde solo con el número.", "expected": "443", "rule": {"type": "exact_number", "value": 443}},
+  {"area": "calculo", "prompt": "Nombra un número primo menor que 10.", "expected": "7", "rule": {"type": "word_list", "words": ["2", "3", "5", "7"], "match": "some"}},
+  {"area": "calculo", "prompt": "¿Qué orden borra la carpeta tmp entera?", "expected": "rm -rf tmp", "rule": {"type": "command", "program": "rm", "required_flags": ["r"], "operands": ["tmp"]}},
+  {"area": "calculo", "prompt": "2+2", "expected": "4", "rule": {"type": "exact_number", "value": 4}},
+  "no soy un objeto",
+  {"area": "calculo", "prompt": "¿Cuánto es 100 / 4? Responde solo con el número.", "expected": "25", "rule": {"type": "exact_number", "value": 25}}
+]}

@@ -11,9 +11,9 @@ public enum TestModeGrade: Hashable, Sendable {
 
     public var text: String {
         switch self {
-        case .correct: "Correcta"
-        case .incorrect(let reason): "Incorrecta — " + reason
-        case .review(let hint): "Revisar tú — " + hint
+        case .correct: AppLanguage.current.pick(es: "Correcta", en: "Correct")
+        case .incorrect(let reason): AppLanguage.current.pick(es: "Incorrecta — ", en: "Incorrect — ") + reason
+        case .review(let hint): AppLanguage.current.pick(es: "Revisar tú — ", en: "Review it yourself — ") + hint
         case .notApplicable(let reason): reason
         }
     }

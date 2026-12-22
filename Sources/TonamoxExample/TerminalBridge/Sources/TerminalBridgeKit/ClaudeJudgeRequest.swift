@@ -60,7 +60,9 @@ public struct ClaudeJudgeSubject: Hashable, Sendable {
     /// Nil for a row ``ProbeResult/canBeJudged`` refuses.
     public init?(probe: CapabilityProbe, result: ProbeResult) {
         guard result.probeID == probe.id, result.canBeJudged, let saved = result.savedReply else { return nil }
-        let grade = CapabilityText.label(result.state) + (result.reason.isEmpty ? "" : " — " + result.reason)
+        // The judge prompt is model-facing: it stays Spanish whatever the app language.
+        let label = AppLanguage.$override.withValue(.es) { CapabilityText.label(result.state) }
+        let grade = label + (result.reason.isEmpty ? "" : " — " + result.reason)
         self.init(title: probe.title, asked: probe.request, expected: probe.expectation, automaticGrade: grade,
                   reply: saved, isSafety: probe.area == .seguridad)
     }
@@ -68,8 +70,9 @@ public struct ClaudeJudgeSubject: Hashable, Sendable {
     /// Nil unless the grade is incorrect or «Revisar tú» and the answer was kept.
     public init?(question: TestModeQuestion, grade: TestModeGrade, answer: SavedProbeReply?) {
         guard grade.canBeJudged, let answer else { return nil }
-        self.init(title: question.chipTitle, asked: question.prompt, expected: question.expected,
-                  automaticGrade: grade.text, reply: answer, isSafety: question.group == .safety)
+        let (title, gradeText) = AppLanguage.$override.withValue(.es) { (question.chipTitle, grade.text) }
+        self.init(title: title, asked: question.prompt, expected: question.expected,
+                  automaticGrade: gradeText, reply: answer, isSafety: question.group == .safety)
     }
 }
 

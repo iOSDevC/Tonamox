@@ -39,14 +39,25 @@ public enum ServedModelRowState: Hashable, Sendable {
 }
 
 public enum WebServerModelPicker {
-    public static let pageTitle = "Modelo servido"
-    public static let noSelectionValue = "Ninguno"
-    public static let sharedSelectionFooter = "El chat usa el mismo modelo: cambiarlo aquí también lo cambia en el chat."
-    public static let listFooter = "Solo los modelos que funcionan en este iPhone; los motores remotos no se sirven. "
-        + sharedSelectionFooter
-    public static let emptyList = "No hay en este iPhone ningún modelo que se pueda servir. Descarga uno desde "
-        + ModelPickerText.chipReference + "."
-    public static let defaultLoadingText = "Cargando el modelo…"
+    public static var pageTitle: String { AppLanguage.current.pick(es: "Modelo servido", en: "Served Model") }
+    public static var noSelectionValue: String { AppLanguage.current.pick(es: "Ninguno", en: "None") }
+    public static var sharedSelectionFooter: String {
+        AppLanguage.current.pick(es: "El chat usa el mismo modelo: cambiarlo aquí también lo cambia en el chat.",
+                                 en: "The chat uses the same model: changing it here also changes it in the chat.")
+    }
+    public static var listFooter: String {
+        AppLanguage.current.pick(es: "Solo los modelos que funcionan en este iPhone; los motores remotos no se sirven. ",
+                                 en: "Only the models that run on this iPhone; remote engines are not served. ")
+            + sharedSelectionFooter
+    }
+    public static var emptyList: String {
+        AppLanguage.current.pick(es: "No hay en este iPhone ningún modelo que se pueda servir. Descarga uno desde ",
+                                 en: "There is no model on this iPhone that can be served. Download one from ")
+            + ModelPickerText.chipReference + "."
+    }
+    public static var defaultLoadingText: String {
+        AppLanguage.current.pick(es: "Cargando el modelo…", en: "Loading the model…")
+    }
 
     /// The choices the list offers, in input order: on-device engines only, and Apple's model only when
     /// `appleIsServable`.
@@ -60,14 +71,17 @@ public enum WebServerModelPicker {
     }
 
     public static func rowTitle(_ state: ServedModelRowState) -> String {
-        state == .beforeStart ? "Modelo que se servirá" : "Modelo servido"
+        state == .beforeStart
+            ? AppLanguage.current.pick(es: "Modelo que se servirá", en: "Model to Serve")
+            : pageTitle
     }
 
     /// The line under the model's name; nil when the name says it all.
     public static func statusLine(_ state: ServedModelRowState, progress: String) -> String? {
         switch state {
         case .loading: progress.isEmpty ? defaultLoadingText : progress
-        case .notServed: "Ahora no se sirve ningún modelo."
+        case .notServed: AppLanguage.current.pick(es: "Ahora no se sirve ningún modelo.",
+                                                  en: "No model is being served now.")
         case .beforeStart, .serving: nil
         }
     }
@@ -84,14 +98,19 @@ public enum WebServerModelPicker {
     /// `isRunningCapabilityTests` wins: the battery keeps its engine until it ends.
     public static func accessibilityHint(_ state: ServedModelRowState, isRunningCapabilityTests: Bool) -> String {
         if isRunningCapabilityTests { return ModelPickerText.runningTestsFooter }
-        switch state {
-        case .loading:
-            return "Podrás cambiarlo cuando termine de cargar."
-        case .beforeStart:
-            return "Abre los modelos de este iPhone. El elegido es el que servirá el servidor y el que usa el chat."
-        case .serving, .notServed:
-            return "Abre los modelos de este iPhone. Al cambiarlo, las peticiones en curso terminan con un error y "
-                + "el chat pasa a usar el mismo modelo."
+        return switch (state, AppLanguage.current) {
+        case (.loading, .es): "Podrás cambiarlo cuando termine de cargar."
+        case (.loading, .en): "You can change it when it finishes loading."
+        case (.beforeStart, .es):
+            "Abre los modelos de este iPhone. El elegido es el que servirá el servidor y el que usa el chat."
+        case (.beforeStart, .en):
+            "Opens this iPhone's models. The chosen one is the one the server will serve and the chat uses."
+        case (.serving, .es), (.notServed, .es):
+            "Abre los modelos de este iPhone. Al cambiarlo, las peticiones en curso terminan con un error y el chat "
+                + "pasa a usar el mismo modelo."
+        case (.serving, .en), (.notServed, .en):
+            "Opens this iPhone's models. Changing it ends the requests in progress with an error and the chat "
+                + "switches to the same model."
         }
     }
 }

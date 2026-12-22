@@ -17,7 +17,8 @@ import TerminalBridgeKit
         optionNotice: Bool = false
     ) -> CommandWriteStep {
         KeyboardWriteFlow.step(
-            for: state, helper: helper, localWarnings: warnings, needsOptionNotice: optionNotice, newID: fresh(secondID)
+            for: state, helper: helper, localWarnings: warnings, caution: .none, needsOptionNotice: optionNotice,
+                newID: fresh(secondID)
         )
     }
 
@@ -29,7 +30,7 @@ import TerminalBridgeKit
     ) -> KeyboardConfirmation? {
         let open = KeyboardWriteFlow.beginConfirmation(previous, jobID: secondID, layoutID: .macSpanishISO)
         return KeyboardWriteFlow.confirmation(
-            for: open, helper: helper, localWarnings: warnings, needsOptionNotice: optionNotice
+            for: open, helper: helper, localWarnings: warnings, caution: .none, needsOptionNotice: optionNotice
         )
     }
 
@@ -45,7 +46,7 @@ import TerminalBridgeKit
         #expect(step(.idle, warnings: ["sudo"]) == .confirm(writeID: secondID))
         let confirmation = dialog(.idle, warnings: ["sudo"])
         #expect(confirmation == KeyboardConfirmation(
-            jobID: secondID, layoutID: .macSpanishISO, causes: [.warnings], acknowledged: ["sudo"]
+            jobID: secondID, layoutID: .macSpanishISO, causes: [.warnings], acknowledged: ["sudo"], caution: .none
         ))
     }
 
@@ -70,7 +71,8 @@ import TerminalBridgeKit
         #expect(open == .confirming(jobID: secondID, layoutID: .macUS, returningTo: typed))
         #expect(KeyboardWriteFlow.cancelConfirmation(open) == typed)
         #expect(KeyboardWriteFlow.cancelConfirmation(.idle) == .idle)
-        #expect(KeyboardWriteFlow.confirmation(for: .idle, helper: .none, localWarnings: [], needsOptionNotice: false) == nil)
+        #expect(KeyboardWriteFlow.confirmation(for: .idle, helper: .none, localWarnings: [], caution: .none,
+            needsOptionNotice: false) == nil)
     }
 
     @Test func typingAndConfirmingAreNotTappable() {
@@ -177,5 +179,52 @@ import TerminalBridgeKit
         #expect(confirmation?.layoutID == .macSpanishISO)
         #expect(confirmation?.acknowledged == ["sudo", "dd"])
         #expect(confirmation?.jobID == secondID)
+    }
+}
+
+@Suite struct KeyboardWriteFlowCautionTests {
+    private let firstID = UUID()
+    private let marked = LineCaution(
+        original: "pip install x",
+        webOrigin: WebTurnMark(results: [.init(number: 1, host: "a.test", url: "https://a.test/")], question: "q"))
+
+    @Test func aMarkedLineWithoutWarningsAsksOnTheFirstTapWithItsCauses() {
+        let step = KeyboardWriteFlow.step(for: .idle, helper: .none, localWarnings: [], caution: marked,
+                                          needsOptionNotice: false, newID: { firstID })
+        #expect(step == .confirm(writeID: firstID))
+        let open = KeyboardWriteFlow.beginConfirmation(.idle, jobID: firstID, layoutID: .macUS)
+        let dialog = KeyboardWriteFlow.confirmation(for: open, helper: .none, localWarnings: [], caution: marked,
+                                                    needsOptionNotice: false)
+        #expect(dialog?.causes == [.webOrigin, .egress])
+        #expect(dialog?.caution == marked)
+        #expect(dialog?.acknowledged == [])
+    }
+
+    @Test func aMarkedLineAsksAgainAfterItWasTyped() {
+        let typed = KeyboardSendState.typed(jobID: firstID, layoutID: .macUS, keystrokes: 2, unverified: "")
+        let step = KeyboardWriteFlow.step(for: typed, helper: .none, localWarnings: [], caution: marked,
+                                          needsOptionNotice: false, newID: { firstID })
+        #expect(step == .confirm(writeID: firstID))
+    }
+
+    @Test func thePlanRefusesAnUnconfirmedMarkedLine() throws {
+        let layout = HostKeyboardLayout.layout(.macUS)
+        let refused = KeyboardTypingPlan.make(text: "ls", layout: layout, acknowledged: [], caution: marked,
+                                              confirmedCaution: nil)
+        #expect(refused == .failure(.unconfirmedCaution))
+        #expect(refused.failureMessage?.hasSuffix("No se ha enviado nada.") == true)
+        let other = LineCaution(original: "ls", webOrigin: nil)
+        #expect(KeyboardTypingPlan.make(text: "ls", layout: layout, acknowledged: [], caution: marked,
+                                        confirmedCaution: other) == .failure(.unconfirmedCaution))
+        let plan = try KeyboardTypingPlan.make(text: "ls", layout: layout, acknowledged: [], caution: marked,
+                                               confirmedCaution: marked).get()
+        #expect(plan.text == "ls")
+    }
+}
+
+private extension Result where Failure == KeyboardTypingRefusal {
+    var failureMessage: String? {
+        guard case .failure(let refusal) = self else { return nil }
+        return refusal.message
     }
 }

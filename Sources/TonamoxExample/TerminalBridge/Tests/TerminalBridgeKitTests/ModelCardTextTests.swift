@@ -147,6 +147,16 @@ private struct Row: Identifiable, Equatable {
         #expect(ModelCardText.familyName("Inkling-2-Mini-AD-IQ1_S.gguf") == "Inkling-2-Mini")
     }
 
+    @Test func museGlimmerQuantsShareOneMarkedFamilyOfThirtyBillion() {
+        let file = "Muse-Glimmer-1.5-30B-Uncensored-IQ2_XXS.gguf"
+        #expect(ModelCardText.familyName(file) == "Muse-Glimmer-1.5-30B-Uncensored")
+        #expect(ModelFamilyGrouping.key(title: file, format: .gguf)
+            == ModelFamilyGrouping.key(title: "Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M.gguf", format: .gguf))
+        #expect(ModelPickerText.quantization(in: file) == "IQ2_XXS")
+        #expect(ModelParameterEstimate.billions(inName: file) == 30)
+        #expect(ModifiedModelHeuristic.applies(repoID: "aimlapi/Muse-Glimmer-1.5-30B-Uncensored-GGUF", fileName: file))
+    }
+
     @Test func familyNameDropsExtensionQuantizationAndParentheses() {
         #expect(ModelCardText.familyName("gemma-4-E2B-it-Q4_K_M.gguf") == "gemma-4-E2B-it")
         #expect(ModelCardText.familyName("Qwen3 1.7B (Q4_K_M)") == "Qwen3 1.7B")
@@ -207,6 +217,25 @@ private struct Row: Identifiable, Equatable {
         #expect(ModelBrowserText.searchHuggingFace(query: " ") == "Buscar en Hugging Face")
         #expect(ModelBrowserText.searchHuggingFace(query: "gemma ") == "Buscar «gemma» en Hugging Face")
     }
+
+    @Test func recommendationsCopyPointsToTheTightToggleOnlyWhileItIsOff() {
+        let toggle = "«Mostrar también los que van justos»"
+        #expect(ModelBrowserText.includeTightToggle == "Mostrar también los que van justos")
+        #expect(ModelBrowserText.recommendedFooter.contains(toggle))
+        #expect(ModelBrowserText.recommendedFooter.contains("descarga manual no aparecen"))
+        #expect(ModelBrowserText.noRecommendations(includesTight: false).contains(toggle))
+        #expect(!ModelBrowserText.noRecommendations(includesTight: true).contains(toggle))
+    }
+
+    @Test func uncensoredSwitchAndFooterUseTheMarkInBothLanguages() {
+        #expect(ModelBrowserText.includeUncensoredKey == "modelBrowser.includeUncensored")
+        #expect(ModelBrowserText.includeUncensoredToggle == "Mostrar también los modelos sin filtros")
+        #expect(ModelBrowserText.uncensoredFooter.hasPrefix("«Sin filtros»"))
+        AppLanguage.$override.withValue(.en) {
+            #expect(ModelBrowserText.includeUncensoredToggle == "Also Show Models with No Filters")
+            #expect(ModelBrowserText.uncensoredFooter.hasPrefix("“No filters”"))
+        }
+    }
 }
 
 @Suite struct ModelSheetTabTests {
@@ -242,6 +271,9 @@ private struct Row: Identifiable, Equatable {
         #expect(LocalGGUFFiles.isDraftHead(fileName: "Qwen3.8-27B-DFlash2-Q8_0.gguf"))
         #expect(LocalGGUFFiles.isDraftHead(fileName: "qwen3-eagle3-F16.gguf"))
         #expect(LocalGGUFFiles.isDraftHead(fileName: "llama.speculator.eagle3-F16.gguf"))
+        #expect(LocalGGUFFiles.isDraftHead(fileName: "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-FastMTP-32K.gguf"))
+        #expect(LocalGGUFFiles.isDraftHead(fileName: "m-FastMTP2-Q8_0.gguf"))
+        #expect(LocalGGUFFiles.isDraftHead(fileName: "m-fast-mtp-Q8_0.gguf"))
     }
 
     @Test(arguments: ["Qwen3.5-0.8B-Qwen3.8-27B-Draft-Q4_K_M.gguf", "qwen3.5-0.8b-qwen3.8-27b-draft-q4_k_m.gguf",
@@ -254,6 +286,9 @@ private struct Row: Identifiable, Equatable {
         #expect(!LocalGGUFFiles.isDraftHead(fileName: "Qwen3.8-27B-MTP-Q4_K_M.gguf"))
         #expect(!LocalGGUFFiles.isDraftHead(fileName: "drafter-7B-Q4_K_M.gguf"))
         #expect(!LocalGGUFFiles.isDraftHead(fileName: "Inkling-2-Mini-AD-IQ1_S.gguf"))
+        #expect(!LocalGGUFFiles.isDraftHead(fileName: "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-Q4_K_P.gguf"))
+        #expect(!LocalGGUFFiles.isDraftHead(fileName: "Breakfast-MTP-Q4_K_M.gguf"))
+        #expect(!LocalGGUFFiles.isDraftHead(fileName: "m-fast-Q4_K_M.gguf"))
     }
 
     @Test func theFolderListingLeavesDraftHeadsOut() throws {
@@ -263,7 +298,8 @@ private struct Row: Identifiable, Equatable {
                                                 withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: root.path(percentEncoded: false)) }
         let contents = Data("gguf".utf8)
-        for name in ["Inkling-2-Mini-AD-IQ1_S.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf"] {
+        for name in ["Inkling-2-Mini-AD-IQ1_S.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf",
+                     "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-FastMTP-32K.gguf"] {
             FileManager.default.createFile(atPath: root.appending(path: name).path(percentEncoded: false),
                                            contents: contents)
         }

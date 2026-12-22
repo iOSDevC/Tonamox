@@ -56,6 +56,13 @@ public enum USBMuxCodec {
         public let message: UInt32
         public let tag: UInt32
 
+        public init(length: UInt32, version: UInt32, message: UInt32, tag: UInt32) {
+            self.length = length
+            self.version = version
+            self.message = message
+            self.tag = tag
+        }
+
         public var bodyLength: Int {
             Int(length) - USBMuxCodec.headerByteCount
         }

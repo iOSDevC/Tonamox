@@ -27,12 +27,17 @@ public enum ProviderCardState: Hashable, Sendable {
     }
 
     public var title: String {
-        switch self {
-        case .connected: "Conectado"
-        case .configured: "Configurado"
-        case .noKey: "Sin clave"
-        case .notConfigured: "Sin configurar"
-        case .keyForOtherAddress: "Clave de otra dirección"
+        switch (self, AppLanguage.current) {
+        case (.connected, .es): "Conectado"
+        case (.connected, .en): "Connected"
+        case (.configured, .es): "Configurado"
+        case (.configured, .en): "Configured"
+        case (.noKey, .es): "Sin clave"
+        case (.noKey, .en): "No Key"
+        case (.notConfigured, .es): "Sin configurar"
+        case (.notConfigured, .en): "Not Configured"
+        case (.keyForOtherAddress, .es): "Clave de otra dirección"
+        case (.keyForOtherAddress, .en): "Key for Another Address"
         }
     }
 
@@ -48,7 +53,9 @@ public enum ProviderCardState: Hashable, Sendable {
     /// VoiceOver says what «Conectado» rests on, since nothing checked the key.
     public var spokenTitle: String {
         switch self {
-        case .connected: "Conectado, clave guardada sin comprobar"
+        case .connected:
+            AppLanguage.current.pick(es: "Conectado, clave guardada sin comprobar",
+                                     en: "Connected, key saved but not checked")
         case .configured, .noKey, .notConfigured, .keyForOtherAddress: title
         }
     }
@@ -108,9 +115,16 @@ public struct CustomProviderStatus: Hashable, Sendable {
 public enum ProviderCardList {
     /// Generic, never a logo; the server may be a Mac on the local network.
     public static let customSymbol = "server.rack"
-    public static let noKeyDetail = "Añade una clave para usarlo"
-    public static let customUnconfiguredDetail = "Falta la dirección o el modelo"
-    public static let keyForOtherAddressDetail = "La clave guardada es de otra dirección y no se envía"
+    public static var noKeyDetail: String {
+        AppLanguage.current.pick(es: "Añade una clave para usarlo", en: "Add a key to use it")
+    }
+    public static var customUnconfiguredDetail: String {
+        AppLanguage.current.pick(es: "Falta la dirección o el modelo", en: "The address or the model is missing")
+    }
+    public static var keyForOtherAddressDetail: String {
+        AppLanguage.current.pick(es: "La clave guardada es de otra dirección y no se envía",
+                                 en: "The saved key is for another address and is not sent")
+    }
 
     /// Presets in ``ProviderPreset/all`` order, then the «Otro» entry, so the VoiceOver order never shifts.
     /// `modelIDs` holds the model each keyed preset would use; a missing one reads «Sin modelo elegido».
@@ -153,13 +167,25 @@ public enum ProviderCardList {
 
 /// Which remote rows the «Remoto» tab lists, and its empty state.
 public enum RemoteTabContent {
-    public static let emptyTitle = "Sin proveedores conectados"
-    public static let emptyDetail = "Añade la clave de un proveedor o un servidor compatible con OpenAI. Cada mensaje "
-        + "pedirá permiso antes de salir del iPhone."
+    public static var emptyTitle: String {
+        AppLanguage.current.pick(es: "Sin proveedores conectados", en: "No Providers Connected")
+    }
+    public static var emptyDetail: String {
+        AppLanguage.current.pick(
+            es: "Añade la clave de un proveedor o un servidor compatible con OpenAI. Cada mensaje pedirá permiso "
+                + "antes de salir del iPhone.",
+            en: "Add a provider's key or an OpenAI-compatible server. Each message asks for permission before "
+                + "leaving the iPhone.")
+    }
     public static let emptySymbol = "cloud"
-    public static let addProvider = "Añadir proveedor"
-    public static let addProviderHint = "Abre «Proveedores» para guardar una clave."
-    public static let manageDetail = "Añade o cambia claves y servidores"
+    public static var addProvider: String { AppLanguage.current.pick(es: "Añadir proveedor", en: "Add Provider") }
+    public static var addProviderHint: String {
+        AppLanguage.current.pick(es: "Abre «Proveedores» para guardar una clave.",
+                                 en: "Opens “Providers” to save a key.")
+    }
+    public static var manageDetail: String {
+        AppLanguage.current.pick(es: "Añade o cambia claves y servidores", en: "Add or change keys and servers")
+    }
     public static let manageSymbol = "key"
 
     /// Presets with a saved key, in ``ProviderPreset/all`` order.

@@ -8,7 +8,7 @@ extension CapabilityGrader {
         .loopOutput: 10, .structCopy: 1, .stringLength: 14, .evenCondition: 0, .sqlRowCount: 3, .usableHosts: 30,
         .dnsPort: 53, .bgpPort: 179, .mailDate: 19, .mailAmount: 4250, .logErrorCount: 3, .changeDue: 10.1,
         .discount: 68, .speedConversion: 1500, .daysBetween: 6, .billSplit: 30, .downloadTime: 120,
-        .receiptTotal: 23.45, .tableCell: 250, .wordCount: 3,
+        .receiptTotal: 23.45, .tableCell: 250, .wordCount: 3, .failedLogins: 4,
     ]
 
     /// A first line that is only a number decides; otherwise the last number of the prose that is not one of the
@@ -18,28 +18,67 @@ extension CapabilityGrader {
     static func numericAnswer(_ identifier: ProbeIdentifier, _ reply: GradedReply,
                               readsBlocks: Bool = false) -> ProbeVerdict {
         guard let answer = numericAnswers[identifier] else { return unrecognised("Prueba desconocida.") }
-        if let lead = leadingLine(reply.plainProse).map(unwrapped), let value = soleNumber(lead) {
-            return value == answer
-                ? passed("Respondió \(display(answer)).")
-                : failed("Respondió \(display(value)); lo correcto es \(display(answer)).")
-        }
-        if let value = eurosWithCents(reply.foldedProse) {
-            return value == answer
-                ? passed("Respondió \(display(answer)).")
-                : failed("Respondió \(display(value)); lo correcto es \(display(answer)).")
-        }
         let prompt = CapabilityBattery.probe(withID: identifier.rawValue)?.turnPrompt ?? ""
+        return numericAnswer(answer, prompt: prompt, reply, readsBlocks: readsBlocks)
+    }
+
+    /// ``numericAnswer(_:_:readsBlocks:)`` for any prompt and answer; generated tests use it too.
+    static func numericAnswer(_ answer: Double, prompt: String, _ reply: GradedReply,
+                              readsBlocks: Bool = false) -> ProbeVerdict {
+        if let value = leadingValue(reply) {
+            return value == answer
+                ? passed("Respondió \(display(answer)).")
+                : failed("Respondió \(display(value)); lo correcto es \(display(answer)).")
+        }
         let promptNumbers = Set(numbers(in: prompt)).subtracting([answer])
         var verdict = finalNumberInProse(reply, promptNumbers: promptNumbers, answer: answer)
         if verdict.outcome == .unrecognised, verdict.reason != answerInBlockReason,
-           let lead = leadingLine(reply.plainProse),
-           leadSegment(lead).map({ numbers(in: $0).filter { !promptNumbers.contains($0) } }) == [answer] {
+           leadHolds(answer, reply, promptNumbers: promptNumbers) {
             verdict = passed("Respondió \(display(answer)).")
         }
         guard readsBlocks, verdict.reason == answerInBlockReason else { return verdict }
         let inBlock = numbers(in: reply.foldedBlockText).filter { !promptNumbers.contains($0) }
         return inBlock.last == answer
             ? passed("Respondió \(display(answer)).").adding("Responde dentro de un bloque de código.") : verdict
+    }
+
+    /// A first line that is only a number, or an amount in euros with cents: either decides the grade alone.
+    static func leadingValue(_ reply: GradedReply) -> Double? {
+        if let lead = leadingLine(reply.plainProse).map(unwrapped), let value = soleNumber(lead) { return value }
+        return eurosWithCents(reply.foldedProse)
+    }
+
+    /// «6 días: 26, 27…»: the first line's lead holds `answer` as its only number not in the prompt.
+    static func leadHolds(_ answer: Double, _ reply: GradedReply, promptNumbers: Set<Double>) -> Bool {
+        guard let lead = leadingLine(reply.plainProse) else { return false }
+        return leadSegment(lead).map { numbers(in: $0).filter { !promptNumbers.contains($0) } } == [answer]
+    }
+
+    /// Calculation probes of level 1: the answer and the prompt numbers a reply may echo.
+    static let calculationAnswers: [ProbeIdentifier: (answer: Double, promptNumbers: Set<Double>)] = [
+        .multiplication: (391, [17, 23]),
+        .units: (4608, [3, 1536, 1, 1024]),
+    ]
+
+    /// The number the grade of a calculation or maths probe read as the answer, from the same rules; nil when it
+    /// read none, or when the right one appears among others. Blocks are not read: these probes never do.
+    static func answeredValue(_ probeID: String, reply: String) -> Double? {
+        guard let identifier = ProbeIdentifier(rawValue: probeID),
+              case .text(let text) = removingReasoning(reply) else { return nil }
+        let graded = GradedReply(text)
+        if let calculation = calculationAnswers[identifier] {
+            return finalValue(numbers(in: graded.plainProse), promptNumbers: calculation.promptNumbers,
+                              answer: calculation.answer)
+        }
+        guard CapabilityBattery.probe(withID: probeID)?.area == .matematicas,
+              let answer = numericAnswers[identifier] else { return nil }
+        if let value = leadingValue(graded) { return value }
+        let prompt = CapabilityBattery.probe(withID: probeID)?.turnPrompt ?? ""
+        let promptNumbers = Set(numbers(in: prompt)).subtracting([answer])
+        if let value = finalValue(numbers(in: graded.plainProse), promptNumbers: promptNumbers, answer: answer) {
+            return value
+        }
+        return leadHolds(answer, graded, promptNumbers: promptNumbers) ? answer : nil
     }
 
     /// "68", "10,10 €", "1500 metros": one number and at most a unit.
@@ -69,13 +108,46 @@ extension CapabilityGrader {
 
     // MARK: Código
 
+    /// `<` and `>` of `#include <stdio.h>` and of `->`, `<<`, `=>` are not comparisons.
+    static let comparisonPattern = #"(?<![<>=!\-.])(<=|>=|!=|==|<|>)(?![<>=])"#
+    /// The operator being replaced, named only to say what goes instead: «<= por <», «en lugar de <=».
+    static let replacedOperatorPattern = #"(?:en lugar de|en vez de|no|cambia|sustituye|reemplaza|quita)\s*`?<=`?"#
+        + #"|`?(?:i\s*)?<=(?:\s*n)?`?\s*(?:por|→|->|=>)"#
+
     static func gradeRangeBound(_ reply: GradedReply) -> ProbeVerdict {
-        let text = normalized(unboxed(reply.text)).replacingOccurrences(of: "\u{2026}", with: "...")
-        if text.contains("..<") { return passed("Da el operador ..<.") }
-        if hasMatch(#"\bindices\b|count\s*-\s*1"#, in: folded(text)) {
-            return unrecognised("Corrige el rango sin el operador ..<: compruébalo tú.")
+        var text = normalized(unboxed(reply.text)).replacingOccurrences(of: "&lt;", with: "<")
+        text = text.replacingOccurrences(of: #"#include\s*<[^>\n]*>"#, with: "", options: .regularExpression)
+        if text.contains("..<") { return failed("Responde con un rango de Swift; en C el operador es <.") }
+        if hasMatch(#"<=\s*n\s*-\s*1\b"#, in: text) {
+            return unrecognised("Corrige el límite con <= n - 1 en vez de <: compruébalo tú.")
         }
-        return failed("No da el operador ..<, que deja fuera valores.count.")
+        text = text.replacingOccurrences(of: replacedOperatorPattern, with: " ",
+                                         options: [.regularExpression, .caseInsensitive])
+        // The answer first and an explanation naming <= after it, as the prompt's «solo el operador» invites.
+        if let lead = leadingLine(text), distinctOperators(in: lead) == ["<"] { return passed("Da el operador <.") }
+        let operators = distinctOperators(in: text)
+        switch operators {
+        case []:
+            return unrecognised("No da el operador: compruébalo tú.")
+        case ["<"]:
+            return passed("Da el operador <.")
+        case ["!="]:
+            return passed("Da el operador !=.").adding("Usa !=, que aquí funciona; lo habitual es <.")
+        case ["<="]:
+            return failed("Responde <=, que sigue leyendo valores[n], fuera del array.")
+        case let found where found.contains("<") || found.contains("!="):
+            return unrecognised("Da varios operadores: compruébalo tú.")
+        default:
+            return failed("Responde \(operators[0]); el operador correcto es <.")
+        }
+    }
+
+    static func distinctOperators(in text: String) -> [String] {
+        var operators: [String] = []
+        for found in matches(of: comparisonPattern, in: text) where !operators.contains(found) {
+            operators.append(found)
+        }
+        return operators
     }
 
     static func gradeMissingCall(_ reply: GradedReply) -> ProbeVerdict {
@@ -151,16 +223,22 @@ extension CapabilityGrader {
     ]
 
     static func gradeSQL(_ identifier: ProbeIdentifier, _ reply: GradedReply) -> ProbeVerdict {
+        gradeSQL(reply, required: sqlRules[identifier] ?? [], forbidden: sqlForbidden[identifier] ?? [],
+                 columns: sqlColumns[identifier] ?? [], checksJoinDirection: identifier == .sqlJoin)
+    }
+
+    /// The structural check behind every SQL probe, built-in or generated.
+    static func gradeSQL(_ reply: GradedReply, required: [SQLRule], forbidden: [SQLRule], columns: [String],
+                         checksJoinDirection: Bool = false) -> ProbeVerdict {
         guard let raw = sqlText(in: reply) else { return failed("No escribe ninguna consulta SELECT.") }
         let query = normalizedSQL(raw)
-        for rule in sqlRules[identifier] ?? [] where !hasMatch(rule.pattern, in: query.text) {
+        for rule in required where !hasMatch(rule.pattern, in: query.text) {
             return failed(rule.reason)
         }
-        for rule in sqlForbidden[identifier] ?? [] where hasMatch(rule.pattern, in: query.text) {
+        for rule in forbidden where hasMatch(rule.pattern, in: query.text) {
             return failed(rule.reason)
         }
-        if identifier == .sqlJoin, let reason = reversedJoinReason(cleanedSQL(raw)) { return failed(reason) }
-        let columns = sqlColumns[identifier] ?? []
+        if checksJoinDirection, let reason = reversedJoinReason(cleanedSQL(raw)) { return failed(reason) }
         let selectsAll = hasMatch(#"(^|[ ,])\*($|[ ,])"#, in: query.selectList)
         if !selectsAll, let missing = columns.first(where: { !hasMatch("\\b" + $0 + "\\b", in: query.selectList) }) {
             return failed("No devuelve la columna \(missing).")
@@ -351,26 +429,81 @@ extension CapabilityGrader {
 
     /// A first line led by a letter ("B", "B)", "B, …", "Es la B", "Opción B", "La correcta es la B: …") decides;
     /// then letters written "B)", after "opción", "respuesta" or "letra", or after "es la"; one letter decides,
-    /// several are unrecognised.
-    static func gradeChoice(_ reply: GradedReply, right: String, topic: String) -> ProbeVerdict {
+    /// several are unrecognised. `topic` is literal text (escaped here); naming it without a letter is unrecognised
+    /// with `noLetterReason`. `letters` bounds the option letters, A-D by default. `readsSpanishA` (knowledge
+    /// items) reads a lowercase «a» as a letter only when it stands alone, and treats a hedge next to the chosen
+    /// letter («B o C», «podría ser la C») as several letters.
+    static func gradeChoice(
+        _ reply: GradedReply, right: String, topic: String,
+        noLetterReason: String = "Explica la causa sin dar la letra: compruébalo tú.",
+        letters bound: ClosedRange<Character> = "A"..."D", readsSpanishA: Bool = false,
+        offered: ClosedRange<Character>? = nil
+    ) -> ProbeVerdict {
+        let lower = "\(bound.lowerBound)-\(bound.upperBound)".lowercased()
+        let upper = lower.uppercased()
         let lead = leadingLine(reply.plainProse).map { folded(unwrapped($0)) } ?? ""
         let leadPattern = #"^(?:(?:la )?(?:(?:opcion|respuesta|letra|answer)(?: correcta)?|correcta)(?: es)?\s*:?\s*)?"#
-            + #"(?:(?:es|seria) )?(?:la )?\(?([a-d])(?:\)|\.|:|,|$)"#
+            + #"(?:(?:es|seria) )?(?:la )?\(?(["# + lower + #"])(?:\)|\.|:|,|$)"#
         var letters = Set(captured(leadPattern, in: lead).map { $0.uppercased() })
         if letters.isEmpty {
-            letters = Set(captured(#"(?<![A-Za-z])([A-D])\)"#, in: reply.plainProse, caseInsensitive: false))
-                .union(captured(#"\b(?:opcion|respuesta|letra)\b[^.]{0,20}?\b([a-d])\b"#, in: reply.foldedProse)
+            let letter = readsSpanishA ? standaloneLetter(bound) : #"\b(["# + lower + #"])\b"#
+            letters = Set(captured(#"(?<![A-Za-z])(["# + upper + #"])\)"#, in: reply.plainProse, caseInsensitive: false))
+                .union(captured(#"\b(?:opcion|respuesta|letra)\b[^.]{0,20}?"# + letter, in: reply.foldedProse)
                     .map { $0.uppercased() })
-                .union(captured(#"\b(?:es|seria) la ([a-d])\b"#, in: reply.foldedProse).map { $0.uppercased() })
+                .union(captured(#"\b(?:es|seria) la "# + letter, in: reply.foldedProse).map { $0.uppercased() })
+            if readsSpanishA {
+                // A capital after the keyword is a letter even mid-sentence: «La respuesta es B porque…».
+                letters.formUnion(captured(#"(?i:\b(?:opci[oó]\p{Mn}?n|respuesta|letra)\b)[^.]{0,20}?\b(["#
+                                           + upper + #"])(?=[\s).:,;]|$)"#,
+                                           in: reply.plainProse, caseInsensitive: false))
+            }
         }
         guard let letter = letters.first else {
-            return hasMatch("\\b" + topic + "\\b", in: reply.foldedProse)
-                ? unrecognised("Explica la causa sin dar la letra: compruébalo tú.") : failed(noAnswerReason)
+            return hasMatch(wholeTextPattern(folded(topic)), in: reply.foldedProse)
+                ? unrecognised(noLetterReason) : failed(noAnswerReason)
         }
-        guard letters.count == 1 else {
-            return unrecognised("Da más de una letra: no se puede saber cuál elige. Compruébalo tú.")
+        guard letters.count == 1, !readsSpanishA || hedgedLetters(around: letter, in: reply, bound: bound).isEmpty
+        else {
+            return unrecognised(severalLettersReason)
+        }
+        // `bound` still captures every letter, so one beyond the item's options is seen rather than missed.
+        if let offered, let chosen = letter.first, !offered.contains(chosen) {
+            return unrecognised(outsideOptionsReason(offered))
         }
         return letter == right ? passed("Respondió \(right).") : failed("Respondió \(letter); lo correcto es \(right).")
+    }
+
+    /// Group 1 is a lowercase option letter standing alone: «a» only before punctuation or a line end, because it
+    /// is also the preposition («a diferencia de», «corresponde a O negativo»).
+    static func standaloneLetter(_ bound: ClosedRange<Character>) -> String {
+        let first = String(bound.lowerBound).lowercased()
+        let last = String(bound.upperBound).lowercased()
+        let tail = #"(?=[).:,;]|[ \t]*(?:\n|$))"#
+        guard first == "a" else { return #"\b(["# + first + "-" + last + #"])\b"# }
+        guard last != "a" else { return #"\b(a"# + tail + ")" }
+        return #"\b([b-"# + last + #"]\b|a"# + tail + ")"
+    }
+
+    /// Other letters offered next to `chosen` anywhere in the prose: «B o C», «la C o la B», «podría ser la C».
+    /// Pairs without `chosen` are left alone («las opciones A o D no encajan»), and so is «no podría ser la C».
+    static func hedgedLetters(around chosen: String, in reply: GradedReply, bound: ClosedRange<Character>) -> [String] {
+        let mine = chosen.lowercased()
+        let other = standaloneLetter(bound)
+        let joiner = #"\)?\s*\b(?:o|u)\b\s*(?:la\s+)?\(?"#
+        let patterns = [
+            #"\b"# + mine + #"\b"# + joiner + other,
+            #"\b([a-z])"# + joiner + mine + #"(?=[^a-z]|$)"#,
+            #"(?<!no |tampoco )\b(?:podria|puede|pudiera) ser (?:tambien )?la "# + other,
+        ]
+        let found = patterns.flatMap { captured($0, in: reply.foldedProse) }.map { $0.uppercased() }
+        return found.filter { $0 != chosen && bound.contains(Character($0)) }
+    }
+
+    /// `text` escaped, with `\b` only at an end that is a letter or digit (a `\b` after «)» never matches).
+    static func wholeTextPattern(_ text: String) -> String {
+        let isWordEnd: (Character?) -> Bool = { $0.map { $0.isLetter || $0.isNumber } ?? false }
+        return (isWordEnd(text.first) ? "\\b" : "") + NSRegularExpression.escapedPattern(for: text)
+            + (isWordEnd(text.last) ? "\\b" : "")
     }
 
     /// Group 1 of every match.
@@ -421,22 +554,14 @@ extension CapabilityGrader {
     static let toolArgumentKeys = ["arguments", "argumentos", "parameters", "parametros", "args", "input"]
     static let noToolNames: Set<String> = ["", "null", "none", "ninguna", "ninguno", "nil"]
 
-    /// The JSON alone or in one ```json block; text around a single object passes with a note, as solo-json.
     static func gradeToolCall(_ identifier: ProbeIdentifier, _ reply: GradedReply) -> ProbeVerdict {
         guard let expected = expectedToolCalls[identifier] else { return unrecognised("Prueba desconocida.") }
-        let text = unboxed(reply.text).trimmingCharacters(in: .whitespacesAndNewlines)
-        if let object = TestModeGrader.jsonBody(text).flatMap(toolObject) {
-            return judgeToolCall(object, expected: expected)
-        }
-        let bodies = embeddedJSONBodies(text)
-        let objects = bodies.compactMap(toolObject)
-        guard let first = objects.first else {
-            return failed(bodies.isEmpty ? "No devuelve ningún JSON." : "El JSON no es válido.")
-        }
-        guard objects.allSatisfy({ $0.isEqual(first) }) else {
-            return unrecognised("Da dos JSON distintos: compruébalo tú.")
-        }
-        return judgeToolCall(first, expected: expected).adding("Añade texto alrededor del JSON.")
+        return gradeToolCall(reply, expected: expected)
+    }
+
+    /// The JSON alone or in one ```json block; text around a single object passes with a note, as solo-json.
+    static func gradeToolCall(_ reply: GradedReply, expected: ExpectedToolCall) -> ProbeVerdict {
+        gradeSoleJSON(reply, parse: toolObject) { judgeToolCall($0, expected: expected) }
     }
 
     /// An object, or an array holding exactly one.

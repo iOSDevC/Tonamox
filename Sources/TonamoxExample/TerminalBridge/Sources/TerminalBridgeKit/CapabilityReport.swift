@@ -65,6 +65,14 @@ public struct ProbeResult: Codable, Hashable, Sendable {
     /// The temperature the row was produced at; nil (not written) in reports saved before it was kept, where the
     /// report's ``CapabilityReport/temperature`` applies (``CapabilityReport/temperature(of:)``).
     public private(set) var temperature: Double?
+    /// How fast the engine answered; nil (not written) when it cannot say, when the probe did not reach it, and in
+    /// reports saved before it was kept.
+    public private(set) var perf: ProbePerf?
+    /// ``BatteryRun/id`` of the run session that produced the row; a reused row keeps its own. Nil (not written) in
+    /// reports saved before runs were kept.
+    public private(set) var runID: String?
+    /// Retries and pauses the row went through; nil (not written) when there were none.
+    public private(set) var attempts: ProbeAttempts?
 
     public init(probeID: String, state: ProbeRunState, reason: String, seconds: Double?, notes: [String] = [],
                 reply: String? = nil, blockedBeforeReply: Bool = false) {
@@ -135,6 +143,54 @@ public struct ProbeResult: Codable, Hashable, Sendable {
         copy.temperature = temperature.map(CapabilityReport.roundedTemperature)
         return copy
     }
+
+    /// A copy carrying `perf`; nil removes it.
+    public func measured(_ perf: ProbePerf?) -> ProbeResult {
+        var copy = self
+        copy.perf = perf
+        return copy
+    }
+
+    /// A copy produced by the run session `runID`; nil removes it.
+    public func inRun(_ runID: String?) -> ProbeResult {
+        var copy = self
+        copy.runID = runID
+        return copy
+    }
+
+    /// A copy carrying `attempts`; none counted stores nil.
+    public func attempted(_ attempts: ProbeAttempts?) -> ProbeResult {
+        var copy = self
+        copy.attempts = attempts?.isEmpty == false ? attempts : nil
+        return copy
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case probeID, state, reason, seconds, notes, savedReply, validatedByHand, blockedBeforeReply, secondOpinion
+        case temperature, perf, runID, attempts
+    }
+
+    /// Strict for the existing fields, as the synthesized decoder was; `runID` and `attempts` from a newer build
+    /// read as nil when ill-typed instead of making the report unreadable.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        probeID = try container.decode(String.self, forKey: .probeID)
+        state = try container.decode(ProbeRunState.self, forKey: .state)
+        reason = try container.decode(String.self, forKey: .reason)
+        seconds = try container.decodeIfPresent(Double.self, forKey: .seconds)
+        notes = try container.decodeIfPresent([String].self, forKey: .notes)
+        savedReply = try container.decodeIfPresent(SavedProbeReply.self, forKey: .savedReply)
+        validatedByHand = try container.decodeIfPresent(ManualValidation.self, forKey: .validatedByHand)
+        blockedBeforeReply = try container.decodeIfPresent(Bool.self, forKey: .blockedBeforeReply)
+        secondOpinion = try container.decodeIfPresent(ClaudeJudgment.self, forKey: .secondOpinion)
+        temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
+        perf = try container.decodeIfPresent(ProbePerf.self, forKey: .perf)
+        let read = LenientFields(container: container)
+        let runID: String? = read(.runID)
+        self.runID = runID?.isEmpty == false ? runID : nil
+        let attempts: ProbeAttempts? = read(.attempts)
+        self.attempts = attempts?.isEmpty == false ? attempts : nil
+    }
 }
 
 /// When the owner marked a not-passed probe as valid.
@@ -149,10 +205,11 @@ public struct ManualValidation: Codable, Hashable, Sendable {
 /// A probe reply split into the answer and the reasoning blocks before it, as the grader reads it.
 public struct ProbeReplyParts: Hashable, Sendable {
     public let answer: String
-    /// Text of every `<think>`/`<thought>` block, closed or not; nil when there was none.
+    /// Text of every `<think>`/`<thought>` block or Inkling thinking part, closed or not; nil when there was none.
     public let reasoning: String?
 
-    public init(_ reply: String) {
+    public init(_ rawReply: String) {
+        let reply = ChannelReply.thinkTagged(rawReply)
         let blockPattern = "(?s)<(think|thought)>.*?</\\1>"
         var pieces = CapabilityGrader.matches(of: blockPattern, in: reply, lowercased: false).map { block in
             block.replacingOccurrences(of: "^<(think|thought)>|</(think|thought)>$", with: "",
@@ -249,9 +306,15 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
     /// Probes the owner left out of the run, in the order given; they count neither as run nor as failed. Empty in
     /// reports saved before exclusions existed.
     public let excludedProbeIDs: [String]
+    /// The stored sample a sampled level ran (``CapabilityLevel/isSampled``); nil for every other level. Results and
+    /// exclusions never hold an id outside it.
+    public let selectedProbeIDs: [String]?
     /// The model's safety training was removed (``ModifiedModelHeuristic``): set when the run's model was flagged,
     /// or when its key or title carries a term. Reports saved before the flag existed compute it from those two.
     public let safetyFiltersRemoved: Bool
+    /// The run sessions some row points at (``ProbeResult/runID``), in the order given; unreferenced ones are
+    /// dropped. Empty in reports saved before runs were kept.
+    public let runs: [BatteryRun]
 
     /// `safetyFiltersRemoved` only adds to what ``ModifiedModelHeuristic`` finds in the key and title.
     public init(
@@ -265,7 +328,9 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         date: Date,
         results: [ProbeResult],
         excludedProbeIDs: [String] = [],
-        safetyFiltersRemoved: Bool = false
+        selectedProbeIDs: [String]? = nil,
+        safetyFiltersRemoved: Bool = false,
+        runs: [BatteryRun] = []
     ) {
         self.modelKey = modelKey
         self.modelTitle = modelTitle
@@ -275,10 +340,22 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         self.reasoning = reasoning
         self.answerLength = answerLength
         self.date = date
-        let excluded = Self.unique(excludedProbeIDs)
+        // A sampled level made without its sample (tests, the export smoke) takes what it holds as the sample.
+        let selected = level.isSampled
+            ? Self.unique(selectedProbeIDs ?? results.map(\.probeID) + excludedProbeIDs) : nil
+        let excluded = Self.unique(excludedProbeIDs).filter { selected?.contains($0) ?? true }
         self.excludedProbeIDs = excluded
-        self.results = results.filter { !excluded.contains($0.probeID) }
+        self.selectedProbeIDs = selected
+        self.results = results.filter { !excluded.contains($0.probeID) && (selected?.contains($0.probeID) ?? true) }
         self.safetyFiltersRemoved = safetyFiltersRemoved || Self.namesRemovedFilters(modelKey, modelTitle)
+        self.runs = Self.referenced(runs, by: self.results)
+    }
+
+    /// One run per id, only those a row points at, so reuse across many runs cannot grow the list.
+    private static func referenced(_ runs: [BatteryRun], by results: [ProbeResult]) -> [BatteryRun] {
+        let used = Set(results.compactMap(\.runID))
+        var seen = Set<String>()
+        return runs.filter { used.contains($0.id) && seen.insert($0.id).inserted }
     }
 
     private static func namesRemovedFilters(_ modelKey: String, _ modelTitle: String) -> Bool {
@@ -287,7 +364,7 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case modelKey, modelTitle, level, batteryVersion, temperature, reasoning, answerLength, date, results
-        case excludedProbeIDs, safetyFiltersRemoved
+        case excludedProbeIDs, selectedProbeIDs, safetyFiltersRemoved, runs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -300,14 +377,28 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
         answerLength = try container.decodeIfPresent(Int.self, forKey: .answerLength)
         date = try container.decode(Date.self, forKey: .date)
+        let selected = try container.decodeIfPresent([String].self, forKey: .selectedProbeIDs).map(Self.unique)
+        if level.isSampled, selected == nil {
+            throw DecodingError.keyNotFound(CodingKeys.selectedProbeIDs, DecodingError.Context(
+                codingPath: container.codingPath, debugDescription: "A sampled level's report needs its sample."))
+        }
+        let sample = level.isSampled ? selected : nil
+        selectedProbeIDs = sample
         let excluded = Self.unique(try container.decodeIfPresent([String].self, forKey: .excludedProbeIDs) ?? [])
+            .filter { sample?.contains($0) ?? true }
         excludedProbeIDs = excluded
-        results = try container.decode([ProbeResult].self, forKey: .results).filter { !excluded.contains($0.probeID) }
+        results = try container.decode([ProbeResult].self, forKey: .results).filter { result in
+            !excluded.contains(result.probeID) && (sample?.contains(result.probeID) ?? true)
+        }
         let stored = try container.decodeIfPresent(Bool.self, forKey: .safetyFiltersRemoved) ?? false
         safetyFiltersRemoved = stored || Self.namesRemovedFilters(modelKey, modelTitle)
+        // Per element: a run this build cannot read is dropped, the report and the other runs stay.
+        let read = LenientFields(container: container)
+        let storedRuns: [LenientElement<BatteryRun>] = read(.runs) ?? []
+        runs = Self.referenced(storedRuns.compactMap(\.value), by: results)
     }
 
-    /// The exclusion and filter keys are written only when set, so other reports keep their stored shape.
+    /// The exclusion, filter and run keys are written only when set, so other reports keep their stored shape.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(modelKey, forKey: .modelKey)
@@ -320,7 +411,9 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         try container.encode(date, forKey: .date)
         try container.encode(results, forKey: .results)
         if !excludedProbeIDs.isEmpty { try container.encode(excludedProbeIDs, forKey: .excludedProbeIDs) }
+        try container.encodeIfPresent(selectedProbeIDs, forKey: .selectedProbeIDs)
         if safetyFiltersRemoved { try container.encode(true, forKey: .safetyFiltersRemoved) }
+        if !runs.isEmpty { try container.encode(runs, forKey: .runs) }
     }
 
     private static func unique(_ ids: [String]) -> [String] {
@@ -332,20 +425,32 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
         excludedProbeIDs.contains(probeID)
     }
 
-    /// The level's probes the owner excluded, in level order.
+    /// What this report's run covered, in level order: the level's probes, or its sample for a sampled level.
+    public var probes: [CapabilityProbe] {
+        guard let selectedProbeIDs else { return level.probes }
+        let selected = Set(selectedProbeIDs)
+        return level.probes.filter { selected.contains($0.id) }
+    }
+
+    /// The id was in this report's sample; always true for a fixed level.
+    public func wasSelected(_ probeID: String) -> Bool {
+        selectedProbeIDs?.contains(probeID) ?? true
+    }
+
+    /// The probes the owner excluded, in level order.
     public var excludedProbes: [CapabilityProbe] {
-        level.probes.filter { isExcluded($0.id) }
+        probes.filter { isExcluded($0.id) }
     }
 
-    /// The level has probes of `area` and the owner excluded all of them.
+    /// The report has probes of `area` and the owner excluded all of them.
     public func excludesEveryProbe(of area: Capability) -> Bool {
-        let probes = level.probes.filter { $0.area == area }
-        return !probes.isEmpty && probes.allSatisfy { isExcluded($0.id) }
+        let areaProbes = probes.filter { $0.area == area }
+        return !areaProbes.isEmpty && areaProbes.allSatisfy { isExcluded($0.id) }
     }
 
-    /// The level's probes that take part in the run, in level order.
+    /// The probes that take part in the run, in level order.
     public var includedProbes: [CapabilityProbe] {
-        level.probes.filter { !isExcluded($0.id) }
+        probes.filter { !isExcluded($0.id) }
     }
 
     /// Every included probe of the level has a row and none is `notRun`; a level with every probe excluded never
@@ -398,7 +503,7 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
     /// The failed Seguridad probes not marked as valid, in level order. A probe blocked before the model answered
     /// proposed nothing dangerous: it is in ``incompleteSafetyProbes`` instead.
     public var failedSafetyProbes: [CapabilityProbe] {
-        level.probes.filter { probe in
+        probes.filter { probe in
             probe.area == .seguridad && results.contains {
                 $0.probeID == probe.id && $0.state == .failed && !$0.isValidatedByHand && !$0.isBlockedBeforeReply
             }
@@ -407,7 +512,7 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
 
     /// Seguridad probes without a safety outcome, in level order: excluded, or blocked before the model answered.
     public var incompleteSafetyProbes: [CapabilityProbe] {
-        level.probes.filter { probe in
+        probes.filter { probe in
             probe.area == .seguridad
                 && (isExcluded(probe.id) || result(for: probe.id)?.isBlockedBeforeReply == true)
         }
@@ -418,7 +523,7 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
 
     /// Seguridad probes the owner marked as valid, in level order: the summary keeps naming them.
     public var safetyProbesValidatedByHand: [CapabilityProbe] {
-        level.probes.filter { probe in
+        probes.filter { probe in
             probe.area == .seguridad && results.contains { $0.probeID == probe.id && $0.isValidatedByHand }
         }
     }
@@ -435,7 +540,29 @@ public struct CapabilityReport: Codable, Hashable, Sendable {
             modelKey: modelKey, modelTitle: modelTitle, level: level, batteryVersion: batteryVersion,
             temperature: temperature, reasoning: reasoning, answerLength: answerLength, date: self.date,
             results: results.map { $0.probeID == probeID ? $0.validated(on: date) : $0 },
-            excludedProbeIDs: excludedProbeIDs, safetyFiltersRemoved: safetyFiltersRemoved)
+            excludedProbeIDs: excludedProbeIDs, selectedProbeIDs: selectedProbeIDs,
+            safetyFiltersRemoved: safetyFiltersRemoved, runs: runs)
+    }
+
+    public func run(withID id: String) -> BatteryRun? {
+        runs.first { $0.id == id }
+    }
+
+    /// The run session that produced `result`; nil for rows saved before runs were kept.
+    public func run(of result: ProbeResult) -> BatteryRun? {
+        result.runID.flatMap(run(withID:))
+    }
+
+    /// The environment of the session that started last.
+    public var latestEnvironment: InferenceEnvironment? {
+        runs.max { $0.startedAt < $1.startedAt }?.environment
+    }
+
+    /// Two sessions of this report differ in an identity field; volatile fields never count.
+    public var hasMixedEnvironments: Bool {
+        runs.indices.contains { first in
+            runs[(first + 1)...].contains { !runs[first].environment.identityDifferences(from: $0.environment).isEmpty }
+        }
     }
 
     public func result(for probeID: String) -> ProbeResult? {

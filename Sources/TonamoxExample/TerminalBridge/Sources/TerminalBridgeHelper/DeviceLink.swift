@@ -2,6 +2,7 @@
 import Foundation
 import Network
 import TerminalBridgeKit
+import TerminalBridgeUSB
 
 /// Produces one started channel to the phone per call; the session loop retries on failure.
 public protocol ChannelDialer: Sendable {

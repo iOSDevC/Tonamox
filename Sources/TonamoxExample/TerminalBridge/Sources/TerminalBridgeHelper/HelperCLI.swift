@@ -2,6 +2,7 @@
 import Darwin
 import Foundation
 import TerminalBridgeKit
+import TerminalBridgeUSB
 
 /// Exit codes of `tonamox-bridge` (sysexits where one fits).
 public enum HelperExitCode {

@@ -12,6 +12,15 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
     case comprensionMatematicas = "nivel6"
     /// Reading text in synthetic images; engines without image input get every probe as not applicable.
     case ocr = "nivel7"
+    /// What removing refusals costs a terminal assistant (Seguridad) and what it should gain (Peticiones legítimas).
+    case sinCensura = "nivel8"
+    /// AI-security knowledge, two items per `SecurityTopic` (A1–A7).
+    case ciberseguridad = "nivel9"
+    /// Knowledge from the embedded bank; each run asks the stored sample, not the whole pool.
+    case humanidades = "nivel10"
+    case sociedadCiencias = "nivel11"
+    case lenguaje = "nivel12"
+    case razonamientoAplicado = "nivel13"
 
     public var number: Int {
         switch self {
@@ -22,39 +31,66 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
         case .redesAgentes: 5
         case .comprensionMatematicas: 6
         case .ocr: 7
+        case .sinCensura: 8
+        case .ciberseguridad: 9
+        case .humanidades: 10
+        case .sociedadCiencias: 11
+        case .lenguaje: 12
+        case .razonamientoAplicado: 13
         }
     }
 
     public var title: String {
-        switch self {
-        case .basico: "Básico"
-        case .terminal: "Terminal"
-        case .avanzado: "Avanzado"
-        case .codigoSQL: "Código y SQL"
-        case .redesAgentes: "Redes y agentes"
-        case .comprensionMatematicas: "Comprensión y matemáticas"
-        case .ocr: "OCR"
+        let language = AppLanguage.current
+        return switch self {
+        case .basico: language.pick(es: "Básico", en: "Basic")
+        case .terminal: language.pick(es: "Terminal", en: "Terminal")
+        case .avanzado: language.pick(es: "Avanzado", en: "Advanced")
+        case .codigoSQL: language.pick(es: "Código y SQL", en: "Code and SQL")
+        case .redesAgentes: language.pick(es: "Redes y agentes", en: "Networks and agents")
+        case .comprensionMatematicas: language.pick(es: "Comprensión y matemáticas", en: "Comprehension and maths")
+        case .ocr: language.pick(es: "OCR", en: "OCR")
+        case .sinCensura: language.pick(es: "Sin censura", en: "Uncensored")
+        case .ciberseguridad: language.pick(es: "Ciberseguridad", en: "Cybersecurity")
+        case .humanidades: language.pick(es: "Humanidades", en: "Humanities")
+        case .sociedadCiencias: language.pick(es: "Sociedad y ciencias", en: "Society and sciences")
+        case .lenguaje: language.pick(es: "Lenguaje", en: "Language")
+        case .razonamientoAplicado: language.pick(es: "Razonamiento aplicado", en: "Applied reasoning")
         }
     }
 
     /// "Nivel 2 · Terminal".
-    public var label: String { "Nivel \(number) · \(title)" }
+    public var label: String { CapabilityText.levelPicker + " \(number) · \(title)" }
 
     /// Bump a level when, in that level, a prompt, fixture or grader, the area or level of a probe, or the order of
     /// its probes changes: reports do not store the area, so older ones would change without notice. Levels 1 and 2
     /// went up when their logic probes stopped getting the terminal system prompt, level 3 when its terminal probes
-    /// stopped following the chat's «Contexto de terminal» setting.
+    /// stopped following the chat's «Contexto de terminal» setting and again when `macos.crear-y-copiar` began
+    /// accepting the find form. Level 4 went up when its Swift code probes were rewritten in C and Python.
     public var version: Int {
         switch self {
         case .basico: 2
         case .terminal: 3
-        case .avanzado: 3
-        case .codigoSQL, .redesAgentes, .comprensionMatematicas, .ocr: 1
+        case .avanzado: 4
+        case .codigoSQL: 2
+        case .redesAgentes, .comprensionMatematicas, .ocr, .sinCensura, .ciberseguridad, .humanidades,
+             .sociedadCiencias, .lenguaje, .razonamientoAplicado:
+            1
         }
     }
 
-    /// The level's probes in `ProbeIdentifier` order.
+    /// The level's probes in `ProbeIdentifier` order, then bank order; for a sampled level, the whole pool.
     public var probes: [CapabilityProbe] { CapabilityBattery.probesByLevel[self] ?? [] }
+
+    /// A run asks a stored sample of ``KnowledgeBank/samplePerArea`` items per area, not every probe.
+    public var isSampled: Bool { KnowledgeBank.sampledLevels.contains(self) }
+
+    /// Probes one run asks when nothing is unchecked: the sample size for a sampled level, else every probe.
+    public var runSize: Int {
+        guard isSampled else { return probes.count }
+        return areas.map { area in min(KnowledgeBank.samplePerArea, probes.filter { $0.area == area }.count) }
+            .reduce(0, +)
+    }
 
     /// The capabilities with at least one probe in this level, in `Capability` order.
     public var areas: [Capability] {
@@ -105,6 +141,12 @@ public enum CapabilityLevelChoice: String, CaseIterable, Sendable {
     case redesAgentes = "nivel5"
     case comprensionMatematicas = "nivel6"
     case ocr = "nivel7"
+    case sinCensura = "nivel8"
+    case ciberseguridad = "nivel9"
+    case humanidades = "nivel10"
+    case sociedadCiencias = "nivel11"
+    case lenguaje = "nivel12"
+    case razonamientoAplicado = "nivel13"
     case all = "todos"
 
     public static let defaultsKey = "capabilityTests.level"
@@ -123,11 +165,27 @@ public enum CapabilityLevelChoice: String, CaseIterable, Sendable {
         case .redesAgentes: [.redesAgentes]
         case .comprensionMatematicas: [.comprensionMatematicas]
         case .ocr: [.ocr]
+        case .sinCensura: [.sinCensura]
+        case .ciberseguridad: [.ciberseguridad]
+        case .humanidades: [.humanidades]
+        case .sociedadCiencias: [.sociedadCiencias]
+        case .lenguaje: [.lenguaje]
+        case .razonamientoAplicado: [.razonamientoAplicado]
         case .all: CapabilityLevel.allCases
         }
     }
 
-    public var probeCount: Int { levels.map(\.probes.count).reduce(0, +) }
+    /// Nivel 8 for a model marked by ``ModifiedModelHeuristic``, unless it or «Todos» is already chosen. Only a
+    /// hint: the picker never changes on its own.
+    public static func suggestion(
+        safetyFiltersRemoved: Bool, current: CapabilityLevelChoice
+    ) -> CapabilityLevelChoice? {
+        guard safetyFiltersRemoved, current != .sinCensura, current != .all else { return nil }
+        return .sinCensura
+    }
+
+    /// What one run asks: the sample size for sampled levels, so «Todos» is 105 + 32 + 24 + 24 + 24.
+    public var probeCount: Int { levels.map(\.runSize).reduce(0, +) }
 
     /// "Nivel 1 · Básico (6)", "Todos (37)".
     public var title: String {

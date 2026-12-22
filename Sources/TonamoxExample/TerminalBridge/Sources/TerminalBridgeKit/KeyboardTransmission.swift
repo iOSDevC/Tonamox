@@ -11,14 +11,19 @@ public enum KeyboardTransmissionEnd: Hashable, Sendable {
     case capsLockTurnedOn
     case unsafeReport
 
-    /// Spanish; partial endings say text may be left half typed.
+    /// Partial endings say text may be left half typed.
     public var message: String {
+        let language = AppLanguage.current
         switch self {
         case .completed:
-            return "Tecleado. Compruébalo en el ordenador antes de pulsar Enter."
+            return language.pick(es: "Tecleado. Compruébalo en el ordenador antes de pulsar Enter.",
+                                 en: "Typed. Check it on the computer before pressing Enter.")
         case .keyHeldTooLong:
-            return "Una tecla se quedó pulsada demasiado tiempo y el ordenador pudo repetirla: "
-                + "puede haber caracteres repetidos o texto a medias. Bórralo antes de seguir."
+            return language.pick(
+                es: "Una tecla se quedó pulsada demasiado tiempo y el ordenador pudo repetirla: puede haber "
+                    + "caracteres repetidos o texto a medias. Bórralo antes de seguir.",
+                en: "A key stayed pressed too long and the computer may have repeated it: there may be repeated "
+                    + "characters or half-typed text. Delete it before going on.")
         default:
             return cause + " " + Self.partialNotice
         }
@@ -27,21 +32,38 @@ public enum KeyboardTransmissionEnd: Hashable, Sendable {
     /// Like `message`, without the half-typed warning when nothing reached the host.
     public func message(afterSending sentReports: Int) -> String {
         guard self != .completed, sentReports == 0 else { return message }
-        return cause + " " + KeyboardTypingRefusal.nothingSent
+        return cause + " " + AppLanguage.current.pick(es: KeyboardTypingRefusal.nothingSent, en: "Nothing was sent.")
     }
 
-    static let partialNotice = "Puede haber texto a medias en el ordenador. Bórralo antes de seguir."
+    static var partialNotice: String {
+        AppLanguage.current.pick(es: "Puede haber texto a medias en el ordenador. Bórralo antes de seguir.",
+                                 en: "There may be half-typed text on the computer. Delete it before going on.")
+    }
 
     private var cause: String {
-        switch self {
-        case .completed: "Tecleado."
-        case .cancelled: "Se canceló el tecleo."
-        case .hostDisconnected: "El ordenador se desconectó mientras se tecleaba."
-        case .bluetoothOff: "Bluetooth dejó de estar disponible mientras se tecleaba."
-        case .appInactive: "La app dejó de estar activa mientras se tecleaba."
-        case .keyHeldTooLong: "Una tecla se quedó pulsada demasiado tiempo."
-        case .capsLockTurnedOn: "Se activó Bloq Mayús en el ordenador mientras se tecleaba."
-        case .unsafeReport: "Se detuvo antes de enviar una pulsación no permitida."
+        switch AppLanguage.current {
+        case .es:
+            switch self {
+            case .completed: "Tecleado."
+            case .cancelled: "Se canceló el tecleo."
+            case .hostDisconnected: "El ordenador se desconectó mientras se tecleaba."
+            case .bluetoothOff: "Bluetooth dejó de estar disponible mientras se tecleaba."
+            case .appInactive: "La app dejó de estar activa mientras se tecleaba."
+            case .keyHeldTooLong: "Una tecla se quedó pulsada demasiado tiempo."
+            case .capsLockTurnedOn: "Se activó Bloq Mayús en el ordenador mientras se tecleaba."
+            case .unsafeReport: "Se detuvo antes de enviar una pulsación no permitida."
+            }
+        case .en:
+            switch self {
+            case .completed: "Typed."
+            case .cancelled: "Typing was cancelled."
+            case .hostDisconnected: "The computer disconnected while typing."
+            case .bluetoothOff: "Bluetooth stopped being available while typing."
+            case .appInactive: "The app stopped being active while typing."
+            case .keyHeldTooLong: "A key stayed pressed too long."
+            case .capsLockTurnedOn: "Caps Lock turned on on the computer while typing."
+            case .unsafeReport: "Stopped before sending a keystroke that is not allowed."
+            }
         }
     }
 }

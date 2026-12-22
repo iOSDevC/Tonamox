@@ -16,8 +16,8 @@ public enum ChatTemperatureMode: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .recommended: "Recomendada del modelo"
-        case .custom: "Personalizada"
+        case .recommended: AppLanguage.current.pick(es: "Recomendada del modelo", en: "Model Recommended")
+        case .custom: AppLanguage.current.pick(es: "Personalizada", en: "Custom")
         }
     }
 }
@@ -78,11 +78,11 @@ public struct ChatSampling: Equatable, Sendable {
     }
 }
 
-/// Copy for the chat's temperature setting in «Configuración».
+/// Copy for the chat's temperature setting in «Configuración», in ``AppLanguage/current``.
 public enum ChatSamplingText {
-    public static let pickerTitle = "Temperatura"
+    public static var pickerTitle: String { AppLanguage.current.pick(es: "Temperatura", en: "Temperature") }
 
-    private static let decimal: NumberFormatter = {
+    private static let decimalES: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "es_ES")
         formatter.numberStyle = .decimal
@@ -90,6 +90,17 @@ public enum ChatSamplingText {
         formatter.maximumFractionDigits = 2
         return formatter
     }()
+
+    private static let decimalEN: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 1
+        formatter.maximumFractionDigits = 2
+        return formatter
+    }()
+
+    private static var decimal: NumberFormatter { AppLanguage.current == .en ? decimalEN : decimalES }
 
     /// «1,0», «0,95».
     public static func number(_ value: Double) -> String {
@@ -99,23 +110,38 @@ public enum ChatSamplingText {
     /// The effective values for the selected model: «Recomendada: 1,0 · top_p 0,95», «Sin recomendación: 0,2».
     public static func summary(_ sampling: ChatSampling) -> String {
         guard let temperature = sampling.temperature else { return notApplicable }
+        let language = AppLanguage.current
         let lead = switch sampling.origin {
-        case .recommended: "Recomendada: "
-        case .fallback: "Sin recomendación: "
-        case .custom, .notApplicable: "Personalizada: "
+        case .recommended: language.pick(es: "Recomendada: ", en: "Recommended: ")
+        case .fallback: language.pick(es: "Sin recomendación: ", en: "No recommendation: ")
+        case .custom, .notApplicable: language.pick(es: "Personalizada: ", en: "Custom: ")
         }
         var text = lead + number(temperature)
         if let topP = sampling.topP { text += " · top_p " + number(topP) }
-        if sampling.topPDropped { text += " · top_p no se envía a este motor" }
+        if sampling.topPDropped {
+            text += language.pick(es: " · top_p no se envía a este motor", en: " · top_p is not sent to this engine")
+        }
         return text
     }
 
-    public static let notApplicable = "Temperatura: no aplica. Este proveedor no recibe la temperatura."
+    public static var notApplicable: String {
+        AppLanguage.current.pick(es: "Temperatura: no aplica. Este proveedor no recibe la temperatura.",
+                                 en: "Temperature: not applicable. This provider does not receive the temperature.")
+    }
 
-    public static let sliderAccessibilityLabel = "Temperatura del chat"
+    public static var sliderAccessibilityLabel: String {
+        AppLanguage.current.pick(es: "Temperatura del chat", en: "Chat temperature")
+    }
 
-    public static let footer = "«Recomendada del modelo» usa la temperatura y el top_p de la ficha del modelo, o 0,2 "
-        + "si no tiene. «Personalizada» cambia solo la temperatura. Un modelo del dispositivo se vuelve a cargar al "
-        + "cambiarla. Apple Intelligence y los motores remotos reciben solo la temperatura, sin top_p. La batería de "
-        + "pruebas y el servidor web usan sus propios valores."
+    public static var footer: String {
+        AppLanguage.current.pick(
+            es: "«Recomendada del modelo» usa la temperatura y el top_p de la ficha del modelo, o 0,2 si no tiene. "
+                + "«Personalizada» cambia solo la temperatura. Un modelo del dispositivo se vuelve a cargar al "
+                + "cambiarla. Apple Intelligence y los motores remotos reciben solo la temperatura, sin top_p. La "
+                + "batería de pruebas y el servidor web usan sus propios valores.",
+            en: "“Model recommended” uses the temperature and top_p from the model's card, or 0.2 if it has none. "
+                + "“Custom” changes only the temperature. An on-device model is reloaded when it changes. Apple "
+                + "Intelligence and remote engines receive only the temperature, without top_p. The test battery "
+                + "and the web server use their own values.")
+    }
 }
