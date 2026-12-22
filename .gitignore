@@ -5,6 +5,7 @@
 .swiftpm/
 .claude/
 DerivedData/
+xcuserdata/
 *.xcodeproj/xcuserdata/
 *.xcworkspace/xcuserdata/
 
