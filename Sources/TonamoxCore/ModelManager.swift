@@ -70,28 +70,48 @@ public final class ModelManager: ObservableObject {
 
     // MARK: - Private storage
 
-    /// One cache slot per model, sampling, expert placement and chosen window: a GGUF's sampler, tensor placement
-    /// and context are fixed when it loads.
+    /// One cache slot per model, sampling, expert placement, chosen window and expert cache: a GGUF's sampler, tensor
+    /// placement and context are fixed when it loads.
     struct InstanceKey: Hashable {
         let base: Model
         let sampling: SamplingSettings
         var experts: GGUFExpertPlacement = .automatic
-        /// `Model ==` compares ids only, so the chosen window needs its own field.
+        /// `Model ==` compares ids only, so the chosen window and the expert cache need their own fields.
         let window: Int?
+        let expertCache: ExpertCacheOptions?
 
         init(base: Model, sampling: SamplingSettings, experts: GGUFExpertPlacement = .automatic) {
             self.base = base
             self.sampling = sampling
             self.experts = experts
             self.window = base.contextWindowOverride
+            self.expertCache = base.expertCache
+        }
+
+        /// Whether this slot answers for `model` at `sampling`, at any expert placement.
+        func serves(_ model: Model, sampling: SamplingSettings) -> Bool {
+            base == model && self.sampling == sampling && hasContextOptions(of: model)
+        }
+
+        /// Whether loading `model` replaces this slot: the same file with another window or expert cache.
+        func isReplaced(by model: Model) -> Bool {
+            base == model && !hasContextOptions(of: model)
+        }
+
+        private func hasContextOptions(of model: Model) -> Bool {
+            window == model.contextWindowOverride && expertCache == model.expertCache
         }
     }
 
     private var cache:    [InstanceKey: Tonamox] = [:]
     private var lruOrder: [InstanceKey] = []
+    /// Unloaded instances a decode still keeps in memory, so a later wait does not miss them.
+    private var unreleased: [Tonamox] = []
 
     /// In-flight load tasks — deduplicates concurrent requests for the same model and sampling.
     private var inFlight: [InstanceKey: Task<Tonamox, Error>] = [:]
+    /// Every shared load until it ends: a cancelled one leaves ``inFlight`` at once and goes on holding memory.
+    private var runningLoads: [UUID: Task<Tonamox, Error>] = [:]
 
     /// GGUF downloader instance (shared across downloads).
     public let ggufDownloader = GGUFModelDownloader()
@@ -99,7 +119,12 @@ public final class ModelManager: ObservableObject {
     /// Max models to keep in RAM simultaneously (adaptive, based on device RAM).
     public private(set) var memoryBudget: Int
 
-    private init() {
+    typealias InstanceMaker = @MainActor (Model, SamplingSettings, [any LLMTool], GGUFExpertPlacement) -> Tonamox
+    private let makeInstance: InstanceMaker
+
+    /// `makeInstance` replaces the router's backends in tests; everyone else uses ``shared``.
+    init(makeInstance: @escaping InstanceMaker = { Tonamox(model: $0, sampling: $1, tools: $2, experts: $3) }) {
+        self.makeInstance = makeInstance
         self.memoryBudget = Self.detectMemoryBudget()
         observeMemoryPressure()
     }
@@ -154,7 +179,7 @@ public final class ModelManager: ObservableObject {
     }
 
     private func evictAllButMostRecentReturningInstances() -> [Tonamox] {
-        var evicted: [Tonamox] = []
+        var evicted = stillInMemory()
         while cache.count > 1, let lru = lruOrder.last {
             if let instance = cache[lru] { evicted.append(instance) }
             evict(lru)
@@ -212,12 +237,18 @@ public final class ModelManager: ObservableObject {
         }
 
         // Create a new load Task and register it
+        let id = UUID()
         let task = Task<Tonamox, Error> { @MainActor [weak self] in
             guard let self else { throw TonamoxError.modelNotLoaded }
-            defer { self.inFlight[key] = nil }
+            defer {
+                // A newer load may have taken the key of one that was cancelled.
+                if self.inFlight[key] == self.runningLoads[id] { self.inFlight[key] = nil }
+                self.runningLoads[id] = nil
+            }
             return try await self.performLoad(model, sampling: sampling, experts: experts, onProgress: onProgress)
         }
         inFlight[key] = task
+        runningLoads[id] = task
         return try await task.value
     }
 
@@ -246,7 +277,7 @@ public final class ModelManager: ObservableObject {
     /// a torn-down zombie. A tool-enabled instance is never cached, so this just unloads it (identity check via
     /// `===` distinguishes the two). Use this from `TonamoxSession` teardown instead of a bare `unload()`.
     public func release(_ instance: Tonamox) {
-        instance.engine.unload()
+        unload(instance)
         let key = InstanceKey(base: instance.model, sampling: instance.sampling, experts: instance.expertPlacement)
         if cache[key] === instance {
             drop(key)
@@ -290,16 +321,42 @@ public final class ModelManager: ObservableObject {
     }
 
     /// ``evictAll()``, then waits at most `timeout` until the evicted models' memory is freed, including a decode
-    /// a cancelled stream left running on one of them. In-flight loads are not cancelled.
+    /// a cancelled stream left running on one of them. Models evicted earlier and still in memory count too.
+    /// In-flight loads are not cancelled.
     @discardableResult
     public func evictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease {
         await Self.awaitRelease(of: evictAllReturningInstances(), timeout: timeout)
     }
 
+    /// ``evictAllAndWait(timeout:)`` that also cancels the loads in progress and waits for them to end: a llama.cpp
+    /// load goes on after its cancellation and holds the weights meanwhile. A load requested during the wait is left
+    /// alone. A GGUF transfer in progress is not cancelled; use ``cancelLoad(_:)`` for that.
+    @discardableResult
+    public func cancelLoadsAndEvictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease {
+        let deadline = ContinuousClock.now + timeout
+        let loads = Array(runningLoads.keys)
+        for load in runningLoads.values { load.cancel() }
+        for key in inFlight.keys { states[key.base] = .idle }
+        inFlight = [:]
+        let evicted = evictAllReturningInstances()
+        while loads.contains(where: { runningLoads[$0] != nil }) {
+            guard ContinuousClock.now < deadline else { return .timedOut }
+            do { try await Task.sleep(for: .milliseconds(5)) } catch { return .cancelled }
+        }
+        let known = Set(evicted.map(ObjectIdentifier.init))
+        let late = stillInMemory().filter { !known.contains(ObjectIdentifier($0)) }
+        let outcome = await Self.awaitRelease(of: evicted + late, timeout: max(.zero, deadline - ContinuousClock.now))
+        #if canImport(MLXLLM)
+        // A cancelled MLX load leaves its buffers there without an instance to wait for.
+        if outcome == .released { MLXBackend.clearBufferCache() }
+        #endif
+        return outcome
+    }
+
     private func evictAllReturningInstances() -> [Tonamox] {
-        let evicted = Array(cache.values)
-        for instance in evicted {
-            instance.engine.unload()
+        let evicted = stillInMemory() + cache.values
+        for instance in cache.values {
+            unload(instance)
         }
         cache     = [:]
         lruOrder  = []
@@ -331,15 +388,13 @@ public final class ModelManager: ObservableObject {
     }
 
     /// Whether the model is loaded with the sampling ``load(_:tools:temperature:topP:experts:onProgress:)`` resolves
-    /// for `temperature` and `topP` (`nil`: the backend default) and with `model`'s chosen window, at any expert
-    /// placement.
+    /// for `temperature` and `topP` (`nil`: the backend default) and with `model`'s chosen window and expert cache, at
+    /// any expert placement.
     public func isLoaded(_ model: Model, temperature: Float?, topP: Float? = nil) -> Bool {
         guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: topP, for: model) else {
             return false
         }
-        return cache.keys.contains {
-            $0.base == model && $0.sampling == sampling && $0.window == model.contextWindowOverride
-        }
+        return cache.keys.contains { $0.serves(model, sampling: sampling) }
     }
 
     /// Whether a cached instance or an in-flight load reads the GGUF at `file`, or the split it is a part of, under
@@ -371,14 +426,36 @@ public final class ModelManager: ObservableObject {
         if let shared = try await toolInstanceOnLoadedWeights(model, sampling: sampling, tools: tools) {
             return shared
         }
+        let replacesCopy = tools.isEmpty && cachesInstance
+            && (Array(cache.keys) + Array(inFlight.keys)).contains { $0.isReplaced(by: model) }
+        // Checked before anything is evicted, so a refused cache leaves the loaded copy alone.
+        if model.expertCache != nil,
+           let refusal = Self.memoryRefusal(
+            for: model, experts: experts,
+            profile: Self.profileBeforeEviction(replacesCopy: replacesCopy, measured: .current(),
+                                                isMemoryLimit: Self.profileIsMemoryLimit)) {
+            settle(model, otherwise: .failed(refusal.localizedDescription))
+            throw refusal
+        }
+        var evicted: [Tonamox] = []
+        var superseded: [Task<Tonamox, Error>] = []
         if tools.isEmpty, cachesInstance {
-            // A newly chosen window replaces the cached copy, or a still-loading one, of the same file.
-            for key in cache.keys where key.base == model && key.window != model.contextWindowOverride {
+            // A newly chosen window or expert cache replaces the cached copy, or a still-loading one, of the same file.
+            for key in cache.keys where key.isReplaced(by: model) {
+                if model.expertCache != nil, let instance = cache[key] { evicted.append(instance) }
                 evict(key)
             }
-            for (key, task) in inFlight where key.base == model && key.window != model.contextWindowOverride {
+            for (key, task) in inFlight where key.isReplaced(by: model) {
+                if model.expertCache != nil { superseded.append(task) }
                 task.cancel()
                 inFlight[key] = nil
+            }
+        }
+        if replacesCopy, model.expertCache != nil {
+            do {
+                try await releaseForExpertCache(of: model, experts: experts, evicted: evicted, superseded: superseded)
+            } catch {
+                throw settledFailure(error, of: model)
             }
         }
         // Refuse a model that can't fit even with streaming — BEFORE downloading gigabytes or
@@ -387,9 +464,7 @@ public final class ModelManager: ObservableObject {
         // GGUF counts its weights and the cache of its chosen window instead of a flat guess.
         let profile = HardwareProfile.current()
         let sized = BackendRouter.headerSized(model)
-        guard HardwareAnalyzer.chosenContextWindowFits(sized, profile: profile) else {
-            let msg = "\(model.displayName) does not fit in memory with a "
-                + "\(sized.admissionContextLength)-token context window. Choose a smaller window."
+        if let msg = Self.windowRefusal(for: sized, profile: profile) {
             settle(model, otherwise: .failed(msg))
             throw TonamoxError.modelTooLarge(msg)
         }
@@ -404,7 +479,9 @@ public final class ModelManager: ObservableObject {
             settle(model, otherwise: .failed(msg))
             throw TonamoxError.modelTooLarge(msg)
         }
+        evicted = []
         for lru in residents.suffix(evictions).reversed() {
+            if model.expertCache != nil, let instance = cache[lru] { evicted.append(instance) }
             evict(lru)
         }
 
@@ -424,17 +501,23 @@ public final class ModelManager: ObservableObject {
             if model.format == .gguf {
                 states[model] = .downloading(progress: "Checking \(model.displayName)...")
                 _ = try await ggufDownloader.download(model: model, onProgress: progress)
+                try Task.checkCancellation()
+            }
+
+            // Checks the size again too: a file that was not on disk before had no header to size it from.
+            if model.expertCache != nil {
+                try await releaseForExpertCache(of: model, experts: experts, evicted: evicted)
             }
 
             states[model] = .loading
 
             // Create Tonamox instance — BackendRouter picks the right backend; `tools` (if any) enable
             // GGUF function-calling.
-            let instance = Tonamox(model: model, sampling: sampling, tools: tools, experts: experts)
+            let instance = makeInstance(model, sampling, tools, experts)
             try await instance.engine.load(onProgress: engineProgress)
             // A load superseded (another window) or cancelled after its last suspension must not stay resident.
             if Task.isCancelled {
-                instance.engine.unload()
+                unload(instance)
                 throw CancellationError()
             }
 
@@ -446,15 +529,83 @@ public final class ModelManager: ObservableObject {
             }
             states[model] = .ready
             return instance
-        } catch is CancellationError {
-            // A load that superseded this one reports its own progress.
-            if !inFlight.keys.contains(where: { $0.base == model }) {
-                settle(model, otherwise: .idle)   // user cancelled the download/load — not a failure
-            }
-            throw CancellationError()
         } catch {
+            throw settledFailure(error, of: model)
+        }
+    }
+
+    /// `error` as a failed load of `model` throws it, with the model's state set to match.
+    private func settledFailure(_ error: any Error, of model: Model) -> any Error {
+        guard error is CancellationError else {
             settle(model, otherwise: .failed(error.localizedDescription))
-            throw error
+            return error
+        }
+        // A load that superseded this one reports its own progress.
+        if !inFlight.keys.contains(where: { $0.base == model }) {
+            settle(model, otherwise: .idle)   // user cancelled the download/load — not a failure
+        }
+        return CancellationError()
+    }
+
+    /// The memory to judge an expert cache against before anything is evicted. A `measured` reading that is free
+    /// memory still leaves out what the copy about to be replaced holds, so only a size this device could never hold
+    /// is refused then; ``releaseForExpertCache(of:experts:evicted:superseded:)`` judges it once that copy is gone.
+    nonisolated static func profileBeforeEviction(replacesCopy: Bool, measured: HardwareProfile,
+                                                  isMemoryLimit: Bool) -> HardwareProfile {
+        guard replacesCopy, !isMemoryLimit else { return measured }
+        return HardwareProfile(totalMemoryGB: measured.totalMemoryGB, availableMemoryGB: measured.totalMemoryGB,
+                               deviceName: measured.deviceName, memoryBandwidthGBs: measured.memoryBandwidthGBs)
+    }
+
+    /// Waits until the copies a load of `model` evicted or superseded are gone, then checks that its expert cache fits.
+    /// Nothing when the load would ignore the cache.
+    private func releaseForExpertCache(of model: Model, experts: GGUFExpertPlacement, evicted: [Tonamox],
+                                       superseded: [Task<Tonamox, Error>] = []) async throws {
+        // A cancelled load never waits: the load that superseded it may be the one it would wait for.
+        try Task.checkCancellation()
+        let sized = Self.expertCacheSized(model)
+        if case .ignored = HardwareAnalyzer.expertCacheRoute(sized, placement: experts, profile: .current()) { return }
+        for task in superseded { _ = await task.result }
+        try Task.checkCancellation()
+        try await Self.releaseBeforeExpertCache(evicted, requestedBytes: model.expertCache?.bytes ?? 0)
+        if let refusal = Self.memoryRefusal(for: model, experts: experts) { throw refusal }
+    }
+
+    /// Why `sized`'s chosen window does not fit, judged without its expert cache; `nil` when it does.
+    nonisolated static func windowRefusal(for sized: Model, profile: HardwareProfile) -> String? {
+        let uncached = sized.withExpertCache(nil)
+        guard !HardwareAnalyzer.chosenContextWindowFits(uncached, profile: profile) else { return nil }
+        return "\(sized.displayName) does not fit in memory with a "
+            + "\(sized.admissionContextLength)-token context window. Choose a smaller window."
+    }
+
+    /// Why a model that asks for an expert cache cannot load: its window does not fit, no cache works here, or this
+    /// one does not fit.
+    nonisolated static func memoryRefusal(for model: Model, experts: GGUFExpertPlacement,
+                                          profile: HardwareProfile = .current(),
+                                          onSimulator: Bool = Model.runsOnSimulator) -> (any Error)? {
+        guard let requested = model.expertCache else { return nil }
+        let sized = expertCacheSized(model)
+        if let message = windowRefusal(for: sized, profile: profile) { return TonamoxError.modelTooLarge(message) }
+        if case .ignored = HardwareAnalyzer.expertCacheRoute(sized, placement: experts, profile: profile) { return nil }
+        if let refusal = model.expertCacheSupportRefusal(onSimulator: onSimulator) { return refusal }
+        guard !HardwareAnalyzer.expertCacheFits(sized, placement: experts, profile: profile) else { return nil }
+        return ExpertCacheError.tooLarge(requestedBytes: requested.bytes)
+    }
+
+    /// `model` with the footprint of its file, as the router sizes it.
+    private nonisolated static func expertCacheSized(_ model: Model) -> Model {
+        BackendRouter.headerSized(model.withLocalExpertFootprint() ?? model)
+    }
+
+    /// Waits until `evicted` are freed: `evict` returns before that, and the backend's reading of free memory would
+    /// count the old copy too.
+    static func releaseBeforeExpertCache(_ evicted: [Tonamox], requestedBytes: Int,
+                                         timeout: Duration = .seconds(10)) async throws {
+        switch await awaitRelease(of: evicted, timeout: timeout) {
+        case .released: return
+        case .timedOut: throw ExpertCacheError.tooLarge(requestedBytes: requestedBytes)
+        case .cancelled: throw CancellationError()
         }
     }
 
@@ -493,8 +644,24 @@ public final class ModelManager: ObservableObject {
     }
 
     private func evict(_ key: InstanceKey) {
-        cache[key]?.engine.unload()
+        if let instance = cache[key] { unload(instance) }
         drop(key)
+    }
+
+    private func unload(_ instance: Tonamox) {
+        // Weights a cached instance also holds are freed with that one, not with this.
+        let sharesCachedWeights = cache.values.contains { cached in
+            cached !== instance && ((instance.engine.backend as? any WeightSharingBackend)?
+                .sharesWeights(with: cached.engine.backend) ?? false)
+        }
+        instance.engine.unload()
+        unreleased = stillInMemory().filter { $0 !== instance }
+        if !sharesCachedWeights, instance.engine.hasUnreleasedModels { unreleased.append(instance) }
+    }
+
+    private func stillInMemory() -> [Tonamox] {
+        unreleased.removeAll { !$0.engine.hasUnreleasedModels }
+        return unreleased
     }
 
     /// Forgets one cached instance without unloading it. The model stays `.ready` while another setting of it is

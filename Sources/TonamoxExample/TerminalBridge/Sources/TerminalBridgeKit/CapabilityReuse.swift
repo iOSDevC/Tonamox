@@ -88,3 +88,15 @@ public struct CapabilityReusePlan: Hashable, Sendable {
             == CapabilityReport.roundedTemperature(temperature)
     }
 }
+
+extension CapabilityReport {
+    /// Whether a run in an environment with `fingerprint` can go on with this report, repeating the probes in
+    /// `repeated`: every other graded row ran in that environment too. A row whose run is not known matches.
+    public func canContinue(in fingerprint: InferenceFingerprint?, repeating repeated: Set<String>) -> Bool {
+        guard let fingerprint else { return true }
+        return results.allSatisfy { result in
+            guard result.state.isGraded, !repeated.contains(result.probeID), let run = run(of: result) else { return true }
+            return run.environment.fingerprint == fingerprint
+        }
+    }
+}

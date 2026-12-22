@@ -79,6 +79,6 @@ public enum ModelImportText {
     }
 
     public static func imported(name: String) -> String {
-        AppLanguage.current.pick(es: "«\(name)» está en Instalados.", en: "“\(name)” is in Installed.")
+        AppLanguage.current.pick(es: "«\(name)» está en Descargados.", en: "“\(name)” is in Downloaded.")
     }
 }

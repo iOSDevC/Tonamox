@@ -26,7 +26,7 @@ import AppKit
 /// model's generations keep their KV cache, and the next one prefills only the tokens its prompt does not share
 /// with it (``MLXPromptCache``).
 @MainActor
-final class MLXBackend: InferenceBackend {
+final class MLXBackend: InferenceBackend, WeightSharingBackend {
 
     // MARK: - State
 
@@ -120,8 +120,8 @@ final class MLXBackend: InferenceBackend {
                           toolTemplateReasoning: toolTemplateReasoning, reasoningProfile: reasoningProfile)
     }
 
-    func sharesWeights(with other: MLXBackend) -> Bool {
-        modelContainer != nil && modelContainer === other.modelContainer
+    func sharesWeights(with other: any InferenceBackend) -> Bool {
+        modelContainer != nil && modelContainer === (other as? MLXBackend)?.modelContainer
     }
 
     // MARK: - InferenceBackend
@@ -134,6 +134,7 @@ final class MLXBackend: InferenceBackend {
         let proportionalCache = modelWeightsBytes / 12
         let cacheLimitBytes   = max(128 * 1024 * 1024, min(proportionalCache, 512 * 1024 * 1024))
         MLX.GPU.set(cacheLimit: cacheLimitBytes)
+        Self.usesBufferCache = true
 
         let config = Self.configuration(for: model)
         let downloader = TonamoxHFDownloader()
@@ -296,13 +297,22 @@ final class MLXBackend: InferenceBackend {
         reasoningProfile = nil
     }
 
+    private static var usesBufferCache = false
+
+    /// Returns MLX's buffer cache to the system. Nothing before the first load, so MLX is not started for it.
+    static func clearBufferCache() {
+        if usesBufferCache { MLX.Memory.clearCache() }
+    }
+
     /// Waits until the weights and KV cache `unload()` dropped are freed, then returns MLX's buffer cache to the
     /// system. A tool backend from ``sharingWeights(sampling:tools:)`` keeps the weights until it is unloaded too.
     func awaitRelease(timeout: Duration) async -> ModelRelease {
         let outcome = await releases.awaitRelease(timeout: timeout)
-        if outcome == .released { MLX.Memory.clearCache() }
+        if outcome == .released { Self.clearBufferCache() }
         return outcome
     }
+
+    var hasUnreleasedModels: Bool { releases.hasUnreleasedModels }
 
     // MARK: - Core generation
 

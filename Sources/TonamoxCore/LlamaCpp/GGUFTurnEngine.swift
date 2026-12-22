@@ -132,23 +132,29 @@ enum GGUFTurnEngines {
 
     /// Loads the model once, off the main actor. Without tools, or with tools the model writes as `<tool_call>` JSON,
     /// the engine drives a bare `Context` and keeps its KV cache between turns and rounds; other tool-call formats
-    /// need LocalLLMClient's parser, which only a `LlamaClient` owns.
-    static func load(url: URL, parameter: LlamaClient.Parameter, tools: [any LLMTool]) async throws
-        -> any GGUFTurnEngine {
-        try await engine(url: url, parameter: parameter, plan: await plan(url: url, tools: tools))
+    /// need LocalLLMClient's parser, which only a `LlamaClient` owns. Pass `expertCache` only when `parameter` asks
+    /// for one.
+    static func load(url: URL, parameter: LlamaClient.Parameter, tools: [any LLMTool],
+                     expertCache: ExpertCacheLoad? = nil) async throws -> any GGUFTurnEngine {
+        try await engine(url: url, parameter: parameter, plan: await plan(url: url, tools: tools),
+                         expertCache: expertCache)
     }
 
-    /// The engine ``load(url:parameter:tools:)`` builds for `renderer`.
-    static func engine(url: URL, parameter: LlamaClient.Parameter,
-                       renderer: LlamaPromptRenderer) async throws -> any GGUFTurnEngine {
-        try await engine(url: url, parameter: parameter, plan: await plan(for: renderer, boundaries: nil))
+    /// The engine ``load(url:parameter:tools:expertCache:)`` builds for `renderer`.
+    static func engine(url: URL, parameter: LlamaClient.Parameter, renderer: LlamaPromptRenderer,
+                       expertCache: ExpertCacheLoad? = nil) async throws -> any GGUFTurnEngine {
+        try await engine(url: url, parameter: parameter, plan: await plan(for: renderer, boundaries: nil),
+                         expertCache: expertCache)
     }
 
-    private static func engine(url: URL, parameter: LlamaClient.Parameter, plan: Plan) async throws
-        -> any GGUFTurnEngine {
+    private static func engine(url: URL, parameter: LlamaClient.Parameter, plan: Plan,
+                               expertCache: ExpertCacheLoad?) async throws -> any GGUFTurnEngine {
+        // A `LlamaClient` creates its context in an async call, which the variables' lock cannot cover.
+        guard plan.ownsContext || expertCache == nil else { throw ExpertCacheError.toolFormat }
         do {
             if plan.ownsContext {
-                let core = try await LlamaTurnCore.load(url: url, parameter: parameter, boundaries: plan.boundaries)
+                let core = try await LlamaTurnCore.load(url: url, parameter: parameter, boundaries: plan.boundaries,
+                                                        expertCache: expertCache)
                 return LlamaTurnEngine(renderer: plan.renderer, core: core)
             }
             let client = try await LlamaToolTurnEngine.makeClient(url: url, parameter: parameter,
@@ -438,6 +444,8 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
     private var fitter: GGUFPromptFitter
     /// What the KV cache holds, as marks a later prompt can cut it at; it follows `liveContext`.
     private var track: GGUFResidentTrack
+    /// The load whose log lines the contexts write; `nil` without an expert cache.
+    private let expertCache: ExpertCacheLoad?
 
     struct Request: Sendable {
         let messages: [LlamaChatMessage]
@@ -485,11 +493,23 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
         case completed
     }
 
-    init(windowSize: Int, reuse: GGUFPromptReuse, makeCache: @escaping () throws -> Cache) throws {
+    init(windowSize: Int, reuse: GGUFPromptReuse, expertCache: ExpertCacheLoad? = nil,
+         makeCache: @escaping () throws -> Cache) throws {
         self.makeCache = makeCache
+        self.expertCache = expertCache
+        // First, so a failure leaves the object incomplete and skips `deinit`: `opening` ends that load.
         liveContext = try makeCache()
         fitter = GGUFPromptFitter(windowSize: windowSize)
         track = GGUFResidentTrack(reuse: reuse)
+    }
+
+    deinit {
+        expertCache?.close {
+            let freed = WeakResourceSet()
+            if let liveContext { freed.watch(liveContext) }
+            liveContext = nil
+            return freed.isEmpty
+        }
     }
 
     var currentContext: Cache? { liveContext }
@@ -498,7 +518,7 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
         do {
             // A turn cancelled before it got here (e.g. while queued) skips the prefill too.
             guard !Task.isCancelled else { return events.finish() }
-            let (context, report) = try prepared(request)
+            let (context, report) = try expertCache?.attributing { try prepared(request) } ?? prepared(request)
             events.yield(.prefilled(report))
 
             var source = ContextPieces(context: context, track: track, marking: request.marksPrefill)
@@ -551,12 +571,18 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
                 try Self.reset(liveContext)
                 return (liveContext, false)
             } catch {
-                self.liveContext = nil
+                dropContext()
             }
         }
         let fresh = try makeCache()
         liveContext = fresh
         return (fresh, true)
+    }
+
+    /// The context is freed once its last user returns.
+    private func dropContext() {
+        expertCache?.willFreeContext()
+        liveContext = nil
     }
 
     private func prefill(_ fitted: [LlamaChatMessage], prompt fittedPrompt: String, budget: Int,
@@ -573,7 +599,7 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
                 do {
                     try Self.reset(context)
                 } catch {
-                    liveContext = nil
+                    dropContext()
                     throw error
                 }
                 guard let shorter = try fitter.shortened(history, replyBudget: budget, render: render) else { throw error }
@@ -583,14 +609,30 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
     }
 }
 
-extension GGUFTurnCore where Cache == LocalLLMClientLlama.Context {
+extension GGUFTurnCore {
     /// Loads the model off the main actor. `boundaries` are the vocabulary's special-token texts, read from the file
-    /// when `nil`.
-    static func load(url: URL, parameter: LlamaClient.Parameter, boundaries: [String]? = nil) async throws
-        -> LlamaTurnCore {
+    /// when `nil`. With an `expertCache`, every context the core creates, now or later, gets its variables.
+    static func load(url: URL, parameter: LlamaClient.Parameter, boundaries: [String]? = nil,
+                     expertCache: ExpertCacheLoad? = nil,
+                     makeContext: @escaping (URL, LlamaClient.Parameter) throws -> Cache) async throws -> GGUFTurnCore {
         let texts = boundaries ?? (try? GGUFChatMetadata.read(from: url))?.controlTokenTexts ?? []
-        return try LlamaTurnCore(windowSize: parameter.context, reuse: GGUFPromptReuse(boundaries: texts)) {
-            try LocalLLMClientLlama.Context(url: url, parameter: parameter)
+        let reuse = GGUFPromptReuse(boundaries: texts)
+        guard let expertCache else {
+            return try GGUFTurnCore(windowSize: parameter.context, reuse: reuse) { try makeContext(url, parameter) }
+        }
+        return try expertCache.opening {
+            try GGUFTurnCore(windowSize: parameter.context, reuse: reuse, expertCache: expertCache) {
+                try expertCache.creatingContext { try makeContext(url, parameter) }
+            }
+        }
+    }
+}
+
+extension GGUFTurnCore where Cache == LocalLLMClientLlama.Context {
+    static func load(url: URL, parameter: LlamaClient.Parameter, boundaries: [String]? = nil,
+                     expertCache: ExpertCacheLoad? = nil) async throws -> LlamaTurnCore {
+        try await load(url: url, parameter: parameter, boundaries: boundaries, expertCache: expertCache) {
+            try LocalLLMClientLlama.Context(url: $0, parameter: $1)
         }
     }
 }

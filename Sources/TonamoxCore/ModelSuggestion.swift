@@ -6,7 +6,7 @@ public enum SuggestionEligibility: String, Sendable, Equatable {
     case suggested
     /// Runs, but barely: under 20 % headroom, expert offload, or Mac layer streaming.
     case tight
-    /// The weights sit in a repository subfolder, which the downloader does not fetch.
+    /// The GGUF sits in a repository subfolder; never suggested.
     case manualDownload
     /// Does not run on this device and platform.
     case tooLarge

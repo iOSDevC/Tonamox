@@ -56,7 +56,7 @@ extension LocalModelCatalog {
 
     /// `local` with the figures its window is sized from: the catalogue entry's when the file is its download (the
     /// checker read them from the same header the router reads at load), else the file's own header. Keeps
-    /// `local`'s id and chosen window.
+    /// `local`'s id, chosen window and expert cache.
     @MainActor
     static func sizingModel(for local: Model, catalogueID: String?) -> Model {
         if let catalogueID, let entry = ModelRegistry.shared.model(id: catalogueID) {
@@ -65,6 +65,32 @@ extension LocalModelCatalog {
         guard local.format == .gguf, let path = local.resolvedFileURL?.path(percentEncoded: false) else { return local }
         let read = headerSized[path] ?? local.withLocalHeaderMetadata() ?? local
         headerSized[path] = read
-        return read.withContextWindow(local.contextWindowOverride)
+        return read.withContextWindow(local.contextWindowOverride).withExpertCache(local.expertCache)
+    }
+
+    /// Whether each file's architecture works with an expert cache, by path: the check reads the header every time.
+    @MainActor private static var cacheableFiles: [String: Bool] = [:]
+
+    /// Whether a load of `sizing` (``sizingModel(for:catalogueID:)``) would use an expert cache: it runs with its
+    /// experts on the CPU here and its architecture accepts one. A stored size never changes the answer.
+    @MainActor
+    static func offersExpertCache(_ sizing: Model, profile: HardwareProfile) -> Bool {
+        guard sizing.format == .gguf, sizing.experts != nil,
+              let path = sizing.resolvedFileURL?.path(percentEncoded: false),
+              HardwareAnalyzer.assess(sizing.withExpertCache(nil), profile: profile).expertOffload != nil
+        else { return false }
+        let accepts = cacheableFiles[path] ?? sizing.acceptsExpertCache()
+        cacheableFiles[path] = accepts
+        return accepts
+    }
+
+    /// `local` with its stored expert cache, whether or not it fits: one that does not is refused at load, never
+    /// dropped. Unchanged where the control is hidden.
+    @MainActor
+    static func applyingStoredExpertCache(to local: Model, catalogueID: String?) -> Model {
+        guard let stored = ExpertCachePreferences().setting(for: local.id),
+              offersExpertCache(sizingModel(for: local, catalogueID: catalogueID), profile: .current())
+        else { return local }
+        return local.withExpertCache(ExpertCacheOptions(stored))
     }
 }

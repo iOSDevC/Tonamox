@@ -121,6 +121,68 @@ import Testing
         #expect(Self.plan(saved).isEmpty)
     }
 
+    @Test func rowsFromAnotherExpertCacheRunAgain() {
+        let off = EnvironmentFixtures.gguf()
+        let direct = off.requestingExpertCache(bytes: 2 << 30, reads: "direct")
+        let others = [off, off.requestingExpertCache(bytes: 3 << 30, reads: "direct"),
+                      off.requestingExpertCache(bytes: 2 << 30, reads: "mapped")]
+        let toRun = { (environment: InferenceEnvironment, current: InferenceEnvironment) in
+            Self.plan(EnvironmentFixtures.report(runs: [EnvironmentFixtures.run("a", environment)]),
+                      settings: CapabilityRunSettings(temperature: 0.2, reasoning: "auto:512", answerLength: 400,
+                                                      environmentFingerprint: current.fingerprint)).toRun
+        }
+        for other in others {
+            #expect(toRun(other, direct) == Self.ids)
+            #expect(toRun(direct, other) == Self.ids)
+        }
+        let loaded = direct.loggingExpertCache(allocatedBytes: 2 << 30, inDecodeGraph: true)
+        #expect(toRun(loaded, direct).isEmpty)
+    }
+
+    @Test func rowsSavedBeforeTheExpertCacheMatchOff() throws {
+        let object = try EnvironmentFixtures.json(EnvironmentFixtures.gguf())
+        let old = try EnvironmentFixtures.decode(InferenceEnvironment.self, from: object)
+        let saved = EnvironmentFixtures.report(runs: [EnvironmentFixtures.run("a", old)])
+        let settings = CapabilityRunSettings(temperature: 0.2, reasoning: "auto:512", answerLength: 400,
+                                             environmentFingerprint: EnvironmentFixtures.gguf().fingerprint)
+        #expect(Self.plan(saved, settings: settings).isEmpty)
+    }
+
+    @Test func rowsOfAnotherExpertCacheAreNotContinued() {
+        let off = EnvironmentFixtures.gguf()
+        let mapped = off.requestingExpertCache(bytes: 2 << 30, reads: "mapped")
+        let direct = off.requestingExpertCache(bytes: 2 << 30, reads: "direct")
+        let first: Set = [Self.ids[0]]
+        let every = Set(Self.ids)
+        for ran in [off, mapped, direct] {
+            let report = EnvironmentFixtures.report(runs: [EnvironmentFixtures.run("a", ran)])
+            for current in [off, mapped, direct] {
+                #expect(report.canContinue(in: current.fingerprint, repeating: first) == (ran == current))
+                #expect(report.canContinue(in: current.fingerprint, repeating: every), "no row stays")
+            }
+            #expect(report.canContinue(in: nil, repeating: first), "an engine without an environment")
+        }
+        #expect(EnvironmentFixtures.report(runs: []).canContinue(in: mapped.fingerprint, repeating: first))
+    }
+
+    @Test func rowsWithoutAGradeNeverBlockContinuing() {
+        let off = EnvironmentFixtures.gguf()
+        let mapped = off.requestingExpertCache(bytes: 2 << 30, reads: "mapped")
+        func report(_ state: ProbeRunState) -> CapabilityReport {
+            CapabilityReport(modelKey: "k", modelTitle: "Q", level: Self.level, temperature: 0.2, reasoning: nil,
+                             answerLength: 400, date: EnvironmentFixtures.start,
+                             results: Self.ids.map {
+                                 ProbeResult(probeID: $0, state: state, reason: "", seconds: nil).inRun("a")
+                             }, runs: [EnvironmentFixtures.run("a", mapped)])
+        }
+        for state in [ProbeRunState.notRun, .error, .notApplicable] {
+            #expect(report(state).canContinue(in: off.fingerprint, repeating: []))
+        }
+        for state in [ProbeRunState.passed, .failed, .timedOut] {
+            #expect(!report(state).canContinue(in: off.fingerprint, repeating: []))
+        }
+    }
+
     @Test func repeatAllIgnoresSavedResults() {
         let plan = Self.plan(Self.saved(), reusingSaved: false)
         #expect(plan.reused.isEmpty)

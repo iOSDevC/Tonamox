@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TonamoxCore
 
@@ -28,11 +29,13 @@ import Testing
         #expect(await tracker.awaitRelease(timeout: .milliseconds(20)) == .timedOut)
         #expect(probe != nil)
         #expect(tracker.pendingCount == 1)
+        #expect(tracker.hasUnreleasedModels)
 
         let waiting = Task { await tracker.awaitRelease(timeout: .seconds(5)) }
         decode.running = false
         #expect(await waiting.value == .released)
         #expect(probe == nil)
+        #expect(!tracker.hasUnreleasedModels)
         #expect(tracker.pendingCount == 0)
     }
 
@@ -87,6 +90,23 @@ import Testing
         #expect(ModelRelease.released.combined(with: .timedOut) == .timedOut)
         #expect(ModelRelease.timedOut.combined(with: .cancelled) == .cancelled)
         #expect(ModelRelease.cancelled.combined(with: .released) == .cancelled)
+    }
+
+    @Test func aLlamaBackendReportsAModelADecodeStillHolds() async throws {
+        let decode = FakeDecode(running: true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("release-\(UUID().uuidString).gguf")
+        try Data("placeholder".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let model = try #require(Model.from(.localFile(url)))
+        let backend = LlamaCppBackend(model: model) { _, _, _, _ in
+            FakeTurnEngine(decode: decode, resources: FakeWeights())
+        }
+        try await backend.load { _ in }
+        #expect(!backend.hasUnreleasedModels)
+        backend.unload()
+        #expect(backend.hasUnreleasedModels)
+        decode.running = false
+        #expect(!backend.hasUnreleasedModels)
     }
 
     @Test func evictionWaitsForEveryInstanceWithinOneDeadline() async {

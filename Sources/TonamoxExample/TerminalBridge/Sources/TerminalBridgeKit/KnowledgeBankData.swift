@@ -1,4 +1,4 @@
-// Generated from knowledge-bank.json (owner-approved, 2026-12-03). Do not edit by hand:
+// Generated from a JSON bank kept outside the repository. Do not edit by hand:
 // a change to the bank means a new SHA-256 in KnowledgeBankTests and a version bump of Niveles 10 and 11.
 
 enum KnowledgeBankData {

@@ -219,12 +219,14 @@ enum LocalModelCatalog {
     private static func fileChoice(
         _ file: URL, title: String, repoID: String? = nil, catalogueID: String? = nil, flagged: Set<String>
     ) -> ModelChoice? {
-        // Only the chosen window is set here; the router reads the KV shape from the file's header at load. The
-        // ceiling is the one «Contexto» offers, so a stored tier past the file's trained context reads as Automático.
+        // Only the chosen window and expert cache are set here; the router reads the KV shape from the file's header
+        // at load. The ceiling is the one «Contexto» offers, so a stored tier past the file's trained context reads
+        // as Automático.
         guard let plain = Model.from(.localFile(file), displayName: title) else { return nil }
         let ceiling = HardwareAnalyzer.contextWindowCeiling(for: sizingModel(for: plain, catalogueID: catalogueID))
         let chosen = ContextWindowSetting.resolved(ContextWindowPreferences().setting(for: plain.id), ceiling: ceiling)
-        let local = plain.withContextWindow(chosen.chosenTokens)
+        let local = applyingStoredExpertCache(to: plain.withContextWindow(chosen.chosenTokens),
+                                              catalogueID: catalogueID)
         let weights = LocalWeightsSummary(
             format: .gguf, quantization: ModelPickerText.quantization(in: file.lastPathComponent),
             byteCount: DownloadedModels.sizeOnDisk(at: file))

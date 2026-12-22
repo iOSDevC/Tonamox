@@ -25,6 +25,8 @@ enum InferenceEnvironmentMapping {
                 // A file model's own `repoID` is synthetic ("local"); a shared-storage folder can still be
                 // "url/<host>", which the Kit refuses.
                 environment.repoID = choice.repoID
+                environment = environment.requestingExpertCache(bytes: weights.expertCache?.bytes,
+                                                                reads: weights.expertCache?.reads.rawValue)
             case .mlx:
                 environment = InferenceEnvironment(engine: BackendKind.mlx.rawValue)
                 environment.engineVersion = PinnedRuntimes.mlxSwiftLMVersion
@@ -104,6 +106,7 @@ extension InferenceEnvironment {
         copy.chatTemplateSHA256 = runtime.chatTemplateSHA256
         copy.engineFeatures = runtime.engineFeatures
         copy.engineBinaryUUID = runtime.engineBinaryUUID
-        return copy
+        return copy.loggingExpertCache(allocatedBytes: runtime.expertCacheAllocatedBytes,
+                                       inDecodeGraph: runtime.expertCacheInDecodeGraph)
     }
 }

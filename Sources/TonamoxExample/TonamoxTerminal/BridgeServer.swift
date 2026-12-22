@@ -217,25 +217,6 @@ final class BridgeServer: ObservableObject {
     }
 }
 
-/// Asks iOS for a few seconds to finish closing sockets after the app moves to the background.
-private final class BackgroundActivity {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
-
-    static func begin(named name: String) -> BackgroundActivity {
-        let activity = BackgroundActivity()
-        activity.identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak activity] in
-            activity?.end()
-        }
-        return activity
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-        identifier = .invalid
-    }
-}
-
 extension ScreenAwakeReason {
     /// The Mac helper is connected.
     static let bridge = ScreenAwakeReason("bridge")

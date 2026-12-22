@@ -245,6 +245,152 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertTrue(HardwareAnalyzer.chosenContextWindowFits(model.withContextWindow(2048), profile: tight))
     }
 
+    // MARK: - Expert cache (feat-082)
+
+    /// 1.63 GiB resident, 10 GiB of experts: offloads at 6.4 GiB.
+    private var cacheable: Model { moe(sizeMB: 12_000, residentMB: 1669, expertsMB: 10_240) }
+
+    private func cache(_ gibibytes: Int, _ reads: ExpertCacheOptions.ReadMode = .direct) throws -> ExpertCacheOptions {
+        try XCTUnwrap(ExpertCacheOptions(bytes: gibibytes << 30, reads: reads))
+    }
+
+    func testExpertCacheCountsInTheOffloadPlanAndKeepsItsWindow() throws {
+        let plain = try XCTUnwrap(HardwareAnalyzer.assess(cacheable, profile: profile(6.4)).expertOffload)
+        XCTAssertEqual(plain.expertCacheGB, 0)
+        XCTAssertEqual(plain.residentGB, 1669.0 / 1024 + plain.cacheGB + 0.5, accuracy: 0.0001)
+
+        for (reads, staging) in [(ExpertCacheOptions.ReadMode.mapped, 0), (.direct, 0.0625), (.automatic, 0.0625)] {
+            let cached = cacheable.withExpertCache(try cache(2, reads))
+            let plan = try XCTUnwrap(HardwareAnalyzer.assess(cached, profile: profile(6.4)).expertOffload)
+            XCTAssertEqual(plan.expertCacheGB, 2)
+            XCTAssertEqual(plan.residentGB, plain.residentGB + 2 + staging, accuracy: 0.0001, "\(reads)")
+            XCTAssertEqual(plan.contextLength, plain.contextLength)
+            XCTAssertEqual(plan.cacheGB, plain.cacheGB)
+        }
+    }
+
+    func testExpertCacheFitsUpToTheBudgetShare() throws {
+        let phone = profile(6.4)
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(cacheable.withExpertCache(try cache(2)), profile: phone))
+        XCTAssertFalse(HardwareAnalyzer.expertCacheFits(cacheable.withExpertCache(try cache(3)), profile: phone))
+        XCTAssertEqual(HardwareAnalyzer.assess(cacheable.withExpertCache(try cache(3)), profile: phone).fitLevel,
+                       .tooLarge)
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(cacheable, profile: phone))
+    }
+
+    func testForcedCPUPlacementCountsTheCacheOfAModelThatFitsWhole() throws {
+        let small = moe(sizeMB: 3000, residentMB: 700, expertsMB: 2200).withExpertCache(try cache(4))
+        let phone = profile(6.4)
+        XCTAssertNil(HardwareAnalyzer.assess(small, profile: phone).expertOffload, "precondition: fits whole")
+
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(small, profile: phone), "the option is ignored")
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(small, placement: .gpu, profile: phone))
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(small, placement: .cpuFirstLayers(0), profile: phone))
+        XCTAssertFalse(HardwareAnalyzer.expertCacheFits(small, placement: .cpu, profile: phone))
+        XCTAssertFalse(HardwareAnalyzer.expertCacheFits(small, placement: .cpuFirstLayers(4), profile: phone))
+    }
+
+    func testExpertCacheResidentSumLeavesTheExpertsOutOnlyWhenMeasured() throws {
+        let model = cacheable.withExpertCache(try cache(2))
+        let rest = model.estimatedKVCacheGB(contextLength: 1024) + 0.5 + 2.0625
+        XCTAssertEqual(HardwareAnalyzer.expertCacheResidentGB(model, placement: .cpu, window: 1024),
+                       1669.0 / 1024 + rest, accuracy: 0.0001)
+        XCTAssertEqual(HardwareAnalyzer.expertCacheResidentGB(model, placement: .cpuFirstLayers(4), window: 1024),
+                       12_000.0 / 1024 + rest, accuracy: 0.0001)
+    }
+
+    func testModelThatWouldStreamLayersIsRefusedOnlyWithACache() throws {
+        let streaming = moe(sizeMB: 9000, residentMB: 5000, expertsMB: 3800)
+        XCTAssertEqual(HardwareAnalyzer.assess(streaming, profile: profile(6.4)).fitLevel, .streamingRequired)
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(streaming, profile: profile(6.4)))
+        XCTAssertFalse(HardwareAnalyzer.expertCacheFits(streaming.withExpertCache(try cache(1)), profile: profile(6.4)))
+    }
+
+    func testWindowIsBlamedBeforeTheCache() throws {
+        let tight = profile(2.6)
+        let model = moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234)
+        let cached = model.withExpertCache(try cache(2))
+        func refusal(_ model: Model) -> (any Error)? {
+            ModelManager.memoryRefusal(for: model, experts: .automatic, profile: tight)
+        }
+
+        XCTAssertNil(refusal(model))
+        XCTAssertEqual(refusal(cached) as? ExpertCacheError, .tooLarge(requestedBytes: 2 << 30))
+        guard case .modelTooLarge(let message)? = refusal(cached.withContextWindow(8192)) as? TonamoxError else {
+            return XCTFail("the window does not fit even without the cache")
+        }
+        XCTAssertTrue(message.contains("8192-token"), message)
+    }
+
+    func testCacheIsBlamedWhenTheWindowFitsWithoutIt() throws {
+        let phone = profile(5)
+        let model = moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234).withExpertCache(try cache(2))
+        let wide = model.withContextWindow(8192)
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(model, profile: phone), "precondition: fits at 2,048")
+
+        XCTAssertNil(ModelManager.memoryRefusal(for: model, experts: .automatic, profile: phone))
+        XCTAssertEqual(ModelManager.memoryRefusal(for: wide, experts: .automatic, profile: phone) as? ExpertCacheError,
+                       .tooLarge(requestedBytes: 2 << 30))
+    }
+
+    func testLiveMemoryCheckRefusesALowOrUnknownReading() throws {
+        let model = cacheable.withExpertCache(try cache(2))
+        func refusal(_ model: Model, _ gibibytes: Double?) -> ExpertCacheError? {
+            LlamaCppBackend.expertCacheRefusal(for: model, placement: .cpu, window: 2048,
+                                               availableBytes: gibibytes.map { Int($0 * 1_073_741_824) })
+        }
+
+        XCTAssertNil(refusal(model, 6.4))
+        XCTAssertEqual(refusal(model, 5), .tooLarge(requestedBytes: 2 << 30))
+        XCTAssertEqual(refusal(model, nil), .tooLarge(requestedBytes: 2 << 30))
+        XCTAssertNil(refusal(cacheable, 5))
+        XCTAssertNil(refusal(cacheable, nil))
+    }
+
+    @MainActor
+    func testLoadChecksLiveMemoryOnlyWithACache() async throws {
+        let folder = try SparseGGUFFolder()
+        let file = folder.root.appendingPathComponent("not a model.gguf")
+        try Data("placeholder".utf8).write(to: file)
+        let local = try XCTUnwrap(Model.from(.localFile(file))).loadedInPlace(from: cacheable)
+        let cached = local.withExpertCache(try cache(2))
+
+        for reading in [nil, 5 << 30] as [Int?] {
+            let refused = await loadError(of: cached, reading: reading)
+            XCTAssertEqual(refused as? ExpertCacheError, .tooLarge(requestedBytes: 2 << 30))
+            let plain = await loadError(of: local, reading: reading)
+            XCTAssertNotNil(plain, "llama.cpp rejects the placeholder")
+            XCTAssertFalse(plain is ExpertCacheError)
+        }
+        let roomy = await loadError(of: cached, reading: 32 << 30)
+        XCTAssertNotNil(roomy)
+        XCTAssertFalse(roomy is ExpertCacheError)
+    }
+
+    @MainActor
+    func testMissingPartIsReportedBeforeTheCache() async throws {
+        let folder = try SparseGGUFFolder()
+        let first = folder.root.appendingPathComponent("m-Q4_0-00001-of-00002.gguf")
+        try Data("part".utf8).write(to: first)
+        let model = try XCTUnwrap(Model.from(.localFile(first))).loadedInPlace(from: cacheable)
+            .withExpertCache(try cache(2))
+
+        let error = await loadError(of: model, reading: nil)
+        XCTAssertTrue(error?.localizedDescription.contains("is missing (part 2 of 2)") == true, "\(String(describing: error))")
+    }
+
+    @MainActor
+    private func loadError(of model: Model, reading: Int?) async -> (any Error)? {
+        await HardwareProfile.$availableMemoryReaderOverride.withValue({ reading }) {
+            do {
+                try await LlamaCppBackend(model: model, experts: .cpu).load { _ in }
+                return nil
+            } catch {
+                return error
+            }
+        }
+    }
+
     // MARK: - Routing
 
     @MainActor

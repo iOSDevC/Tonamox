@@ -40,14 +40,14 @@ struct TonamoxTerminalApp: App {
         let webServer = WebServerController()
         _webServer = State(initialValue: webServer)
         let chat = TerminalChatViewModel(turnstile: webServer.turnstile)
-        chat.servedModelReleased = { webServer.reloadServedModel() }
+        chat.onDiskModelUsed = { webServer.reloadIfCopyWasReplaced() }
         chat.ticketsAbandoned = { webServer.abandonTickets($0) }
         _chat = StateObject(wrappedValue: chat)
         let thermal = ThermalStateMonitor()
         _thermal = State(initialValue: thermal)
         let capabilities = CapabilityRunner(turnstile: webServer.turnstile, chat: chat)
         capabilities.thermal = thermal
-        capabilities.servedModelReleased = { webServer.reloadServedModel() }
+        capabilities.onDiskModelUsed = { webServer.reloadIfCopyWasReplaced() }
         _capabilities = StateObject(wrappedValue: capabilities)
         #if DEBUG
         ExportSmoke.runIfRequested(store: capabilities.archive)
@@ -83,8 +83,7 @@ struct TonamoxTerminalApp: App {
                 // Nothing leaves the device for a request the user cannot see.
                 HybridSettings.shared.consent.declinePending()
                 webServer.enteredBackground()
-                // Release GPU memory when backgrounded, as the Example does.
-                ModelManager.shared.evictAll()
+                BackgroundModelRelease.begin()
             case .inactive:
                 // Also on the way to the background; a reply stopped there saves again once it is appended.
                 chat.saveConversation()

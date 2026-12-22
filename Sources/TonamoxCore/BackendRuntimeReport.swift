@@ -17,6 +17,15 @@ public struct BackendRuntimeReport: Sendable, Hashable {
     /// `0` on the simulator, where the fork loads no layer on the GPU; `default` leaves llama.cpp's own value.
     public var gpuLayers: String?
     public var expertsOnCPU: Bool?
+    /// The expert cache the model asked for (``Model/expertCache``); this and the next three are nil without one.
+    public var expertCacheBytes: Int?
+    /// ``ExpertCacheOptions/ReadMode`` raw value.
+    public var expertCacheReads: String?
+    /// Read from llama.cpp's log, nil when it did not confirm it; 0 when the load ignored the option.
+    public var expertCacheAllocatedBytes: Int?
+    /// Whether decoding seems to go through the cache, from the graph sizes in the log; nil when unconfirmed. Not
+    /// proof of use: ``ExpertCacheUse`` has that once the model is freed.
+    public var expertCacheInDecodeGraph: Bool?
     public var flashAttention: String?
     public var kvCacheType: String?
     public var prefillStep: Int?

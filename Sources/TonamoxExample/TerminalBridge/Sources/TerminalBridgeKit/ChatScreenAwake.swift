@@ -5,9 +5,14 @@ public enum ChatScreenAwake {
     /// Off by default: it costs battery and only helps long sessions.
     public static let defaultEnabled = false
 
-    public static let caption = "Evita el bloqueo automático para que el modelo siga cargado en el chat, a cambio "
-        + "de más batería. Si sales de la app o bloqueas el iPhone, el modelo sale de la memoria igual; para "
-        + "sesiones largas, usa Acceso Guiado."
+    public static var caption: String {
+        AppLanguage.current.pick(
+            es: "Evita el bloqueo automático para que el modelo siga cargado en el chat, a cambio "
+                + "de más batería. Si sales de la app o bloqueas el iPhone, el modelo sale de la memoria igual; para "
+                + "sesiones largas, usa Acceso Guiado.",
+            en: "Keeps Auto-Lock off so the model stays loaded in the chat, at the cost of more battery. If you leave "
+                + "the app or lock the iPhone, the model still leaves memory; for long sessions, use Guided Access.")
+    }
 
     /// A missing value is the default, so the toggle starts off.
     public static func isEnabled(stored: Bool?) -> Bool {

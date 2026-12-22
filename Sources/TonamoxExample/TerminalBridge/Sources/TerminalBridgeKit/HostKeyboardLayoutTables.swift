@@ -1,7 +1,6 @@
 import Foundation
 
-// Derivation and per-cell sources: docs/exec-plans/active/2026-11-18-bluetooth-keyboard-mode.md
-// ("Layout tables to ship"). Letters, digits and space are shared; only the symbol rows differ.
+// Letters, digits and space are shared; only the symbol rows differ.
 extension HostKeyboardLayout {
     static let macUS = HostKeyboardLayout(
         id: .macUS,

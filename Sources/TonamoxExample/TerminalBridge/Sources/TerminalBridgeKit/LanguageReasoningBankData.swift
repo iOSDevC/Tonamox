@@ -1,5 +1,4 @@
-// Generated from extra-banks.json (level placement owner-approved, 2026-12-03; item
-// content not yet owner-reviewed). Do not edit by hand: a change to the bank means a new SHA-256 in
+// Generated from a JSON bank kept outside the repository. Do not edit by hand: a change to the bank means a new SHA-256 in
 // LanguageReasoningBankTests and a version bump of Niveles 12 and 13.
 
 enum LanguageReasoningBankData {

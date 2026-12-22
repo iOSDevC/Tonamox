@@ -177,7 +177,7 @@ struct SharedModelCache: ResidentModelCache {
     }
 
     func releaseAll() async -> Bool {
-        await ModelManager.shared.evictAllAndWait() == .released
+        await ModelManager.shared.evictAllAndWait(timeout: .seconds(30)) == .released
     }
 
     func releaseAllButMostRecent() {

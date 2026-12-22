@@ -181,4 +181,6 @@ final class TonamoxEngine {
     func awaitRelease(timeout: Duration) async -> ModelRelease {
         await backend.awaitRelease(timeout: timeout)
     }
+
+    var hasUnreleasedModels: Bool { backend.hasUnreleasedModels }
 }

@@ -110,12 +110,16 @@ final class WebServerController {
     }
 
     @ObservationIgnored private var selectedChoice: ModelChoice?
+    /// The model as it was loaded to be served, with its window and expert cache; nil for Apple Intelligence.
+    @ObservationIgnored private var servedWeights: Model?
     /// The selection the switch in progress serves; nil while none runs.
     @ObservationIgnored private var switchTargetID: String?
     @ObservationIgnored private var ingestWatch: Task<Void, Never>?
     @ObservationIgnored private var refusalWatch: Task<Void, Never>?
     @ObservationIgnored private var stateWatch: Task<Void, Never>?
     @ObservationIgnored private var switchTask: Task<Void, Never>?
+    /// The load of a start in progress, cancelled when the app leaves the screen.
+    @ObservationIgnored private var startingLoad: Task<LoadedModel, any Error>?
     @ObservationIgnored private var switchGeneration = 0
     /// A foreground reload must survive a newer switch that cancels it before it ran.
     @ObservationIgnored private var forcePending = false
@@ -246,14 +250,21 @@ final class WebServerController {
             preparingText = ""
             refreshScreenAwake()
         }
-        let served: ServedModel
+        let served: LoadedModel
         do {
-            served = try await loadInTurn(choice)
+            let load = Task { try await loadInTurn(choice) }
+            startingLoad = load
+            defer { startingLoad = nil }
+            served = try await load.value
+            try requireForeground()
+        } catch is CancellationError {
+            startError = String(localized: "Interrumpido: la app pasó a segundo plano.")
+            return
         } catch {
             startError = TerminalChatViewModel.describe(error)
             return
         }
-        let created = TonamoxServer(configuration: configuration(port: port), models: [served],
+        let created = TonamoxServer(configuration: configuration(port: port), models: [served.model],
                                     pairing: pairing, credentials: keyStore)
         // The store may have become unreadable during the model load (a locked phone, say).
         if let failure = created.credentialLoadFailure {
@@ -262,6 +273,7 @@ final class WebServerController {
             return
         }
         server = created
+        servedWeights = served.weights
         servedChoiceID = choice.id
         servedTitle = choice.title
         watch(created)
@@ -294,15 +306,27 @@ final class WebServerController {
         reloadServedModel()
     }
 
-    /// The capability battery or a chat turn loaded the model at other sampling, which unloaded the served instance.
-    func reloadServedModel() {
+    private func reloadServedModel() {
         guard let server, !canStart else { return }
         requestSwitch(on: server, force: true)
+    }
+
+    /// After a chat turn or a battery run on an on-disk model: at other sampling, or with another window or expert
+    /// cache, its load unloaded the served copy. In the background it waits for ``returnedToForeground()``.
+    func reloadIfCopyWasReplaced() {
+        let copyIsLoaded = servedWeights.map {
+            ModelManager.shared.isLoaded($0, temperature: ReplyEngines.defaultTemperature)
+        }
+        guard isInForeground, ServedCopyCheck.needsReload(servedChoiceID: servedChoiceID, copyIsLoaded: copyIsLoaded,
+                                                          isSwitching: isSwitching) else { return }
+        reloadServedModel()
     }
 
     /// The app switcher snapshots the screen: a key shown once must not outlive the visit.
     func enteredBackground() {
         isInForeground = false
+        startingLoad?.cancel()
+        abandonSwitch()
         refreshScreenAwake()
         forgetIssuedKey()
         macEnrollment.close()
@@ -322,6 +346,7 @@ final class WebServerController {
         pairingWindowUntil = nil
         pairing.clear()
         macEnrollment.close()
+        servedWeights = nil
         servedChoiceID = nil
         servedTitle = nil
         refreshScreenAwake()
@@ -348,30 +373,45 @@ final class WebServerController {
 
     // MARK: Model
 
+    private struct LoadedModel {
+        let model: ServedModel
+        /// Nil when nothing was loaded for it.
+        let weights: Model?
+    }
+
     /// ModelManager's cached instance with the web server's own sampling (0.2, backend top_p). Apple Intelligence
     /// loads nothing: each served request opens its own session.
-    private func loadServedModel(_ choice: ModelChoice) async throws -> ServedModel {
+    private func loadServedModel(_ choice: ModelChoice) async throws -> LoadedModel {
+        // The turnstile may open once the app has left the screen, with the models already evicted.
+        try Task.checkCancellation()
+        try requireForeground()
         if let problem = Self.servingProblem(for: choice) { throw ServingRefusal.notServable(problem) }
         if case .appleIntelligence = choice.kind {
             guard #available(iOS 27, *) else { throw ServingRefusal.appleNeedsNewerSystem }
             // The outgoing GGUF or MLX model would stay resident beside Apple's, with nothing in this app using it.
             // Apple's model runs out of process, so a release that runs out does not block serving it.
             await ModelManager.shared.evictAllAndWait()
-            return try AppleIntelligenceServedModel(id: ServedModelName.id(from: choice.title),
-                                                    displayName: choice.title, turnstile: turnstile,
-                                                    temperature: Double(ReplyEngines.defaultTemperature)).served
+            let apple = try AppleIntelligenceServedModel(id: ServedModelName.id(from: choice.title),
+                                                         displayName: choice.title, turnstile: turnstile,
+                                                         temperature: Double(ReplyEngines.defaultTemperature))
+            return LoadedModel(model: apple.served, weights: nil)
         }
         let weights = try LocalModelCatalog.readyModel(for: choice.id)
         let llm = try await SingleResidentLoad.load(weights, in: SharedModelCache { [weak self] in
             self?.preparingText = $0
         })
         try Task.checkCancellation()
-        return try LocalServedModel(llm, id: ServedModelName.id(from: choice.title), displayName: choice.title,
-                                    turnstile: turnstile).served
+        let local = try LocalServedModel(llm, id: ServedModelName.id(from: choice.title), displayName: choice.title,
+                                         turnstile: turnstile)
+        return LoadedModel(model: local.served, weights: weights)
+    }
+
+    private func requireForeground() throws {
+        guard isInForeground else { throw CancellationError() }
     }
 
     /// Loads holding the turnstile, so no request is decoding on the outgoing model when the load unloads it.
-    private func loadInTurn(_ choice: ModelChoice) async throws -> ServedModel {
+    private func loadInTurn(_ choice: ModelChoice) async throws -> LoadedModel {
         while true {
             do {
                 return try await turnstile.run { try await self.loadServedModel(choice) }
@@ -403,8 +443,13 @@ final class WebServerController {
     }
 
     private func cancelSwitch() {
-        switchTask?.cancel()
+        abandonSwitch()
         switchTask = nil
+    }
+
+    /// Cancels the switch and keeps its task, which the next one waits for.
+    private func abandonSwitch() {
+        switchTask?.cancel()
         switchGeneration += 1
         forcePending = false
         endSwitch()
@@ -421,6 +466,7 @@ final class WebServerController {
         guard force || selectedChoice?.id != servedChoiceID else { return }
         // Serve nothing first: running requests on the old model end before the next one loads.
         server.setModels([])
+        servedWeights = nil
         servedChoiceID = nil
         servedTitle = nil
         guard let choice = selectedChoice, Self.servingProblem(for: choice) == nil else { return }
@@ -429,9 +475,11 @@ final class WebServerController {
             // A newer selection, a stop or another start may have come while the model loaded.
             guard generation == switchGeneration, self.server === server, !canStart,
                   selectedChoice?.id == choice.id else { return }
-            server.setModels([served])
+            server.setModels([served.model])
+            servedWeights = served.weights
             servedChoiceID = choice.id
             servedTitle = choice.title
+            startError = nil
         } catch {
             guard generation == switchGeneration, self.server === server else { return }
             startError = TerminalChatViewModel.describe(error)

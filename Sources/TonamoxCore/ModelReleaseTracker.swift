@@ -25,6 +25,12 @@ final class ModelReleaseTracker {
     /// Dropped engines not yet idle and not past their deadline.
     var pendingCount: Int { pending.count }
 
+    /// Whether anything dropped is still in memory. Frees the engines that are idle by now.
+    var hasUnreleasedModels: Bool {
+        sweep(now: .now)
+        return !watched.isEmpty
+    }
+
     func hold(_ engine: any GGUFTurnEngine, for timeout: Duration = .seconds(5)) {
         if let resources = engine.modelResources { watched.watch(resources) }
         pending.append(PendingEngine(engine: engine, deadline: .now + timeout))
@@ -97,4 +103,10 @@ final class WeakResourceSet: @unchecked Sendable {
             return references.isEmpty
         }
     }
+}
+
+/// A backend whose weights another loaded backend can hold too.
+@MainActor
+protocol WeightSharingBackend {
+    func sharesWeights(with other: any InferenceBackend) -> Bool
 }

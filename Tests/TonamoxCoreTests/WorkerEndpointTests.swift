@@ -16,74 +16,74 @@ final class WorkerEndpointTests: XCTestCase {
 
     func testTheKeyLivesUnderItsOwnAccountAndCanBeForgotten() throws {
         try withFakeKeychain { keychain in
-            let blue = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
+            let phone = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
             let other = WorkerEndpoint(name: "Otro", udid: "00008150-BBBB")
-            XCTAssertEqual(blue.keychainAccount, "worker.iphone.00000000-AAAA")
-            XCTAssertEqual(blue.port, 47830)
-            XCTAssertFalse(blue.hasKey)
+            XCTAssertEqual(phone.keychainAccount, "worker.iphone.00000000-AAAA")
+            XCTAssertEqual(phone.port, 47830)
+            XCTAssertFalse(phone.hasKey)
 
-            try blue.storeKey(secret)
-            XCTAssertEqual(blue.readKey(), secret)
-            XCTAssertTrue(blue.hasKey)
+            try phone.storeKey(secret)
+            XCTAssertEqual(phone.readKey(), secret)
+            XCTAssertTrue(phone.hasKey)
             XCTAssertNil(other.readKey())
 
-            try blue.storeKey("tnx_newer")
-            XCTAssertEqual(blue.readKey(), "tnx_newer")
+            try phone.storeKey("tnx_newer")
+            XCTAssertEqual(phone.readKey(), "tnx_newer")
             XCTAssertEqual(keychain.count, 1)
 
-            blue.forgetKey()
-            XCTAssertNil(blue.readKey())
-            XCTAssertFalse(blue.hasKey)
+            phone.forgetKey()
+            XCTAssertNil(phone.readKey())
+            XCTAssertFalse(phone.hasKey)
         }
     }
 
     func testTheSavedEndpointNeverCarriesTheKey() throws {
         try withFakeKeychain { _ in
-            var blue = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
-            blue.keyID = UUID()
-            blue.keyLabel = "mac:Studio"
-            try blue.storeKey(secret)
-            let encoded = String(decoding: try JSONEncoder().encode(blue), as: UTF8.self)
+            var phone = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
+            phone.keyID = UUID()
+            phone.keyLabel = "mac:Studio"
+            try phone.storeKey(secret)
+            let encoded = String(decoding: try JSONEncoder().encode(phone), as: UTF8.self)
             var dumped = ""
-            dump(blue, to: &dumped)
-            for text in [encoded, String(describing: blue), String(reflecting: blue), dumped] {
+            dump(phone, to: &dumped)
+            for text in [encoded, String(describing: phone), String(reflecting: phone), dumped] {
                 XCTAssertFalse(text.contains(secret))
             }
-            XCTAssertEqual(try JSONDecoder().decode(WorkerEndpoint.self, from: Data(encoded.utf8)), blue)
+            XCTAssertEqual(try JSONDecoder().decode(WorkerEndpoint.self, from: Data(encoded.utf8)), phone)
         }
     }
 
     func testAModelChangeIsSeenOnlyAfterACheck() {
-        var blue = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
+        var phone = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
         let model = WorkerModel(id: "lfm3-1.7b", contextLength: 4096, egressKind: "on_device")
-        XCTAssertFalse(blue.modelChanged(to: model))
-        blue.servedModelID = "lfm3-1.7b"
-        XCTAssertFalse(blue.modelChanged(to: model))
-        blue.servedModelID = "qwen3-4b"
-        XCTAssertTrue(blue.modelChanged(to: model))
+        XCTAssertFalse(phone.modelChanged(to: model))
+        phone.servedModelID = "lfm3-1.7b"
+        XCTAssertFalse(phone.modelChanged(to: model))
+        phone.servedModelID = "qwen3-4b"
+        XCTAssertTrue(phone.modelChanged(to: model))
     }
 
     func testRelinkingKeepsTheReplacedKeyIDForRevocation() {
-        var blue = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
+        var phone = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
         let first = UUID(), second = UUID()
-        blue.recordLink(keyID: first, label: "mac:Studio")
-        XCTAssertNil(blue.strayKeyIDs)
-        blue.servedModelID = "lfm3-1.7b"
-        blue.recordLink(keyID: second, label: "mac:Studio")
-        XCTAssertEqual(blue.keyID, second)
-        XCTAssertEqual(blue.strayKeyIDs, [first])
-        XCTAssertNil(blue.servedModelID)
-        blue.recordLink(keyID: second, label: "mac:Studio")
-        XCTAssertEqual(blue.strayKeyIDs, [first])
+        phone.recordLink(keyID: first, label: "mac:Studio")
+        XCTAssertNil(phone.strayKeyIDs)
+        phone.servedModelID = "lfm3-1.7b"
+        phone.recordLink(keyID: second, label: "mac:Studio")
+        XCTAssertEqual(phone.keyID, second)
+        XCTAssertEqual(phone.strayKeyIDs, [first])
+        XCTAssertNil(phone.servedModelID)
+        phone.recordLink(keyID: second, label: "mac:Studio")
+        XCTAssertEqual(phone.strayKeyIDs, [first])
     }
 
     func testAKeyThatWasNeverStoredIsListedOnce() {
-        var blue = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
+        var phone = WorkerEndpoint(name: "Phone", udid: "00000000-AAAA")
         let unsaved = UUID()
-        blue.recordStrayKey(unsaved)
-        blue.recordStrayKey(unsaved)
-        XCTAssertEqual(blue.strayKeyIDs, [unsaved])
-        XCTAssertNil(blue.keyID)
+        phone.recordStrayKey(unsaved)
+        phone.recordStrayKey(unsaved)
+        XCTAssertEqual(phone.strayKeyIDs, [unsaved])
+        XCTAssertNil(phone.keyID)
     }
 
     func testAnEndpointSavedBeforeStrayKeysStillDecodes() throws {

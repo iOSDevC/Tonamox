@@ -210,10 +210,8 @@ final class CapabilityRunner: ObservableObject {
     private var attemptTemperature: Double?
     /// False for «Repetir todas»: later levels of the run ignore saved rows too.
     private var runReusesSaved = true
-    /// The run loaded an on-disk model at a temperature other than the default, which released the web server's copy.
-    private var loadedOtherSampling = false
-    /// Called after such a run, so the web server loads its copy again; set by the app.
-    var servedModelReleased: (@MainActor () -> Void)?
+    /// Called after a run on an on-disk model, which may have replaced the web server's copy; set by the app.
+    var onDiskModelUsed: (@MainActor () -> Void)?
     /// Records each attempt's worst thermal level and pauses the run at critical; set by the app.
     var thermal: ThermalStateMonitor?
     /// Set while a critical thermal state or the background holds the run; the phase stays `.running` so a stop
@@ -361,19 +359,41 @@ final class CapabilityRunner: ObservableObject {
     /// at load: another value is another cached instance, which the engine's load swaps in inside the turnstile.
     private func makeEngine(for choice: ModelChoice, temperature: Double?) throws -> any ReplyEngine {
         let value = temperature.map(Float.init) ?? ReplyEngines.defaultTemperature
-        let engine = try ReplyEngines.make(for: choice, turnstile: turnstile, resolved: runReasoning.resolved,
-                                           length: runLength, temperature: value)
-        if case .onDisk = choice.kind, abs(value - ReplyEngines.defaultTemperature) > 0.001 {
-            loadedOtherSampling = true
-        }
-        return engine
+        return try ReplyEngines.make(for: choice, turnstile: turnstile, resolved: runReasoning.resolved,
+                                     length: runLength, temperature: value)
     }
 
     /// Only for a busy-server row of the run on screen, while the chat still has that model selected.
     func canRetry(_ row: ProbeRow) -> Bool {
-        guard row.phase == .finished(.error), !row.isExcluded, !isRunning, startBlocker == nil,
-              generatedSetID == nil else { return false }
-        return runChoice?.id == chat.selectedChoiceID
+        guard row.phase == .finished(.error), !row.isExcluded else { return false }
+        return canContinue(repeating: [row.id])
+    }
+
+    /// The model of the run on screen with its settings of now, which the engine loads it with; nil when a run cannot
+    /// go on with it.
+    private var continuedChoice: ModelChoice? {
+        guard !isRunning, generatedSetID == nil, startBlocker == nil, let choice = chat.selectedChoice,
+              choice.id == runChoice?.id else { return nil }
+        return choice
+    }
+
+    /// False also when a setting that counts as another environment (the expert cache) changed since the rows that
+    /// would stay ran: one report never mixes both.
+    private func canContinue(repeating probeIDs: Set<String>) -> Bool {
+        guard let choice = continuedChoice else { return false }
+        return makeReport(for: choice).canContinue(
+            in: InferenceEnvironmentMapping.environment(for: choice)?.fingerprint, repeating: probeIDs)
+    }
+
+    private func canContinue(repeating indices: [Int]) -> Bool {
+        !indices.isEmpty && canContinue(repeating: Set(indices.map { rows[$0].id }))
+    }
+
+    /// A changed setting is what keeps the pending or the failed probes of the run on screen from running.
+    var settingsBlockContinuing: Bool {
+        guard continuedChoice != nil else { return false }
+        let repeatable = [pendingIndices, runHonoursTemperature ? failedIndices : []]
+        return repeatable.contains { !$0.isEmpty && !canContinue(repeating: $0) }
     }
 
     /// Drops the rows of another model's run so the page never shows them under the selected model's title.
@@ -490,13 +510,14 @@ final class CapabilityRunner: ObservableObject {
 
     func retry(_ probeID: String) {
         guard let index = rows.firstIndex(where: { $0.id == probeID }), canRetry(rows[index]),
-              let choice = runChoice else { return }
+              let choice = continuedChoice else { return }
         guard let engine = try? makeEngine(for: choice, temperature: runTemperature), chat.beginCapabilityRun()
         else { return }
         resetRow(at: index)
         // The owner starts the next level separately after the retries, so «Nivel 1 de 3» no longer applies.
         runLevels = [level]
         levelPosition = 0
+        runChoice = choice
         launch(engine: engine, indices: [index], continuesToNextLevel: false, temperature: runTemperature)
     }
 
@@ -509,21 +530,21 @@ final class CapabilityRunner: ObservableObject {
 
     /// Off for presets that send no temperature (Gemini, MiniMax): the retry would change nothing.
     var canRetryFailed: Bool {
-        !isRunning && generatedSetID == nil && startBlocker == nil && runChoice?.id == chat.selectedChoiceID
-            && !failedIndices.isEmpty && runHonoursTemperature
+        runHonoursTemperature && canContinue(repeating: failedIndices)
     }
 
     private var runHonoursTemperature: Bool { Self.honoursTemperature(runChoice) }
 
     /// Repeats the failed probes at `temperature`; each repeated row records it, the report keeps the run's own.
     func retryFailed(temperature: Double) {
-        guard canRetryFailed, let choice = runChoice else { return }
+        guard canRetryFailed, let choice = continuedChoice else { return }
         let value = Self.batteryTemperature(temperature)
         guard let engine = try? makeEngine(for: choice, temperature: value), chat.beginCapabilityRun() else { return }
         let indices = failedIndices
         for index in indices { resetRow(at: index) }
         runLevels = [level]
         levelPosition = 0
+        runChoice = choice
         launch(engine: engine, indices: indices, continuesToNextLevel: false, temperature: value)
     }
 
@@ -552,19 +573,19 @@ final class CapabilityRunner: ObservableObject {
     }
 
     var canRunPending: Bool {
-        !isRunning && generatedSetID == nil && startBlocker == nil && runChoice?.id == chat.selectedChoiceID
-            && !pendingIndices.isEmpty
+        canContinue(repeating: pendingIndices)
     }
 
     /// Runs only the ungraded probes of the current level, keeping the graded ones, so the level can still be saved.
     func runPending() {
-        guard canRunPending, let choice = runChoice else { return }
+        guard canRunPending, let choice = continuedChoice else { return }
         guard let engine = try? makeEngine(for: choice, temperature: runTemperature), chat.beginCapabilityRun()
         else { return }
         let indices = pendingIndices
         for index in indices { resetRow(at: index) }
         runLevels = [level]
         levelPosition = 0
+        runChoice = choice
         launch(engine: engine, indices: indices, continuesToNextLevel: false, temperature: runTemperature)
     }
 
@@ -595,10 +616,7 @@ final class CapabilityRunner: ObservableObject {
 
     private func run(_ indices: [Int], engine: any ReplyEngine, continuesToNextLevel: Bool) async {
         defer {
-            if loadedOtherSampling {
-                loadedOtherSampling = false
-                servedModelReleased?()
-            }
+            if case .onDisk = runChoice?.kind { onDiskModelUsed?() }
             chat.endCapabilityRun()
             activeEngine = nil
             work = nil

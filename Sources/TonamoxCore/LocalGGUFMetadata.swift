@@ -53,6 +53,7 @@ extension Model {
             recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = table
+        sized.expertCache = expertCache
         return sized
     }
 }

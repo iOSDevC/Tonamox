@@ -237,6 +237,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// ``HardwareAnalyzer/chosenContextWindow(_:for:)``. Set it with ``withContextWindow(_:)``.
     public private(set) var contextWindowOverride: Int? = nil
 
+    /// llama.cpp's experimental expert cache for this load; `nil` = off. Used only by a GGUF mixture of experts whose
+    /// experts stay on the CPU. Set it with ``withExpertCache(_:)``.
+    public internal(set) var expertCache: ExpertCacheOptions? = nil
+
     // MARK: - Computed properties
 
     /// Backward-compatible raw value — returns the HF repository path.
@@ -451,6 +455,14 @@ public extension Model {
         return copy
     }
 
+    /// This model loaded with an expert cache; `nil` turns it off. ``ModelManager`` caches each setting separately and
+    /// replaces the old one on the next load.
+    func withExpertCache(_ options: ExpertCacheOptions?) -> Model {
+        var copy = self
+        copy.expertCache = options
+        return copy
+    }
+
     /// This in-place file with the sizing of `entry`, the catalogue model it was downloaded as: size, layers, KV
     /// shape, experts and context ceiling. Id, file, name and sampling stay this model's, so caches and records keyed
     /// by the local id keep working. Only for `entry`'s own file: another quant would carry the wrong figures.
@@ -464,6 +476,7 @@ public extension Model {
             recommendedTemperature: recommendedTemperature, recommendedTopP: recommendedTopP,
             thinkingByDefault: thinkingByDefault, contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = entry.lookupTableSizeMB
+        sized.expertCache = expertCache
         return sized
     }
 

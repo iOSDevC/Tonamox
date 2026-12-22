@@ -25,7 +25,8 @@ public enum GGUFExpertPlacement: Sendable, Hashable {
 /// How a mixture of experts fits a device with its routed experts mapped from the file. Not measured on a device:
 /// it assumes mapped expert pages count neither toward the app's footprint nor toward the Metal working set.
 public struct ExpertOffloadPlan: Sendable, Equatable {
-    /// What counts against the budget: ``residentWeightsGB`` + ``cacheGB`` + compute buffers and overhead.
+    /// What counts against the budget: ``residentWeightsGB`` + ``cacheGB`` + compute buffers and overhead, plus
+    /// ``expertCacheGB`` and its staging buffer.
     public let residentGB: Double
     /// Weights in GPU buffers: every tensor but the routed experts and the input embedding.
     public let residentWeightsGB: Double
@@ -35,6 +36,8 @@ public struct ExpertOffloadPlan: Sendable, Equatable {
     public let cacheGB: Double
     /// The reduced context the plan is sized for.
     public let contextLength: Int
+    /// llama.cpp's expert cache (``Model/expertCache``), without its staging buffer; 0 when off.
+    public internal(set) var expertCacheGB: Double = 0
 }
 
 // MARK: - ExpertFootprint
@@ -125,6 +128,7 @@ extension Model {
             recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = lookupTableSizeMB ?? local.lookupTableBytes.map { Int($0 / 1_048_576) }
+        sized.expertCache = expertCache
         return sized
     }
 }

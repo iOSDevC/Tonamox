@@ -201,6 +201,8 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         await releases.awaitRelease(timeout: timeout)
     }
 
+    var hasUnreleasedModels: Bool { releases.hasUnreleasedModels }
+
     // MARK: - Adaptive Configuration
 
     /// Configured for minimal memory: small context and a bounded batch; GPU offload and mmap are llama.cpp's defaults.

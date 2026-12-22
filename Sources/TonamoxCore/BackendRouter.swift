@@ -22,7 +22,8 @@ public enum ModelFormat: String, Sendable, Codable {
 /// - **GGUF format + fits in RAM** → ``LlamaCppBackend`` (standard full-load)
 /// - **GGUF mixture of experts + too large, but its non-expert part fits** → ``LlamaCppBackend`` with the routed
 ///   experts mapped from the file (``ModelCompatibility/expertOffload``)
-/// - **GGUF format + too large** → ``LayerStreamingBackend`` (layer-by-layer)
+/// - **GGUF format + too large** → ``LayerStreamingBackend`` (layer-by-layer); with ``Model/expertCache`` set, a
+///   mixture of experts gets a backend whose load throws ``ExpertCacheError/tooLarge(requestedBytes:)``
 ///
 /// On macOS, the router is more aggressive with standard mode since Macs
 /// typically have 16-96 GB of unified memory.
@@ -76,6 +77,10 @@ public enum BackendRouter {
                 break
             }
             let assessment = HardwareAnalyzer.assess(model, profile: profile, allowsExpertOffload: false)
+            if experts == .automatic, [.streamingRequired, .tooLarge].contains(assessment.fitLevel),
+               let refusal = unusableExpertCache(of: model) {
+                return UnavailableBackend(failure: refusal)
+            }
 
             switch assessment.fitLevel {
             case .excellent, .good, .marginal:
@@ -94,6 +99,15 @@ public enum BackendRouter {
                 return LlamaCppBackend(model: model, sampling: sampling, tools: tools)
             }
         }
+    }
+
+    /// The refusal of a mixture of experts that asks for an expert cache and does not fit even with its experts
+    /// offloaded: the backends left for it have no cache and would drop it silently.
+    private nonisolated static func unusableExpertCache(of model: Model) -> ExpertCacheError? {
+        guard let requested = model.expertCache, (model.withLocalExpertFootprint() ?? model).experts != nil else {
+            return nil
+        }
+        return .tooLarge(requestedBytes: requested.bytes)
     }
 
     nonisolated static func headerSized(_ model: Model) -> Model {
@@ -159,7 +173,8 @@ public enum BackendRouter {
 // MARK: - UnavailableBackend
 
 /// A no-op ``InferenceBackend`` for a model this configuration cannot run: MLX on the simulator or without the
-/// mlx-swift products, or an MLX vision or document model asked for tools. It never loads and every call throws
+/// mlx-swift products, an MLX vision or document model asked for tools, or an expert cache with no backend to hold
+/// it. It never loads and every call throws
 /// `failure`, so the model fails clearly instead of crashing the router or answering without its tools.
 @MainActor
 final class UnavailableBackend: InferenceBackend {

@@ -266,9 +266,8 @@ final class TerminalChatViewModel: ObservableObject {
     /// Shared with the web server: one decode at a time on the loaded model.
     private let turnstile: GenerationTurnstile
 
-    /// A chat turn loaded the on-device model at other sampling than the web server's, which unloaded the served
-    /// instance.
-    var servedModelReleased: (@MainActor () -> Void)?
+    /// Called after a turn on an on-disk model, which may have replaced the web server's copy; set by the app.
+    var onDiskModelUsed: (@MainActor () -> Void)?
 
     init(turnstile: GenerationTurnstile) {
         self.turnstile = turnstile
@@ -694,17 +693,11 @@ final class TerminalChatViewModel: ObservableObject {
             systemPrompt: userEntry.testQuestionID.flatMap(TestModeQuestions.question(id:))?.systemPrompt,
             image: userEntry.image?.prepared,
             bypassesResponseCache: conversation.isTemporary)
-        var turnWeights: Model?
-        if case .onDisk = choice.kind { turnWeights = try? LocalModelCatalog.readyModel(for: choice.id) }
+        let isOnDisk = if case .onDisk = choice.kind { true } else { false }
         let isLocal = if case .remote = choice.kind { false } else { true }
         work = Task {
             await self.run(turn, engine: engine, isLocal: isLocal, choiceID: choice.id)
-            // Compared after the turn: equal values can still resolve to another instance, and a turn stopped
-            // before its load leaves the served instance in place.
-            if let turnWeights,
-               !ModelManager.shared.isLoaded(turnWeights, temperature: ReplyEngines.defaultTemperature) {
-                self.servedModelReleased?()
-            }
+            if isOnDisk { self.onDiskModelUsed?() }
             self.isBusy = false
             self.progress = ""
             self.streamingText = ""
@@ -956,6 +949,7 @@ final class TerminalChatViewModel: ObservableObject {
 
     static func describe(_ error: any Error) -> String {
         AppleSessionErrorText.message(for: error)
+            ?? (error as? ExpertCacheError)?.terminalText
             ?? (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 

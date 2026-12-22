@@ -96,6 +96,7 @@ public enum InferenceEnvironmentText {
                      environment.expertsOnCPU.map {
                          language.pick(es: "expertos en CPU: ", en: "experts on CPU: ") + yesNo($0)
                      },
+                     expertCache(environment),
                      environment.flashAttention.map { "flash attention " + $0 },
                      environment.kvCacheType.map { language.pick(es: "caché KV ", en: "KV cache ") + $0 },
                      environment.prefillStep.map { "prefill \($0)" },
@@ -105,6 +106,25 @@ public enum InferenceEnvironmentText {
                      }].compactMap { $0 }
         guard !parts.isEmpty else { return nil }
         return language.pick(es: "Ajustes del motor: ", en: "Engine settings: ") + parts.joined(separator: " · ")
+    }
+
+    /// "caché de expertos 2 GiB, lectura directa (reservada)"; nil when off.
+    private static func expertCache(_ environment: InferenceEnvironment) -> String? {
+        guard let bytes = environment.expertCacheBytes, bytes > 0 else { return nil }
+        let language = AppLanguage.current
+        let reads: String? = switch environment.expertCacheReads {
+        case "automatic": language.pick(es: "lectura automática", en: "automatic reads")
+        case "mapped": language.pick(es: "lectura mapeada", en: "mapped reads")
+        case "direct": language.pick(es: "lectura directa", en: "direct reads")
+        case let other: other.map { language.pick(es: "lectura ", en: "reads ") + $0 }
+        }
+        let state = switch environment.expertCacheAllocatedBytes {
+        case nil: language.pick(es: "sin confirmar", en: "unconfirmed")
+        case .some(let allocated) where allocated > 0: language.pick(es: "reservada", en: "allocated")
+        default: language.pick(es: "no reservada", en: "not allocated")
+        }
+        let size = language.pick(es: "caché de expertos ", en: "expert cache ") + ExpertCacheText.size(bytes)
+        return [size, reads].compactMap { $0 }.joined(separator: ", ") + " (" + state + ")"
     }
 
     /// "Muestreo: top-p 0,95 · top-k 40 · … · semilla random (no reproducible)"; nil when nothing is known.
@@ -259,6 +279,7 @@ extension InferenceIdentityField {
         case .deviceModel: language.pick(es: "modelo de dispositivo", en: "device model")
         case .appBuild: language.pick(es: "compilación de la app", en: "app build")
         case .model: language.pick(es: "modelo", en: "model")
+        case .expertCache: language.pick(es: "caché de expertos", en: "expert cache")
         }
     }
 }

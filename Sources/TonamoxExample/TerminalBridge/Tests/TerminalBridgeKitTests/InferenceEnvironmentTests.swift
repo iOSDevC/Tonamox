@@ -231,4 +231,61 @@ enum EnvironmentFixtures {
         withoutImage.image = nil
         #expect(CapabilityBattery.probeBankHash([withoutImage]) != original)
     }
+
+    @Test func environmentWithoutAnExpertCacheWritesNoNewKey() throws {
+        let object = try EnvironmentFixtures.json(EnvironmentFixtures.gguf())
+        #expect(!object.keys.contains { $0.hasPrefix("expertCache") })
+        #expect(object.count == 31)
+    }
+
+    @Test func expertCacheFieldsRoundTrip() throws {
+        let environment = EnvironmentFixtures.gguf().requestingExpertCache(bytes: 2 << 30, reads: "direct")
+            .loggingExpertCache(allocatedBytes: 2_147_000_000, inDecodeGraph: true)
+        let object = try EnvironmentFixtures.json(environment)
+        #expect(object["expertCacheBytes"] as? Int == 2_147_483_648)
+        #expect(object["expertCacheReads"] as? String == "direct")
+        #expect(object["expertCacheAllocatedBytes"] as? Int == 2_147_000_000)
+        #expect(object["expertCacheInDecodeGraph"] as? Bool == true)
+        let decoded = try EnvironmentFixtures.decode(InferenceEnvironment.self, from: object)
+        #expect(decoded == environment)
+        #expect(decoded.expertCacheInDecodeGraph == true)
+    }
+
+    @Test func illTypedExpertCacheFieldsReadAsNil() throws {
+        var object = try EnvironmentFixtures.json(EnvironmentFixtures.gguf())
+        object["expertCacheBytes"] = "2 GiB"
+        object["expertCacheReads"] = 1
+        object["expertCacheAllocatedBytes"] = "all"
+        object["expertCacheInDecodeGraph"] = "yes"
+        #expect(try EnvironmentFixtures.decode(InferenceEnvironment.self, from: object) == EnvironmentFixtures.gguf())
+    }
+
+    @Test func requestingNoExpertCacheIsTheSameAsNeverAsking() {
+        let plain = EnvironmentFixtures.gguf()
+        #expect(plain.requestingExpertCache(bytes: nil, reads: nil) == plain)
+        #expect(plain.requestingExpertCache(bytes: 0, reads: "direct") == plain)
+        let cached = plain.requestingExpertCache(bytes: 2 << 30, reads: "direct")
+        #expect(cached.requestingExpertCache(bytes: nil, reads: "direct") == plain)
+    }
+
+    @Test func engineLogFieldsLeaveTheFingerprintAlone() {
+        let requested = EnvironmentFixtures.gguf().requestingExpertCache(bytes: 2 << 30, reads: "mapped")
+        #expect(requested.fingerprint.expertCache == "2147483648:mapped")
+        let loaded = requested.loggingExpertCache(allocatedBytes: 0, inDecodeGraph: false)
+        #expect(loaded.expertCacheAllocatedBytes == 0 && loaded.expertCacheInDecodeGraph == false)
+        #expect(loaded.fingerprint == requested.fingerprint)
+        #expect(loaded.identityDifferences(from: requested).isEmpty)
+    }
+
+    @Test func expertCacheOffAndOnAreDifferentEnvironments() {
+        let off = EnvironmentFixtures.gguf()
+        let mapped = off.requestingExpertCache(bytes: 2 << 30, reads: "mapped")
+        #expect(off.identityDifferences(from: mapped) == [.expertCache])
+        #expect(mapped.identityDifferences(from: off) == [.expertCache])
+        #expect(mapped.identityDifferences(from: off.requestingExpertCache(bytes: 2 << 30, reads: "direct"))
+            == [.expertCache])
+        #expect(mapped.identityDifferences(from: off.requestingExpertCache(bytes: 3 << 30, reads: "mapped"))
+            == [.expertCache])
+        #expect(mapped.identityDifferences(from: mapped).isEmpty)
+    }
 }

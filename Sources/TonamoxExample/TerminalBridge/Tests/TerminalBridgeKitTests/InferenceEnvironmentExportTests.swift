@@ -160,6 +160,44 @@ extension CapabilityExportTests {
         #expect(device == ["Dispositivo: iPhone18,2 · iOS 27.2.0 (24A100) · RAM 12,9 GB · app 1.0 (42)"])
     }
 
+    @Test func settingsLineSaysWhatExpertCacheWasAskedForAndAllocated() throws {
+        let environment = Exports.Fixtures.gguf().requestingExpertCache(bytes: 2 << 30, reads: "direct")
+        let line = { (value: InferenceEnvironment) in InferenceEnvironmentText.settingsLine(value) ?? "" }
+        let allocated = environment.loggingExpertCache(allocatedBytes: 2 << 30, inDecodeGraph: true)
+        #expect(spanish { line(allocated) }
+            .contains(" · expertos en CPU: no · caché de expertos 2 GiB, lectura directa (reservada) · "))
+        #expect(english { line(allocated) }.contains(" · expert cache 2 GiB, direct reads (allocated) · "))
+        #expect(spanish { line(environment) }.contains("lectura directa (sin confirmar)"))
+        #expect(english { line(environment) }.contains("direct reads (unconfirmed)"))
+        let ignored = environment.loggingExpertCache(allocatedBytes: 0, inDecodeGraph: false)
+        #expect(spanish { line(ignored) }.contains("lectura directa (no reservada)"))
+        #expect(english { line(ignored) }.contains("direct reads (not allocated)"))
+        #expect(spanish { line(environment.requestingExpertCache(bytes: 3 << 30, reads: "mapped")) }
+            .contains("caché de expertos 3 GiB, lectura mapeada ("))
+        #expect(english { line(environment.requestingExpertCache(bytes: 3 << 30, reads: "automatic")) }
+            .contains("expert cache 3 GiB, automatic reads ("))
+    }
+
+    @Test func withoutAnExpertCacheTheExportsDoNotMentionIt() throws {
+        let report = Exports.mixedReport()
+        let markdown = spanish { CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate) }
+        #expect(!markdown.contains("caché de expertos"))
+        let json = try CapabilityExport.json([report], options: .init(), exportedAt: Self.exportDate)
+        #expect(!String(decoding: json, as: UTF8.self).contains("expertCache"))
+    }
+
+    @Test func jsonExportCarriesTheExpertCache() throws {
+        let cached = Exports.Fixtures.gguf().requestingExpertCache(bytes: 2 << 30, reads: "direct")
+            .loggingExpertCache(allocatedBytes: 2 << 30, inDecodeGraph: true)
+        let data = try CapabilityExport.json([Exports.report(key: "gguf:a", [Exports.Fixtures.gguf(), cached])],
+                                             options: .init(), exportedAt: Self.exportDate)
+        let environments = try #require(try Exports.jsonObject(data)["environments"] as? [[String: Any]])
+        #expect(environments.map { $0["expertCacheBytes"] as? Int } == [nil, 2 << 30])
+        #expect(environments.last?["expertCacheReads"] as? String == "direct")
+        #expect(environments.last?["expertCacheAllocatedBytes"] as? Int == 2 << 30)
+        #expect(environments.last?["expertCacheInDecodeGraph"] as? Bool == true)
+    }
+
     @Test func aReportWithoutRunsSaysTheEnvironmentWasNotRecorded() {
         let report = Self.report()
         let markdown = spanish { CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate) }
@@ -194,6 +232,15 @@ extension CapabilityComparisonTests {
             CapabilityComparisonMarkdown.make(models.map(\.reports), exportedAt: CapabilityExportTests.exportDate)
         }
         #expect(markdown.contains("> **" + ExportText.markdownInline(note) + "**"))
+    }
+
+    @Test func comparingAnExpertCacheRunWithOneWithoutItWarns() {
+        let cached = Fixtures.gguf().requestingExpertCache(bytes: 2 << 30, reads: "direct")
+        let models = Exports.models([[Fixtures.gguf()], [cached]])
+        #expect(spanish { CapabilityComparison.environmentNote(models, level: Fixtures.level) }
+            == "Se ejecutaron en entornos distintos: caché de expertos.")
+        #expect(english { CapabilityComparison.environmentNote(models, level: Fixtures.level) }
+            == "Ran in different environments: expert cache.")
     }
 
     @Test func differentEngineKindsAndVolatileFieldsDoNotWarn() {

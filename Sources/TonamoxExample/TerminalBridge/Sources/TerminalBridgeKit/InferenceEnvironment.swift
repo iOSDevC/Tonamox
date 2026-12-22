@@ -62,6 +62,14 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
     public var kvCacheType: String?
     public var prefillStep: Int?
     public var speculative: String?
+    /// Requested through ``requestingExpertCache(bytes:reads:)``; nil when the expert cache is off.
+    public private(set) var expertCacheBytes: Int?
+    /// `automatic`, `mapped` or `direct`.
+    public private(set) var expertCacheReads: String?
+    /// From the engine's load log: nil when it did not say, 0 when the load ignored the request.
+    public private(set) var expertCacheAllocatedBytes: Int?
+    /// A hint from the same log, never proof that the cache was used.
+    public private(set) var expertCacheInDecodeGraph: Bool?
 
     // Sampling
     public var topP: Double?
@@ -125,6 +133,33 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
         return value
     }
 
+    // MARK: Expert cache
+
+    /// This environment asking for an expert cache, or for none without a positive size. Call it before the load:
+    /// ``fingerprint`` depends on it.
+    public func requestingExpertCache(bytes: Int?, reads: String?) -> InferenceEnvironment {
+        let requested = bytes.flatMap { $0 > 0 ? $0 : nil }
+        var copy = self
+        copy.expertCacheBytes = requested
+        copy.expertCacheReads = requested == nil ? nil : reads
+        return copy
+    }
+
+    /// This environment with what the engine logged about the cache; the request, and so ``fingerprint``, is left
+    /// alone.
+    public func loggingExpertCache(allocatedBytes: Int?, inDecodeGraph: Bool?) -> InferenceEnvironment {
+        var copy = self
+        copy.expertCacheAllocatedBytes = allocatedBytes
+        copy.expertCacheInDecodeGraph = inDecodeGraph
+        return copy
+    }
+
+    /// "2147483648:direct"; nil when off.
+    private var expertCacheIdentity: String? {
+        guard let expertCacheBytes, expertCacheBytes > 0 else { return nil }
+        return "\(expertCacheBytes):" + (expertCacheReads ?? "")
+    }
+
     // MARK: Identity
 
     /// The model as a key: file name and size for GGUF, the repo id otherwise.
@@ -137,11 +172,12 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
     /// OS build are left out: an OS update alone does not rerun a level.
     public var fingerprint: InferenceFingerprint {
         InferenceFingerprint(engine: engine, engineVersion: engineVersion, appBuild: appBuild,
-                             deviceModel: deviceModel, model: modelIdentity)
+                             deviceModel: deviceModel, model: modelIdentity, expertCache: expertCacheIdentity)
     }
 
-    /// Identity fields that differ from `other`. A field unknown on either side never differs; versions and binary
-    /// UUIDs are compared only for the same engine, binary UUIDs only on the same OS.
+    /// Identity fields that differ from `other`. A field unknown on either side never differs, except the expert
+    /// cache, where nil means off; versions and binary UUIDs are compared only for the same engine, binary UUIDs only
+    /// on the same OS.
     public func identityDifferences(from other: InferenceEnvironment) -> [InferenceIdentityField] {
         InferenceIdentityField.allCases.filter { field in
             switch field {
@@ -155,6 +191,7 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
             case .deviceModel: Self.differ(deviceModel, other.deviceModel)
             case .appBuild: Self.differ(appBuild, other.appBuild)
             case .model: Self.differ(modelIdentity, other.modelIdentity)
+            case .expertCache: expertCacheIdentity != other.expertCacheIdentity
             }
         }
     }
@@ -174,6 +211,7 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
         case sha256, chatTemplateSource, chatTemplateSHA256
         case contextRequested, contextEffective, batch, microBatch, threads, gpuLayers, expertsOnCPU, flashAttention
         case kvCacheType, prefillStep, speculative
+        case expertCacheBytes, expertCacheReads, expertCacheAllocatedBytes, expertCacheInDecodeGraph
         case topP, topK, minP, typicalP, repeatPenalty, repeatLastN, seed, probeBankHash
     }
 
@@ -225,6 +263,10 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
         kvCacheType = read(.kvCacheType)
         prefillStep = read(.prefillStep)
         speculative = read(.speculative)
+        expertCacheBytes = read(.expertCacheBytes)
+        expertCacheReads = read(.expertCacheReads)
+        expertCacheAllocatedBytes = read(.expertCacheAllocatedBytes)
+        expertCacheInDecodeGraph = read(.expertCacheInDecodeGraph)
         topP = read(.topP)
         topK = read(.topK)
         minP = read(.minP)
@@ -278,6 +320,10 @@ public struct InferenceEnvironment: Codable, Hashable, Sendable {
         try container.encodeIfPresent(kvCacheType, forKey: .kvCacheType)
         try container.encodeIfPresent(prefillStep, forKey: .prefillStep)
         try container.encodeIfPresent(speculative, forKey: .speculative)
+        try container.encodeIfPresent(expertCacheBytes, forKey: .expertCacheBytes)
+        try container.encodeIfPresent(expertCacheReads, forKey: .expertCacheReads)
+        try container.encodeIfPresent(expertCacheAllocatedBytes, forKey: .expertCacheAllocatedBytes)
+        try container.encodeIfPresent(expertCacheInDecodeGraph, forKey: .expertCacheInDecodeGraph)
         try container.encodeIfPresent(topP, forKey: .topP)
         try container.encodeIfPresent(topK, forKey: .topK)
         try container.encodeIfPresent(minP, forKey: .minP)
@@ -299,7 +345,7 @@ public enum InferenceVersionSource: String, Codable, Hashable, Sendable, CaseIte
 
 /// The identity fields a mixed-environment check compares; volatile ones are recorded only.
 public enum InferenceIdentityField: String, CaseIterable, Hashable, Sendable {
-    case engine, engineVersion, engineBinary, osVersion, osBuild, deviceModel, appBuild, model
+    case engine, engineVersion, engineBinary, osVersion, osBuild, deviceModel, appBuild, model, expertCache
 }
 
 /// The part of an environment a saved row must share with a new run to be reused.
@@ -309,13 +355,17 @@ public struct InferenceFingerprint: Hashable, Sendable {
     public let appBuild: String?
     public let deviceModel: String?
     public let model: String?
+    /// Size and read mode asked for, "2147483648:direct"; nil when off, as in rows saved before the setting.
+    public let expertCache: String?
 
-    public init(engine: String, engineVersion: String?, appBuild: String?, deviceModel: String?, model: String?) {
+    public init(engine: String, engineVersion: String?, appBuild: String?, deviceModel: String?, model: String?,
+                expertCache: String? = nil) {
         self.engine = engine
         self.engineVersion = engineVersion
         self.appBuild = appBuild
         self.deviceModel = deviceModel
         self.model = model
+        self.expertCache = expertCache
     }
 }
 

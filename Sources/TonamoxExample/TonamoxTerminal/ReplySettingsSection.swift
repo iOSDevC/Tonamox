@@ -81,6 +81,8 @@ struct ReplySettingsSection: View {
                 // A reload mid-turn or mid-run would swap weights under the decode.
                 ContextWindowControls(choice: choice, local: local, onChange: chat.refreshCatalog)
                     .disabled(chat.isBusy || chat.isRunningCapabilityTests)
+                ExpertCacheControls(choice: choice, local: local, onChange: chat.refreshCatalog)
+                    .disabled(chat.isBusy || chat.isRunningCapabilityTests)
             }
             if showsChatTemperature {
                 ChatTemperatureControls(mode: $temperatureMode, customValue: $customTemperature,

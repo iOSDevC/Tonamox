@@ -31,6 +31,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     private let tools: [any LLMTool]
     /// Fixed at init; the loaded model and every dedicated constrained client use it.
     let experts: LlamaClient.ExpertPlacement
+    /// ``experts`` as the caller asked for it, which the memory sums take.
+    private let requestedPlacement: GGUFExpertPlacement
     private(set) var lastGenerationStats: GenerationStats?
     var toolLoop = ToolLoopOptions.default
     var onToolEvent: (@MainActor (ToolEvent) -> Void)?
@@ -42,6 +44,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     private(set) var contextWindow: Int?
     /// What the loaded engine was built with; ``runtimeReport`` reads it rather than calling `loadParameter()` again.
     private var loadedParameter: LlamaClient.Parameter?
+    /// The load whose expert cache llama.cpp was asked for; `nil` without one.
+    private var trackedCacheLoad: ExpertCacheLoad?
 
     var promptOpenedReasoningTag: String? { reasoningProfile.openedTag }
 
@@ -51,14 +55,24 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// The loaded engine, for tests.
     var turnEngine: (any GGUFTurnEngine)? { engine }
 
+    typealias EngineLoader = @MainActor (URL, LlamaClient.Parameter, [any LLMTool], ExpertCacheLoad?) async throws
+        -> any GGUFTurnEngine
+    private let loadEngine: EngineLoader
+
     // MARK: - Init
 
+    /// `loadEngine` replaces llama.cpp in tests.
     init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
-         experts: GGUFExpertPlacement = .gpu) {
+         experts: GGUFExpertPlacement = .gpu,
+         loadEngine: @escaping EngineLoader = {
+             try await GGUFTurnEngines.load(url: $0, parameter: $1, tools: $2, expertCache: $3)
+         }) {
+        self.loadEngine = loadEngine
         self.model = model
         self.sampling = sampling ?? .defaults(for: model)
         self.tools = tools
         self.experts = Self.placement(experts)
+        self.requestedPlacement = experts
     }
 
     nonisolated static func placement(_ experts: GGUFExpertPlacement) -> LlamaClient.ExpertPlacement {
@@ -91,13 +105,15 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         onProgress("Loading \(model.displayName)...")
 
         let parameter = loadParameter()
+        let expertCache = try expertCacheToLoad(with: parameter)
 
         // With `tools` the engine runs the tool loop (`toolLoop`), so the generate calls below invoke tools and feed
         // their results back transparently.
-        engine = try await GGUFTurnEngines.load(url: ggufURL, parameter: parameter, tools: tools)
+        engine = try await loadEngine(ggufURL, parameter, tools, expertCache)
         loadedFileURL = ggufURL
         contextWindow = parameter.context
         loadedParameter = parameter
+        trackedCacheLoad = expertCache
         reasoningProfile = engine.map { GGUFReasoningProfile(renderer: $0.renderer) } ?? .none
 
         onProgress("\(model.displayName) ready")
@@ -233,6 +249,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         loadedFileURL = nil
         contextWindow = nil
         loadedParameter = nil
+        trackedCacheLoad = nil
         reasoningProfile = .none
         guard let engine else { return }
         self.engine = nil
@@ -243,12 +260,14 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// left running and a dedicated client a cancelled constrained call left decoding. An engine is held for 5 s
     /// after `unload()` so that, once idle, its model is freed on the main actor; past that the model is freed only
     /// when its decode ends: with tools on a `LlamaClient` it runs to the end of generation or of the context, and
-    /// one parked in the background waits for the app to be active.
+    /// such a decode parked in the background waits for the app to be active.
     /// A process that exits before then aborts in `ggml_metal_device_free`.
     @discardableResult
     func awaitRelease(timeout: Duration = .seconds(5)) async -> ModelRelease {
         await releases.awaitRelease(timeout: timeout)
     }
+
+    var hasUnreleasedModels: Bool { releases.hasUnreleasedModels }
 
     // MARK: - Constrained generation
 
@@ -267,7 +286,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// The generator runs in its own task because LocalLLMClient parks it on `willResignActive` until the app is
     /// active again, and a cancelled caller must not wait for that. On a normal end or the token budget this waits
     /// for the decode to stop, so the client (context, KV cache, model handle) is freed before it returns; when
-    /// cancelled it returns at once and a parked decode finishes one token after the app becomes active.
+    /// cancelled it returns at once and the decode stops by itself, parked or not.
     nonisolated private static func generateOnDedicatedClient(
         url: URL,
         parameter: LlamaClient.Parameter,
@@ -333,12 +352,12 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
             batch: batchSize(context: context),
             temperature: sampling.temperature,
             topP: sampling.topP,
-            options: clientOptions(responseFormat: nil)
+            options: clientOptions(responseFormat: nil, expertCacheBytes: model.expertCache?.bytes ?? 0)
         )
     }
 
     /// A dedicated constrained client's parameters: the loaded model's placement, so a second load of the same
-    /// file never puts the experts in Metal buffers.
+    /// file never puts the experts in Metal buffers. No expert cache: this context sits next to the loaded one.
     func constrainedParameter(window: Int, format: LlamaClient.ResponseFormat) -> LlamaClient.Parameter {
         LlamaClient.Parameter(
             context: window,
@@ -346,7 +365,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
             batch: batchSize(context: window),
             temperature: sampling.temperature,
             topP: sampling.topP,
-            options: clientOptions(responseFormat: format)
+            options: clientOptions(responseFormat: format, expertCacheBytes: 0)
         )
     }
 
@@ -355,12 +374,45 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// Decoder chunk with the experts on the CPU.
     static let offloadBatch = 512
 
-    func clientOptions(responseFormat: LlamaClient.ResponseFormat?) -> LlamaClient.Options {
+    /// Whether loading allocates an expert cache: `false` where the model's option is ignored.
+    var allocatesExpertCache: Bool {
+        clientOptions(responseFormat: nil, expertCacheBytes: model.expertCache?.bytes ?? 0).moeCacheBytes > 0
+    }
+
+    func clientOptions(responseFormat: LlamaClient.ResponseFormat?, expertCacheBytes: Int) -> LlamaClient.Options {
         guard experts != .gpu else { return LlamaClient.Options(responseFormat: responseFormat) }
         // Host-op offload copied whole expert tensors to the GPU for every prompt chunk of inkling2_loop until
         // b13580, which lifts that exclusion (#33256); untried on a device, so it stays off.
         return LlamaClient.Options(responseFormat: responseFormat, experts: experts, offloadHostOps: false,
-                                   physicalBatch: Self.offloadPhysicalBatch)
+                                   physicalBatch: Self.offloadPhysicalBatch,
+                                   // llama.cpp refuses the context of a dense model that asks for a cache.
+                                   moeCacheBytes: model.experts == nil ? 0 : expertCacheBytes)
+    }
+
+    /// `nil` when `parameter` asks for no cache; throws when it asks for one that cannot work or fit now.
+    private func expertCacheToLoad(with parameter: LlamaClient.Parameter) throws -> ExpertCacheLoad? {
+        guard parameter.options.moeCacheBytes > 0, let requested = model.expertCache else { return nil }
+        if let refusal = model.expertCacheSupportRefusal() { throw refusal }
+        let checkMemory: @Sendable () throws -> Void = { [model, requestedPlacement] in
+            if let refusal = Self.expertCacheRefusal(for: model, placement: requestedPlacement,
+                                                     window: parameter.context,
+                                                     availableBytes: HardwareProfile.availableMemoryBytes()) {
+                throw refusal
+            }
+        }
+        // Again before each context is created: another load may take the memory in between.
+        try checkMemory()
+        return ExpertCacheLoad(modelID: model.id, options: requested, checkMemory: checkMemory)
+    }
+
+    /// Why the expert cache cannot be allocated in `availableBytes`, read before the weights load; `nil` when it can.
+    /// An unknown reading refuses it: iOS reports unknown at the memory limit.
+    nonisolated static func expertCacheRefusal(for model: Model, placement: GGUFExpertPlacement, window: Int,
+                                               availableBytes: Int?) -> ExpertCacheError? {
+        guard let requested = model.expertCache else { return nil }
+        let needed = HardwareAnalyzer.expertCacheResidentGB(model, placement: placement, window: window)
+        let budget = HardwareAnalyzer.offloadBudgetShare * Double(availableBytes ?? 0) / 1_073_741_824
+        return needed < budget ? nil : .tooLarge(requestedBytes: requested.bytes)
     }
 
     /// KV-aware window for THIS model — a hardcoded platform tier used to collapse
@@ -403,15 +455,17 @@ extension LlamaCppBackend: RuntimeReporting {
     var runtimeReport: BackendRuntimeReport? {
         guard let parameter = loadedParameter, let engine else { return nil }
         var report = Self.runtimeReport(parameter: parameter, expertsOnCPU: experts != .gpu,
-                                        template: engine.renderer.template)
+                                        template: engine.renderer.template, expertCache: model.expertCache,
+                                        reading: trackedCacheLoad?.reading)
         report.engineFeatures = LlamaBinaryInfo.systemInfo
         report.engineBinaryUUID = LlamaBinaryInfo.imageUUID
         return report
     }
 
-    /// What `parameter` and the template give, apart from the binary facts.
-    nonisolated static func runtimeReport(parameter: LlamaClient.Parameter, expertsOnCPU: Bool,
-                                          template: String?) -> BackendRuntimeReport {
+    /// What `parameter`, the template and the expert cache's log lines give, apart from the binary facts.
+    nonisolated static func runtimeReport(parameter: LlamaClient.Parameter, expertsOnCPU: Bool, template: String?,
+                                          expertCache: ExpertCacheOptions? = nil,
+                                          reading: ExpertCacheReading? = nil) -> BackendRuntimeReport {
         var report = BackendRuntimeReport(backend: BackendKind.llamaCpp.rawValue)
         report.contextWindow = parameter.context
         report.batch = parameter.batch
@@ -419,6 +473,13 @@ extension LlamaCppBackend: RuntimeReporting {
         report.threads = parameter.numberOfThreads
         report.gpuLayers = gpuLayers
         report.expertsOnCPU = expertsOnCPU
+        if let expertCache {
+            let ignored = parameter.options.moeCacheBytes == 0
+            report.expertCacheBytes = expertCache.bytes
+            report.expertCacheReads = expertCache.reads.rawValue
+            report.expertCacheAllocatedBytes = ignored ? 0 : reading?.allocatedBytes
+            report.expertCacheInDecodeGraph = ignored ? false : reading?.isInDecodeGraph
+        }
         // Never set by the fork, so llama.cpp's context defaults apply.
         report.flashAttention = "auto"
         report.kvCacheType = "f16"

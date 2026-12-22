@@ -32,13 +32,13 @@ public enum ModelBrowserText {
     }
     public static var explore: String { AppLanguage.current.pick(es: "Explorar modelos", en: "Explore Models") }
     public static var exploreDetail: String {
-        AppLanguage.current.pick(es: "Instalados, recomendados y Hugging Face",
-                                 en: "Installed, recommended and Hugging Face")
+        AppLanguage.current.pick(es: "Recomendados y Hugging Face",
+                                 en: "Recommended and Hugging Face")
     }
     public static var exploreHint: String {
         AppLanguage.current.pick(
-            es: "Modelos instalados, recomendados para este iPhone y búsqueda en Hugging Face.",
-            en: "Installed models, models recommended for this iPhone and Hugging Face search.")
+            es: "Modelos recomendados para este iPhone y búsqueda en Hugging Face.",
+            en: "Models recommended for this iPhone and Hugging Face search.")
     }
     public static let exploreSymbol = "square.grid.2x2"
 

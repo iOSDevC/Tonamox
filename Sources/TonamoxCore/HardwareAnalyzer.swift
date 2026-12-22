@@ -619,9 +619,63 @@ public enum HardwareAnalyzer {
         let window = model.contextWindowOverride.map { chosenContextWindow($0, for: model) } ?? context
         let cacheGB = model.estimatedKVCacheGB(contextLength: window)
         return ExpertOffloadPlan(
-            residentGB: residentWeightsGB + cacheGB + offloadComputeBufferGB + offloadOverheadGB,
+            residentGB: expertCacheResidentGB(model, placement: .cpu, window: window),
             residentWeightsGB: residentWeightsGB, mappedExpertsGB: Double(expertsMB) / 1024, cacheGB: cacheGB,
-            contextLength: window)
+            contextLength: window, expertCacheGB: model.expertCache?.cacheGB ?? 0)
+    }
+
+    /// Memory `model` takes with its routed experts on the CPU, ``Model/expertCache`` included. Only `.cpu` with a
+    /// measured footprint leaves the experts out; otherwise every weight counts, which overestimates.
+    static func expertCacheResidentGB(_ model: Model, placement: GGUFExpertPlacement, window: Int) -> Double {
+        let measuredMB = placement == .cpu ? model.experts?.offloadResidentSizeMB : nil
+        let weightsGB = Double(measuredMB ?? model.weightsInMemoryMB) / 1024
+        return weightsGB + model.estimatedKVCacheGB(contextLength: window) + offloadComputeBufferGB + offloadOverheadGB
+            + (model.expertCache?.allocatedGB ?? 0)
+    }
+
+    /// Whether `model`'s expert cache (``Model/expertCache``) fits in `profile` with its experts placed by
+    /// `placement`. `true` when there is none, or when the load would ignore it: a dense model, experts on the GPU, or
+    /// a model that fits whole. `false` also when ``GGUFExpertPlacement/automatic`` finds no expert offload for a
+    /// model that does not fit whole, since layer streaming has no cache. Size a user-supplied file from its header
+    /// first.
+    public static func expertCacheFits(_ model: Model, placement: GGUFExpertPlacement = .automatic,
+                                       profile: HardwareProfile) -> Bool {
+        switch expertCacheRoute(model, placement: placement, profile: profile) {
+        case .ignored: return true
+        case .streamsLayers: return false
+        case .allocates(let forced, let window):
+            return expertCacheResidentGB(model, placement: forced, window: window)
+                < offloadBudgetShare * profile.availableMemoryGB
+        }
+    }
+
+    /// What a load does with ``Model/expertCache``, whatever its size.
+    enum ExpertCacheRoute {
+        case ignored
+        /// Does not fit even with the experts offloaded, and layer streaming has no cache.
+        case streamsLayers
+        case allocates(placement: GGUFExpertPlacement, window: Int)
+    }
+
+    static func expertCacheRoute(_ model: Model, placement: GGUFExpertPlacement,
+                                 profile: HardwareProfile) -> ExpertCacheRoute {
+        guard model.format == .gguf, model.expertCache != nil, model.experts != nil else { return .ignored }
+        let available = profile.availableMemoryGB
+        switch placement {
+        case .gpu, .cpuFirstLayers(...0):
+            return .ignored
+        case .automatic:
+            let plain = assess(model.withExpertCache(nil), profile: profile)
+            guard let plan = plain.expertOffload else {
+                return [.excellent, .good, .marginal].contains(plain.fitLevel) ? .ignored : .streamsLayers
+            }
+            return .allocates(placement: .cpu, window: plan.contextLength)
+        case .cpu, .cpuFirstLayers:
+            let window = model.contextWindowOverride.map { chosenContextWindow($0, for: model) }
+                ?? (placement == .cpu ? offloadContextWindow(for: model, availableGB: available)
+                                      : recommendedContextWindow(for: model, availableGB: available))
+            return .allocates(placement: placement, window: window)
+        }
     }
 
     /// Context window with the routed experts mapped from the file: the largest of 1,024 to 2,048 tokens (512-token

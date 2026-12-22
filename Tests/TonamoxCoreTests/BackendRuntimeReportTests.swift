@@ -1,3 +1,4 @@
+import LocalLLMClientLlama
 import XCTest
 @testable import TonamoxCore
 
@@ -66,6 +67,33 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
         let report = LlamaCppBackend.runtimeReport(parameter: offloaded, expertsOnCPU: true, template: nil)
         XCTAssertEqual(report.microBatch, 128)
         XCTAssertEqual(report.expertsOnCPU, true)
+    }
+
+    private func cacheFields(_ report: BackendRuntimeReport) -> [AnyHashable?] {
+        [report.expertCacheBytes, report.expertCacheReads, report.expertCacheAllocatedBytes,
+         report.expertCacheInDecodeGraph]
+    }
+
+    func testExpertCacheFieldsAreNilWithoutOne() {
+        let report = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: true, template: nil)
+        XCTAssertEqual(cacheFields(report), [nil, nil, nil, nil])
+    }
+
+    func testExpertCacheIsReportedAsRequestedAndAsLogged() throws {
+        let requested = try XCTUnwrap(ExpertCacheOptions(bytes: 2 << 30, reads: .direct))
+        var asking = parameter
+        asking.options.moeCacheBytes = requested.bytes
+        func fields(_ parameter: LlamaClient.Parameter, _ reading: ExpertCacheReading?) -> [AnyHashable?] {
+            cacheFields(LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: true, template: nil,
+                                                      expertCache: requested, reading: reading))
+        }
+        var reading = ExpertCacheReading()
+        XCTAssertEqual(fields(asking, reading), [2 << 30, "direct", nil, nil], "unconfirmed")
+
+        reading.record(.allocated(bytes: 5 << 20))
+        reading.record(.splits(prompt: 82, decode: 6))
+        XCTAssertEqual(fields(asking, reading), [2 << 30, "direct", 5 << 20, true])
+        XCTAssertEqual(fields(parameter, nil), [2 << 30, "direct", 0, false], "ignored: nothing was asked of llama.cpp")
     }
 }
 

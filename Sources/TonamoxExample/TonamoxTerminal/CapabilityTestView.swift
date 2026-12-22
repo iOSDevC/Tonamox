@@ -338,6 +338,13 @@ struct CapabilityTestView: View {
                 .accessibilityHint("Ejecuta solo las pruebas sin resultado: sin ejecutar u ocupado. Las de tiempo agotado se repiten con «Repetir fallidas».")
                 .accessibilityIdentifier("probes.runPending")
             }
+            if runner.settingsBlockContinuing {
+                Text(verbatim: CapabilityText.settingsChanged)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("probes.settingsChanged")
+            }
             CapabilitySummaryLines(report: report, identifierPrefix: "probes", showsTallies: report.finishedCount > 0,
                                    specialtyDomain: specialtyDomain(report.modelKey))
         } header: {

@@ -66,6 +66,10 @@ public protocol InferenceBackend: AnyObject {
     /// Waits at most `timeout` until the memory of every model ``unload()`` dropped is freed: weights, contexts
     /// and any decode still running on them. ``unload()`` alone may leave a decode holding the model.
     func awaitRelease(timeout: Duration) async -> ModelRelease
+
+    /// Whether memory of a model ``unload()`` dropped is still held. ``ModelManager`` keeps waiting for such a model
+    /// after its eviction; a backend that implements ``awaitRelease(timeout:)`` implements this too.
+    var hasUnreleasedModels: Bool { get }
 }
 
 public extension InferenceBackend {
@@ -75,6 +79,8 @@ public extension InferenceBackend {
 
     /// For backends whose ``unload()`` frees everything before it returns.
     func awaitRelease(timeout: Duration) async -> ModelRelease { .released }
+
+    var hasUnreleasedModels: Bool { false }
 
     /// ``unload()``, then ``awaitRelease(timeout:)``.
     func unloadAndAwaitRelease(timeout: Duration) async -> ModelRelease {

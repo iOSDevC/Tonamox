@@ -224,6 +224,15 @@ public enum CapabilityText {
                 + "result.")
     }
 
+    /// Why the rows of a run cannot be continued: ``CapabilityReport/canContinue(in:repeating:)``.
+    public static var settingsChanged: String {
+        AppLanguage.current.pick(
+            es: "Los ajustes del modelo cambiaron desde esta ejecución (por ejemplo, la caché de expertos). Para no "
+                + "mezclar resultados, vuelve al ajuste anterior o empieza otra ejecución.",
+            en: "The model's settings changed since this run (the expert cache, for example). To keep results from "
+                + "mixing, restore them or start a new run.")
+    }
+
     /// Replaces the web server's waiting text while a cut-off probe still holds the model.
     public static var waitingForPrevious: String {
         AppLanguage.current.pick(es: "Esperando a que se detenga la prueba anterior…",
