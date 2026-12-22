@@ -14,8 +14,10 @@ struct TerminalChatView: View {
     @ObservedObject var keyboard: BluetoothKeyboard
     let webServer: WebServerController
     @ObservedObject var capabilities: CapabilityRunner
+    let screenSwitch: ChatScreenAwakeController
     /// The app's only consent presenter, so one remote request maps to one sheet.
     @ObservedObject private var consentGate = HybridSettings.shared.consent
+    @ObservedObject private var webSearchGate = WebSearchConsentGate.shared
     @ObservedObject private var judge = ClaudeJudgeService.shared
     @State private var draft = ""
     @State private var showsPairing = false
@@ -35,11 +37,73 @@ struct TerminalChatView: View {
     /// Reasoning blocks the user opened, by `ReplyReasoning.id`; everything else stays collapsed.
     @State private var expandedReasoning: Set<UUID> = []
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
+    @State private var isDrawerOpen = false
+    @AccessibilityFocusState private var focusesDrawerButton: Bool
+    @State private var containerWidth: CGFloat = 0
+    /// The saved conversation waiting for the delete confirmation.
+    @State private var pendingDeletion: HistoryRow?
+    @State private var confirmsDeleteAll = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ZStack(alignment: .leading) {
+            navigationStack
+                .simultaneousGesture(edgeSwipe)
+            if isDrawerOpen {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeDrawer() }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    // Without a zIndex a removed ZStack child animates out behind the chat, so closing looked instant.
+                    .zIndex(1)
+                    .accessibilityIdentifier("terminal.drawer.dim")
+                ConversationDrawerPanel(chat: chat, webServer: webServer, close: closeDrawer(then:),
+                                        openSetting: openSetting,
+                                        askDelete: { pendingDeletion = $0 },
+                                        askDeleteAll: { confirmsDeleteAll = true }, keyboard: keyboard,
+                                        screenSwitch: screenSwitch)
+                    .frame(width: CGFloat(ConversationDrawerRules.width(containerWidth: Double(containerWidth))))
+                    .frame(maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { value in
+                        if ConversationDrawerRules.swipeCloses(translationX: value.translation.width,
+                                                               translationY: value.translation.height) {
+                            closeDrawer()
+                        }
+                    })
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                    .zIndex(2)
+            }
+        }
+        .coordinateSpace(.named(Self.drawerSpace))
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { containerWidth = $0 }
+        .modifier(TemporaryPrivacyCover(isTemporary: chat.conversation.isTemporary))
+        .alert(deletionTitle, isPresented: deletionBinding, presenting: pendingDeletion) { row in
+            Button(TerminalHistoryText.delete, role: .destructive) { chat.deleteConversation(row.id) }
+            Button(TerminalHistoryText.cancel, role: .cancel) {}
+        } message: { _ in
+            Text(verbatim: TerminalHistoryText.deleteOneMessage)
+        }
+        .alert(TerminalHistoryText.deleteAllTitle, isPresented: $confirmsDeleteAll) {
+            Button(TerminalHistoryText.delete, role: .destructive) { chat.deleteAllHistory() }
+            Button(TerminalHistoryText.cancel, role: .cancel) {}
+        } message: {
+            Text(verbatim: TerminalHistoryText.deleteAllMessage(saved: chat.drawerListing?.rows.count ?? 0,
+                                                                unreadable: chat.drawerListing?.unreadable.count ?? 0))
+        }
+    }
+
+    private static let drawerSpace = "terminal.drawer.space"
+
+    private var navigationStack: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 ConnectionStatusRow(bridge: bridge)
+                if chat.conversation.isTemporary {
+                    TemporaryChatBanner()
+                }
                 if let banner = targetBanner {
                     StatusBannerView(banner: banner)
                 }
@@ -51,27 +115,38 @@ struct TerminalChatView: View {
                 arrivalsBadge
                 composer
             }
+            // On the content and on each toolbar item: the bar is UIKit and ignores a modifier on the stack.
+            .accessibilityHidden(isDrawerOpen)
             // Kept for the back button of pushed pages; the principal item replaces it on screen.
             .navigationTitle("Terminal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Never disabled: the sheet's rows refuse a switch mid-run.
                 ToolbarItem(placement: .principal) {
-                    ModelTitleButton(choice: chat.selectedChoice,
-                                     otherTitles: chat.catalog.defaultSelectable.map(\.title)) { showsModels = true }
+                    HStack(spacing: 6) {
+                        ModelTitleButton(choice: chat.selectedChoice,
+                                         otherTitles: chat.catalog.defaultSelectable.map(\.title)) {
+                            showsModels = true
+                        }
+                        ToolbarThermalIcon()
+                    }
+                    .accessibilityHidden(isDrawerOpen)
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    SettingsMenuButton(webServer: webServer, isRunningCapabilityTests: chat.isRunningCapabilityTests,
-                                       isTestModeOn: chat.isTestModeOn, open: openSetting)
+                    DrawerButton(webServer: webServer, keyboard: keyboard, action: openDrawer)
+                        .accessibilityHidden(isDrawerOpen)
+                        .accessibilityFocused($focusesDrawerButton)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    KeyboardToolbarButton(keyboard: keyboard) { showsKeyboard = true }
+                    NewConversationMenu(chat: chat)
+                        .accessibilityHidden(isDrawerOpen)
                 }
             }
             // One sheet for all: SwiftUI refuses a second sheet silently, so a browser's pairing code or a consent
             // request arriving over another sheet would never show.
             .sheet(item: sheetBinding, onDismiss: sheetDismissed) { route in
                 sheetContent(route)
+                    .modifier(TemporaryPrivacyCover(isTemporary: chat.conversation.isTemporary))
             }
             .navigationDestination(isPresented: $showsWebServer) {
                 WebServerView(controller: webServer, chat: chat)
@@ -89,6 +164,7 @@ struct TerminalChatView: View {
         }
         .onAppear {
             chat.refreshCatalog()
+            chat.refreshHistory()
             webServer.selectionChanged(to: chat.selectedChoice)
         }
         .onChange(of: chat.selectedChoiceID) {
@@ -118,7 +194,66 @@ struct TerminalChatView: View {
 
     /// Any sheet or alert this screen can show: a received output never opens on top of one.
     private var isPresenting: Bool {
-        !sheetDemands.isEmpty || chat.isPresentingPasteOrDialog
+        !sheetDemands.isEmpty || chat.isPresentingPasteOrDialog || pendingDeletion != nil || confirmsDeleteAll
+    }
+
+    // MARK: Drawer
+
+    /// The leading-edge swipe belongs to the system's back gesture while a page is pushed or a sheet is up.
+    private var isAtStackRoot: Bool {
+        !(showsWebServer || showsCapabilityTests || showsDownloads || showsOpenSource) && shownSheet == nil
+    }
+
+    private var edgeSwipe: some Gesture {
+        DragGesture(minimumDistance: 15, coordinateSpace: .named(Self.drawerSpace))
+            .onEnded { value in
+                if ConversationDrawerRules.edgeSwipeOpens(startX: value.startLocation.x,
+                                                          translationX: value.translation.width,
+                                                          translationY: value.translation.height,
+                                                          isAtRoot: isAtStackRoot, isOpen: isDrawerOpen) {
+                    openDrawer()
+                }
+            }
+    }
+
+    private var drawerAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3)
+    }
+
+    private func openDrawer() {
+        // The keyboard would cover the pinned settings.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        chat.refreshHistory()
+        withAnimation(drawerAnimation) { isDrawerOpen = true }
+    }
+
+    private func closeDrawer(then action: (() -> Void)?) {
+        guard isDrawerOpen else {
+            action?()
+            return
+        }
+        withAnimation(drawerAnimation) {
+            isDrawerOpen = false
+        } completion: {
+            // A follow-up push or sheet takes focus itself; otherwise VoiceOver returns to the menu button.
+            if let action {
+                action()
+            } else {
+                focusesDrawerButton = true
+            }
+        }
+    }
+
+    private func closeDrawer() {
+        closeDrawer(then: nil)
+    }
+
+    private var deletionTitle: String {
+        TerminalHistoryText.deleteOneTitle(pendingDeletion?.title ?? TerminalHistoryText.untitled)
+    }
+
+    private var deletionBinding: Binding<Bool> {
+        Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })
     }
 
     /// Every sheet something asks for, most urgent first: a pairing code expires in two minutes and a consent
@@ -126,7 +261,9 @@ struct TerminalChatView: View {
     private var sheetDemands: [RootSheet] {
         var demands: [RootSheet] = []
         if let request = webServer.livePairingRequest { demands.append(.browserPairing(request.id)) }
+        if let request = webServer.macEnrollment.pending { demands.append(.macEnrollment(request.id)) }
         if let request = consentGate.pending { demands.append(.consent(request.id)) }
+        if let pending = webSearchGate.pending { demands.append(.webSearchConsent(pending.id)) }
         if chat.pendingPaste != nil { demands.append(.pastePreview) }
         if showsPairing { demands.append(.bridgePairing) }
         if showsModels { demands.append(.models) }
@@ -150,7 +287,9 @@ struct TerminalChatView: View {
     private func endDemand(for route: RootSheet?) {
         switch route {
         case .browserPairing: webServer.denyPendingPairing()
+        case .macEnrollment(let id): webServer.macEnrollment.deny(id)
         case .consent(let id): consentGate.resolve(false, requestID: id)
+        case .webSearchConsent(let id): webSearchGate.resolve(false, requestID: id)
         case .pastePreview: chat.discardPaste()
         case .bridgePairing: showsPairing = false
         case .models: showsModels = false
@@ -195,6 +334,7 @@ struct TerminalChatView: View {
         case .downloads: showsDownloads = true
         case .capabilityTests: showsCapabilityTests = true
         case .testMode: chat.isTestModeOn.toggle()
+        case .keepScreenOn: screenSwitch.isEnabled.toggle()
         case .openSource: showsOpenSource = true
         }
     }
@@ -237,6 +377,18 @@ struct TerminalChatView: View {
         case .consent(let id):
             if let request = consentGate.pending, request.id == id {
                 RemoteConsentSheet(request: request, gate: consentGate)
+            }
+        case .webSearchConsent(let id):
+            if let pending = webSearchGate.pending, pending.id == id {
+                WebSearchConsentSheet(pending: pending, gate: webSearchGate)
+            }
+        case .macEnrollment(let id):
+            if let request = webServer.macEnrollment.pending, request.id == id {
+                MacEnrollmentSheet(request: request, isApproving: webServer.macEnrollment.isApproving) {
+                    webServer.macEnrollment.approve(id, issuer: webServer)
+                } onDeny: {
+                    webServer.macEnrollment.deny(id)
+                }
             }
         case .browserPairing(let id):
             if let request = webServer.livePairingRequest, request.id == id {
@@ -292,12 +444,16 @@ struct TerminalChatView: View {
             } else {
                 VStack(alignment: .trailing, spacing: 4) {
                     if let id = entry.testQuestionID {
-                        Text(verbatim: "Modo Test · pregunta \(id)")
+                        Text("Modo Test · pregunta \(id)")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
                     if let image = entry.image {
                         ChatImageThumbnail(attachment: image, side: 120)
+                    } else if entry.hadUnsavedImage {
+                        Text(verbatim: TerminalHistoryText.imageNotSaved)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Text(verbatim: entry.text)
                 }
@@ -322,15 +478,43 @@ struct TerminalChatView: View {
             .accessibilityIdentifier("terminal.capture.\(entry.replyOrdinal)")
         case .assistant:
             VStack(alignment: .leading, spacing: 10) {
+                if entry.webOrigin != nil {
+                    webReplyBanner(ordinal: entry.replyOrdinal)
+                }
                 if let reasoning = entry.reasoning {
                     ReasoningBlockView(reasoning: reasoning, isExpanded: reasoningExpansion(reasoning.id),
-                                       identifier: "terminal.reasoning.\(entry.replyOrdinal)")
+                                       identifier: "terminal.reasoning.\(entry.replyOrdinal)",
+                                       allowsSelection: entry.webOrigin == nil)
                 }
                 ForEach(Array(entry.segments.enumerated()), id: \.offset) { item in
                     segmentView(item.element, in: entry)
                 }
                 if let grade = entry.testGrade {
                     testGradeRow(grade, in: entry)
+                }
+                if chat.canContinue(entry) {
+                    Button(ChatContinuationText.action, systemImage: "arrow.forward.circle") {
+                        chat.continueReply(entry.id)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint(Text(verbatim: ChatContinuationText.hint))
+                    .accessibilityIdentifier(ChatContinuationText.identifier(replyOrdinal: entry.replyOrdinal))
+                }
+                if let usage = entry.remoteUsage {
+                    Text(verbatim: usage.line)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityLabel(Text(verbatim: usage.spoken))
+                        .accessibilityIdentifier("terminal.reply.usage.\(entry.replyOrdinal)")
+                }
+                if entry.sentInClear {
+                    Label(VenicePlaintextText.turnLabel, systemImage: "lock.open")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel(Text(verbatim: VenicePlaintextText.turnLabelSpoken))
+                        .accessibilityIdentifier("terminal.reply.plaintext.\(entry.replyOrdinal)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,6 +526,7 @@ struct TerminalChatView: View {
                 .font(.caption)
                 .foregroundStyle(entry.isError ? .red : .secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityLabel(Text(verbatim: entry.spokenText ?? entry.text))
                 .accessibilityIdentifier("terminal.notice")
         }
     }
@@ -368,10 +553,10 @@ struct TerminalChatView: View {
     private func segmentView(_ segment: ReplySegment, in entry: TerminalEntry) -> some View {
         switch segment {
         case .prose(let text):
-            // Full Markdown via Textual; links are discarded so nothing here can be tapped out of the app.
-            StructuredText(markdown: BoxedAnswer.display(text))
-                .textSelection(.enabled)
-                .environment(\.openURL, OpenURLAction { _ in .discarded })
+            // Full Markdown via Textual, offline: links are discarded and images are never fetched.
+            // A web reply's prose is not selectable: a command written outside a fence would skip the confirmation.
+            OfflineStructuredText(markdown: BoxedAnswer.display(text))
+                .modifier(ReplySelection(allowsCopy: entry.webOrigin == nil))
                 .fixedSize(horizontal: false, vertical: true)
         case .code(let block):
             CommandBlockView(block: block, entry: entry, chat: chat, bridge: bridge, keyboard: keyboard,
@@ -381,7 +566,7 @@ struct TerminalChatView: View {
 
     private func pastedBubble(question: String, detail: TerminalEntry.PastedTurn) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: "\(detail.title) (\(detail.byteCount) bytes)")
+            Text("\(detail.title) (\(detail.byteCount) bytes)")
                 .font(.callout.weight(.semibold))
             if !question.isEmpty {
                 Text(verbatim: question)
@@ -392,7 +577,7 @@ struct TerminalChatView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(Text(verbatim: "Texto enviado al modelo, \(detail.prompt.utf8.count) bytes"))
+                    .accessibilityLabel(Text("Texto enviado al modelo, \(detail.prompt.utf8.count) bytes"))
                     .accessibilityValue(Text(verbatim: detail.prompt))
             }
             .font(.caption)
@@ -404,11 +589,24 @@ struct TerminalChatView: View {
         .accessibilityIdentifier("terminal.pastedPrompt")
     }
 
+    private func webReplyBanner(ordinal: Int) -> some View {
+        Label(LineCautionText.replyBanner, systemImage: "globe")
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .foregroundStyle(.purple)
+            .background(.purple.opacity(0.15), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: LineCautionText.replyBannerAccessibility))
+            .accessibilityIdentifier("terminal.reply.webOrigin.\(ordinal)")
+    }
+
     private var streamingBubble: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let reasoning = chat.streamingReasoning {
                 ReasoningBlockView(reasoning: reasoning, isExpanded: reasoningExpansion(reasoning.id),
-                                   identifier: "terminal.streaming.reasoning")
+                                   identifier: "terminal.streaming.reasoning",
+                                   allowsSelection: !chat.streamingFromWebTurn)
             }
             if chat.streamingText.isEmpty {
                 if chat.streamingReasoning == nil {
@@ -428,7 +626,7 @@ struct TerminalChatView: View {
     private var loadingRow: some View {
         HStack(spacing: 8) {
             ProgressView()
-            Text(verbatim: chat.progress.isEmpty ? "Pensando…" : chat.progress)
+            Text(verbatim: chat.progress.isEmpty ? String(localized: "Pensando…") : chat.progress)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -484,6 +682,8 @@ struct TerminalChatView: View {
             attachment: chat.pendingImage,
             imageRefusal: chat.pendingImage == nil ? nil : chat.imageRefusal,
             onRemoveImage: { chat.removePendingImage() },
+            note: chat.composerNote,
+            reasoningChip: chat.reasoningCapability.showsChip ? ReasoningChip(chat: chat) : nil,
             onAdd: { showsAddToChat = true },
             onSend: submit,
             onStop: { chat.stop() }
@@ -524,7 +724,9 @@ enum RootSheet: Hashable, Identifiable {
     case sharedStorage
     case addToChat
     case consent(UUID)
+    case webSearchConsent(UUID)
     case browserPairing(UUID)
+    case macEnrollment(UUID)
 
     var id: Self { self }
 }
@@ -555,11 +757,10 @@ struct StatusBannerView: View {
     }
 }
 
-/// Spanish banner text for a screen target that cannot take a write right now.
+/// Banner text for a screen target that cannot take a write right now.
 enum TargetStatusText {
     static func pendingEnter(_ target: String) -> String {
-        "Orden escrita en \(target). Revísala en la Mac y pulsa Enter para ejecutarla (o bórrala con Ctrl-U) "
-            + "antes de escribir otra."
+        String(localized: "Orden escrita en \(target). Revísala en la Mac y pulsa Enter para ejecutarla (o bórrala con Ctrl-U) antes de escribir otra.")
     }
 
     static func banner(for status: StatusMessage) -> String? {
@@ -568,22 +769,23 @@ enum TargetStatusText {
         case .ready:
             return nil
         case .sessionMissing:
-            return "En la Mac: " + (status.hint ?? "screen -S \(target.session)")
+            let command = status.hint ?? "screen -S \(target.session)"
+            return String(localized: "En la Mac: \(command)")
         case .ambiguousSession:
-            return "Hay varias sesiones de screen llamadas \(target.session)."
+            return String(localized: "Hay varias sesiones de screen llamadas \(target.session).")
         case .windowMissing:
-            return "No existe la ventana \(target.window) de la sesión \(target.session)."
+            return String(localized: "No existe la ventana \(target.window) de la sesión \(target.session).")
         case .multipleWindows:
-            return "La sesión \(target.session) tiene varias ventanas; usa una sesión con una sola."
+            return String(localized: "La sesión \(target.session) tiene varias ventanas; usa una sesión con una sola.")
         case .promptNotIdle:
-            return "El shell de \(target.session) no está en un prompt vacío: "
-                + "hay texto escrito o una pregunta pendiente."
+            return String(localized: "El shell de \(target.session) no está en un prompt vacío: hay texto escrito o una pregunta pendiente.")
         case .foregroundNotShell:
-            return "Ventana ocupada por \(target.foreground ?? "otro programa")."
+            let program = target.foreground ?? String(localized: "otro programa")
+            return String(localized: "Ventana ocupada por \(program).")
         case .screenUnavailable:
-            return "screen no está disponible en la Mac."
+            return String(localized: "screen no está disponible en la Mac.")
         case .unrecognized(let value):
-            return "Estado desconocido en la Mac: \(value)."
+            return String(localized: "Estado desconocido en la Mac: \(value).")
         }
     }
 }
@@ -608,31 +810,31 @@ struct ConnectionLook {
         switch bridge.connectionState {
         case .connected:
             guard let target = bridge.targetLabel else {
-                return ConnectionLook(text: "Conectando", tint: .yellow, token: "connecting")
+                return ConnectionLook(text: String(localized: "Conectando"), tint: .yellow, token: "connecting")
             }
-            return ConnectionLook(text: "Mac · \(target)", tint: .green, token: "connected")
+            return ConnectionLook(text: String(localized: "Mac · \(target)"), tint: .green, token: "connected")
         case .listening:
             if bridge.hasRecentRejection() {
                 return ConnectionLook(
-                    text: "Rechazado (\(bridge.rejectedAttempts))",
+                    text: String(localized: "Rechazado (\(bridge.rejectedAttempts))"),
                     tint: .red,
                     token: "rejected",
-                    hint: "Una Mac no supo el código. Si lo regeneraste, empareja otra vez en la Mac."
+                    hint: String(localized: "Una Mac no supo el código. Si lo regeneraste, empareja otra vez en la Mac.")
                 )
             }
             return ConnectionLook(
-                text: "Esperando Mac",
+                text: String(localized: "Esperando Mac"),
                 tint: .gray,
                 token: "listening",
-                hint: "En la Mac: \(runCommand)"
+                hint: String(localized: "En la Mac: \(runCommand)")
             )
         case .stopped, .failed(.alreadyStarted), .failed(.stopped):
-            return ConnectionLook(text: "Detenido", tint: .gray, token: "stopped")
+            return ConnectionLook(text: String(localized: "Detenido"), tint: .gray, token: "stopped")
         case .failed(.portInUse(let port)):
-            return ConnectionLook(text: "Error: puerto \(port) en uso", tint: .red, token: "failed")
+            return ConnectionLook(text: String(localized: "Error: puerto \(port) en uso"), tint: .red, token: "failed")
         case .failed(.failed):
             return ConnectionLook(
-                text: "Error al escuchar en 127.0.0.1:\(BridgeConstants.defaultPort)",
+                text: String(localized: "Error al escuchar en 127.0.0.1:\(BridgeConstants.defaultPort)"),
                 tint: .red,
                 token: "failed"
             )

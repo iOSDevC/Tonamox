@@ -67,6 +67,7 @@ final class WebServerController {
     /// The chat's turns wait here too.
     let turnstile = GenerationTurnstile()
     let pairing = BrowserPairingPresenter()
+    let macEnrollment = MacEnrollmentController()
     private(set) var server: TonamoxServer?
     /// Why the selected engine cannot be served; nil when it can. Load failures go to `startError`.
     private(set) var modelProblem: String?
@@ -88,6 +89,8 @@ final class WebServerController {
     private(set) var pairingWindowUntil: Date?
     /// Tickets the server refused a post for (raced or already used); kept for the whole launch.
     private(set) var refusedTickets: Set<UUID> = []
+    /// Tickets of chat conversations that were left; an output for one is dropped, even one already in flight.
+    private var abandonedTickets: Set<UUID> = []
     /// Bumped on every refusal, so the chat can flag the line and an open preview.
     private(set) var refusalCount = 0
 
@@ -127,6 +130,9 @@ final class WebServerController {
     private(set) var keyProblem: String?
 
     static let serverName = "Tonamox Remote"
+    #if DEBUG
+    static let macEnrollmentPreview = ProcessInfo.processInfo.arguments.contains("-tnxMacEnrollmentPreview")
+    #endif
 
     init() {
         reloadStoredKeys()
@@ -233,7 +239,7 @@ final class WebServerController {
             return
         }
         isPreparing = true
-        preparingText = "Cargando el modelo…"
+        preparingText = WebServerModelPicker.defaultLoadingText
         refreshScreenAwake()
         defer {
             isPreparing = false
@@ -299,6 +305,7 @@ final class WebServerController {
         isInForeground = false
         refreshScreenAwake()
         forgetIssuedKey()
+        macEnrollment.close()
     }
 
     /// Best effort: the process usually exits before this task runs, and the system closes the sockets anyway.
@@ -314,6 +321,7 @@ final class WebServerController {
         issuedKey = nil
         pairingWindowUntil = nil
         pairing.clear()
+        macEnrollment.close()
         servedChoiceID = nil
         servedTitle = nil
         refreshScreenAwake()
@@ -448,8 +456,8 @@ final class WebServerController {
             return ServingRefusal.notOnDevice.errorDescription
         #if DEBUG
         case .echo:
-            return "El motor de eco no es un modelo: elige un modelo GGUF o MLX con "
-                + ModelPickerText.chipReference + "."
+            let chip = ModelPickerText.chipReference
+            return String(localized: "El motor de eco no es un modelo: elige un modelo GGUF o MLX con \(chip).")
         #endif
         }
     }
@@ -488,6 +496,41 @@ final class WebServerController {
             } catch {
                 return APIKeyStorageText.issueNotSaved(status: ServerKeyStore.status(of: error))
             }
+        }
+    }
+
+    /// Only while listening on 127.0.0.1: the Mac reaches the server through the USB cable, never the network.
+    var canEnrollMac: Bool {
+        guard let endpoint, case .loopback = endpoint.exposure else { return false }
+        return true
+    }
+
+    /// Whether the rows may offer to open the window. The DEBUG preview adds only the no-server case, for simulator
+    /// screenshots without a loadable model; an approval there is refused because no server exists.
+    var canOpenMacEnrollment: Bool {
+        #if DEBUG
+        if Self.macEnrollmentPreview, endpoint == nil { return true }
+        #endif
+        return canEnrollMac
+    }
+
+    /// A key for a Mac that asked over USB: same limits as `issueKey`, but the secret goes back to the caller only,
+    /// never into `issuedKey` or onto the pasteboard. `label` is already `mac:<sanitized name>`.
+    func issueEnrollmentKey(label: String) throws -> IssuedAPIKey {
+        guard let server, canEnrollMac else {
+            throw EnrollmentIssueRefusal(message: APIKeyStorageText.issueNeedsServer)
+        }
+        let live = APIKeyStorageText.liveCount(expiries: server.clients.map(\.expiresAt), now: Date())
+        if let refusal = APIKeyStorageText.issueRefusal(liveKeys: live) {
+            throw EnrollmentIssueRefusal(message: refusal)
+        }
+        do {
+            let issued = try server.issueAPIKey(label: label)
+            keyProblem = nil
+            return issued
+        } catch {
+            throw EnrollmentIssueRefusal(
+                message: APIKeyStorageText.issueNotSaved(status: ServerKeyStore.status(of: error)))
         }
     }
 
@@ -555,9 +598,9 @@ final class WebServerController {
             tickets.append(try await server.ingest.makeTicket(label: clean))
             return nil
         } catch IngestError.tooManyTickets(let limit) {
-            return "Ya hay \(limit) enlaces abiertos. Cancela alguno."
+            return String(localized: "Ya hay \(limit) enlaces abiertos. Cancela alguno.")
         } catch {
-            return "No se pudo crear el enlace."
+            return String(localized: "No se pudo crear el enlace.")
         }
     }
 
@@ -569,20 +612,20 @@ final class WebServerController {
     /// A one-time ticket for one command line; the chat appends `suffix` to the line and shows it before sending.
     func makeLineTicket(label: String) async -> LineTicketResult {
         guard let server, let endpoint = ingestEndpoint else {
-            return .refused("El servidor web no está escuchando con «Recepción de salida» activada.")
+            return .refused(String(localized: "El servidor web no está escuchando con «Recepción de salida» activada."))
         }
         do {
             let ticket = try await server.ingest.makeTicket(label: label)
             // The server may have stopped or moved while the ticket was made.
             guard self.server === server, ingestEndpoint == endpoint else {
                 await server.ingest.cancel(ticket.id)
-                return .refused("El servidor web cambió mientras se creaba el enlace; inténtalo otra vez.")
+                return .refused(String(localized: "El servidor web cambió mientras se creaba el enlace; inténtalo otra vez."))
             }
             return .made(ticket, suffix: ticket.curlSuffix(on: endpoint))
         } catch IngestError.tooManyTickets(let limit) {
-            return .refused("Ya hay \(limit) enlaces abiertos. Desactiva el envío por red en alguna orden.")
+            return .refused(String(localized: "Ya hay \(limit) enlaces abiertos. Desactiva el envío por red en alguna orden."))
         } catch {
-            return .refused("No se pudo crear el enlace.")
+            return .refused(String(localized: "No se pudo crear el enlace."))
         }
     }
 
@@ -592,6 +635,16 @@ final class WebServerController {
 
     func discard(_ output: ReceivedOutput) {
         arrivals.remove(output.id)
+    }
+
+    /// The chat left the conversation that owned these tickets: cancel them and drop their outputs, so «Revisar»
+    /// never pastes one into another conversation.
+    func abandonTickets(_ ids: Set<UUID>) {
+        abandonedTickets.formUnion(ids)
+        arrivals.removeAll { ids.contains($0.ticketID) }
+        Task {
+            for id in ids { await cancelTicket(id) }
+        }
     }
 
     func takeArrivalForAutomaticOpen(isPresenting: Bool) -> ReceivedOutput? {
@@ -647,6 +700,7 @@ final class WebServerController {
 
     private func receive(_ output: IngestedOutput) {
         tickets.removeAll { $0.id == output.ticketID }
+        guard !abandonedTickets.contains(output.ticketID) else { return }
         arrivals.append(ReceivedOutput(
             ticketID: output.ticketID, label: output.label, peer: output.peer, receivedAt: output.receivedAt,
             byteCount: output.rawBytes.count, exitStatus: output.exitStatus, peerMatchesLock: output.peerMatchesLock,
@@ -661,6 +715,11 @@ extension ScreenAwakeReason {
     static let webServer = ScreenAwakeReason("webServer")
 }
 
+/// Why a Mac's key was not issued, in the words the key section uses.
+struct EnrollmentIssueRefusal: Error {
+    let message: String
+}
+
 enum ServingRefusal: LocalizedError {
     case noSelection
     case notOnDevice
@@ -669,18 +728,17 @@ enum ServingRefusal: LocalizedError {
     case notServable(String)
 
     var errorDescription: String? {
-        switch self {
+        let chip = ModelPickerText.chipReference
+        let downloaded = ModelBrowserText.downloadedSection
+        return switch self {
         case .noSelection:
-            "Elige un modelo con " + ModelPickerText.chipReference + ", antes de iniciar el servidor."
+            String(localized: "Elige un modelo con \(chip), antes de iniciar el servidor.")
         case .notOnDevice:
-            "El servidor web solo sirve modelos que funcionan en este iPhone (GGUF, MLX o Apple Intelligence). Toca "
-                + ModelPickerText.chipReference + ", y elige uno de «" + ModelBrowserText.downloadedSection + "»; los motores remotos no se sirven."
+            String(localized: "El servidor web solo sirve modelos que funcionan en este iPhone (GGUF, MLX o Apple Intelligence). Toca \(chip), y elige uno de «\(downloaded)»; los motores remotos no se sirven.")
         case .appleUnavailable(let reason):
-            "Apple Intelligence no se puede servir ahora: " + reason + " Elige un modelo GGUF o MLX con "
-                + ModelPickerText.chipReference + "."
+            String(localized: "Apple Intelligence no se puede servir ahora: \(reason) Elige un modelo GGUF o MLX con \(chip).")
         case .appleNeedsNewerSystem:
-            "Servir Apple Intelligence requiere iOS 27. Elige un modelo GGUF o MLX con "
-                + ModelPickerText.chipReference + "."
+            String(localized: "Servir Apple Intelligence requiere iOS 27. Elige un modelo GGUF o MLX con \(chip).")
         case .notServable(let reason):
             reason
         }

@@ -25,11 +25,13 @@ struct ReplyReasoning: Equatable {
     }
 }
 
-/// Collapsed by default; the header is the only control. Expanded, the text is selectable and dimmer, with a rule.
+/// Collapsed by default; the header is the only control. Expanded, the text is dimmer, with a rule, and
+/// selectable unless the reply used web results.
 struct ReasoningBlockView: View {
     let reasoning: ReplyReasoning
     @Binding var isExpanded: Bool
     let identifier: String
+    var allowsSelection = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -60,7 +62,7 @@ struct ReasoningBlockView: View {
                 Text(verbatim: ReasoningText.shown(reasoning.text))
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    .modifier(ReplySelection(allowsCopy: allowsSelection))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 12)

@@ -1,0 +1,86 @@
+{
+  "sourceLanguage" : "es",
+  "strings" : {
+    "NSBluetoothAlwaysUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote uses Bluetooth to act as your computer's keyboard and type the commands you choose, without pressing Enter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote uses the camera only when you tap “Camera” in “Add to Chat”, to attach a photo to that message. The photo is not saved to your photo library and its metadata is removed before it is used."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote connects to a model server on your local network (llama-server or Ollama on your Mac) only when you choose that engine, and opens its web server on the Wi-Fi, hotspot or cable you choose only when you start it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app does not record audio. The permission appears because it includes Tonamox's voice module, which this app does not use; you can deny it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app does not use speech recognition. The permission appears because it includes Tonamox's voice module, which this app does not use; you can deny it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

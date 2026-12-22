@@ -1,23 +1,39 @@
 import SwiftUI
 import TerminalBridgeKit
 import TonamoxCore
+import TonamoxUI
 
 @main
 struct TonamoxTerminalApp: App {
+    @UIApplicationDelegateAdaptor(TerminalAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var bridge: BridgeServer
     @StateObject private var chat: TerminalChatViewModel
     @StateObject private var keyboard: BluetoothKeyboard
     @StateObject private var capabilities: CapabilityRunner
     @State private var webServer: WebServerController
+    @State private var screenSwitch = ChatScreenAwakeController()
+    @State private var thermal: ThermalStateMonitor
 
     init() {
+        // Before anything reads Kit copy: Kit text and the String Catalog must resolve the same language.
+        AppLanguage.bootstrap(preferredLocalizations: Bundle.main.preferredLocalizations)
+        #if DEBUG
+        print("TNX-LANGUAGE app preferred=\(Bundle.main.preferredLocalizations) kit=\(AppLanguage.current.rawValue) "
+              + "user=\(Locale.preferredLanguages) bundled=\(Bundle.main.localizations)")
+        #endif
         // First Tonamox call: any storage access before it fixes this process on its private storage.
         TonamoxSharedStorage.configure(appGroup: TonamoxAppGroup.identifier)
         DownloadedModels.useAppDownloadsFolder(TerminalModelsFolder.url)
+        // Before any view: recreating the session is what picks up transfers an earlier launch left running.
+        ModelDownloads.enableBackgroundTransfers(sessionIdentifier: TerminalDownloads.sessionIdentifier)
+        ModelDownloadCenter.shared.allowsCellularDownloads =
+            UserDefaults.standard.bool(forKey: TerminalDownloads.cellularKey)
+        DownloadActivityController.shared.start()
         DownloadRecords.standard.registerDownloaded()
         RemoteTargets.restoreCloudPermission()
-        ReasoningSetting.migrate(.standard)
+        ProviderAccountStore.registerPrices()
+        ReasoningSetting.migrateToPerModelThinking(.standard)
         CapabilityChartStyle.migrate(.standard)
         _bridge = StateObject(wrappedValue: BridgeServer())
         // Never started here: the web server starts only from its screen, in this launch.
@@ -25,12 +41,17 @@ struct TonamoxTerminalApp: App {
         _webServer = State(initialValue: webServer)
         let chat = TerminalChatViewModel(turnstile: webServer.turnstile)
         chat.servedModelReleased = { webServer.reloadServedModel() }
+        chat.ticketsAbandoned = { webServer.abandonTickets($0) }
         _chat = StateObject(wrappedValue: chat)
+        let thermal = ThermalStateMonitor()
+        _thermal = State(initialValue: thermal)
         let capabilities = CapabilityRunner(turnstile: webServer.turnstile, chat: chat)
+        capabilities.thermal = thermal
         capabilities.servedModelReleased = { webServer.reloadServedModel() }
         _capabilities = StateObject(wrappedValue: capabilities)
         #if DEBUG
         ExportSmoke.runIfRequested(store: capabilities.archive)
+        DownloadActivityController.shared.startPreviewIfRequested()
         BackgroundAudioSpike.startIfRequested()
         #endif
         // No CBPeripheralManager yet: the Bluetooth prompt appears on the first "Activar teclado".
@@ -40,11 +61,15 @@ struct TonamoxTerminalApp: App {
     var body: some Scene {
         WindowGroup {
             TerminalChatView(bridge: bridge, chat: chat, keyboard: keyboard, webServer: webServer,
-                             capabilities: capabilities)
+                             capabilities: capabilities, screenSwitch: screenSwitch)
+                .environment(thermal)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // A job never continues while the user cannot see or stop it.
             if phase != .active { keyboard.interruptForInactiveApp() }
+            screenSwitch.sceneChanged(isActive: phase == .active)
+            // Before the eviction below: a battery attempt in flight is cut off and retried on return.
+            capabilities.sceneChanged(to: phase)
             switch phase {
             case .active:
                 bridge.start()
@@ -55,12 +80,14 @@ struct TonamoxTerminalApp: App {
                 // The helper sees the connection reset at once instead of waiting for a heartbeat timeout.
                 bridge.stop()
                 chat.interruptForBackground()
-                capabilities.cancel(.background)
                 // Nothing leaves the device for a request the user cannot see.
                 HybridSettings.shared.consent.declinePending()
                 webServer.enteredBackground()
                 // Release GPU memory when backgrounded, as the Example does.
                 ModelManager.shared.evictAll()
+            case .inactive:
+                // Also on the way to the background; a reply stopped there saves again once it is appended.
+                chat.saveConversation()
             default:
                 break
             }

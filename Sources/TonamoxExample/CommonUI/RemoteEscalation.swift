@@ -27,16 +27,29 @@ enum RemoteEscalation {
         let ledger: CostLedger
         /// nil sends the SDK's default.
         var temperature: Float?
+        /// nil sends no reasoning field.
+        var reasoning: RemoteReasoning?
+        /// False neither reads nor stores ``ResponseCache``, for a chat that must leave no copy of its turns.
+        var usesResponseCache = true
 
-        func send(onToken: @escaping @MainActor (String) -> Void) async throws -> HybridEscalator.Result {
-            try await HybridEscalator(ledger: ledger).escalate(
-                payload, to: target, temperature: temperature, onToken: onToken)
+        /// `onRecord` gets the ledger record of this send, also when it throws; nil for a cache hit or a failure
+        /// before anything was billed.
+        func send(
+            onToken: @escaping @MainActor (String) -> Void,
+            onRecord: @MainActor (CostLedger.Record?) -> Void = { _ in }
+        ) async throws -> HybridEscalator.Result {
+            // One escalator per send: `lastRecord` is read right after this call and must not be shared.
+            let escalator = HybridEscalator(ledger: ledger)
+            defer { onRecord(escalator.lastRecord) }
+            return try await escalator.escalate(payload, to: target, temperature: temperature, reasoning: reasoning,
+                                                usesResponseCache: usesResponseCache, onToken: onToken)
         }
     }
 
     /// Builds the payload (no context, so compression keeps `question` whole), decides, and asks consent when
     /// the decision or `consentRule` requires it. Throws `Failure`, or `CancellationError` when the awaiting
-    /// task was cancelled. `image` is sent with the question and priced; say so in `disclosures`.
+    /// task was cancelled. `image` is sent with the question and priced; say so in `disclosures`. `maxTokens` must
+    /// already hold any reasoning allowance, so the cost cap prices what is sent.
     static func authorize(
         target: RemoteTarget,
         systemPrompt: String?,
@@ -45,6 +58,7 @@ enum RemoteEscalation {
         consentRule: ConsentRule = .policy,
         disclosures: [String] = [],
         temperature: Float? = nil,
+        reasoning: RemoteReasoning? = nil,
         image: RemoteImage? = nil,
         settings: HybridSettings? = nil,
         ledger: CostLedger? = nil
@@ -89,7 +103,8 @@ enum RemoteEscalation {
             }
         }
         try Task.checkCancellation()
-        return Authorized(target: target, payload: payload, ledger: ledger, temperature: temperature)
+        return Authorized(target: target, payload: payload, ledger: ledger, temperature: temperature,
+                          reasoning: reasoning)
     }
 
     /// `authorize` then `send`, for screens that show the whole answer at once.

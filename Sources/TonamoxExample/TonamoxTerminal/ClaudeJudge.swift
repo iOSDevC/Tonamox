@@ -264,7 +264,7 @@ struct ClaudeJudgeControls: View {
     @State private var pendingBatch: ClaudeJudgeBatch?
     @State private var refusal: String?
 
-    private static let refusalTitle = "Evaluar con Claude"
+    private static var refusalTitle: String { String(localized: "Evaluar con Claude") }
 
     var body: some View {
         if service.activeScope == scope {
@@ -282,7 +282,7 @@ struct ClaudeJudgeControls: View {
     }
 
     private var progressText: String {
-        ClaudeJudgeText.running + " \(service.finishedCount) de \(service.totalCount)"
+        ClaudeJudgeText.progress(finished: service.finishedCount, total: service.totalCount)
     }
 
     @ViewBuilder

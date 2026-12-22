@@ -123,12 +123,12 @@ struct TestModePanel: View {
                 .contentShape(Rectangle())
         }
         .font(.caption)
-        .disabled(session.results.isEmpty || chat.isBusy)
+        .disabled(session.results.isEmpty || chat.isBusy || !chat.allowsExport)
         .accessibilityLabel(Text(verbatim: CapabilityText.exportTestSession))
         .accessibilityIdentifier("terminal.testMode.export")
     }
 
-    private static let sendHint = "Envía la pregunta al modelo y la quita de la lista."
+    private static var sendHint: String { String(localized: "Envía la pregunta al modelo y la quita de la lista.") }
     /// The bordered capsule adds its own padding around this, reaching the 44 pt hit target.
     private static let chipLabelHeight: CGFloat = 36
 

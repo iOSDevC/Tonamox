@@ -23,31 +23,48 @@ extension LocalModelCatalog {
         }
     }
 
-    /// Catalogue chat models not on disk that fit this device and have at least 1B parameters, general ones first.
-    /// Smaller ones stay reachable through the Hugging Face search. Reads no network.
-    static func catalogueOffers(profile: HardwareProfile = .current()) -> [Model] {
-        let offers = Model.textModels.filter { entry in
+    /// Catalogue chat models not on disk with at least 1B parameters (save the owner's exceptions in
+    /// `ModelParameterEstimate.recommendedDespiteSize`) that `Array.suggestions` offers here, general ones first.
+    /// Those without safety filters only with `includeUncensored`. `keeping` keeps an entry whose download is in
+    /// flight or paused whatever its fit or that switch, so its controls stay reachable. Smaller ones stay
+    /// reachable through the Hugging Face search. Reads no network.
+    static func catalogueOffers(profile: HardwareProfile = .current(), includeTight: Bool,
+                                includeUncensored: Bool,
+                                keeping: (Model) -> Bool = { _ in false }) -> [Model] {
+        let listed = Model.allModels.textCandidates(includeUncensored: includeUncensored, keeping: keeping)
+        let candidates = listed.filter { entry in
             guard !entry.isDownloaded, !isBelowRecommendedSize(entry) else { return false }
             #if targetEnvironment(simulator)
             guard entry.format != .mlx else { return false }
             #endif
-            // Layer streaming is off on iPhone and iPad (TD-074); a Mac still offers it.
-            return HardwareAnalyzer.assess(entry, profile: profile).fitLevel.on(.current).isRunnable
+            return true
         }
-        return offers.filter { $0.domain == nil } + offers.filter { $0.domain != nil }
+        // Layer streaming is off on iPhone and iPad (TD-074); a Mac still offers it, as a tight fit.
+        return candidates.suggestions(profile: profile, platform: .current, includeTight: includeTight,
+                                      keeping: keeping)
     }
 
     static func isBelowRecommendedSize(_ entry: Model) -> Bool {
         let weights = catalogueWeights(entry)
         return ModelParameterEstimate.isBelowRecommendedSize(
-            names: [entry.displayName, entry.ggufFilename ?? "", entry.repoID, entry.id],
+            catalogueID: entry.id, names: [entry.displayName, entry.ggufFilename ?? "", entry.repoID, entry.id],
             byteCount: weights.byteCount, bitsPerWeight: weights.bitsPerWeight)
     }
 
-    /// The window a GGUF gets here: every one loads as a local file without KV metadata (`fileChoice`), so this is
-    /// the fallback tier, whatever the catalogue says.
-    static func ggufContextWindow() -> Int {
-        let placeholder = URL(filePath: "/placeholder.gguf")
-        return Model.from(.localFile(placeholder)).map { HardwareAnalyzer.recommendedContextWindow(for: $0) } ?? 1024
+    /// Header reads of files outside the catalogue, by path, so a settings render reads each file once.
+    @MainActor private static var headerSized: [String: Model] = [:]
+
+    /// `local` with the figures its window is sized from: the catalogue entry's when the file is its download (the
+    /// checker read them from the same header the router reads at load), else the file's own header. Keeps
+    /// `local`'s id and chosen window.
+    @MainActor
+    static func sizingModel(for local: Model, catalogueID: String?) -> Model {
+        if let catalogueID, let entry = ModelRegistry.shared.model(id: catalogueID) {
+            return local.loadedInPlace(from: entry)
+        }
+        guard local.format == .gguf, let path = local.resolvedFileURL?.path(percentEncoded: false) else { return local }
+        let read = headerSized[path] ?? local.withLocalHeaderMetadata() ?? local
+        headerSized[path] = read
+        return read.withContextWindow(local.contextWindowOverride)
     }
 }

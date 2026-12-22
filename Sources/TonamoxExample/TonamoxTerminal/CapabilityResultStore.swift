@@ -117,6 +117,24 @@ final class CapabilityResultStore: ObservableObject {
         }
     }
 
+    /// The catalogue domain raw value of the on-device choice whose reports are saved under `modelKey`; nil when no
+    /// choice matches or it has no catalogue entry.
+    static func catalogueDomain(of modelKey: String, among choices: [ModelChoice]) -> String? {
+        choices.first { self.modelKey(for: $0) == modelKey }?.catalogueID
+            .flatMap { ModelRegistry.shared.model(id: $0) }?.domain?.rawValue
+    }
+
+    /// The keys of the models on the device now; nil until the catalogue was read. Downloaded MLX snapshots are
+    /// added from the registry because the simulator's catalogue lists none.
+    static func installedKeys(in listing: CatalogListing) -> Set<String>? {
+        guard listing.isLoaded else { return nil }
+        let listed = (listing.onDevice + listing.ggufFiles).compactMap(modelKey(for:))
+        let snapshots = (Model.textModels + LocalModelCatalog.uncensoredTextModels)
+            .filter { $0.format == .mlx && $0.isDownloaded }
+            .map { CapabilityModelKey.mlx(modelID: $0.id) }
+        return Set(listed + snapshots)
+    }
+
     private static func fileSize(_ file: URL) -> Int64? {
         // `path(percentEncoded: false)`: the shared storage root contains a space.
         let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))

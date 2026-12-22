@@ -10,19 +10,6 @@ struct BluetoothKeyboardView: View {
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
     @AppStorage(KeyboardLayoutPreference.layoutKey) private var layoutRaw = ""
 
-    static let focusWarning = "El texto se escribe en la ventana que tenga el foco en el ordenador. Nunca se pulsa "
-        + "Enter: revisa la orden allí y pulsa Enter tú. El teléfono no ve la salida."
-    static let layoutWarning = "Si la distribución no coincide con la del ordenador saldrán otros caracteres; no "
-        + "uses las variantes «Internacional». En Terminal de macOS, desactiva «Usar Opción como tecla Meta». No "
-        + "toques el teclado del ordenador mientras se teclea: sus teclas Control o Comando se combinarían con las "
-        + "de Tonamox."
-    static let probeFooter = "Abre un editor de texto en el ordenador, pulsa Probar y compara carácter por carácter. "
-        + "No pulses Enter."
-    static let pairingText = "En el ordenador abre los ajustes de Bluetooth y conecta «"
-        + HIDKeyboardDescriptor.deviceName + "»."
-    static let unsupportedVariants = "No compatibles: «Estados Unidos-Internacional» de Windows, us(intl) y "
-        + "us(altgr-intl) de Linux, «ABC - Extendido» y «EE. UU. Internacional - PC» de macOS."
-
     private var layout: HostKeyboardLayout {
         KeyboardLayoutPreference.resolve(hostOSRaw: hostOSRaw, layoutRaw: layoutRaw)
     }
@@ -52,7 +39,7 @@ struct BluetoothKeyboardView: View {
                 warningSection
                 probeSection
                 Section("Cómo emparejar") {
-                    Text(verbatim: Self.pairingText)
+                    Text(verbatim: BluetoothKeyboardText.pairing)
                 }
                 logSection
             }
@@ -101,8 +88,7 @@ struct BluetoothKeyboardView: View {
         } header: {
             Text("Estado")
         } footer: {
-            Text("La primera vez, iOS pide permiso para usar Bluetooth. Al pasar la app a segundo plano se corta "
-                + "cualquier tecleo en curso.")
+            Text("La primera vez, iOS pide permiso para usar Bluetooth. Al pasar la app a segundo plano se corta cualquier tecleo en curso.")
         }
     }
 
@@ -133,16 +119,15 @@ struct BluetoothKeyboardView: View {
         } header: {
             Text("Ordenador")
         } footer: {
-            Text(verbatim: "En el ordenador elige la fuente de entrada «\(layout.hostInputSource)». "
-                + Self.unsupportedVariants)
+            Text(verbatim: BluetoothKeyboardText.inputSourceFooter(layout))
         }
     }
 
     private var warningSection: some View {
         Section("Aviso") {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: Self.focusWarning)
-                Text(verbatim: Self.layoutWarning)
+                Text(verbatim: BluetoothKeyboardText.focusWarning)
+                Text(verbatim: BluetoothKeyboardText.layoutWarning)
             }
             .font(.footnote)
             .foregroundStyle(.orange)
@@ -163,7 +148,7 @@ struct BluetoothKeyboardView: View {
                 Label("Probar", systemImage: "keyboard")
             }
             .disabled(keyboard.readiness != .ready)
-            .accessibilityHint(Text(verbatim: keyboard.readiness.message ?? Self.probeFooter))
+            .accessibilityHint(Text(verbatim: keyboard.readiness.message ?? BluetoothKeyboardText.probeFooter))
             .accessibilityIdentifier("keyboard.probe")
             if let status = keyboard.probeStatus {
                 Text(verbatim: status)
@@ -175,14 +160,14 @@ struct BluetoothKeyboardView: View {
         } header: {
             Text("Probar")
         } footer: {
-            Text(verbatim: Self.probeFooter)
+            Text(verbatim: BluetoothKeyboardText.probeFooter)
         }
     }
 
     private var logSection: some View {
         Section {
             ForEach(BluetoothKeyboard.ServiceKind.allCases, id: \.self) { kind in
-                LabeledContent(kind.title) {
+                LabeledContent(kind.displayTitle) {
                     Text(verbatim: uuidFormText(kind))
                         .multilineTextAlignment(.trailing)
                 }
@@ -197,9 +182,8 @@ struct BluetoothKeyboardView: View {
     }
 
     private func uuidFormText(_ kind: BluetoothKeyboard.ServiceKind) -> String {
-        if let form = keyboard.acceptedUUIDForms[kind] { return "aceptado con " + form.title }
-        if keyboard.failedServices.contains(kind) { return "rechazado" }
-        return "sin publicar"
+        BluetoothKeyboardText.serviceState(acceptedWithFullUUID: keyboard.acceptedUUIDForms[kind].map { $0 == .full },
+                                           failed: keyboard.failedServices.contains(kind))
     }
 
     // Local only and short-lived, like the pairing code: the log holds the computer's Bluetooth identifiers.

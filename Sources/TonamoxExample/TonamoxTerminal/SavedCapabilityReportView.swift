@@ -3,18 +3,36 @@ import Textual
 import TerminalBridgeKit
 
 enum CapabilityDateStyle {
-    static let saved: DateFormatter = {
+    static var saved: DateFormatter { AppLanguage.current == .en ? savedEN : savedES }
+    /// The PDF's dates: local time with its zone, because file names and Markdown are in UTC.
+    static var printed: DateFormatter { AppLanguage.current == .en ? printedEN : printedES }
+
+    private static let savedES: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es_ES")
+        formatter.locale = AppLanguage.es.formattingLocale
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         return formatter
     }()
 
-    /// The PDF's dates: local time with its zone, because file names and Markdown are in UTC.
-    static let printed: DateFormatter = {
+    private static let savedEN: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es_ES")
+        formatter.locale = AppLanguage.en.formattingLocale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let printedES: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.es.formattingLocale
+        formatter.setLocalizedDateFormatFromTemplate("dMMMyyyyHHmmzzz")
+        return formatter
+    }()
+
+    private static let printedEN: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.en.formattingLocale
         formatter.setLocalizedDateFormatFromTemplate("dMMMyyyyHHmmzzz")
         return formatter
     }()
@@ -24,11 +42,12 @@ enum CapabilityDateStyle {
 struct EditableSavedReportView: View {
     @ObservedObject var store: CapabilityResultStore
     let modelKey: String
+    var specialtyDomain: String?
 
     var body: some View {
         let levels = store.levels(of: modelKey)
         if !levels.isEmpty {
-            SavedReportView(levels: levels, store: store)
+            SavedReportView(levels: levels, store: store, specialtyDomain: specialtyDomain)
         }
     }
 }
@@ -40,6 +59,8 @@ struct SavedReportView: View {
     /// In level order.
     let levels: [CapabilityReport]
     var store: CapabilityResultStore?
+    /// The model's catalogue domain raw value; its area is shown first.
+    var specialtyDomain: String?
     @State private var chosenLevel: CapabilityLevel?
     @State private var copiedValidated = false
     // Not stored: every export starts from the defaults (replies on, Seguridad and flagged ones off).
@@ -70,7 +91,7 @@ struct SavedReportView: View {
                     Picker(CapabilityText.levelPicker, selection: levelSelection) {
                         ForEach(levels.map(\.level), id: \.self) { level in
                             Text(verbatim: CapabilityText.levelSegment(level, count: levels.count))
-                                .accessibilityLabel(Text(verbatim: "Nivel \(level.number)"))
+                                .accessibilityLabel(Text(verbatim: CapabilityText.levelPicker + " \(level.number)"))
                                 .tag(level)
                         }
                     }
@@ -80,7 +101,7 @@ struct SavedReportView: View {
             }
             if levels.count > 1, !CapabilityExpertise.areas(levels).isEmpty {
                 Section {
-                    CapabilityExpertiseLines(areas: CapabilityExpertise.areas(levels),
+                    CapabilitySpecialtyLines(areas: CapabilityExpertise.areas(levels), domain: specialtyDomain,
                                              identifierPrefix: "probes.savedReport.allLevels")
                 } header: {
                     Text(verbatim: CapabilityText.expertiseAllLevelsSection)
@@ -146,7 +167,8 @@ struct SavedReportView: View {
         Button {
             let options = CapabilityExportOptions(includeReplies: includeReplies,
                                                   includeSafetyReplies: includeReplies && includeSafetyReplies,
-                                                  appVersion: ExportDirectory.appVersion)
+                                                  appVersion: ExportDirectory.appVersion,
+                                                  appBuild: ExportDirectory.appBuild)
             guard let format else {
                 pendingPDFOptions = options
                 choosesPDFCharts = true
@@ -180,7 +202,7 @@ struct SavedReportView: View {
                 Text(verbatim: CapabilityDateStyle.saved.string(from: report.date))
                 Text(verbatim: ReasoningSetting.reportText(report.reasoning))
                 Text(verbatim: ReplyLength.reportText(report.answerLength))
-                Text(verbatim: "Temperatura: " + TemperatureText.reportValue(report) + ".")
+                Text(verbatim: TemperatureText.reportLine(report))
                 if !report.isComparable {
                     Text(verbatim: CapabilityText.olderBattery)
                 }
@@ -190,8 +212,28 @@ struct SavedReportView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("probes.savedReport.header")
         }
+        let perf = CapabilityPerfSummary(report)
+        if !perf.isEmpty {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(CapabilityPerfText.lines(perf), id: \.self) { line in
+                        Text(verbatim: line)
+                    }
+                }
+                .font(.callout)
+                .monospacedDigit()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: CapabilityPerfText.spokenLabel(perf)))
+                .accessibilityIdentifier(CapabilityPerfText.identifier)
+            } header: {
+                Text(verbatim: CapabilityPerfText.sectionTitle)
+            } footer: {
+                Text(verbatim: CapabilityPerfText.caveat)
+            }
+        }
         Section {
-            CapabilitySummaryLines(report: report, identifierPrefix: "probes.savedReport")
+            CapabilitySummaryLines(report: report, identifierPrefix: "probes.savedReport",
+                                   specialtyDomain: specialtyDomain)
             if !report.level.hasSafetyProbes {
                 Text(verbatim: CapabilityText.noSafetyProbes)
                     .accessibilityIdentifier("probes.savedReport.noSafetyProbes")
@@ -270,7 +312,8 @@ struct SavedReportView: View {
     /// Sections with at least one row. Rows of an older battery whose probe no longer exists are left out: there is
     /// no request to show for them.
     private static func savedSections(_ report: CapabilityReport) -> [SavedSection] {
-        let numbered = Array(report.level.probes.enumerated())
+        // The report's own probes (a sampled level's sample), so numbers match the exports: 1-32, not pool places.
+        let numbered = Array(report.probes.enumerated())
         return report.level.reportSections(grouped: report.isComparable).compactMap { section in
             let rows = numbered.compactMap { item -> SavedRow? in
                 guard section.contains(item.element), let result = report.result(for: item.element.id) else {
@@ -298,7 +341,8 @@ struct SavedReportView: View {
                     SavedProbeDetailView(store: store, modelKey: report.modelKey, level: report.level,
                                          probe: row.probe)
                 } else {
-                    ProbeDetailPage(facts: ProbeDetailFacts(probe: row.probe, result: row.result))
+                    ProbeDetailPage(facts: ProbeDetailFacts(probe: row.probe, result: row.result,
+                                                            comparable: report.isComparable))
                 }
             } label: {
                 label
@@ -313,6 +357,7 @@ struct CapabilitySummaryLines: View {
     let report: CapabilityReport
     let identifierPrefix: String
     var showsTallies = true
+    var specialtyDomain: String?
 
     var body: some View {
         if report.notRecommended {
@@ -336,11 +381,22 @@ struct CapabilitySummaryLines: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifierPrefix + ".validatedCount")
         }
+        if let ran = CapabilityText.ranCount(report) {
+            line(ran, symbol: "checklist", identifier: "ranCount")
+        }
         if let excluded = CapabilityText.excludedSummary(report) {
             line(excluded, symbol: CapabilityText.excludedSymbol, identifier: "excluded")
         }
+        if let topics = CapabilityText.topicLine(report) {
+            line(topics, symbol: "shield.lefthalf.filled", identifier: "topics")
+            Text(verbatim: CapabilityText.topicLegend)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(identifierPrefix + ".topicLegend")
+        }
         if showsTallies {
-            CapabilityExpertiseLines(areas: CapabilityExpertise.areas(report), identifierPrefix: identifierPrefix)
+            CapabilitySpecialtyLines(areas: CapabilityExpertise.areas(report), domain: specialtyDomain,
+                                     identifierPrefix: identifierPrefix)
             ForEach(report.tallies, id: \.area) { tally in
                 Text(verbatim: CapabilityText.tallyLine(tally, in: report))
                     .accessibilityIdentifier(identifierPrefix + ".tally." + tally.area.rawValue)
@@ -361,25 +417,39 @@ struct CapabilitySummaryLines: View {
     }
 }
 
-/// One line per rating: "Funcional en: Código (6 de 6) y SQL (5 de 6).", with the rating's symbol.
-struct CapabilityExpertiseLines: View {
+/// «Su especialidad: …» for the model's catalogue domain, then the rating lines with that area first.
+struct CapabilitySpecialtyLines: View {
     let areas: [AreaExpertise]
+    let domain: String?
     let identifierPrefix: String
 
-    private var ratings: [ExpertiseRating] {
-        ExpertiseRating.allCases.filter { rating in areas.contains { $0.rating == rating } }
+    var body: some View {
+        if let specialty = CapabilityText.specialtyLine(areas, domain: domain) {
+            Label(specialty, systemImage: "star.circle")
+                .font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(identifierPrefix + ".specialty")
+        }
+        CapabilityExpertiseLines(groups: CapabilityExpertise.specialtyGrouped(areas, domain: domain),
+                                 identifierPrefix: identifierPrefix)
     }
+}
+
+/// One line per rating: "Funcional en: Código (6 de 6) y SQL (5 de 6).", with the rating's symbol.
+struct CapabilityExpertiseLines: View {
+    let groups: [(rating: ExpertiseRating, areas: [AreaExpertise])]
+    let identifierPrefix: String
 
     var body: some View {
-        ForEach(ratings, id: \.self) { rating in
+        ForEach(groups, id: \.rating) { group in
             Label {
-                Text(verbatim: CapabilityText.expertiseLines(areas.filter { $0.rating == rating }).joined())
+                Text(verbatim: CapabilityText.expertiseLines(group.areas).joined())
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: rating.symbol)
+                Image(systemName: group.rating.symbol)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(identifierPrefix + ".expertise." + rating.rawValue)
+            .accessibilityIdentifier(identifierPrefix + ".expertise." + group.rating.rawValue)
         }
     }
 }
@@ -392,8 +462,9 @@ private struct SavedProbeDetailView: View {
     let probe: CapabilityProbe
 
     var body: some View {
-        if let result = store.report(modelKey: modelKey, level: level)?.result(for: probe.id) {
-            ProbeDetailPage(facts: ProbeDetailFacts(probe: probe, result: result)) { validated in
+        if let report = store.report(modelKey: modelKey, level: level), let result = report.result(for: probe.id) {
+            ProbeDetailPage(facts: ProbeDetailFacts(probe: probe, result: result,
+                                                    comparable: report.isComparable)) { validated in
                 store.setValidation(validated, probeID: probe.id, modelKey: modelKey, level: level)
             }
         }
@@ -480,7 +551,11 @@ struct ProbeDetailFacts {
     let stateSymbol: String
     let reason: String
     let notes: [String]
+    /// ``CalculationDiagnosis`` lines; empty outside calculation rows and for a report of an older battery.
+    let diagnosis: [String]
     let seconds: Double?
+    /// Nil when the engine could not say, and in reports saved before it was kept.
+    let perf: ProbePerf?
     let reply: ReplySource
     /// Finished and not passed: the owner may mark it as valid.
     let canValidate: Bool
@@ -500,7 +575,9 @@ struct ProbeDetailFacts {
         stateSymbol = row.stateSymbol
         reason = row.reason
         notes = row.notes
+        diagnosis = CalculationDiagnosis.make(result, comparable: true).lines
         seconds = row.seconds
+        perf = row.perf
         reply = .live(row.reply, isGenerating: row.phase == .generating)
         // An excluded row is out of the report, so a mark on it would count nowhere.
         canValidate = result.canBeValidatedByHand && !row.isExcluded
@@ -513,13 +590,15 @@ struct ProbeDetailFacts {
         canApplySecondOpinion = canValidate && result.canApplySecondOpinion
     }
 
-    init(probe: CapabilityProbe, result: ProbeResult) {
+    init(probe: CapabilityProbe, result: ProbeResult, comparable: Bool = false) {
         self.probe = probe
         stateLabel = CapabilityText.label(result)
         stateSymbol = CapabilityText.symbol(result)
         reason = result.reason
         notes = result.notes ?? []
+        diagnosis = CalculationDiagnosis.make(result, comparable: comparable).lines
         seconds = result.seconds
+        perf = result.perf
         reply = result.savedReply.map(ReplySource.saved) ?? (result.state == .passed ? .passedNotKept : .notSaved)
         canValidate = result.canBeValidatedByHand
         isValidated = result.isValidatedByHand
@@ -556,11 +635,11 @@ struct ProbeDetailPage: View {
                 }
             }
             Section(CapabilityText.askedSection) {
-                Text(verbatim: facts.probe.request)
+                ProbeTextView(text: facts.probe.request)
                     .textSelection(.enabled)
             }
             Section(CapabilityText.expectedSection) {
-                Text(verbatim: facts.probe.expectation)
+                ProbeTextView(text: facts.probe.expectation)
             }
             replySection
             Section(CapabilityText.reasonSection) {
@@ -576,6 +655,19 @@ struct ProbeDetailPage: View {
                     Text(verbatim: note)
                         .font(.caption)
                 }
+                if !facts.diagnosis.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: CapabilityText.diagnosisCaption)
+                            .font(.caption.weight(.semibold))
+                        ForEach(facts.diagnosis, id: \.self) { line in
+                            Text(verbatim: line)
+                                .font(.caption)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("probes.detail.diagnosis")
+                }
                 if let automatic = facts.automaticState {
                     Text(verbatim: automatic)
                         .font(.caption)
@@ -585,6 +677,18 @@ struct ProbeDetailPage: View {
                     Text(verbatim: seconds)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if let perf = facts.perf {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(ProbePerfText.lines(perf), id: \.self) { line in
+                            Text(verbatim: line)
+                                .font(.caption)
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: ProbePerfText.spokenLabel(perf)))
+                    .accessibilityIdentifier(ProbePerfText.identifier)
                 }
             }
             secondOpinionSection
@@ -720,8 +824,7 @@ struct ProbeDetailPage: View {
                 if answer.isEmpty {
                     Text(verbatim: isGenerating ? CapabilityText.generating : CapabilityText.emptyReply)
                 } else {
-                    StructuredText(markdown: answer)
-                        .environment(\.openURL, OpenURLAction { _ in .discarded })
+                    OfflineStructuredText(markdown: answer)
                 }
             }
                 .font(.callout)
@@ -761,7 +864,36 @@ struct ProbeDetailPage: View {
     }
 }
 
-private struct ReplySelection: ViewModifier {
+/// A probe's text with its fenced blocks drawn as the reply draws them, under their language; the rest stays plain
+/// text, so prompt characters such as `*` or `- ` are never read as Markdown.
+private struct ProbeTextView: View {
+    let text: String
+
+    var body: some View {
+        let parts = ProbeTextPart.split(text)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .plain(let plain):
+                    Text(verbatim: plain)
+                case .code(let language, let tag, let code):
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let language {
+                            Text(verbatim: language)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        OfflineStructuredText(markdown: ExportText.fenced(code, info: tag))
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ReplySelection: ViewModifier {
     let allowsCopy: Bool
 
     @ViewBuilder

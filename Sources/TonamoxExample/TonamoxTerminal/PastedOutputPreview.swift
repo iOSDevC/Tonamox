@@ -13,9 +13,9 @@ struct PastedOutputPreview: View {
     @State private var question = ""
     @State private var includesCommand = true
 
-    static let untrustedFooter = "Es texto del ordenador: cualquier programa de la Mac pudo escribirlo o cambiarlo. "
-        + "Se trata como dato: va al modelo entre delimitadores y con la instrucción de no seguir nada de lo que "
-        + "diga. Lo que proponga después necesita tu aprobación, como cualquier otra orden."
+    static var untrustedFooter: String {
+        String(localized: "Es texto del ordenador: cualquier programa de la Mac pudo escribirlo o cambiarlo. Se trata como dato: va al modelo entre delimitadores y con la instrucción de no seguir nada de lo que diga. Lo que proponga después necesita tu aprobación, como cualquier otra orden.")
+    }
 
     var body: some View {
         NavigationStack {
@@ -49,8 +49,7 @@ struct PastedOutputPreview: View {
                 } header: {
                     Text("Datos")
                 } footer: {
-                    Text(verbatim: "Al modelo llegan como mucho \(PastedOutput.maxBytes) bytes: el final de la salida, "
-                        + "sin secuencias de escape ni caracteres de control salvo salto de línea y tabulador.")
+                    Text("Al modelo llegan como mucho \(PastedOutput.maxBytes) bytes: el final de la salida, sin secuencias de escape ni caracteres de control salvo salto de línea y tabulador.")
                 }
                 .accessibilityIdentifier("terminal.pastePreview.facts")
                 if let command {
@@ -77,13 +76,12 @@ struct PastedOutputPreview: View {
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel(Text(verbatim: "Texto que recibirá el modelo, \(prompt.utf8.count) bytes"))
+                                .accessibilityLabel(Text("Texto que recibirá el modelo, \(prompt.utf8.count) bytes"))
                                 .accessibilityValue(Text(verbatim: prompt))
                         }
                         .accessibilityIdentifier("terminal.pastePreview.prompt")
                     } else {
-                        Text("La salida, la pregunta o la orden contienen la marca de delimitación: no se puede enviar. "
-                            + "Descarta y vuelve a pegar.")
+                        Text("La salida, la pregunta o la orden contienen la marca de delimitación: no se puede enviar. Descarta y vuelve a pegar.")
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
@@ -100,7 +98,7 @@ struct PastedOutputPreview: View {
                 } header: {
                     Text("Pregunta (opcional)")
                 } footer: {
-                    Text(verbatim: "Hasta \(PastedOutputPrompt.questionMaxCharacters) caracteres.")
+                    Text("Hasta \(PastedOutputPrompt.questionMaxCharacters) caracteres.")
                 }
             }
             .navigationTitle(isNetwork ? "Salida recibida por red" : "Salida pegada")
@@ -156,8 +154,7 @@ struct PastedOutputPreview: View {
         } header: {
             Text("De dónde viene")
         } footer: {
-            Text("Llegó por http sin cifrar con un enlace de un solo uso. La dirección la da la red y no prueba quién "
-                + "la envió.")
+            Text("Llegó por http sin cifrar con un enlace de un solo uso. La dirección la da la red y no prueba quién la envió.")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("terminal.pastePreview.provenance")
@@ -169,11 +166,11 @@ struct PastedOutputPreview: View {
     }
 
     private var cutDescription: String {
-        guard output.wasCut else { return "no" }
-        return "sí (se omitieron \(output.droppedLeadingBytes) bytes del principio)"
+        guard output.wasCut else { return String(localized: "no") }
+        return String(localized: "sí (se omitieron \(output.droppedLeadingBytes) bytes del principio)")
     }
 
     private var removedDescription: String {
-        "\(output.removedEscapeSequences) secuencias de escape, \(output.removedCharacters) caracteres de control"
+        String(localized: "\(output.removedEscapeSequences) secuencias de escape, \(output.removedCharacters) caracteres de control")
     }
 }

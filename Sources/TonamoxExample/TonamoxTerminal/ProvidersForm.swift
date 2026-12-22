@@ -22,8 +22,9 @@ struct ProvidersForm: View {
     @AppStorage(ClaudeJudgeModel.defaultsKey) private var judgeModel: ClaudeJudgeModel = .standard
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private static let judgeModelFooter = "Lo usa «Evaluar con Claude» en las pruebas de capacidades y en Modo Test, "
-        + "con esta misma clave. Opus 5.5 es el más fiable y el más caro; Haiku 5.5, el más barato."
+    private static var judgeModelFooter: String {
+        String(localized: "Lo usa «Evaluar con Claude» en las pruebas de capacidades y en Modo Test, con esta misma clave. Opus 5.5 es el más fiable y el más caro; Haiku 5.5, el más barato.")
+    }
 
     /// `initial` opens that card; nil opens the list with every card collapsed.
     init(initial: ProviderFormChoice? = nil, onChange: @escaping () -> Void) {
@@ -48,6 +49,7 @@ struct ProvidersForm: View {
                     }
                 }
             }
+            BraveSearchKeySection(onChange: onChange)
             Section {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -152,6 +154,9 @@ struct ProvidersForm: View {
                            value: RemoteTargets.modelID(for: preset) ?? ModelPickerText.noModelChosenDetail)
         }
         .accessibilityIdentifier("providers.model." + suffix)
+        if hasKey, ProviderAccountStore.accountPresets.contains(preset.id) {
+            ProviderAccountRows(preset: preset)
+        }
         if preset.id == .anthropic {
             ClaudeJudgeModelPicker(model: $judgeModel)
             caption(Self.judgeModelFooter)
@@ -214,8 +219,8 @@ struct ProvidersForm: View {
         Binding(get: { typedKeys[card.id] ?? "" }, set: { typedKeys[card.id] = $0 })
     }
 
-    private static let replaceKeyPrompt = "Clave guardada; escribe otra para cambiarla"
-    private static let optionalKeyLabel = "Clave API (opcional)"
+    private static var replaceKeyPrompt: String { BraveSearchKeyText.replaceKeyPrompt }
+    private static var optionalKeyLabel: String { String(localized: "Clave API (opcional)") }
 
     private var hasCustomCard: Bool { cards.contains { $0.choice == .other } }
     private var hasCustomKey: Bool { customKeyStored }

@@ -12,12 +12,14 @@ struct PairingView: View {
     @State private var confirmsRegenerate = false
 
     static let copyLifetime: TimeInterval = 120
-    static let instructions = "En la Mac ejecuta «tonamox-bridge pair --stdin» y escribe este código. "
-        + "No lo pongas como argumento: quedaría en el historial del shell."
+    static var instructions: String {
+        String(localized: "En la Mac ejecuta «tonamox-bridge pair --stdin» y escribe este código. No lo pongas como argumento: quedaría en el historial del shell.")
+    }
     private static let codeColumns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
     private static let largeTextColumns: [GridItem] = [GridItem(.flexible())]
-    static let simulatorPairingHint = "En el simulador no se copia: usa «tonamox-bridge pair --new» y pasa el "
-        + "código en SIMCTL_CHILD_TONAMOX_DEBUG_PAIRING_CODE (solo DEBUG)."
+    static var simulatorPairingHint: String {
+        String(localized: "En el simulador no se copia: usa «tonamox-bridge pair --new» y pasa el código en SIMCTL_CHILD_TONAMOX_DEBUG_PAIRING_CODE (solo DEBUG).")
+    }
 
     var body: some View {
         NavigationStack {

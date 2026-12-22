@@ -91,7 +91,9 @@ final class ModelImporter: ObservableObject {
     /// Tonamox's memory verdict for this iPhone, from the file size as every local GGUF card gets it.
     func fit(profile: HardwareProfile = .current()) -> DeviceFit? {
         guard let picked, picked.byteCount > 0 else { return nil }
-        let level = HardwareAnalyzer.fitLevel(forWeightsBytes: Int(picked.byteCount), kind: .llm, profile: profile)
+        let table = (try? picked.check?.get())?.header.lookupTableBytes(fileSize: UInt64(picked.byteCount)) ?? 0
+        let level = HardwareAnalyzer.fitLevel(forWeightsBytes: Int(picked.byteCount - table), kind: .llm,
+                                              profile: profile)
         return DeviceFit(level.on(.current))
     }
 

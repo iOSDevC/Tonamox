@@ -3,6 +3,7 @@ import UIKit
 
 /// Shows a line exactly as it would be typed: wraps at any character and never adds a hyphen.
 /// SwiftUI `Text` hyphenates long tokens (a path rendered "458da88e-" / "f20f"), which misstates the command.
+/// Not selectable: the edit menu's Copy and Share would skip the web/egress confirmation and the clipboard expiry.
 struct VerbatimCommandText: UIViewRepresentable {
     let text: String
     var isSecondary = false
@@ -12,7 +13,7 @@ struct VerbatimCommandText: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.isEditable = false
-        view.isSelectable = true
+        view.isSelectable = false
         view.isScrollEnabled = false
         view.backgroundColor = .clear
         view.textContainerInset = .zero

@@ -36,7 +36,35 @@
 		FEA6E0A100000000000000A2 /* TonamoxAgents in Frameworks */ = {isa = PBXBuildFile; productRef = FEA6E0A100000000000000A1 /* TonamoxAgents */; };
 		FED51C942F5B7B0600D5040F /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = FED51C932F5B7B0600D5040F /* TonamoxCore */; };
 		FED51CA92F5B7BA500D5040F /* TonamoxCore in Frameworks */ = {isa = PBXBuildFile; productRef = FED51CA82F5B7BA500D5040F /* TonamoxCore */; };
+		DA7E0A11C0FFEE0000000008 /* TerminalBridgeKit in Frameworks */ = {isa = PBXBuildFile; productRef = DA7E0A11C0FFEE0000000009 /* TerminalBridgeKit */; };
+		7B1E05B000000000000000A1 /* TerminalBridgeUSB in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 7B1E05B000000000000000A2 /* TerminalBridgeUSB */; };
+		7B1E05B000000000000000B1 /* TerminalBridgeKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 7B1E05B000000000000000B2 /* TerminalBridgeKit */; };
+		DA7E0A11C0FFEE000000000A /* TonamoxTerminalDownloadActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA7E0A11C0FFEE0000000003 /* TonamoxTerminalDownloadActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DA7E0A11C0FFEE000000000C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FED51C572F5B7A7900D5040F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA7E0A11C0FFEE0000000004;
+			remoteInfo = TonamoxTerminalDownloadActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DA7E0A11C0FFEE000000000B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DA7E0A11C0FFEE000000000A /* TonamoxTerminalDownloadActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		3622E408132E13CFC7710CCD /* TonamoxImage.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxImage.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -45,6 +73,7 @@
 		C7E1B482678D599E3616C2C5 /* TonamoxChat.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxChat.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ECDD4A720A2E57E7760866FD /* TonamoxTerminal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxTerminal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FED51C5F2F5B7A7900D5040F /* TonamoxExample.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TonamoxExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DA7E0A11C0FFEE0000000003 /* TonamoxTerminalDownloadActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TonamoxTerminalDownloadActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -123,6 +152,16 @@
 			path = TonamoxExample;
 			sourceTree = "<group>";
 		};
+		DA7E0A11C0FFEE0000000001 /* TonamoxTerminalDownloadActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TonamoxTerminalDownloadActivity;
+			sourceTree = "<group>";
+		};
+		DA7E0A11C0FFEE0000000002 /* DownloadActivityShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DownloadActivityShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -182,6 +221,16 @@
 				FE034FF22F7CA47E0047B53B /* TonamoxCore in Frameworks */,
 				FE034FF02F7CA47E0047B53B /* TonamoxAppleIntelligence in Frameworks */,
 				FEA6E0A100000000000000A2 /* TonamoxAgents in Frameworks */,
+				7B1E05B000000000000000A1 /* TerminalBridgeUSB in Frameworks */,
+				7B1E05B000000000000000B1 /* TerminalBridgeKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA7E0A11C0FFEE0000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DA7E0A11C0FFEE0000000008 /* TerminalBridgeKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -213,6 +262,8 @@
 				A442891CDB0D020681C3128C /* TonamoxImage */,
 				F9651E69DA784E8EE76D1A0A /* TonamoxLibrary */,
 				4C7DBF6C593D491F0A214CE3 /* TonamoxTerminal */,
+				DA7E0A11C0FFEE0000000001 /* TonamoxTerminalDownloadActivity */,
+				DA7E0A11C0FFEE0000000002 /* DownloadActivityShared */,
 				4E07C1CE00000000000000F1 /* THIRD_PARTY_NOTICES.md */,
 				FE825F132F5CC27D006C054A /* Frameworks */,
 				FED51C602F5B7A7900D5040F /* Products */,
@@ -227,6 +278,7 @@
 				3622E408132E13CFC7710CCD /* TonamoxImage.app */,
 				5B714A745E89DB910728A551 /* TonamoxLibrary.app */,
 				ECDD4A720A2E57E7760866FD /* TonamoxTerminal.app */,
+				DA7E0A11C0FFEE0000000003 /* TonamoxTerminalDownloadActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -270,14 +322,17 @@
 				1B5A8EBCA58D6E5A00A5D49D /* Sources */,
 				9BF2286ACB86D56F315CC634 /* Frameworks */,
 				0583B54C15DA905BE9E7E47A /* Resources */,
+				DA7E0A11C0FFEE000000000B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DA7E0A11C0FFEE000000000D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				30E7CDB18647CEE002B5B8BF /* Common */,
 				4C7DBF6C593D491F0A214CE3 /* TonamoxTerminal */,
+				DA7E0A11C0FFEE0000000002 /* DownloadActivityShared */,
 				B2D732D3D9DB42DE898CD9E2 /* Terminal */,
 				CC9D21DE44A5F4263BE4FCD5 /* CommonUI */,
 			);
@@ -384,10 +439,36 @@
 				FE034FF72F7CA47E0047B53B /* TonamoxVoice */,
 				FEA6E0A100000000000000A1 /* TonamoxAgents */,
 				A0A0A0A0A0A0A0A0A0A0A002 /* TonamoxImageGen */,
+				7B1E05B000000000000000A2 /* TerminalBridgeUSB */,
+				7B1E05B000000000000000B2 /* TerminalBridgeKit */,
 			);
 			productName = TonamoxExample;
 			productReference = FED51C5F2F5B7A7900D5040F /* TonamoxExample.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DA7E0A11C0FFEE0000000004 /* TonamoxTerminalDownloadActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA7E0A11C0FFEE0000000010 /* Build configuration list for PBXNativeTarget "TonamoxTerminalDownloadActivity" */;
+			buildPhases = (
+				DA7E0A11C0FFEE0000000005 /* Sources */,
+				DA7E0A11C0FFEE0000000006 /* Frameworks */,
+				DA7E0A11C0FFEE0000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DA7E0A11C0FFEE0000000001 /* TonamoxTerminalDownloadActivity */,
+				DA7E0A11C0FFEE0000000002 /* DownloadActivityShared */,
+			);
+			name = TonamoxTerminalDownloadActivity;
+			packageProductDependencies = (
+				DA7E0A11C0FFEE0000000009 /* TerminalBridgeKit */,
+			);
+			productName = TonamoxTerminalDownloadActivity;
+			productReference = DA7E0A11C0FFEE0000000003 /* TonamoxTerminalDownloadActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -403,6 +484,9 @@
 						CreatedOnToolsVersion = 26.3;
 					};
 					8DFC483EA9D96EC390117351 = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					DA7E0A11C0FFEE0000000004 = {
 						CreatedOnToolsVersion = 26.3;
 					};
 					B4A347AA57434FF6E01F3C6D = {
@@ -422,6 +506,7 @@
 			knownRegions = (
 				en,
 				Base,
+				es,
 			);
 			mainGroup = FED51C562F5B7A7900D5040F;
 			minimizedProjectReferenceProxies = 1;
@@ -440,6 +525,7 @@
 				F331C93FAE813C3C4333A3F9 /* TonamoxImage */,
 				B4A347AA57434FF6E01F3C6D /* TonamoxLibrary */,
 				8DFC483EA9D96EC390117351 /* TonamoxTerminal */,
+				DA7E0A11C0FFEE0000000004 /* TonamoxTerminalDownloadActivity */,
 			);
 		};
 /* End PBXProject section */
@@ -485,6 +571,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA7E0A11C0FFEE0000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -523,7 +616,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA7E0A11C0FFEE0000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DA7E0A11C0FFEE000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DA7E0A11C0FFEE0000000004 /* TonamoxTerminalDownloadActivity */;
+			targetProxy = DA7E0A11C0FFEE000000000C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1FF2CB4799F94C4E7CE21F48 /* Debug */ = {
@@ -812,6 +920,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -869,6 +978,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -1186,6 +1296,80 @@
 			};
 			name = Release;
 		};
+		DA7E0A11C0FFEE000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = es;
+				DEVELOPMENT_TEAM = 8DJ3QNW9Y7;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TonamoxTerminalDownloadActivity-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Remote";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.Tonamox.Remote.DownloadActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		DA7E0A11C0FFEE000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = es;
+				DEVELOPMENT_TEAM = 8DJ3QNW9Y7;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "TonamoxTerminalDownloadActivity-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Tonamox Remote";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.iosdevc.Tonamox.Remote.DownloadActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1239,6 +1423,15 @@
 			buildConfigurations = (
 				FED51C812F5B7A7B00D5040F /* Debug */,
 				FED51C822F5B7A7B00D5040F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DA7E0A11C0FFEE0000000010 /* Build configuration list for PBXNativeTarget "TonamoxTerminalDownloadActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA7E0A11C0FFEE000000000E /* Debug */,
+				DA7E0A11C0FFEE000000000F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1364,6 +1557,18 @@
 		FED51CA82F5B7BA500D5040F /* TonamoxCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TonamoxCore;
+		};
+		DA7E0A11C0FFEE0000000009 /* TerminalBridgeKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TerminalBridgeKit;
+		};
+		7B1E05B000000000000000A2 /* TerminalBridgeUSB */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TerminalBridgeUSB;
+		};
+		7B1E05B000000000000000B2 /* TerminalBridgeKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TerminalBridgeKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -115,7 +115,7 @@ struct ModelRowLabel: View {
         var parts = [title, detail, placement.spokenPhrase]
         if safetyFiltersRemoved { parts.append(ModifiedModelHeuristic.label) }
         if let summary { parts.append(summary.accessibilityText) }
-        if let lockReason { parts.append("Bloqueado: " + lockReason) }
+        if let lockReason { parts.append(ModelPickerText.lockedSpoken(lockReason)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -168,8 +168,8 @@ struct RemoteModelRow: View {
 
     private var detailLabel: String {
         switch row.choice.kind {
-        case .remote(.compatibleServer): "Configurar servidor"
-        default: "Elegir modelo de " + row.choice.title
+        case .remote(.compatibleServer): String(localized: "Configurar servidor")
+        default: String(localized: "Elegir modelo de \(row.choice.title)")
         }
     }
 

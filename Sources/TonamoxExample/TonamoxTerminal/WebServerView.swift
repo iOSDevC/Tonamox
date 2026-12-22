@@ -16,23 +16,46 @@ struct WebServerView: View {
     @State private var confirmsRevokeAll = false
     @Environment(\.scenePhase) private var scenePhase
 
-    static let loopbackTitle = "Solo este iPhone y cable USB (127.0.0.1)"
-    static let loopbackDetail = "Nada de la red puede conectarse. Desde un ordenador por cable hace falta un reenvío "
-        + "a 127.0.0.1 (por ejemplo iproxy)."
-    static let apiFootnote = "La API compatible con OpenAI siempre está activa y pide una clave. El servidor solo "
-        + "funciona con la app abierta: en segundo plano cierra el puerto."
+    static var loopbackTitle: String { String(localized: "Solo este iPhone y cable USB (127.0.0.1)") }
+    static var loopbackDetail: String {
+        String(localized: "Nada de la red puede conectarse. Desde un ordenador por cable hace falta un reenvío a 127.0.0.1 (por ejemplo iproxy).")
+    }
+    static var apiFootnote: String {
+        String(localized: "La API compatible con OpenAI siempre está activa y pide una clave. El servidor solo funciona con la app abierta: en segundo plano cierra el puerto.")
+    }
 
-    static let timeFormatter: DateFormatter = {
+    static var timeFormatter: DateFormatter { AppLanguage.current == .en ? timeFormatterEN : timeFormatterES }
+    static var dateTimeFormatter: DateFormatter {
+        AppLanguage.current == .en ? dateTimeFormatterEN : dateTimeFormatterES
+    }
+
+    private static let timeFormatterES: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es")
+        formatter.locale = Locale(identifier: "es_ES")
         formatter.dateStyle = .none
         formatter.timeStyle = .short
         return formatter
     }()
 
-    static let dateTimeFormatter: DateFormatter = {
+    private static let timeFormatterEN: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es")
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let dateTimeFormatterES: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_ES")
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let dateTimeFormatterEN: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
         formatter.dateStyle = .short
         formatter.timeStyle = .short
         return formatter
@@ -109,8 +132,8 @@ struct WebServerView: View {
                     .foregroundStyle(status.isProblem ? .orange : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if case .listening(_, true) = status, case .interface(let interface)? = controller.endpoint?.exposure {
-                    Text(verbatim: "Conexión sin cifrar en " + WebServerInterfaceKind(interface.kind).title + ". "
-                        + WebServerInterfaceKind(interface.kind).networkWarning)
+                    let kind = WebServerInterfaceKind(interface.kind)
+                    Text(verbatim: String(localized: "Conexión sin cifrar en \(kind.title).") + " " + kind.networkWarning)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
@@ -246,7 +269,7 @@ struct WebServerView: View {
                 Text(verbatim: Self.loopbackDetail)
             case .network(let interface):
                 Text(verbatim: WebServerInterfaceKind(interface.kind).networkWarning + " "
-                    + WebServerInterfaceKind.peerLockExplanation + " Esta elección no se guarda.")
+                    + WebServerInterfaceKind.peerLockExplanation + " " + String(localized: "Esta elección no se guarda."))
                     .foregroundStyle(.orange)
             }
         }
@@ -264,7 +287,7 @@ struct WebServerView: View {
             if case .failure(let refusal) = controller.portValidation {
                 Text(verbatim: refusal.message).foregroundStyle(.red)
             } else {
-                Text(verbatim: "Por defecto \(WebServerPort.defaultPort).")
+                Text(verbatim: String(localized: "Por defecto \(String(WebServerPort.defaultPort))."))
             }
         }
     }
@@ -277,13 +300,17 @@ struct WebServerView: View {
             }
             Toggle(isOn: $controller.acceptsIngest) {
                 featureLabel("Recepción de salida",
-                             "Un ordenador te envía la salida de una orden con un enlace de un solo uso. Solo llega "
-                                + "al modelo si tú la revisas y la envías.")
+                             """
+                             Un ordenador te envía la salida de una orden con un enlace de un solo uso. Solo llega \
+                             al modelo si tú la revisas y la envías.
+                             """)
             }
             Toggle(isOn: $controller.servesScripts) {
                 featureLabel("Scripts",
-                             "Sirve tnx-run.sh, un script público que se comprueba con su huella SHA-256 y envía "
-                                + "la salida de una orden.")
+                             """
+                             Sirve tnx-run.sh, un script público que se comprueba con su huella SHA-256 y envía \
+                             la salida de una orden.
+                             """)
             }
         }
     }
@@ -297,10 +324,10 @@ struct WebServerView: View {
         }
     }
 
-    private func featureLabel(_ title: String, _ detail: String) -> some View {
+    private func featureLabel(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title)
-            Text(verbatim: detail)
+            Text(title)
+            Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -325,9 +352,9 @@ struct WebServerView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: browser.label)
-                        Text(verbatim: "\(browser.peer) · emparejado a las "
-                            + Self.timeFormatter.string(from: browser.pairedAt) + " · caduca "
-                            + Self.dateTimeFormatter.string(from: browser.expiresAt))
+                        let pairedAt = Self.timeFormatter.string(from: browser.pairedAt)
+                        let expiresAt = Self.dateTimeFormatter.string(from: browser.expiresAt)
+                        Text(verbatim: String(localized: "\(browser.peer) · emparejado a las \(pairedAt) · caduca \(expiresAt)"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -352,8 +379,8 @@ struct WebServerView: View {
     private func pairingRow(_ server: TonamoxServer, now: Date) -> some View {
         if let until = controller.pairingWindowUntil, server.isPairingWindowOpen, until > now {
             let left = WebServerCountdown.secondsLeft(until: until, now: now)
-            Text(verbatim: "Esperando a un navegador: abre la dirección y toca «Emparejar» en la página. Quedan "
-                + WebServerCountdown.format(secondsLeft: left) + ".")
+            let countdown = WebServerCountdown.format(secondsLeft: left)
+            Text(verbatim: String(localized: "Esperando a un navegador: abre la dirección y toca «Emparejar» en la página. Quedan \(countdown)."))
                 .font(.callout)
                 .accessibilityIdentifier("webServer.pairingCountdown")
         } else {
@@ -376,11 +403,15 @@ struct WebServerView: View {
             }
             if let endpoint = controller.endpoint {
                 keyIssueRows(endpoint: endpoint)
+                macEnrollmentRows
             } else {
                 Text(verbatim: APIKeyStorageText.issueNeedsServer)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                #if DEBUG
+                if WebServerController.macEnrollmentPreview { macEnrollmentRows }
+                #endif
             }
             if let problem = controller.keyProblem {
                 Text(verbatim: problem)
@@ -444,10 +475,45 @@ struct WebServerView: View {
         }
     }
 
+    @ViewBuilder
+    private var macEnrollmentRows: some View {
+        let enrollment = controller.macEnrollment
+        if !controller.canOpenMacEnrollment {
+            Text(verbatim: MacEnrollmentText.needsLoopback)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let until = enrollment.openUntil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(verbatim: MacEnrollmentText.waiting(
+                    secondsLeft: WebServerCountdown.secondsLeft(until: until, now: context.date)))
+                    .font(.callout)
+                    .accessibilityIdentifier("macEnrollment.countdown")
+            }
+            Button("Cerrar la ventana", role: .destructive, action: enrollment.close)
+                .accessibilityIdentifier("macEnrollment.close")
+        } else {
+            Button(MacEnrollmentText.openButton, action: enrollment.open)
+                .disabled(enrollment.isOpening)
+                .accessibilityIdentifier("macEnrollment.open")
+        }
+        if let outcome = enrollment.outcome {
+            Text(verbatim: outcome)
+                .font(.caption)
+                .foregroundStyle(enrollment.outcomeIsProblem ? .red : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("macEnrollment.outcome")
+        }
+        Text(verbatim: MacEnrollmentText.footer)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func issuedKeyPanel(_ issued: IssuedAPIKey, endpoint: ServerEndpoint) -> some View {
         let lines = APIKeyInstructions(baseURL: endpoint.baseURL.absoluteString)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "Clave «\(issued.client.label)»: se muestra solo esta vez.")
+            Text(verbatim: String(localized: "Clave «\(issued.client.label)»: se muestra solo esta vez."))
                 .font(.callout.weight(.semibold))
             // No text selection: a selected copy would skip the pasteboard expiry. Hidden while the app is not
             // active, so the app switcher's snapshot does not keep it.
@@ -455,14 +521,13 @@ struct WebServerView: View {
                 .font(.caption.monospaced())
                 .accessibilityIdentifier("webServer.issuedSecret")
             Button("Copiar la línea de cabecera", action: controller.copyIssuedKeyHeader)
-            Text(verbatim: "1. Copia la línea (dura 2 minutos en el portapapeles). En la Mac, guárdala en un archivo "
-                + "que solo tú puedes leer:")
+            Text("1. Copia la línea (dura 2 minutos en el portapapeles). En la Mac, guárdala en un archivo que solo tú puedes leer:")
                 .font(.caption)
             commandText(lines.saveLine)
-            Text(verbatim: "2. Pruébala sin escribir la clave en la orden (así no aparece en «ps» ni en el historial):")
+            Text("2. Pruébala sin escribir la clave en la orden (así no aparece en «ps» ni en el historial):")
                 .font(.caption)
             commandText(lines.testLine)
-            Text(verbatim: "3. En un cliente compatible con OpenAI: URL base")
+            Text("3. En un cliente compatible con OpenAI: URL base")
                 .font(.caption)
             commandText(lines.openAIBaseURL)
             Button("Ya la guardé", action: controller.forgetIssuedKey)
@@ -479,8 +544,11 @@ struct WebServerView: View {
     private static func keyDetail(_ client: ClientInfo) -> String {
         let formatted = client.expiresAt.map(dateTimeFormatter.string(from:)) ?? ""
         let expiry = APIKeyStorageText.expiry(expiresAt: client.expiresAt, now: Date(), formatted: formatted)
-        let use = client.lastUsed.map { "último uso " + dateTimeFormatter.string(from: $0) } ?? "sin usar"
-        return expiry + " · " + use
+        let use = client.lastUsed.map { date in
+            String(localized: "último uso \(dateTimeFormatter.string(from: date))")
+        } ?? String(localized: "sin usar")
+        // The Mac names a key to revoke by this id; two `mac:` keys can share a label.
+        return "id " + WorkerEnrollmentText.shortID(client.id) + " · " + expiry + " · " + use
     }
 
     // MARK: Ingest
@@ -511,9 +579,10 @@ struct WebServerView: View {
             }
             ForEach(controller.tickets) { ticket in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "«\(ticket.label)» · caduca " + Self.timeFormatter.string(from: ticket.expiresAt))
+                    let expiresAt = Self.timeFormatter.string(from: ticket.expiresAt)
+                    Text(verbatim: String(localized: "«\(ticket.label)» · caduca \(expiresAt)"))
                         .font(.callout)
-                    commandText("<tu orden>" + ticket.curlSuffix(on: endpoint))
+                    commandText(String(localized: "<tu orden>") + ticket.curlSuffix(on: endpoint))
                     Button("Cancelar enlace", role: .destructive) {
                         Task { await controller.cancel(ticket) }
                     }
@@ -523,9 +592,7 @@ struct WebServerView: View {
         } header: {
             Text("Recibir una salida")
         } footer: {
-            Text("Escribe tú en la Mac la orden seguida de este final, o usa «Enviar salida al iPhone por red» en el "
-                + "menú «Más» de una orden del chat. Cada enlace sirve una sola vez. Lo que llegue abre la revisión "
-                + "de «Pegar salida» y no va al modelo hasta que lo envíes.")
+            Text("Escribe tú en la Mac la orden seguida de este final, o usa «Enviar salida al iPhone por red» en el menú «Más» de una orden del chat. Cada enlace sirve una sola vez. Lo que llegue abre la revisión de «Pegar salida» y no va al modelo hasta que lo envíes.")
         }
     }
 
@@ -533,9 +600,10 @@ struct WebServerView: View {
         Section {
             ForEach(controller.arrivals.waiting.reversed()) { output in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "«\(output.label)» · \(output.byteCount) bytes · \(output.peer) · "
-                        + Self.timeFormatter.string(from: output.receivedAt)
-                        + (output.exitStatus.map { " · salida \($0)" } ?? ""))
+                    let receivedAt = Self.timeFormatter.string(from: output.receivedAt)
+                    let status = output.exitStatus.map { " · " + String(localized: "salida \(String($0))") } ?? ""
+                    Text(verbatim: String(localized: "«\(output.label)» · \(output.byteCount) bytes · \(output.peer) · \(receivedAt)")
+                        + status)
                         .font(.callout)
                     if !output.peerMatchesLock {
                         Text("Llegó de un equipo que no es el emparejado: puede no ser lo que esperas.")
@@ -557,10 +625,9 @@ struct WebServerView: View {
                 }
             }
         } header: {
-            Text(verbatim: controller.arrivals.badgeText ?? "Salidas recibidas")
+            Text(verbatim: controller.arrivals.badgeText ?? String(localized: "Salidas recibidas"))
         } footer: {
-            Text("Es texto del ordenador: cualquier programa pudo escribirlo. Se revisa igual que «Pegar salida»; la "
-                + "respuesta aparece en el chat.")
+            Text("Es texto del ordenador: cualquier programa pudo escribirlo. Se revisa igual que «Pegar salida»; la respuesta aparece en el chat.")
         }
     }
 
@@ -608,11 +675,11 @@ struct BrowserPairingSheet: View {
                     Text("Nombre que envió la página (no verificado)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(verbatim: request.untrustedLabel.isEmpty ? "(sin nombre)" : request.untrustedLabel)
+                    Text(verbatim: request.untrustedLabel.isEmpty ? String(localized: "(sin nombre)") : request.untrustedLabel)
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = WebServerCountdown.secondsLeft(until: request.expiresAt, now: context.date)
-                    Text(verbatim: "Caduca en " + WebServerCountdown.format(secondsLeft: left) + ".")
+                    Text(verbatim: String(localized: "Caduca en \(WebServerCountdown.format(secondsLeft: left))."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

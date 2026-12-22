@@ -14,7 +14,8 @@ enum RemoteTargets {
         case .anthropic: RemoteTarget.defaultAnthropicModel
         case .openAI: RemoteTarget.defaultOpenAIModel
         case .gemini: RemoteTarget.defaultGeminiModel
-        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter: preset.defaultModel
+        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter, .silkCompute, .zAI, .morse, .venice,
+             .bedrock: preset.defaultModel
         }
     }
 
@@ -60,6 +61,20 @@ enum RemoteTargets {
         return ServerConfig(address: address, modelID: entry.modelID.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// A non-2xx reply as the chat shows it: the provider's name, its console for a 402, and its own message
+    /// sanitized and capped by the Kit, with the stored key redacted in case the provider echoes it.
+    static func httpFailure(kind: RemoteEngineKind, status: Int, body: String) -> RemoteHTTPFailure {
+        switch kind {
+        case .preset(let id):
+            let preset = ProviderPreset.preset(id)
+            return RemoteHTTPFailure(
+                status: status, providerName: preset.displayName, consoleURL: preset.keyConsoleURL, body: body,
+                redacting: KeychainStore.read(for: preset.keychainAccount).map { [$0] } ?? [])
+        case .compatibleServer:
+            return RemoteHTTPFailure(status: status, body: body, redacting: serverKey().map { [$0] } ?? [])
+        }
+    }
+
     /// The saved key, only while the address still has the origin the key was saved for.
     static func serverKey(defaults: UserDefaults = .standard) -> String? {
         guard CustomProvider.stored(in: defaults)?.keyMatchesAddress == true else { return nil }
@@ -102,6 +117,15 @@ enum RemoteTargets {
         return RemoteChoiceRow(choice: choice, lock: lock)
     }
 
+    /// Derived at send time from the provider and the model id, plus the session's list flag when it is loaded.
+    @MainActor static func sendsInClearToEncryptedModel(providerID: String, modelID: String) -> Bool {
+        var entries: [ProviderModelEntry]?
+        if case .loaded(let loaded) = ProviderModelListStore.shared.phase(.venice) { entries = loaded }
+        return VenicePlaintextSend.applies(
+            providerID: providerID, modelID: modelID,
+            listedEncryption: VenicePlaintextSend.listedEncryption(of: modelID, in: entries))
+    }
+
     static func title(for kind: RemoteEngineKind) -> String {
         switch kind {
         case .preset(let id): ProviderPreset.preset(id).displayName
@@ -118,7 +142,7 @@ enum RemoteTargets {
             guard let config = serverConfig() else { throw RemoteReplyError.serverNotConfigured }
             let provider = OpenAICompatibleProvider(
                 id: CustomProvider.providerID,
-                displayName: "Servidor compatible (\(config.address.hostLabel))",
+                displayName: String(localized: "Servidor compatible (\(config.address.hostLabel))"),
                 baseURL: config.address.url,
                 apiKey: serverKey(),
                 retentionNote: ProvidersFormText.otherNote
@@ -151,7 +175,8 @@ enum RemoteTargets {
             }
             // The SDK preset, which leaves out the temperature Google deprecated.
             return RemoteTarget.gemini(apiKey: key, model: model)
-        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter:
+        case .xAI, .mistral, .deepSeek, .miniMax, .openRouter, .orcaRouter, .silkCompute, .zAI, .morse, .venice,
+             .bedrock:
             guard let key = KeychainStore.read(for: preset.keychainAccount) else {
                 throw RemoteReplyError.missingKey(provider: preset.displayName)
             }
@@ -159,7 +184,12 @@ enum RemoteTargets {
             let provider = OpenAICompatibleProvider(
                 id: preset.keychainAccount, displayName: preset.displayName, baseURL: preset.baseURL, apiKey: key,
                 streaming: preset.streaming, sendsTemperature: preset.honoursTemperature,
-                extraBodyFields: preset.extraBodyFields, retentionNote: preset.retentionNote)
+                extraBodyFields: preset.extraBodyFields,
+                reasoningDialect: OpenAICompatibleProvider.ReasoningWire(rawValue: preset.reasoningDialect.rawValue)
+                    ?? .omitted,
+                defaultReasoning: preset.defaultRemoteReasoning(model: model)
+                    .map { RemoteReasoning(thinking: $0.thinking, effort: $0.effort) },
+                retentionNote: preset.retentionNote)
             return RemoteTarget(provider: provider, modelID: model, contextLength: nil, origin: .cloud)
         }
     }

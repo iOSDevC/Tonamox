@@ -39,7 +39,7 @@ struct KeyboardJobOutcome {
 /// Whether `BluetoothKeyboard.type` took the job.
 enum KeyboardJobStart: Equatable {
     case started
-    /// Spanish reason; nothing was sent.
+    /// Reason in the app language; nothing was sent.
     case refused(String)
 }
 
@@ -82,6 +82,15 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
                 "Información del dispositivo "
                     + HIDGATTIdentifier.shortUUIDString(HIDGATTIdentifier.deviceInformationService)
             case .hid: "HID " + HIDGATTIdentifier.shortUUIDString(HIDGATTIdentifier.hidService)
+            }
+        }
+
+        /// `title` is the log's Spanish name; this one follows the app language.
+        var displayTitle: String {
+            switch self {
+            case .battery: BluetoothKeyboardText.service(.battery)
+            case .deviceInformation: BluetoothKeyboardText.service(.deviceInformation)
+            case .hid: BluetoothKeyboardText.service(.hid)
             }
         }
     }
@@ -167,36 +176,44 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
         )
     }
 
-    /// Spanish text when Bluetooth or the GATT database stops the keyboard; nil when it can work.
+    /// Text when Bluetooth or the GATT database stops the keyboard; nil when it can work.
     var bluetoothProblem: String? {
         guard manager != nil else { return nil }
+        let problem: BluetoothKeyboardText.BluetoothProblem
         switch managerState {
         case .poweredOn:
-            return failedServices.contains(.hid) ? "iOS no aceptó el servicio de teclado (HID)." : nil
-        case .poweredOff: return "Bluetooth está desactivado en el iPhone."
-        case .unauthorized:
-            return "Tonamox Remote no tiene permiso para usar Bluetooth (Ajustes > Privacidad > Bluetooth)."
-        case .unsupported: return "Este dispositivo no permite usar Bluetooth como teclado."
-        case .resetting: return "Bluetooth se está reiniciando."
-        case .unknown: return "Bluetooth aún no está listo."
-        @unknown default: return "Estado de Bluetooth desconocido."
+            guard failedServices.contains(.hid) else { return nil }
+            problem = .keyboardServiceRejected
+        case .poweredOff: problem = .poweredOff
+        case .unauthorized: problem = .unauthorized
+        case .unsupported: problem = .unsupported
+        case .resetting: problem = .resetting
+        case .unknown: problem = .notReady
+        @unknown default: problem = .unknown
         }
+        return BluetoothKeyboardText.problem(problem)
     }
 
     var capsLockText: String {
-        guard let hostLEDs else { return "desconocido (el ordenador aún no lo ha comunicado)" }
-        return HIDKeyboardLEDs(rawValue: hostLEDs).contains(.capsLock) ? "activado" : "desactivado"
+        BluetoothKeyboardText.capsLock(isOn: hostLEDs.map { HIDKeyboardLEDs(rawValue: $0).contains(.capsLock) })
     }
 
     var connectionText: String {
-        if subscriberCount == 1 { return "Ordenador conectado" }
-        if subscriberCount > 1 { return "\(subscriberCount) ordenadores conectados" }
-        if isAdvertising { return "Anunciando como «\(HIDKeyboardDescriptor.deviceName)». Esperando conexión" }
-        return isActive ? "Esperando conexión" : "Desactivado"
+        BluetoothKeyboardText.connection(subscribers: subscriberCount, isAdvertising: isAdvertising,
+                                         isActive: isActive)
     }
 
     var managerStateText: String {
-        manager == nil ? "sin iniciar" : Self.describe(managerState)
+        guard manager != nil else { return BluetoothKeyboardText.notStarted }
+        return switch managerState {
+        case .unknown: String(localized: "desconocido")
+        case .resetting: String(localized: "reiniciando")
+        case .unsupported: String(localized: "no compatible")
+        case .unauthorized: String(localized: "sin permiso")
+        case .poweredOff: String(localized: "apagado")
+        case .poweredOn: String(localized: "encendido")
+        @unknown default: String(localized: "valor \(managerState.rawValue)")
+        }
     }
 
     func copyableLog() -> String {
@@ -258,17 +275,17 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
         progress: @escaping (Int, Int) -> Void,
         completion: @escaping (KeyboardJobOutcome) -> Void
     ) -> KeyboardJobStart {
-        if let reason = readiness.message { return refuse(jobID, reason) }
+        if readiness.message != nil { return refuse(jobID, readiness.message ?? "") }
         retryPendingRelease()
         guard pendingRelease == nil else {
-            return refuse(jobID, "La última tecla aún no se ha liberado en el ordenador; espera un momento.")
+            return refuse(jobID, BluetoothKeyboardText.refusal(.keyNotReleased))
         }
         guard manager != nil, let target = currentInputCharacteristic else {
-            return refuse(jobID, "No hay informe de teclado: el servicio HID no está publicado.")
+            return refuse(jobID, BluetoothKeyboardText.refusal(.noKeyboardReport))
         }
         let centrals = target.subscribedCentrals ?? []
         guard centrals.count == 1, let central = centrals.first else {
-            return refuse(jobID, "El ordenador no está suscrito al informe de teclado de este modo.")
+            return refuse(jobID, BluetoothKeyboardText.refusal(.notSubscribed))
         }
         activeJob = TypingJob(
             id: jobID,
@@ -292,16 +309,20 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
 
     /// Types the layout's probe line; the result lands in `probeStatus`.
     func probe(_ layout: HostKeyboardLayout) {
-        switch KeyboardTypingPlan.make(text: layout.probeLine, layout: layout, acknowledged: Self.probeAcknowledgements) {
+        // The probe line is the app's own text, never a reply's: no web mark and no network command.
+        let made = KeyboardTypingPlan.make(text: layout.probeLine, layout: layout,
+                                           acknowledged: Self.probeAcknowledgements, caution: .none,
+                                           confirmedCaution: nil)
+        switch made {
         case .failure(let refusal):
             probeStatus = refusal.message
         case .success(let plan):
-            probeStatus = "Tecleando la prueba…"
+            probeStatus = BluetoothKeyboardText.probeTyping
             let start = type(plan, jobID: UUID(), isProbe: true, progress: { [weak self] sent, total in
-                self?.probeStatus = "Tecleando la prueba… \(sent)/\(total)"
+                self?.probeStatus = BluetoothKeyboardText.probeProgress(sent: sent, total: total)
             }, completion: { [weak self] outcome in
                 self?.probeStatus = outcome.end == .completed
-                    ? "Prueba tecleada (\(layout.title)). Compárala carácter por carácter; no pulses Enter."
+                    ? BluetoothKeyboardText.probeTyped(layoutTitle: layout.title)
                     : outcome.end.message(afterSending: outcome.sentReports)
             })
             if case .refused(let reason) = start {
@@ -509,9 +530,9 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
         protocolModeValue == 0 ? bootInput : inputReport
     }
 
-    private func refuse(_ jobID: UUID, _ reason: String) -> KeyboardJobStart {
-        log("Trabajo \(Self.shortID(jobID)) rechazado: \(reason)")
-        return .refused(reason + " No se ha enviado nada.")
+    private func refuse(_ jobID: UUID, _ reason: @autoclosure () -> String) -> KeyboardJobStart {
+        log("Trabajo \(Self.shortID(jobID)) rechazado: \(reason())")
+        return .refused(reason() + " " + BluetoothKeyboardText.nothingSent)
     }
 
     private func elapsed(since origin: ContinuousClock.Instant) -> Duration {
@@ -692,7 +713,9 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
 
     // MARK: - Log
 
-    private func log(_ message: String) {
+    /// Kit text inside a line is read in Spanish: the log stays Spanish whatever the app language.
+    private func log(_ message: @autoclosure () -> String) {
+        let message = AppLanguage.$override.withValue(.es) { message() }
         let stamp = Self.timeFormatter.string(from: Date())
         eventLog.append("\(stamp) \(message)", limit: Self.maxEvents)
         Self.logger.notice("\(message, privacy: .public)")

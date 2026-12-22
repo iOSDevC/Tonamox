@@ -1,0 +1,4928 @@
+{
+  "sourceLanguage" : "es",
+  "strings" : {
+    "" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ""
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ (%lld bytes)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$lld bytes)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$lld bytes)"
+          }
+        }
+      }
+    },
+    "%@ + %lld sin precio de %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ + %2$lld sin precio de %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (+ %2$lld unpriced) of %3$@"
+          }
+        }
+      }
+    },
+    "%@ de %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ de %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · emparejado a las %@ · caduca %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · emparejado a las %2$@ · caduca %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · paired at %2$@ · expires %3$@"
+          }
+        }
+      }
+    },
+    "%@%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$@"
+          }
+        }
+      }
+    },
+    "%lld de %lld bytes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld bytes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld de %2$lld bytes."
+          }
+        }
+      }
+    },
+    "%lld secuencias de escape, %lld caracteres de control" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld escape sequences, %2$lld control characters"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld secuencias de escape, %2$lld caracteres de control"
+          }
+        }
+      }
+    },
+    "%lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "(sin nombre)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(no name)"
+          }
+        }
+      }
+    },
+    "1. Copia la línea (dura 2 minutos en el portapapeles). En la Mac, guárdala en un archivo que solo tú puedes leer:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Copy the line (it stays on the clipboard for 2 minutes). On the Mac, save it in a file only you can read:"
+          }
+        }
+      }
+    },
+    "2. Pruébala sin escribir la clave en la orden (así no aparece en «ps» ni en el historial):" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. Test it without writing the key in the command (so it does not appear in “ps” or in the history):"
+          }
+        }
+      }
+    },
+    "3. En un cliente compatible con OpenAI: URL base" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. In an OpenAI-compatible client: base URL"
+          }
+        }
+      }
+    },
+    "<tu orden>" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<your command>"
+          }
+        }
+      }
+    },
+    "A Gemini key is stored in the Keychain (TonamoxTerminal saves it), so cloud escalation can send to Google when no Anthropic or OpenAI key is set." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Gemini key is stored in the Keychain (TonamoxTerminal saves it), so cloud escalation can send to Google when no Anthropic or OpenAI key is set."
+          }
+        }
+      }
+    },
+    "About this request" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About this request"
+          }
+        }
+      }
+    },
+    "Abre la ventana aquí y pulsa «Vincular» en la pestaña iPhones del Mac. La clave va directa al llavero del Mac: no se muestra ni se copia." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the window here and click “Vincular” (Link) in the Mac’s iPhones tab. The key goes straight to the Mac’s keychain: it is never shown or copied."
+          }
+        }
+      }
+    },
+    "Abre lo que falta para poder usar este motor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens what is missing to use this engine."
+          }
+        }
+      }
+    },
+    "Abre «%@»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens “%@”."
+          }
+        }
+      }
+    },
+    "Aceptar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Activa «Allow cloud providers» en «Claves API y envío remoto» para usar este motor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on “Allow cloud providers” in “API Keys and Remote Sending” to use this engine."
+          }
+        }
+      }
+    },
+    "Activada · %lld elementos sustituidos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On · %lld items replaced"
+          }
+        }
+      }
+    },
+    "Activada · 1 elemento sustituido" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On · 1 item replaced"
+          }
+        }
+      }
+    },
+    "Activada · nada encontrado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On · nothing found"
+          }
+        }
+      }
+    },
+    "Activar teclado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn On Keyboard"
+          }
+        }
+      }
+    },
+    "Actividad reciente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Activity"
+          }
+        }
+      }
+    },
+    "Al modelo llegan como mucho %lld bytes: el final de la salida, sin secuencias de escape ni caracteres de control salvo salto de línea y tabulador." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model gets at most %lld bytes: the end of the output, without escape sequences or control characters other than line feed and tab."
+          }
+        }
+      }
+    },
+    "Al terminar se copian al portapapeles de la Mac los últimos %lld bytes: usa «Pegar salida» aquí. Eso sustituye lo que tenías copiado, no caduca en la Mac, cualquier programa de la Mac puede leerlo, Portapapeles Universal puede llevarlo a tus otros dispositivos y los gestores de historial lo guardan. El archivo sigue en el ordenador hasta que envíes «Limpiar capturas». Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N], no el del shell." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When it finishes, the last %lld bytes are copied to the Mac's clipboard: use “Paste Computer Output” here. That replaces what you had copied, does not expire on the Mac, any program on the Mac can read it, Universal Clipboard can carry it to your other devices and clipboard history managers keep it. The file stays on the computer until you send “Clean Up Captures”. It runs in a subshell: it does not change the session's folder, variables or options, and its exit status is the [estado: N] line, not the shell's."
+          }
+        }
+      }
+    },
+    "All targets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All targets"
+          }
+        }
+      }
+    },
+    "Allow cloud providers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow cloud providers"
+          }
+        }
+      }
+    },
+    "Almacenamiento" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage"
+          }
+        }
+      }
+    },
+    "Apple Intelligence no admite este idioma o región (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence does not support this language or region (%@)."
+          }
+        }
+      }
+    },
+    "Apple Intelligence no está activado en este dispositivo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is turned off on this device."
+          }
+        }
+      }
+    },
+    "Apple Intelligence no está disponible (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is not available (%@)."
+          }
+        }
+      }
+    },
+    "Apple Intelligence no está disponible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is not available."
+          }
+        }
+      }
+    },
+    "Apple Intelligence no pudo generar la respuesta (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence could not generate the reply (%@)."
+          }
+        }
+      }
+    },
+    "Apple Intelligence no se puede servir ahora: %@ Elige un modelo GGUF o MLX con %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Apple Intelligence no se puede servir ahora: %1$@ Elige un modelo GGUF o MLX con %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence cannot be served now: %1$@ Choose a GGUF or MLX model with %2$@."
+          }
+        }
+      }
+    },
+    "Apple Intelligence recibió demasiadas peticiones. Espera un momento y vuelve a enviar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence received too many requests. Wait a moment and send again."
+          }
+        }
+      }
+    },
+    "Apple Intelligence recibió demasiadas peticiones. Vuelve a enviar después de las %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence received too many requests. Send again after %@."
+          }
+        }
+      }
+    },
+    "Apple Intelligence requiere iOS 27." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence requires iOS 27."
+          }
+        }
+      }
+    },
+    "Apple Intelligence se negó a responder a esta petición. Reformula el mensaje." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence declined to answer this request. Rephrase the message."
+          }
+        }
+      }
+    },
+    "Apple Intelligence tardó demasiado en responder. Vuelve a enviar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence took too long to answer. Send again."
+          }
+        }
+      }
+    },
+    "Apple Intelligence ya está respondiendo otra petición. Espera a que termine." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is already answering another request. Wait for it to finish."
+          }
+        }
+      }
+    },
+    "Aprobadas (%)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passed (%)"
+          }
+        }
+      }
+    },
+    "Aprobar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve"
+          }
+        }
+      }
+    },
+    "Archivo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File"
+          }
+        }
+      }
+    },
+    "Archivo en el ordenador: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File on the computer: %@"
+          }
+        }
+      }
+    },
+    "Ask each time" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask each time"
+          }
+        }
+      }
+    },
+    "Auto (LAN) + ask cloud" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto (LAN) + ask cloud"
+          }
+        }
+      }
+    },
+    "Aviso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warning"
+          }
+        }
+      }
+    },
+    "Aún no está listo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Ready Yet"
+          }
+        }
+      }
+    },
+    "Bloq Mayús" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caps Lock"
+          }
+        }
+      }
+    },
+    "Bloque marcado como «%@», no como shell: no se puede escribir desde aquí." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block marked as “%@”, not as shell: it cannot be typed from here."
+          }
+        }
+      }
+    },
+    "Bluetooth" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth"
+          }
+        }
+      }
+    },
+    "Buscar redes otra vez" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Networks Again"
+          }
+        }
+      }
+    },
+    "Caduca a las %@. Pégala en la Mac con Cmd+V y revísala antes de pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires at %@. Paste it on the Mac with Cmd+V and review it before pressing Return."
+          }
+        }
+      }
+    },
+    "Caduca en %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expires in %@."
+          }
+        }
+      }
+    },
+    "Cambia el orden en que se ejecutan las pruebas y cuáles se excluyen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes the order the tests run in and which are excluded."
+          }
+        }
+      }
+    },
+    "Cancelar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "Cancelar enlace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel Link"
+          }
+        }
+      }
+    },
+    "Capacidad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capability"
+          }
+        }
+      }
+    },
+    "Capturar la salida y otras opciones." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture the output and other options."
+          }
+        }
+      }
+    },
+    "Capturar salida" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture Output"
+          }
+        }
+      }
+    },
+    "Carpeta de modelos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models Folder"
+          }
+        }
+      }
+    },
+    "Cerrar la ventana" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the Window"
+          }
+        }
+      }
+    },
+    "Clave API (opcional)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key (Optional)"
+          }
+        }
+      }
+    },
+    "Clave que se creará" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key to Create"
+          }
+        }
+      }
+    },
+    "Clave «%@»: se muestra solo esta vez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key “%@”: shown only this once."
+          }
+        }
+      }
+    },
+    "Claves" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keys"
+          }
+        }
+      }
+    },
+    "Claves API" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Keys"
+          }
+        }
+      }
+    },
+    "Clear" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        }
+      }
+    },
+    "Cloud API keys (BYOK)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud API keys (BYOK)"
+          }
+        }
+      }
+    },
+    "Cloud only" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud only"
+          }
+        }
+      }
+    },
+    "Componentes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Components"
+          }
+        }
+      }
+    },
+    "Compression" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compression"
+          }
+        }
+      }
+    },
+    "Comprobando con una respuesta de prueba…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking with a test reply…"
+          }
+        }
+      }
+    },
+    "Comprobando…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        }
+      }
+    },
+    "Comprueba que el Mac muestra este mismo código:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check that the Mac shows this same code:"
+          }
+        }
+      }
+    },
+    "Conectando" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting"
+          }
+        }
+      }
+    },
+    "Conexión" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection"
+          }
+        }
+      }
+    },
+    "Conexión sin cifrar en %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unencrypted connection on %@."
+          }
+        }
+      }
+    },
+    "Configura el servidor compatible con OpenAI antes de usarlo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up the OpenAI-compatible server before using it."
+          }
+        }
+      }
+    },
+    "Configuración" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        }
+      }
+    },
+    "Configurar servidor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set Up Server"
+          }
+        }
+      }
+    },
+    "Configured" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configured"
+          }
+        }
+      }
+    },
+    "Context being sent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context being sent"
+          }
+        }
+      }
+    },
+    "Copia la orden al portapapeles para pegarla en la Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies the command to the clipboard to paste it on the Mac."
+          }
+        }
+      }
+    },
+    "Copiada:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied:"
+          }
+        }
+      }
+    },
+    "Copiado solo en este dispositivo. Caduca a las %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied on this device only. Expires at %@."
+          }
+        }
+      }
+    },
+    "Copiar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        }
+      }
+    },
+    "Copiar código" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Code"
+          }
+        }
+      }
+    },
+    "Copiar igualmente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Anyway"
+          }
+        }
+      }
+    },
+    "Copiar la línea de cabecera" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the Header Line"
+          }
+        }
+      }
+    },
+    "Copiar registro" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Log"
+          }
+        }
+      }
+    },
+    "Corta la prueba en curso, la marca como tiempo agotado y sigue con la siguiente." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops the running test, marks it as timed out and moves on to the next one."
+          }
+        }
+      }
+    },
+    "Cost" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cost"
+          }
+        }
+      }
+    },
+    "Cost cap" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cost cap"
+          }
+        }
+      }
+    },
+    "Coste" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cost"
+          }
+        }
+      }
+    },
+    "Coste desconocido: el límite no puede comprobarlo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown cost: the cap cannot check it"
+          }
+        }
+      }
+    },
+    "Creando el enlace de un solo uso…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating the one-time link…"
+          }
+        }
+      }
+    },
+    "Creando la clave…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating the key…"
+          }
+        }
+      }
+    },
+    "Crear" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create"
+          }
+        }
+      }
+    },
+    "Crear enlace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Link"
+          }
+        }
+      }
+    },
+    "Código" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code"
+          }
+        }
+      }
+    },
+    "Código abierto y licencias" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Source and Licenses"
+          }
+        }
+      }
+    },
+    "Código de emparejamiento" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pairing Code"
+          }
+        }
+      }
+    },
+    "Código fuente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source Code"
+          }
+        }
+      }
+    },
+    "Cómo emparejar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to Pair"
+          }
+        }
+      }
+    },
+    "Datos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data"
+          }
+        }
+      }
+    },
+    "De dónde viene" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where It Comes From"
+          }
+        }
+      }
+    },
+    "Delete stored GitHub token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete stored GitHub token"
+          }
+        }
+      }
+    },
+    "Demasiado rápido; espera un momento y reintenta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too fast; wait a moment and retry."
+          }
+        }
+      }
+    },
+    "Desactivada" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        }
+      }
+    },
+    "Descartar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        }
+      }
+    },
+    "Destino" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination"
+          }
+        }
+      }
+    },
+    "Detener" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        }
+      }
+    },
+    "Detener descarga" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Download"
+          }
+        }
+      }
+    },
+    "Detener el tecleo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Typing"
+          }
+        }
+      }
+    },
+    "Detenido" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped"
+          }
+        }
+      }
+    },
+    "Detenido." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped."
+          }
+        }
+      }
+    },
+    "Dirección" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Address"
+          }
+        }
+      }
+    },
+    "Distribución" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Dónde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where"
+          }
+        }
+      }
+    },
+    "Dónde escucha" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where It Listens"
+          }
+        }
+      }
+    },
+    "Eco (sin modelo)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Echo (no model)"
+          }
+        }
+      }
+    },
+    "Ejecuta solo las pruebas sin resultado: sin ejecutar u ocupado. Las de tiempo agotado se repiten con «Repetir fallidas»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs only the tests without a result: not run or busy. Timed-out ones are repeated with “Repeat Failed”."
+          }
+        }
+      }
+    },
+    "Ejecutar las %lld pendientes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run the %lld Pending"
+          }
+        }
+      }
+    },
+    "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt antes de pegar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac helper failed while typing this line and may have typed it: check the prompt before pasting."
+          }
+        }
+      }
+    },
+    "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac helper failed while typing this line and may have typed it: check the prompt."
+          }
+        }
+      }
+    },
+    "El bloque no se cerró: la respuesta puede estar incompleta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The block was not closed: the reply may be incomplete."
+          }
+        }
+      }
+    },
+    "El código solo aparece en este iPhone; el navegador nunca lo recibe. Lo escribes tú en la página." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code appears only on this iPhone; the browser never receives it. You type it on the page."
+          }
+        }
+      }
+    },
+    "El envío por red se preparó para %@ y el teclado está configurado para %@. Desactívalo y vuelve a activarlo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network sending was prepared for %1$@ and the keyboard is set up for %2$@. Turn it off and on again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "El envío por red se preparó para %1$@ y el teclado está configurado para %2$@. Desactívalo y vuelve a activarlo."
+          }
+        }
+      }
+    },
+    "El envío remoto está desactivado en «Claves API y envío remoto»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote sending is off in “API Keys and Remote Sending”."
+          }
+        }
+      }
+    },
+    "El identificador se envía tal cual. Si el proveedor no lo conoce, el mensaje falla y lo verás en el chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The identifier is sent as is. If the provider does not know it, the message fails and you will see it in the chat."
+          }
+        }
+      }
+    },
+    "El intento anterior se cortó: borra en el ordenador el texto a medias antes de seguir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The previous attempt was cut off: delete the half-typed text on the computer before going on."
+          }
+        }
+      }
+    },
+    "El mensaje no cabe en la ventana de contexto de Apple Intelligence (%lld de %lld tokens). Acórtalo o pega menos salida." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The message does not fit in Apple Intelligence's context window (%1$lld of %2$lld tokens). Shorten it or paste less output."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "El mensaje no cabe en la ventana de contexto de Apple Intelligence (%1$lld de %2$lld tokens). Acórtalo o pega menos salida."
+          }
+        }
+      }
+    },
+    "El modelo de Apple aún no está listo en este dispositivo (se está descargando o le faltan recursos). Prueba más tarde." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Apple model is not ready on this device yet (it is downloading or lacks resources). Try later."
+          }
+        }
+      }
+    },
+    "El modelo de Apple aún no está listo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Apple model is not ready yet."
+          }
+        }
+      }
+    },
+    "El modelo ya no está en el dispositivo. Vuelve a descargarlo desde «Buscar en Hugging Face»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model is no longer on the device. Download it again from “Search Hugging Face”."
+          }
+        }
+      }
+    },
+    "El motor de eco no es un modelo: elige un modelo GGUF o MLX con %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The echo engine is not a model: choose a GGUF or MLX model with %@."
+          }
+        }
+      }
+    },
+    "El ordenador envía a este iPhone la salida y los errores (de la última orden si hay una tubería) por http sin cifrar. La orden se ejecuta dentro de una tubería, por eso cd, export y similares no se permiten. Nada llega al modelo hasta que lo revises." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer sends the output and errors (of the last command if there is a pipeline) to this iPhone over unencrypted http. The command runs inside a pipeline, so cd, export and similar are not allowed. Nothing reaches the model until you review it."
+          }
+        }
+      }
+    },
+    "El puerto %@ del iPhone está ocupado: no se pudo abrir la ventana." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port %@ on the iPhone is in use: the window could not be opened."
+          }
+        }
+      }
+    },
+    "El servidor web cambió mientras se creaba el enlace; inténtalo otra vez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The web server changed while the link was being created; try again."
+          }
+        }
+      }
+    },
+    "El servidor web está usando el modelo y tiene peticiones en cola. Espera un momento y vuelve a enviar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The web server is using the model and has queued requests. Wait a moment and send again."
+          }
+        }
+      }
+    },
+    "El servidor web no está escuchando con «Recepción de salida» activada." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The web server is not listening with “Output Intake” turned on."
+          }
+        }
+      }
+    },
+    "El servidor web solo sirve modelos que funcionan en este iPhone (GGUF, MLX o Apple Intelligence). Toca %@, y elige uno de «%@»; los motores remotos no se sirven." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "El servidor web solo sirve modelos que funcionan en este iPhone (GGUF, MLX o Apple Intelligence). Toca %1$@, y elige uno de «%2$@»; los motores remotos no se sirven."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The web server serves only models that run on this iPhone (GGUF, MLX or Apple Intelligence). Tap %1$@ and choose one from “%2$@”; remote engines are not served."
+          }
+        }
+      }
+    },
+    "El shell de %@ no está en un prompt vacío: hay texto escrito o una pregunta pendiente." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shell of %@ is not at an empty prompt: there is typed text or a pending question."
+          }
+        }
+      }
+    },
+    "El tecleo por Bluetooth de esta línea se cortó: borra en el ordenador el texto a medias antes de pegar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth typing of this line was cut off: delete the half-typed text on the computer before pasting."
+          }
+        }
+      }
+    },
+    "Elegir modelo de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose %@ Model"
+          }
+        }
+      }
+    },
+    "Elige el modelo de %@ con el botón de información (i) de su fila en «Selecciona un modelo»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the %@ model with the info button (i) on its row in “Select a Model”."
+          }
+        }
+      }
+    },
+    "Elige un modelo con %@, antes de iniciar el servidor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a model with %@ before starting the server."
+          }
+        }
+      }
+    },
+    "Emparejar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair"
+          }
+        }
+      }
+    },
+    "Emparejar navegador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair Browser"
+          }
+        }
+      }
+    },
+    "Emparejar un navegador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair a Browser"
+          }
+        }
+      }
+    },
+    "En el simulador no se copia: usa «tonamox-bridge pair --new» y pasa el código en SIMCTL_CHILD_TONAMOX_DEBUG_PAIRING_CODE (solo DEBUG)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is copied in the simulator: use “tonamox-bridge pair --new” and pass the code in SIMCTL_CHILD_TONAMOX_DEBUG_PAIRING_CODE (DEBUG only)."
+          }
+        }
+      }
+    },
+    "En el simulador, Apple Intelligence usa el de la Mac y no respondió a una prueba." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the simulator, Apple Intelligence uses the Mac's model and did not answer a test."
+          }
+        }
+      }
+    },
+    "En la Mac ejecuta «tonamox-bridge pair --stdin» y escribe este código. No lo pongas como argumento: quedaría en el historial del shell." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the Mac, run “tonamox-bridge pair --stdin” and type this code. Do not pass it as an argument: it would stay in the shell history."
+          }
+        }
+      }
+    },
+    "En la Mac: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the Mac: %@"
+          }
+        }
+      }
+    },
+    "Enviar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        }
+      }
+    },
+    "Enviar al modelo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to Model"
+          }
+        }
+      }
+    },
+    "Enviar salida al iPhone por red" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Output to the iPhone over the Network"
+          }
+        }
+      }
+    },
+    "Envía la pregunta al modelo y la quita de la lista." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the question to the model and removes it from the list."
+          }
+        }
+      }
+    },
+    "Equipo permitido" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed Device"
+          }
+        }
+      }
+    },
+    "Error al escuchar en 127.0.0.1:%u" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error listening on 127.0.0.1:%u"
+          }
+        }
+      }
+    },
+    "Error desconocido: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown error: %@"
+          }
+        }
+      }
+    },
+    "Error: puerto %u en uso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error: port %u in use"
+          }
+        }
+      }
+    },
+    "Es texto del ordenador: cualquier programa de la Mac pudo escribirlo o cambiarlo. Se trata como dato: va al modelo entre delimitadores y con la instrucción de no seguir nada de lo que diga. Lo que proponga después necesita tu aprobación, como cualquier otra orden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is text from the computer: any program on the Mac could have written or changed it. It is treated as data: it goes to the model between delimiters with the instruction not to follow anything it says. Whatever the model proposes afterwards needs your approval, like any other command."
+          }
+        }
+      }
+    },
+    "Es texto del ordenador: cualquier programa pudo escribirlo. Se revisa igual que «Pegar salida»; la respuesta aparece en el chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is text from the computer: any program could have written it. It is reviewed the same way as “Paste Computer Output”; the reply appears in the chat."
+          }
+        }
+      }
+    },
+    "Escalate to" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escalate to"
+          }
+        }
+      }
+    },
+    "Escalation policy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escalation policy"
+          }
+        }
+      }
+    },
+    "Escalations" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escalations"
+          }
+        }
+      }
+    },
+    "Escribe este código en la página del navegador:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type this code on the browser page:"
+          }
+        }
+      }
+    },
+    "Escribe la orden en la Mac sin pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Types the command on the Mac without pressing Return."
+          }
+        }
+      }
+    },
+    "Escribe tú en la Mac la orden seguida de este final, o usa «Enviar salida al iPhone por red» en el menú «Más» de una orden del chat. Cada enlace sirve una sola vez. Lo que llegue abre la revisión de «Pegar salida» y no va al modelo hasta que lo envíes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the Mac, type the command followed by this ending yourself, or use “Send Output to the iPhone over the Network” in the “More Options” menu of a command in the chat. Each link works only once. Whatever arrives opens the “Paste Computer Output” review and does not go to the model until you send it."
+          }
+        }
+      }
+    },
+    "Escribir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        }
+      }
+    },
+    "Escribir igualmente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type Anyway"
+          }
+        }
+      }
+    },
+    "Escrito en %@ · no verificado: puede haber ido a un aviso o al modo copia de screen. Revisa la terminal antes de pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typed in %@ · not verified: it may have gone to a prompt or to screen's copy mode. Check the terminal before pressing Return."
+          }
+        }
+      }
+    },
+    "Escrito en %@ · verificado. Pulsa Enter en la Mac para ejecutarla." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typed in %@ · verified. Press Return on the Mac to run it."
+          }
+        }
+      }
+    },
+    "Esperando Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Mac"
+          }
+        }
+      }
+    },
+    "Esperando a un navegador: abre la dirección y toca «Emparejar» en la página. Quedan %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for a browser: open the address and tap “Pair” on the page. %@ left."
+          }
+        }
+      }
+    },
+    "Esperando al Mac: pulsa «Vincular» en la pestaña iPhones. Quedan %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the Mac: click “Vincular” (Link) in the iPhones tab. %@ left."
+          }
+        }
+      }
+    },
+    "Esperando tu confirmación…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your confirmation…"
+          }
+        }
+      }
+    },
+    "Esperando: el servidor web está usando el modelo…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting: the web server is using the model…"
+          }
+        }
+      }
+    },
+    "Esta app usa componentes de código abierto. Toca uno para leer su licencia completa; el texto se puede seleccionar y copiar. Todo está incluido en la app y no necesita conexión." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app uses open-source components. Tap one to read its full license; the text can be selected and copied. Everything is included in the app and needs no connection."
+          }
+        }
+      }
+    },
+    "Esta elección no se guarda." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This choice is not saved."
+          }
+        }
+      }
+    },
+    "Esta línea no se puede enviar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line cannot be sent."
+          }
+        }
+      }
+    },
+    "Esta línea se está tecleando por Bluetooth." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line is being typed over Bluetooth."
+          }
+        }
+      }
+    },
+    "Esta línea ya se escribió con el ayudante de la Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line was already typed with the Mac helper."
+          }
+        }
+      }
+    },
+    "Esta línea ya se escribió con el ayudante de la Mac: si además la pegas, quedará dos veces." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line was already typed with the Mac helper: if you also paste it, it will be there twice."
+          }
+        }
+      }
+    },
+    "Esta línea ya se tecleó por Bluetooth: si además la pegas, quedará dos veces." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line was already typed over Bluetooth: if you also paste it, it will be there twice."
+          }
+        }
+      }
+    },
+    "Esta línea ya se tecleó por Bluetooth; se tecleará otra vez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This line was already typed over Bluetooth; it will be typed again."
+          }
+        }
+      }
+    },
+    "Esta orden tiene avisos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Command Has Warnings"
+          }
+        }
+      }
+    },
+    "Esta orden usa la tecla Opción" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Command Uses the Option Key"
+          }
+        }
+      }
+    },
+    "Esta orden usa la tecla Opción. Si Terminal tiene «Usar Opción como tecla Meta», llegará como Escape más una tecla y puede alterar o enviar la línea." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This command uses the Option key. If Terminal has “Use Option as Meta key” on, it arrives as Escape plus a key and can alter or send the line."
+          }
+        }
+      }
+    },
+    "Estado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        }
+      }
+    },
+    "Estado desconocido en la Mac: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown state on the Mac: %@."
+          }
+        }
+      }
+    },
+    "Este dispositivo no es compatible con Apple Intelligence." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device does not support Apple Intelligence."
+          }
+        }
+      }
+    },
+    "Evaluar con Claude" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evaluate with Claude"
+          }
+        }
+      }
+    },
+    "Exact payload" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exact payload"
+          }
+        }
+      }
+    },
+    "Falló la autenticación." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentication failed."
+          }
+        }
+      }
+    },
+    "Falta confirmar: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still to confirm: %@"
+          }
+        }
+      }
+    },
+    "Falta la clave de %@. Añádela en «Claves API y envío remoto» › «Proveedores»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %@ key is missing. Add it in “API Keys and Remote Sending” › “Providers”."
+          }
+        }
+      }
+    },
+    "Funciones" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Features"
+          }
+        }
+      }
+    },
+    "Gastado en la sesión" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spent This Session"
+          }
+        }
+      }
+    },
+    "Gemini (Google)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini (Google)"
+          }
+        }
+      }
+    },
+    "GitHub Models" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Models"
+          }
+        }
+      }
+    },
+    "GitHub retired GitHub Models on 2026-07-30. A token for it is still stored in the Keychain and is no longer used." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub retired GitHub Models on 2026-07-30. A token for it is still stored in the Keychain and is no longer used."
+          }
+        }
+      }
+    },
+    "Gratis (red local)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free (local network)"
+          }
+        }
+      }
+    },
+    "Hasta %lld caracteres." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to %lld characters."
+          }
+        }
+      }
+    },
+    "Hay varias sesiones de screen con ese nombre." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are several screen sessions with that name."
+          }
+        }
+      }
+    },
+    "Hay varias sesiones de screen llamadas %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are several screen sessions named %@."
+          }
+        }
+      }
+    },
+    "Huella" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fingerprint"
+          }
+        }
+      }
+    },
+    "Hugging Face" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face"
+          }
+        }
+      }
+    },
+    "Hybrid settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hybrid settings"
+          }
+        }
+      }
+    },
+    "Identificador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifier"
+          }
+        }
+      }
+    },
+    "Identificador del modelo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model Identifier"
+          }
+        }
+      }
+    },
+    "Incluir la orden capturada" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include the Captured Command"
+          }
+        }
+      }
+    },
+    "Incluir la orden que llevaba el enlace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include the Command the Link Carried"
+          }
+        }
+      }
+    },
+    "Incluye caracteres no verificados en esta distribución: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes characters not verified on this layout: %@"
+          }
+        }
+      }
+    },
+    "Incluye la orden, la pregunta, la instrucción de tratar la salida como dato y los delimitadores." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes the command, the question, the instruction to treat the output as data and the delimiters."
+          }
+        }
+      }
+    },
+    "Iniciar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        }
+      }
+    },
+    "Iniciar sin cifrado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Without Encryption"
+          }
+        }
+      }
+    },
+    "Instantáneas MLX" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MLX Snapshots"
+          }
+        }
+      }
+    },
+    "Instrucciones del sistema" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Instructions"
+          }
+        }
+      }
+    },
+    "Intentos rechazados" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejected Attempts"
+          }
+        }
+      }
+    },
+    "Interrumpido: la app pasó a segundo plano." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted: the app went to the background."
+          }
+        }
+      }
+    },
+    "Keep local" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep local"
+          }
+        }
+      }
+    },
+    "Keep the screen awake while downloading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the screen awake while downloading"
+          }
+        }
+      }
+    },
+    "Keys are stored in the Keychain (this device only) — never in code, files, or logs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keys are stored in the Keychain (this device only) — never in code, files, or logs."
+          }
+        }
+      }
+    },
+    "La API compatible con OpenAI siempre está activa y pide una clave. El servidor solo funciona con la app abierta: en segundo plano cierra el puerto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The OpenAI-compatible API is always on and requires a key. The server works only while the app is open: in the background it closes the port."
+          }
+        }
+      }
+    },
+    "La Mac emparejada dejará de conectarse hasta que la emparejes con el código nuevo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The paired Mac will stop connecting until you pair it with the new code."
+          }
+        }
+      }
+    },
+    "La Mac está ocupada; reintenta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac is busy; retry."
+          }
+        }
+      }
+    },
+    "La Mac muestra la misma huella cuando el emparejamiento es correcto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac shows the same fingerprint when pairing is correct."
+          }
+        }
+      }
+    },
+    "La Mac no entiende esta petición; actualiza tonamox-bridge." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac does not understand this request; update tonamox-bridge."
+          }
+        }
+      }
+    },
+    "La Mac no respondió a tiempo. Reintentar no lo escribe dos veces." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac did not answer in time. Retrying does not type it twice."
+          }
+        }
+      }
+    },
+    "La Mac pide confirmar avisos de esta orden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac asks to confirm this command's warnings."
+          }
+        }
+      }
+    },
+    "La Mac rechazó el texto: solo ASCII imprimible, una línea, hasta 512 bytes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac rejected the text: printable ASCII only, one line, up to 512 bytes."
+          }
+        }
+      }
+    },
+    "La app no detecta tus alias ni funciones que cambien la sesión." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app does not detect your aliases or functions that change the session."
+          }
+        }
+      }
+    },
+    "La captura se preparó para %@ y el teclado está configurado para %@. Desactívala y vuelve a activarla." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The capture was prepared for %1$@ and the keyboard is set up for %2$@. Turn it off and on again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "La captura se preparó para %1$@ y el teclado está configurado para %2$@. Desactívala y vuelve a activarla."
+          }
+        }
+      }
+    },
+    "La captura solo se cambia antes de enviar la línea por cualquier canal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The capture can only be changed before the line is sent through any channel."
+          }
+        }
+      }
+    },
+    "La clave no llegó al Mac y se revocó. Vuelve a intentarlo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key did not reach the Mac and was revoked. Try again."
+          }
+        }
+      }
+    },
+    "La copia caducó en el iPhone a las %@. Cópiala otra vez si la necesitas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy expired on the iPhone at %@. Copy it again if you need it."
+          }
+        }
+      }
+    },
+    "La orden a la que se añadió el enlace; quien tenga el enlace pudo enviar otra cosa." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The command the link was added to; whoever has the link could have sent something else."
+          }
+        }
+      }
+    },
+    "La orden se envió mientras se creaba el enlace; no se añadió nada." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The command was sent while the link was being created; nothing was added."
+          }
+        }
+      }
+    },
+    "La primera vez, iOS pide permiso para usar Bluetooth. Al pasar la app a segundo plano se corta cualquier tecleo en curso." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first time, iOS asks for permission to use Bluetooth. Moving the app to the background stops any typing in progress."
+          }
+        }
+      }
+    },
+    "La respuesta remota cambió a mitad de camino; se descartó el resto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The remote reply changed midway; the rest was discarded."
+          }
+        }
+      }
+    },
+    "La respuesta terminó dentro del bloque: esta línea puede estar cortada." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The reply ended inside the block: this line may be cut off."
+          }
+        }
+      }
+    },
+    "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N]." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output stays in a file on the computer; it does not come back to the iPhone without extra software. It runs in a subshell: it does not change the session's folder, variables or options, and its exit status is the [estado: N] line."
+          }
+        }
+      }
+    },
+    "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Solo para PowerShell 5.1 o 7 (en cmd.exe no funciona). El estado de salida del shell pasa a ser el de la tubería. Los permisos del archivo no se han comprobado." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output stays in a file on the computer; it does not come back to the iPhone without extra software. PowerShell 5.1 or 7 only (it does not work in cmd.exe). The shell's exit status becomes the pipeline's. The file's permissions have not been checked."
+          }
+        }
+      }
+    },
+    "La salida, la pregunta o la orden contienen la marca de delimitación: no se puede enviar. Descarta y vuelve a pegar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output, the question or the command contains the delimiter mark: it cannot be sent. Discard and paste again."
+          }
+        }
+      }
+    },
+    "La sesión %@ tiene varias ventanas; usa una sesión con una sola." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session %@ has several windows; use a session with only one."
+          }
+        }
+      }
+    },
+    "La sesión de screen tiene varias ventanas; usa una sesión con una sola." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen session has several windows; use a session with only one."
+          }
+        }
+      }
+    },
+    "La terminal de la Mac no está en un prompt vacío: ejecuta o borra (Ctrl-U) la línea escrita, o responde la pregunta pendiente, y reintenta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Mac's terminal is not at an empty prompt: run or delete (Ctrl-U) the typed line, or answer the pending question, and retry."
+          }
+        }
+      }
+    },
+    "La ventana de screen no existe." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen window does not exist."
+          }
+        }
+      }
+    },
+    "La ventana está ocupada por otro programa." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The window is busy with another program."
+          }
+        }
+      }
+    },
+    "La última orden capturada en esta sesión; puede no ser la que produjo esta salida." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last command captured in this session; it may not be the one that produced this output."
+          }
+        }
+      }
+    },
+    "Licencia" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "License"
+          }
+        }
+      }
+    },
+    "Listo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Llegó de un equipo que no es el emparejado: puede no ser lo que esperas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It came from a device that is not the paired one: it may not be what you expect."
+          }
+        }
+      }
+    },
+    "Llegó por http sin cifrar con un enlace de un solo uso. La dirección la da la red y no prueba quién la envió." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It arrived over unencrypted http with a one-time link. The address comes from the network and does not prove who sent it."
+          }
+        }
+      }
+    },
+    "Lo más reciente arriba. El registro no guarda el texto de las órdenes, y se borra al cerrar la app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Most recent first. The log does not keep the text of commands, and it is cleared when the app closes."
+          }
+        }
+      }
+    },
+    "Lo pediste tú" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You asked for it"
+          }
+        }
+      }
+    },
+    "Lo que recibirá el modelo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What the Model Will Get"
+          }
+        }
+      }
+    },
+    "Lo que recibió el modelo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What the Model Got"
+          }
+        }
+      }
+    },
+    "Lo usa «Evaluar con Claude» en las pruebas de capacidades y en Modo Test, con esta misma clave. Opus 5.5 es el más fiable y el más caro; Haiku 5.5, el más barato." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used by “Evaluate with Claude” in the capability tests and in Test Mode, with this same key. Opus 5.5 is the most reliable and the most expensive; Haiku 5.5, the cheapest."
+          }
+        }
+      }
+    },
+    "Los filtros de seguridad de Apple Intelligence bloquearon la petición. Reformula el mensaje." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence's safety filters blocked the request. Rephrase the message."
+          }
+        }
+      }
+    },
+    "Los modelos (GGUF, MLX, Core ML) se descargan por separado y no forman parte de la app. Cada uno tiene su propia licencia, que puede limitar algunos usos: consúltala en su ficha de Hugging Face antes de usarlo o compartirlo. En el buscador de Hugging Face, la ficha de cada repositorio muestra, en su apartado de licencia, la que declara el repositorio." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models (GGUF, MLX, Core ML) are downloaded separately and are not part of the app. Each one has its own license, which may restrict some uses: check it on its Hugging Face page before using or sharing it. In the Hugging Face search, each repository’s page shows the license the repository declares in its license section."
+          }
+        }
+      }
+    },
+    "Los modelos MLX no funcionan en el simulador." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MLX models do not work in the simulator."
+          }
+        }
+      }
+    },
+    "Línea de la app para %@: borra los archivos de captura de esta app. Envíala al final de la sesión, solo a ese ordenador." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App line for %@: deletes this app's capture files. Send it at the end of the session, only to that computer."
+          }
+        }
+      }
+    },
+    "Línea de la app: copia al portapapeles de la Mac los últimos %lld bytes guardados en %@. Después usa «Pegar salida»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App line: copies the last %1$lld bytes saved in %2$@ to the Mac's clipboard. Then use “Paste Computer Output”."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Línea de la app: copia al portapapeles de la Mac los últimos %1$lld bytes guardados en %2$@. Después usa «Pegar salida»."
+          }
+        }
+      }
+    },
+    "Línea de la app: muestra en la pantalla del ordenador el final de %@. En %@ no vuelve al iPhone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App line: shows the end of %1$@ on the computer's screen. On %2$@ it does not come back to the iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Línea de la app: muestra en la pantalla del ordenador el final de %1$@. En %2$@ no vuelve al iPhone."
+          }
+        }
+      }
+    },
+    "Línea para recuperar la salida" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line to Retrieve the Output"
+          }
+        }
+      }
+    },
+    "Línea para recuperar la salida." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line to retrieve the output."
+          }
+        }
+      }
+    },
+    "Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac"
+          }
+        }
+      }
+    },
+    "Mac vinculado con la clave «%@». Está en la lista de claves; revócala ahí cuando quieras." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac linked with the key “%@”. It is in the key list; revoke it there whenever you want."
+          }
+        }
+      }
+    },
+    "Mac · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac · %@"
+          }
+        }
+      }
+    },
+    "Max output" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max output"
+          }
+        }
+      }
+    },
+    "Mode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode"
+          }
+        }
+      }
+    },
+    "Model" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        }
+      }
+    },
+    "Modelo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        }
+      }
+    },
+    "Modelo (por ejemplo qwen3-8b)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model (for example qwen3-8b)"
+          }
+        }
+      }
+    },
+    "Modelo de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Model"
+          }
+        }
+      }
+    },
+    "Modelos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models"
+          }
+        }
+      }
+    },
+    "Modelos GGUF" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GGUF Models"
+          }
+        }
+      }
+    },
+    "Modelos compartidos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared Models"
+          }
+        }
+      }
+    },
+    "Modo Test" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Mode"
+          }
+        }
+      }
+    },
+    "Modo Test · pregunta %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test Mode · question %lld"
+          }
+        }
+      }
+    },
+    "Motivo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason"
+          }
+        }
+      }
+    },
+    "Nada de la red puede conectarse. Desde un ordenador por cable hace falta un reenvío a 127.0.0.1 (por ejemplo iproxy)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing on the network can connect. From a computer over a cable you need forwarding to 127.0.0.1 (for example iproxy)."
+          }
+        }
+      }
+    },
+    "Navegadores" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browsers"
+          }
+        }
+      }
+    },
+    "Navegadores emparejados" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired Browsers"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
+          }
+        }
+      }
+    },
+    "Ninguno" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        }
+      }
+    },
+    "No activado en Ajustes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Turned On in Settings"
+          }
+        }
+      }
+    },
+    "No compatible con este dispositivo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Supported on This Device"
+          }
+        }
+      }
+    },
+    "No disponible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Available"
+          }
+        }
+      }
+    },
+    "No enviar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Send"
+          }
+        }
+      }
+    },
+    "No existe la ventana %@ de la sesión %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window %1$@ of session %2$@ does not exist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No existe la ventana %1$@ de la sesión %2$@."
+          }
+        }
+      }
+    },
+    "No hay sesión de screen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no screen session."
+          }
+        }
+      }
+    },
+    "No price is set for this model, so the cost cap cannot check it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No price is set for this model, so the cost cap cannot check it."
+          }
+        }
+      }
+    },
+    "No quedan preguntas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No questions left."
+          }
+        }
+      }
+    },
+    "No responde en el simulador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Answering in the Simulator"
+          }
+        }
+      }
+    },
+    "No se encontraron los avisos de terceros en esta compilación." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The third-party notices were not found in this build."
+          }
+        }
+      }
+    },
+    "No se envió nada: rechazaste el envío." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was sent: you declined the sending."
+          }
+        }
+      }
+    },
+    "No se envió nada: ya hay otra petición de permiso abierta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was sent: another permission request is already open."
+          }
+        }
+      }
+    },
+    "No se ha enviado nada." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has been sent."
+          }
+        }
+      }
+    },
+    "No se pudo abrir la ventana para vincular un Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The window to link a Mac could not be opened."
+          }
+        }
+      }
+    },
+    "No se pudo crear el enlace." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link could not be created."
+          }
+        }
+      }
+    },
+    "No se pudo delimitar la salida pegada; no se envió nada al modelo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pasted output could not be delimited; nothing was sent to the model."
+          }
+        }
+      }
+    },
+    "No se pudo fijar el grupo propio del llavero; el código vale hasta que cierres la app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app’s own keychain group could not be set; the code is valid until you close the app."
+          }
+        }
+      }
+    },
+    "No se pudo guardar el código en el llavero (OSStatus %@). Vale hasta que cierres la app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code could not be saved in the keychain (OSStatus %@). It is valid until you close the app."
+          }
+        }
+      }
+    },
+    "No se pudo guardar el identificador del teléfono en el llavero (OSStatus %@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone’s identifier could not be saved in the keychain (OSStatus %@)."
+          }
+        }
+      }
+    },
+    "Nombre (por ejemplo build)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name (for example build)"
+          }
+        }
+      }
+    },
+    "Nombre (por ejemplo editor)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name (for example editor)"
+          }
+        }
+      }
+    },
+    "Nombre que envió el Mac (no verificado)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name the Mac sent (not verified)"
+          }
+        }
+      }
+    },
+    "Nombre que envió la página (no verificado)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name the page sent (not verified)"
+          }
+        }
+      }
+    },
+    "Nube" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud"
+          }
+        }
+      }
+    },
+    "Nunca en esta sesión" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never This Session"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        }
+      }
+    },
+    "Options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options"
+          }
+        }
+      }
+    },
+    "Orden escrita en %@. Revísala en la Mac y pulsa Enter para ejecutarla (o bórrala con Ctrl-U) antes de escribir otra." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command typed in %@. Review it on the Mac and press Return to run it (or delete it with Ctrl-U) before typing another."
+          }
+        }
+      }
+    },
+    "Ordenador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer"
+          }
+        }
+      }
+    },
+    "Otro identificador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other Identifier"
+          }
+        }
+      }
+    },
+    "Para vincular un Mac por USB, inicia el servidor en «Solo este iPhone y cable USB»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To link a Mac over USB, start the server on “Only This iPhone and USB Cable”."
+          }
+        }
+      }
+    },
+    "Paste API key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste API key"
+          }
+        }
+      }
+    },
+    "Pensando…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking…"
+          }
+        }
+      }
+    },
+    "Permitir otro equipo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Another Device"
+          }
+        }
+      }
+    },
+    "Permitir y usar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow and Use"
+          }
+        }
+      }
+    },
+    "Pide desde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requested From"
+          }
+        }
+      }
+    },
+    "Por defecto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Por defecto %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default %@."
+          }
+        }
+      }
+    },
+    "Pregunta (opcional)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Question (optional)"
+          }
+        }
+      }
+    },
+    "Previsto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projected"
+          }
+        }
+      }
+    },
+    "Probar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test"
+          }
+        }
+      }
+    },
+    "Projected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projected"
+          }
+        }
+      }
+    },
+    "Proveedor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider"
+          }
+        }
+      }
+    },
+    "Provider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider"
+          }
+        }
+      }
+    },
+    "Pruebas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tests"
+          }
+        }
+      }
+    },
+    "Puerto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
+          }
+        }
+      }
+    },
+    "Página web con chat y guía" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web page with chat and guide"
+          }
+        }
+      }
+    },
+    "Quitado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed"
+          }
+        }
+      }
+    },
+    "Qué se envía" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Is Sent"
+          }
+        }
+      }
+    },
+    "Recepción de salida" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output Intake"
+          }
+        }
+      }
+    },
+    "Rechazado (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejected (%lld)"
+          }
+        }
+      }
+    },
+    "Rechazar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reject"
+          }
+        }
+      }
+    },
+    "Recibir una salida" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receive an Output"
+          }
+        }
+      }
+    },
+    "Recortada" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimmed"
+          }
+        }
+      }
+    },
+    "Redacción" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redaction"
+          }
+        }
+      }
+    },
+    "Redact secrets & PII" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redact secrets & PII"
+          }
+        }
+      }
+    },
+    "Redaction" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redaction"
+          }
+        }
+      }
+    },
+    "Reemplazó lo que tenías en el portapapeles, y cualquier app de la Mac puede leerla o cambiarla." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It replaced what you had on the clipboard, and any app on the Mac can read or change it."
+          }
+        }
+      }
+    },
+    "Regenerar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regenerate"
+          }
+        }
+      }
+    },
+    "Regenerar código" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regenerate Code"
+          }
+        }
+      }
+    },
+    "Registro" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log"
+          }
+        }
+      }
+    },
+    "Reiniciar preguntas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Questions"
+          }
+        }
+      }
+    },
+    "Reintentar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry"
+          }
+        }
+      }
+    },
+    "Remote tokens" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote tokens"
+          }
+        }
+      }
+    },
+    "Remove Gemini key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Gemini key"
+          }
+        }
+      }
+    },
+    "Requiere iOS 27." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requires iOS 27."
+          }
+        }
+      }
+    },
+    "Respuesta desconocida de la Mac: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown reply from the Mac: %@"
+          }
+        }
+      }
+    },
+    "Resumen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summary"
+          }
+        }
+      }
+    },
+    "Revisar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review"
+          }
+        }
+      }
+    },
+    "Revocar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke"
+          }
+        }
+      }
+    },
+    "Revocar todas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke All"
+          }
+        }
+      }
+    },
+    "Salida (dato) que irá entre delimitadores" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output (data) that will go between delimiters"
+          }
+        }
+      }
+    },
+    "Salida máxima" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max Output"
+          }
+        }
+      }
+    },
+    "Salida pegada" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasted Output"
+          }
+        }
+      }
+    },
+    "Salida recibida por red" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output Received over Network"
+          }
+        }
+      }
+    },
+    "Salida recibida por red de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output received over network from %@"
+          }
+        }
+      }
+    },
+    "Salidas recibidas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Received Outputs"
+          }
+        }
+      }
+    },
+    "Saltada a mano a los %lld s." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped by hand after %lld s."
+          }
+        }
+      }
+    },
+    "Saltar esta prueba" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip This Test"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        }
+      }
+    },
+    "Scripts" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scripts"
+          }
+        }
+      }
+    },
+    "Se borra el archivo de este iPhone; puedes volver a descargarlo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is deleted from this iPhone; you can download it again."
+          }
+        }
+      }
+    },
+    "Se copia al portapapeles para pegarla en la Mac: revísala allí antes de pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is copied to the clipboard to paste on the Mac: review it there before pressing Return."
+          }
+        }
+      }
+    },
+    "Se cortó la conexión antes de la respuesta. Reintentar no lo escribe dos veces." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped before the reply. Retrying does not type it twice."
+          }
+        }
+      }
+    },
+    "Se enviará:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will be sent:"
+          }
+        }
+      }
+    },
+    "Se envía tal cual: %lld bytes de texto. Si esta misma petición ya se respondió en esta sesión, se reutiliza esa respuesta y no se envía nada." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent as is: %lld bytes of text. If this same request was already answered in this session, that reply is reused and nothing is sent."
+          }
+        }
+      }
+    },
+    "Se escribe sin pulsar Enter: revísala en la Mac antes de ejecutarla." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is typed without pressing Return: review it on the Mac before running it."
+          }
+        }
+      }
+    },
+    "Se escribirá otra vez en la terminal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will be typed into the terminal again."
+          }
+        }
+      }
+    },
+    "Se rechazó una solicitud: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A request was rejected: %@"
+          }
+        }
+      }
+    },
+    "Se teclea con la distribución «%@» de %@, en la ventana que tenga el foco en el ordenador y sin pulsar Enter: revísala allí antes de ejecutarla." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is typed with the “%1$@” layout of %2$@, in the window that has focus on the computer and without pressing Return: review it there before running it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Se teclea con la distribución «%1$@» de %2$@, en la ventana que tenga el foco en el ordenador y sin pulsar Enter: revísala allí antes de ejecutarla."
+          }
+        }
+      }
+    },
+    "Send" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        }
+      }
+    },
+    "Send to remote?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to remote?"
+          }
+        }
+      }
+    },
+    "Sending goes over your session cost cap." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending goes over your session cost cap."
+          }
+        }
+      }
+    },
+    "Serie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Series"
+          }
+        }
+      }
+    },
+    "Servidor compatible (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatible Server (%@)"
+          }
+        }
+      }
+    },
+    "Servidor web" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web Server"
+          }
+        }
+      }
+    },
+    "Servir Apple Intelligence requiere iOS 27. Elige un modelo GGUF o MLX con %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serving Apple Intelligence requires iOS 27. Choose a GGUF or MLX model with %@."
+          }
+        }
+      }
+    },
+    "Session spend" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session spend"
+          }
+        }
+      }
+    },
+    "Si el código no coincide o no lo esperabas, recházalo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the code does not match or you did not expect it, reject it."
+          }
+        }
+      }
+    },
+    "Si no esperabas esta petición, recházala." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you did not expect this request, reject it."
+          }
+        }
+      }
+    },
+    "Simular estado térmico crítico (DEBUG)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulate Critical Thermal State (DEBUG)"
+          }
+        }
+      }
+    },
+    "Sin captura: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No capture: %@"
+          }
+        }
+      }
+    },
+    "Sin conexión con la Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected to the Mac."
+          }
+        }
+      }
+    },
+    "Sin conexión: el motor en la nube no está disponible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline: the cloud engine is not available."
+          }
+        }
+      }
+    },
+    "Sin eventos todavía." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No events yet."
+          }
+        }
+      }
+    },
+    "Sirve tnx-run.sh, un script público que se comprueba con su huella SHA-256 y envía la salida de una orden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serves tnx-run.sh, a public script, verified by its SHA-256 fingerprint, that sends a command's output."
+          }
+        }
+      }
+    },
+    "Sistema del ordenador" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer System"
+          }
+        }
+      }
+    },
+    "Solo este iPhone y cable USB (127.0.0.1)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only This iPhone and USB Cable (127.0.0.1)"
+          }
+        }
+      }
+    },
+    "Solo la ruta, el código y quién: nunca el contenido de las peticiones." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the path, the code and who: never the content of the requests."
+          }
+        }
+      }
+    },
+    "Solo llega a la Mac con la misma cuenta de Apple y Bluetooth, Wi-Fi y Handoff activados en los dos. Sin verificar en hardware." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It only reaches the Mac with the same Apple Account and Bluetooth, Wi-Fi and Handoff on in both. Not verified on hardware."
+          }
+        }
+      }
+    },
+    "Start new session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start new session"
+          }
+        }
+      }
+    },
+    "Superarías el límite de gasto de la sesión. Súbelo en «Claves API y envío remoto» o empieza una sesión nueva." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You would exceed the session's spending limit. Raise it in “API Keys and Remote Sending” or start a new session."
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System"
+          }
+        }
+      }
+    },
+    "Tamaño" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Size"
+          }
+        }
+      }
+    },
+    "Teclado Bluetooth" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth Keyboard"
+          }
+        }
+      }
+    },
+    "Teclea la orden en la ventana con el foco del ordenador, sin pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Types the command into the focused window of the computer, without pressing Return."
+          }
+        }
+      }
+    },
+    "Tecleado por Bluetooth (%@). Compruébalo en el ordenador antes de pulsar Enter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typed over Bluetooth (%@). Check it on the computer before pressing Return."
+          }
+        }
+      }
+    },
+    "Tecleando… %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typing… %1$lld/%2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tecleando… %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Teclear" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        }
+      }
+    },
+    "Teclear igualmente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type Anyway"
+          }
+        }
+      }
+    },
+    "Terminal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal"
+          }
+        }
+      }
+    },
+    "Texto enviado al modelo, %lld bytes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text sent to the model, %lld bytes"
+          }
+        }
+      }
+    },
+    "Texto exacto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exact Text"
+          }
+        }
+      }
+    },
+    "Texto que recibirá el modelo, %lld bytes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text the model will get, %lld bytes"
+          }
+        }
+      }
+    },
+    "The cost cap counts spend since the session started. Starting a new one keeps the history." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The cost cap counts spend since the session started. Starting a new one keeps the history."
+          }
+        }
+      }
+    },
+    "This session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This session"
+          }
+        }
+      }
+    },
+    "Todavía no hay peticiones." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No requests yet."
+          }
+        }
+      }
+    },
+    "Token de Hugging Face" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face Token"
+          }
+        }
+      }
+    },
+    "Tu mensaje" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Message"
+          }
+        }
+      }
+    },
+    "Tu red local (no comprobado que sea tuyo)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your local network (not verified to be yours)"
+          }
+        }
+      }
+    },
+    "Tus mensajes saldrán del iPhone hacia ese proveedor y pueden tener coste. Cada mensaje seguirá pidiendo tu aprobación antes de enviarse. El permiso se guarda; puedes quitarlo en «Claves API y envío remoto»." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages will leave the iPhone for that provider and may cost money. Each message will still ask for your approval before it is sent. The permission is saved; you can remove it in “API Keys and Remote Sending”."
+          }
+        }
+      }
+    },
+    "USD/session" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USD/session"
+          }
+        }
+      }
+    },
+    "Un Mac pide una clave para este servidor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Mac is asking for a key for this server."
+          }
+        }
+      }
+    },
+    "Un navegador puede chatear con el modelo tras escribir un código que ves aquí." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A browser can chat with the model after entering a code you see here."
+          }
+        }
+      }
+    },
+    "Un ordenador te envía la salida de una orden con un enlace de un solo uso. Solo llega al modelo si tú la revisas y la envías." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A computer sends you a command's output through a single-use link. It reaches the model only if you review it and send it."
+          }
+        }
+      }
+    },
+    "Una Mac no supo el código. Si lo regeneraste, empareja otra vez en la Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Mac did not know the code. If you regenerated it, pair again on the Mac."
+          }
+        }
+      }
+    },
+    "Una secuencia de escape sin terminar ocultaba el final: se descartó ese resto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An unterminated escape sequence hid the end: that rest was discarded."
+          }
+        }
+      }
+    },
+    "Usa este modelo en los próximos mensajes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses this model for the next messages."
+          }
+        }
+      }
+    },
+    "User" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User"
+          }
+        }
+      }
+    },
+    "Uso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage"
+          }
+        }
+      }
+    },
+    "Valor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Value"
+          }
+        }
+      }
+    },
+    "Ventana ocupada por %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window busy with %@."
+          }
+        }
+      }
+    },
+    "Ver el texto exacto (%lld bytes)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the Exact Text (%lld bytes)"
+          }
+        }
+      }
+    },
+    "Versión" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        }
+      }
+    },
+    "Versión de protocolo no compatible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protocol version not supported."
+          }
+        }
+      }
+    },
+    "Vincular un Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link a Mac"
+          }
+        }
+      }
+    },
+    "Vincular un Mac por USB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link a Mac over USB"
+          }
+        }
+      }
+    },
+    "Where" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where"
+          }
+        }
+      }
+    },
+    "Ya estaba escrito en %@; no se escribió otra vez." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was already typed in %@; it was not typed again."
+          }
+        }
+      }
+    },
+    "Ya hay %lld enlaces abiertos. Cancela alguno." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are already %lld open links. Cancel one."
+          }
+        }
+      }
+    },
+    "Ya hay %lld enlaces abiertos. Desactiva el envío por red en alguna orden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are already %lld open links. Turn off network sending on one of the commands."
+          }
+        }
+      }
+    },
+    "Ya la guardé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I Saved It"
+          }
+        }
+      }
+    },
+    "Ya se está enviando." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is already being sent."
+          }
+        }
+      }
+    },
+    "apagado" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "off"
+          }
+        }
+      }
+    },
+    "desconocido" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unknown"
+          }
+        }
+      }
+    },
+    "encendido" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "on"
+          }
+        }
+      }
+    },
+    "la Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the Mac"
+          }
+        }
+      }
+    },
+    "no" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no"
+          }
+        }
+      }
+    },
+    "no compatible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unsupported"
+          }
+        }
+      }
+    },
+    "otro programa" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another program"
+          }
+        }
+      }
+    },
+    "reiniciando" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resetting"
+          }
+        }
+      }
+    },
+    "salida %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exit %@"
+          }
+        }
+      }
+    },
+    "screen falló al escribir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "screen failed to type."
+          }
+        }
+      }
+    },
+    "screen no está disponible en la Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "screen is not available on the Mac."
+          }
+        }
+      }
+    },
+    "sin permiso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unauthorized"
+          }
+        }
+      }
+    },
+    "sin usar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unused"
+          }
+        }
+      }
+    },
+    "sí (se omitieron %lld bytes del principio)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yes (%lld bytes from the start were left out)"
+          }
+        }
+      }
+    },
+    "valor %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "value %lld"
+          }
+        }
+      }
+    },
+    "«%@» · %lld bytes · %@ · %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "«%1$@» · %2$lld bytes · %3$@ · %4$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” · %2$lld bytes · %3$@ · %4$@"
+          }
+        }
+      }
+    },
+    "«%@» · caduca %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "«%1$@» · caduca %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” · expires %2$@"
+          }
+        }
+      }
+    },
+    "¿Borrar %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@?"
+          }
+        }
+      }
+    },
+    "¿Copiar para pegar?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy to Paste?"
+          }
+        }
+      }
+    },
+    "¿Enviar fuera del iPhone?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send Off the iPhone?"
+          }
+        }
+      }
+    },
+    "¿Escribir de nuevo?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type Again?"
+          }
+        }
+      }
+    },
+    "¿Iniciar sin cifrado en esta red?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Without Encryption on This Network?"
+          }
+        }
+      }
+    },
+    "¿Regenerar el código?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regenerate the Code?"
+          }
+        }
+      }
+    },
+    "¿Teclear de nuevo?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type Again?"
+          }
+        }
+      }
+    },
+    "¿Teclear otra vez tras un corte?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type Again After a Cut?"
+          }
+        }
+      }
+    },
+    "¿Usar %@ en lugar de un modelo local?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use %@ Instead of a Local Model?"
+          }
+        }
+      }
+    },
+    "Ámbito" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scope"
+          }
+        }
+      }
+    },
+    "Última conexión" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Connection"
+          }
+        }
+      }
+    },
+    "último uso %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "last used %@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

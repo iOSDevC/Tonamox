@@ -16,11 +16,23 @@ struct RemoteConsentSheet: View {
                     LabeledContent("Modelo", value: request.target.modelID)
                     LabeledContent(
                         "Dónde",
-                        value: request.target.isLocalNetwork ? "Tu red local (no comprobado que sea tuyo)" : "Nube"
+                        value: request.target.isLocalNetwork
+                            ? String(localized: "Tu red local (no comprobado que sea tuyo)") : String(localized: "Nube")
                     )
                     Text(verbatim: Self.retentionText(request.target.provider))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if RemoteTargets.sendsInClearToEncryptedModel(
+                        providerID: request.target.provider.id, modelID: request.target.modelID) {
+                        Label {
+                            Text(verbatim: VenicePlaintextText.consentLine)
+                        } icon: {
+                            Image(systemName: "lock.open")
+                        }
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("consent.plaintextE2EE")
+                    }
                 }
                 Section("Coste") {
                     LabeledContent("Previsto", value: projectedCostText)
@@ -82,22 +94,21 @@ struct RemoteConsentSheet: View {
         } header: {
             Text("Texto exacto")
         } footer: {
-            Text(verbatim: "Se envía tal cual: \(Self.byteCount(payload)) bytes de texto. Si esta misma petición ya "
-                + "se respondió en esta sesión, se reutiliza esa respuesta y no se envía nada.")
+            Text("Se envía tal cual: \(Self.byteCount(payload)) bytes de texto. Si esta misma petición ya se respondió en esta sesión, se reutiliza esa respuesta y no se envía nada.")
         }
     }
 
-    /// The SDK's cloud notes are English, so a preset's Spanish note wins; the «Otro» server's is already Spanish.
+    /// The SDK's cloud notes are English only, so a preset's note in the app language wins.
     private static func retentionText(_ provider: any RemoteLLMProvider) -> String {
         ProviderPreset.preset(providerID: provider.id)?.retentionNote ?? provider.retentionNote
     }
 
     private static func redactionText(_ payload: EscalationPayload) -> String {
-        guard payload.redactionEnabled else { return "Desactivada" }
+        guard payload.redactionEnabled else { return String(localized: "Desactivada") }
         switch payload.redactedPIICount {
-        case 0: return "Activada · nada encontrado"
-        case 1: return "Activada · 1 elemento sustituido"
-        default: return "Activada · \(payload.redactedPIICount) elementos sustituidos"
+        case 0: return String(localized: "Activada · nada encontrado")
+        case 1: return String(localized: "Activada · 1 elemento sustituido")
+        default: return String(localized: "Activada · \(payload.redactedPIICount) elementos sustituidos")
         }
     }
 
@@ -111,20 +122,22 @@ struct RemoteConsentSheet: View {
     }
 
     private static func sessionSpendText(_ offer: EscalationOffer) -> String {
-        let unpriced = offer.unpricedRecordCount == 0 ? "" : " + \(offer.unpricedRecordCount) sin precio"
-        return "\(usd(offer.sessionSpentUSD, digits: 4))\(unpriced) de \(usd(offer.costCapUSD, digits: 2))"
+        let spent = usd(offer.sessionSpentUSD, digits: 4)
+        let cap = usd(offer.costCapUSD, digits: 2)
+        guard offer.unpricedRecordCount > 0 else { return String(localized: "\(spent) de \(cap)") }
+        return String(localized: "\(spent) + \(offer.unpricedRecordCount) sin precio de \(cap)")
     }
 
     private static func reasonText(_ reason: EscalationReason) -> String {
         switch reason {
-        case .costUnknown: "Coste desconocido: el límite no puede comprobarlo"
-        default: "Lo pediste tú"
+        case .costUnknown: String(localized: "Coste desconocido: el límite no puede comprobarlo")
+        default: String(localized: "Lo pediste tú")
         }
     }
 
     private var projectedCostText: String {
-        guard let cost = request.cost else { return "Coste desconocido" }
-        if cost == 0 { return request.target.isLocalNetwork ? "Gratis (red local)" : "$0" }
+        guard let cost = request.cost else { return ProvidersFormText.unknownCost }
+        if cost == 0 { return request.target.isLocalNetwork ? String(localized: "Gratis (red local)") : "$0" }
         return Self.usd(cost, digits: 4)
     }
 }

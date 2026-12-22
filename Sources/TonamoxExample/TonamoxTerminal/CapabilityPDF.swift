@@ -41,9 +41,12 @@ enum CapabilityPDF {
         let compared = CapabilityPDFContent.comparedModels(models)
         var blocks = [
             block(PDFText.title(CapabilityPDFContent.comparisonTitle)),
-            block(PDFText.body("Exportado: " + CapabilityDateStyle.printed.string(from: exportedAt) + " · "
-                + CapabilityPDFContent.paperNote, secondary: true)),
+            block(PDFText.body(CapabilityPDFContent.exportedLine(CapabilityDateStyle.printed.string(from: exportedAt)),
+                               secondary: true)),
         ]
+        blocks += [CapabilityPDFContent.spanishContentNote].compactMap { $0 }.map {
+            block(PDFText.body($0, secondary: true))
+        }
         let notes = includesMatrix
             ? CapabilityComparison.notes(compared) + [CapabilityPDFContent.olderBatteryNote(compared)].compactMap { $0 }
             : CapabilityPDFContent.comparisonNotes(compared)
@@ -59,7 +62,15 @@ enum CapabilityPDF {
                 : comparisonDonuts(compared, level: item.element, tableID: 100 + 10 * item.offset)
         }
         blocks += table(title: CapabilityPDFContent.verdictTitle, columns: CapabilityPDFContent.verdictColumns,
-                        widths: verdictWidths, rows: compared.map(CapabilityPDFContent.verdictCells), tableID: 1)
+                        widths: verdictWidths,
+                        rows: compared.map { CapabilityPDFContent.verdictCells($0, among: compared) }, tableID: 1)
+        let perfRows = CapabilityPerfComparison.pdfCells(compared)
+        blocks += table(title: CapabilityPerfComparison.title, columns: CapabilityPerfComparison.pdfColumns,
+                        widths: perfWidths, rows: perfRows, tableID: 3)
+        if !perfRows.isEmpty {
+            let legend = CapabilityPerfComparison.legend(CapabilityPerfComparison.pdfNote(compared))
+            blocks.append(block(PDFText.body(legend, secondary: true)))
+        }
         blocks.append(block(PDFText.heading(CapabilityPDFContent.expertiseTitle), keepsWithNext: true))
         blocks += CapabilityPDFContent.expertiseLines(compared).map { block(PDFText.body($0)) }
         blocks.append(block(PDFText.body(CapabilityText.expertiseFootnote, secondary: true)))
@@ -91,7 +102,7 @@ enum CapabilityPDF {
                       block(PDFText.body(legend.joined(separator: "   "), secondary: true)),
                       block(PDFText.body(CapabilityComparison.matrixLegend, secondary: true))]
         let widths: [CGFloat] = [14, 0] + Array(repeating: compared.count > 2 ? 104 : 130, count: compared.count)
-        let columns = ["#", "Prueba"] + compared.map(\.letter)
+        let columns = ["#", CapabilityPDFContent.probeColumn] + compared.map(\.letter)
         blocks += CapabilityComparison.levels(compared).enumerated().flatMap { item in
             let rows = CapabilityComparison.matrix(compared, level: item.element).map(CapabilityComparison.matrixCells)
             return table(title: item.element.label, columns: columns, widths: widths, rows: rows,
@@ -119,9 +130,8 @@ enum CapabilityPDF {
         let groups = CapabilityPDFContent.chartGroups(compared, level: level,
                                                       height: Double(contentHeight - chartHeadingAllowance))
         return groups.enumerated().flatMap { item in
-            let part = groups.count > 1 ? " (\(item.offset + 1) de \(groups.count))" : ""
             let legend = CapabilityPDFContent.legendLines(item.element).map(ExportText.revealingInvisibles)
-            let heading = level.label + " · % de aprobadas por capacidad" + part
+            let heading = CapabilityPDFContent.comparisonChartHeading(level, part: item.offset + 1, of: groups.count)
             return [block(PDFText.heading(heading), keepsWithNext: true),
                     block(BarsChart(bars: CapabilityPDFContent.comparisonBars(item.element, level: level),
                                     series: item.element.map(\.letter), percent: true,
@@ -141,13 +151,12 @@ enum CapabilityPDF {
         blocks.append(block(PDFText.body(legend.joined(separator: "   "), secondary: true)))
         let groups = CapabilityChartStyle.tableGroups(compared)
         blocks += groups.enumerated().flatMap { item in
-            let part = groups.count > 1 ? " (\(item.offset + 1) de \(groups.count))" : ""
             let cells = CapabilityComparison.capabilityRows(item.element, level: level).map { row in
                 [row.area.title] + row.cells.map(\.shareText)
             }
             let width: CGFloat = item.element.count > 4 ? 46 : 80
-            return table(title: level.label + " · " + CapabilityPDFContent.donutComparisonTableTitle + part,
-                         columns: ["Capacidad"] + item.element.map(\.letter),
+            return table(title: CapabilityPDFContent.donutTableHeading(level, part: item.offset + 1, of: groups.count),
+                         columns: [CapabilityPDFContent.capabilityColumn] + item.element.map(\.letter),
                          widths: [0] + Array(repeating: width, count: item.element.count), rows: cells,
                          tableID: tableID + item.offset)
         }
@@ -184,9 +193,13 @@ enum CapabilityPDF {
         var blocks = [
             block(PDFText.body(CapabilityText.title, secondary: true), startsPage: true),
             block(PDFText.title(ExportText.revealingInvisibles(title))),
-            block(PDFText.body("Exportado: " + CapabilityDateStyle.printed.string(from: exportedAt) + " · "
-                + CapabilityPDFContent.paperNote, secondary: true)),
+            block(PDFText.body(CapabilityPDFContent.exportedLine(CapabilityDateStyle.printed.string(from: exportedAt)),
+                               secondary: true)),
         ]
+        blocks += CapabilityPDFContent.deviceLines(levels).map { block(PDFText.body($0, secondary: true)) }
+        blocks += [CapabilityPDFContent.spanishContentNote].compactMap { $0 }.map {
+            block(PDFText.body($0, secondary: true))
+        }
         let filters = CapabilityExport.safetyFiltersLines(levels)
         if let mark = filters.first {
             blocks.append(block(PDFText.body(mark, bold: true)))
@@ -227,7 +240,7 @@ enum CapabilityPDF {
         return blocks
     }
 
-    private static let twoSeries = [CapabilityPDFContent.passedSeries, CapabilityPDFContent.gradedSeries]
+    private static var twoSeries: [String] { [CapabilityPDFContent.passedSeries, CapabilityPDFContent.gradedSeries] }
 
     /// Donuts: a donut per comparable level (even a single one), then per level a grid of capability donuts.
     private static func donutSummaryBlocks(_ levels: [CapabilityReport]) -> [Block] {
@@ -305,7 +318,7 @@ enum CapabilityPDF {
         var blocks = [
             block(PDFText.heading("\(number). " + (probe?.title ?? result.probeID) + " · " + report.level.label),
                   keepsWithNext: true),
-            block(PDFText.body("Estado: " + CapabilityText.exportState(result)), keepsWithNext: true),
+            block(PDFText.body(CapabilityPDFContent.stateLine(result)), keepsWithNext: true),
         ]
         if report.isComparable, let probe {
             blocks.append(block(PDFText.label(CapabilityText.askedSection), keepsWithNext: true))
@@ -317,6 +330,8 @@ enum CapabilityPDF {
         blocks.append(block(PDFText.label(CapabilityText.reasonSection), keepsWithNext: true))
         let why = ([result.reason] + (result.notes ?? [])).filter { !$0.isEmpty }
         blocks += why.map { block(PDFText.body(ExportText.revealingInvisibles($0))) }
+        blocks += CapabilityPDFContent.diagnosisLines(result, report: report, options: options)
+            .map { block(PDFText.body($0, secondary: true)) }
         let opinion = CapabilityPDFContent.secondOpinionLines(result, options: options)
         if !opinion.isEmpty {
             blocks.append(block(PDFText.label(ClaudeJudgeText.secondOpinionSection), keepsWithNext: true))
@@ -358,7 +373,8 @@ enum CapabilityPDF {
 
     private static let probeWidths: [CGFloat] = [14, 104, 70, 76, 32, 52, 0]
     private static let verdictWidths: [CGFloat] = [14, 120] + CapabilityLevel.allCases.map { _ in 0 }
-    private static let settingsWidths: [CGFloat] = [14, 96, 40, 92, 104, 0]
+    private static let settingsWidths: [CGFloat] = [14, 84, 34, 74, 90, 60, 0]
+    private static let perfWidths: [CGFloat] = [14, 96] + CapabilityPerfComparison.pdfMetrics.map { _ in 0 }
 
     /// A heading, a header row repeated on every page the table reaches, and one block per row.
     private static func table(
@@ -426,7 +442,8 @@ enum CapabilityPDF {
     static func measuredHeight(_ view: AnyView) -> CGFloat {
         let renderer = ImageRenderer(content: view.frame(width: contentWidth, alignment: .leading)
             .environment(\.colorScheme, .light)
-            .environment(\.dynamicTypeSize, printedTypeSize))
+            .environment(\.dynamicTypeSize, printedTypeSize)
+            .environment(\.locale, AppLanguage.current.formattingLocale))
         renderer.proposedSize = ProposedViewSize(width: contentWidth, height: nil)
         var height: CGFloat = 0
         renderer.render { size, _ in height = size.height }
@@ -479,6 +496,7 @@ private struct PDFPage: View {
         .foregroundStyle(Color.black)
         .environment(\.colorScheme, .light)
         .environment(\.dynamicTypeSize, CapabilityPDF.printedTypeSize)
+        .environment(\.locale, AppLanguage.current.formattingLocale)
     }
 }
 
@@ -529,9 +547,13 @@ private struct CoverLevel: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: CapabilityPDFContent.levelHeading(report))
                 .font(.system(size: 11, weight: .semibold))
-            Text(verbatim: "Ejecutado: " + CapabilityDateStyle.printed.string(from: report.date))
+            Text(verbatim: CapabilityPDFContent.ranLine(CapabilityDateStyle.printed.string(from: report.date)))
             ForEach(CapabilityPDFContent.settingsLines(report), id: \.self) { line in
                 Text(verbatim: line)
+            }
+            ForEach(CapabilityPDFContent.environmentLines(report), id: \.self) { line in
+                Text(verbatim: line)
+                    .foregroundStyle(PDFText.secondary)
             }
             if !report.isComparable {
                 Text(verbatim: CapabilityText.olderBattery)

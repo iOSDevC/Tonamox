@@ -89,7 +89,8 @@ struct ModelPickerView: View {
             }
             // Read-only, so it stays inside the sheet, unlike the battery page.
             .navigationDestination(item: $openedReportKey) { modelKey in
-                SavedReportView(levels: archive.levels(of: modelKey))
+                SavedReportView(levels: archive.levels(of: modelKey), specialtyDomain: CapabilityResultStore
+                    .catalogueDomain(of: modelKey, among: chat.catalog.onDevice + chat.catalog.ggufFiles))
             }
             .confirmationDialog(
                 "¿Usar \(cloudRequest?.choice.title ?? "") en lugar de un modelo local?",
@@ -100,9 +101,7 @@ struct ModelPickerView: View {
                 Button("Permitir y usar") { allowCloud(for: row) }
                 Button("Cancelar", role: .cancel) {}
             } message: { _ in
-                Text("Tus mensajes saldrán del iPhone hacia ese proveedor y pueden tener coste. "
-                    + "Cada mensaje seguirá pidiendo tu aprobación antes de enviarse. "
-                    + "El permiso se guarda; puedes quitarlo en «Claves API y envío remoto».")
+                Text("Tus mensajes saldrán del iPhone hacia ese proveedor y pueden tener coste. Cada mensaje seguirá pidiendo tu aprobación antes de enviarse. El permiso se guarda; puedes quitarlo en «Claves API y envío remoto».")
             }
         }
         // Cards do not fit at medium height.
@@ -133,12 +132,12 @@ struct ModelPickerView: View {
 
     private var downloadedSection: some View {
         downloadedRows
-            .confirmationDialog(Text(verbatim: "¿Borrar \(pendingDelete?.title ?? "")?"),
+            .confirmationDialog(Text("¿Borrar \(pendingDelete?.title ?? "")?"),
                                 isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                                 titleVisibility: .visible) {
                 Button(ModelCardDeleteText.confirm, role: .destructive) { deletePending() }
             } message: {
-                Text(verbatim: "Se borra el archivo de este iPhone; puedes volver a descargarlo.")
+                Text("Se borra el archivo de este iPhone; puedes volver a descargarlo.")
             }
             .alert(ModelCardDeleteText.refusalTitle,
                    isPresented: Binding(get: { deleteProblem != nil }, set: { if !$0 { deleteProblem = nil } })) {

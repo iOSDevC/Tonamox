@@ -13,12 +13,18 @@ struct CapabilityTestView: View {
     @AppStorage(CapabilityLevelChoice.defaultsKey) private var levelChoiceRaw = CapabilityLevelChoice.terminal.rawValue
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
     @AppStorage(TemperatureText.defaultsKey) private var temperature = TemperatureText.initialValue
-    /// Read only so the reuse line follows a change made in «Ajustes de respuesta».
+    /// Read only so the reuse and reasoning lines follow a change made in «Ajustes de respuesta» or the chat's chip.
     @AppStorage(ReasoningSetting.defaultsKey) private var reasoningRaw = ""
+    @AppStorage(ReasoningChoiceArchive.defaultsKey) private var reasoningChoicesData: Data?
+    @AppStorage(ReasoningSetting.thinkingOffDefaultsKey) private var thinkingOffByDefault = false
     @State private var pendingShare: SharedExport?
     @ObservedObject private var judge = ClaudeJudgeService.shared
     @State private var choosesComparisonCharts = false
     @State private var showsRunOrder = false
+    @AppStorage(SavedModelVisibility.showsDeletedDefaultsKey) private var showsDeletedModels = false
+    /// Built once per catalogue change: a GGUF key reads the file's size.
+    @State private var installedKeys: Set<String>?
+    @Environment(ThermalStateMonitor.self) private var thermal: ThermalStateMonitor?
 
     init(runner: CapabilityRunner, chat: TerminalChatViewModel) {
         self.runner = runner
@@ -30,41 +36,84 @@ struct CapabilityTestView: View {
         List {
             headerSection
             ReplySettingsSection(chat: chat, showsTerminalContext: false, showsChatTemperature: false)
-            if let report = runner.currentReport, hasSummary(report) {
-                summarySection(report)
+            if runner.generatedSetID != nil {
+                Section {
+                    if runner.isRunning {
+                        Text(verbatim: GeneratedTestText.runningOther)
+                            .font(.callout)
+                            .accessibilityIdentifier("probes.generatedRun")
+                    } else {
+                        Text(verbatim: GeneratedTestText.generatedRunOver)
+                            .font(.callout)
+                            .accessibilityIdentifier("probes.generatedRunOver")
+                        Button(GeneratedTestText.backToBattery, systemImage: "arrow.uturn.backward") {
+                            runner.leaveGeneratedRun()
+                        }
+                        .accessibilityIdentifier("probes.backToBattery")
+                    }
+                }
+            } else {
+                if let report = runner.currentReport, hasSummary(report) {
+                    summarySection(report)
+                }
+                probesSection
             }
-            probesSection
+            GeneratedTestsSection(runner: runner, chat: chat, store: runner.generatedSets)
             savedSection
         }
         .navigationTitle(CapabilityText.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             ExportDirectory.clear()
+            runner.leaveGeneratedRun()
             runner.selectionChanged()
             runner.preview(levelChoice.levels)
+            installedKeys = CapabilityResultStore.installedKeys(in: chat.catalog)
         }
         .onDisappear(perform: ExportDirectory.clear)
         .exportShareSheet($pendingShare)
         .pdfChartChoice(isPresented: $choosesComparisonCharts) { style in
-            let models = archive.savedModels.map(archive.levels(of:))
+            let models = savedVisibility.visible.map(archive.levels(of:))
             pendingShare = try? ExportFile.comparison(models, format: .pdf(style)).write()
         }
         .onChange(of: chat.selectedChoiceID) { runner.selectionChanged() }
+        .onChange(of: chat.catalog) { installedKeys = CapabilityResultStore.installedKeys(in: chat.catalog) }
         .onChange(of: levelChoiceRaw) { runner.preview(levelChoice.levels) }
         .sheet(isPresented: $showsRunOrder) {
             CapabilityRunOrderView(runner: runner, levels: levelChoice.levels)
         }
         .safeAreaInset(edge: .bottom) {
-            Text(verbatim: CapabilityText.footer)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.bar)
-                .accessibilityIdentifier("probes.footer")
+            VStack(spacing: 0) {
+                if runner.pauseGate.isThermalPause {
+                    ThermalPauseBanner(runner: runner)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                }
+                if runner.isRunning, runner.backgroundRetry != nil {
+                    BackgroundRetryRow(runner: runner)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                }
+                if runner.isRunning, let thermal {
+                    ThermalStateRow(level: thermal.current)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                }
+                footer
+            }
+            .background(.bar)
         }
+    }
+
+    private var footer: some View {
+        Text(verbatim: CapabilityText.footer)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("probes.footer")
     }
 
     // MARK: Header
@@ -98,6 +147,20 @@ struct CapabilityTestView: View {
             .pickerStyle(.menu)
             .disabled(runner.isRunning)
             .accessibilityIdentifier("probes.level")
+            if !runner.isRunning,
+               let suggested = CapabilityLevelChoice.suggestion(safetyFiltersRemoved: headerModelRemovedFilters,
+                                                                current: levelChoice) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: CapabilityText.uncensoredSuggestion)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(CapabilityText.uncensoredSuggestionButton, systemImage: ModifiedModelHeuristic.symbol) {
+                        levelChoiceRaw = suggested.rawValue
+                    }
+                    .accessibilityIdentifier("probes.level.suggestion")
+                }
+            }
             Button(CapabilityText.runOrder, systemImage: "arrow.up.arrow.down") {
                 showsRunOrder = true
             }
@@ -110,6 +173,9 @@ struct CapabilityTestView: View {
             Text(verbatim: CapabilityText.copyQuestionsSimulatorNote)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            #endif
+            #if DEBUG
+            ThermalSimulationToggle(isRunning: runner.isRunning)
             #endif
             if levelChoice.levels.contains(where: runner.runPlan.hasCustomOrder) {
                 Text(verbatim: CapabilityText.customOrderNote)
@@ -130,6 +196,13 @@ struct CapabilityTestView: View {
                 .accessibilityIdentifier(CapabilityText.cancelIdentifier)
             } else {
                 temperatureControls
+                if let line = runner.reasoningStartLine {
+                    Text(verbatim: line)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("probes.reasoning")
+                }
                 let counts = runner.reuseCounts(levels: levelChoice.levels, temperature: temperature)
                 // With nothing left to run, the line below and «Repetir todas» replace it.
                 if counts?.toRun != 0 {
@@ -265,7 +338,8 @@ struct CapabilityTestView: View {
                 .accessibilityHint("Ejecuta solo las pruebas sin resultado: sin ejecutar u ocupado. Las de tiempo agotado se repiten con «Repetir fallidas».")
                 .accessibilityIdentifier("probes.runPending")
             }
-            CapabilitySummaryLines(report: report, identifierPrefix: "probes", showsTallies: report.finishedCount > 0)
+            CapabilitySummaryLines(report: report, identifierPrefix: "probes", showsTallies: report.finishedCount > 0,
+                                   specialtyDomain: specialtyDomain(report.modelKey))
         } header: {
             Text("Resumen")
         } footer: {
@@ -327,7 +401,7 @@ struct CapabilityTestView: View {
         // The label hides an excluded row's reason, so VoiceOver must not read it either.
         .accessibilityLabel(Text(verbatim: CapabilityText.rowAccessibility(
             number: number, title: row.probe.title, state: row.stateLabel,
-            reason: row.isExcluded ? "" : row.reason)))
+            reason: row.isExcluded ? "" : row.reason, diagnosis: row.diagnosisSummary)))
         .accessibilityIdentifier(CapabilityText.rowIdentifier(row.id))
         // A full swipe would exclude, and re-save a finished run, without a deliberate tap.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -356,48 +430,50 @@ struct CapabilityTestView: View {
 
     // MARK: Saved results
 
+    private func specialtyDomain(_ modelKey: String) -> String? {
+        CapabilityResultStore.catalogueDomain(of: modelKey, among: chat.catalog.onDevice + chat.catalog.ggufFiles)
+    }
+
+    private var savedVisibility: SavedModelVisibility {
+        SavedModelVisibility(saved: archive.savedModels, installed: installedKeys, showsDeleted: showsDeletedModels)
+    }
+
+    /// Shown even when every saved model was deleted, so the toggle stays reachable.
     @ViewBuilder
     private var savedSection: some View {
-        let saved = archive.savedModels
-        if !saved.isEmpty {
+        if !archive.savedModels.isEmpty {
+            let visibility = savedVisibility
+            let saved = visibility.visible
             Section {
+                if !visibility.deleted.isEmpty {
+                    Toggle(isOn: $showsDeletedModels) {
+                        Text(verbatim: CapabilityText.showDeletedModels)
+                        Text(verbatim: CapabilityText.deletedModelsCaption(visibility.deleted.count,
+                                                                           shown: showsDeletedModels))
+                    }
+                    .accessibilityIdentifier("probes.showDeletedModels")
+                }
                 ForEach(saved, id: \.self) { modelKey in
                     NavigationLink {
-                        EditableSavedReportView(store: archive, modelKey: modelKey)
+                        EditableSavedReportView(store: archive, modelKey: modelKey,
+                                                specialtyDomain: specialtyDomain(modelKey))
                     } label: {
-                        savedRow(modelKey)
+                        savedRow(modelKey, isDeleted: visibility.isDeleted(modelKey))
                     }
                     .accessibilityHint(Text(verbatim: CapabilityText.savedRowHint))
                 }
-                NavigationLink {
-                    ComparisonPickerView(store: archive)
-                } label: {
-                    Label(CapabilityText.compareModels, systemImage: "rectangle.split.3x1")
+                if !saved.isEmpty {
+                    comparisonRows(saved)
                 }
-                .disabled(!ComparisonSelection.isOffered(savedModels: saved.count))
-                .accessibilityIdentifier("probes.compareModels")
-                if !ComparisonSelection.isOffered(savedModels: saved.count) {
-                    Text(verbatim: CapabilityText.compareNeedsTwo)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                let models = saved.map(archive.levels(of:))
-                Button {
-                    choosesComparisonCharts = true
-                } label: {
-                    Label(CapabilityText.exportComparisonPDF, systemImage: "chart.bar.doc.horizontal")
-                }
-                .accessibilityIdentifier("probes.exportComparisonPDF")
-                Button {
-                    pendingShare = try? ExportFile.comparison(models, format: .csv).write()
-                } label: {
-                    Label(CapabilityText.exportComparisonCSV, systemImage: "tablecells")
-                }
-                .accessibilityIdentifier("probes.exportComparisonCSV")
                 Button(CapabilityText.clearResults, role: .destructive) {
                     archive.clear()
                 }
                 .accessibilityIdentifier("probes.clearResults")
+                if visibility.hiddenCount > 0 {
+                    Text(verbatim: CapabilityText.clearIncludesHidden(visibility.hiddenCount))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text(verbatim: CapabilityText.savedResults)
             } footer: {
@@ -406,13 +482,50 @@ struct CapabilityTestView: View {
         }
     }
 
+    /// «Comparar modelos» and the comparison exports, over the listed models only.
+    @ViewBuilder
+    private func comparisonRows(_ saved: [String]) -> some View {
+        NavigationLink {
+            ComparisonPickerView(store: archive, modelKeys: saved)
+        } label: {
+            Label(CapabilityText.compareModels, systemImage: "rectangle.split.3x1")
+        }
+        .disabled(!ComparisonSelection.isOffered(savedModels: saved.count))
+        .accessibilityIdentifier("probes.compareModels")
+        if !ComparisonSelection.isOffered(savedModels: saved.count) {
+            Text(verbatim: CapabilityText.compareNeedsTwo)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        let models = saved.map(archive.levels(of:))
+        Button {
+            choosesComparisonCharts = true
+        } label: {
+            Label(CapabilityText.exportComparisonPDF, systemImage: "chart.bar.doc.horizontal")
+        }
+        .accessibilityIdentifier("probes.exportComparisonPDF")
+        Button {
+            pendingShare = try? ExportFile.comparison(models, format: .csv).write()
+        } label: {
+            Label(CapabilityText.exportComparisonCSV, systemImage: "tablecells")
+        }
+        .accessibilityIdentifier("probes.exportComparisonCSV")
+    }
+
     /// The model and one line per level; the per-capability counts live on the detail page.
-    private func savedRow(_ modelKey: String) -> some View {
+    private func savedRow(_ modelKey: String, isDeleted: Bool) -> some View {
         let levels = archive.levels(of: modelKey)
         let newest = levels.max { $0.date < $1.date }
         return VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: newest?.modelTitle ?? modelKey)
                 .font(.callout.weight(.semibold))
+            if isDeleted {
+                // Inline image: a Label in a List row reserves the icon column and drifts right.
+                Text("\(Image(systemName: "trash")) \(CapabilityText.deletedModelMark)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(verbatim: CapabilityText.deletedModelMarkLabel))
+            }
             if CapabilityExport.safetyFiltersRemoved(levels) {
                 SafetyFiltersMark()
             }
@@ -519,6 +632,12 @@ private struct ProbeRowLabel: View {
             if !row.reason.isEmpty, !row.isExcluded {
                 Text(verbatim: row.reason)
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !row.diagnosisSummary.isEmpty {
+                Text(verbatim: row.diagnosisSummary)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

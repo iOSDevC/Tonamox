@@ -17,7 +17,9 @@ struct PairingStore {
     private static let secretAccount = "pairing-secret"
     private static let phoneAccount = "phone-id"
     static let log = Logger(subsystem: "io.iosdevc.Tonamox.Remote", category: "pairing")
-    static let unpinnedProblem = "No se pudo fijar el grupo propio del llavero; el código vale hasta que cierres la app."
+    static var unpinnedProblem: String {
+        String(localized: "No se pudo fijar el grupo propio del llavero; el código vale hasta que cierres la app.")
+    }
 
     /// The app's default access group, read back from a fresh probe item. Without an explicit group,
     /// CopyMatching and Update would also match items in the App Group that sibling apps can write.
@@ -71,7 +73,7 @@ struct PairingStore {
         let status = write(code.secret, account: Self.secretAccount)
         guard status != errSecSuccess else { return nil }
         Self.log.error("Keychain write of the pairing secret failed: \(status, privacy: .public)")
-        return "No se pudo guardar el código en el llavero (OSStatus \(status)). Vale hasta que cierres la app."
+        return String(localized: "No se pudo guardar el código en el llavero (OSStatus \(String(status))). Vale hasta que cierres la app.")
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -106,7 +108,7 @@ struct PairingStore {
         let status = write(Data(phoneID.uuidString.utf8), account: Self.phoneAccount)
         if status != errSecSuccess {
             Self.log.error("Keychain write of the phone ID failed: \(status, privacy: .public)")
-            problems.append("No se pudo guardar el identificador del teléfono en el llavero (OSStatus \(status)).")
+            problems.append(String(localized: "No se pudo guardar el identificador del teléfono en el llavero (OSStatus \(String(status)))."))
         }
         return phoneID
     }

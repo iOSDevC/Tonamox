@@ -28,6 +28,9 @@ struct ModelBrowserView: View {
         let message: String
     }
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
+    @AppStorage(TerminalDownloads.cellularKey) private var downloadsUseCellular = false
+    @AppStorage(ModelBrowserText.includeTightKey) private var includeTight = false
+    @AppStorage(ModelBrowserText.includeUncensoredKey) private var includeUncensored = false
 
     var body: some View {
         let profile = HardwareProfile.current()
@@ -51,6 +54,7 @@ struct ModelBrowserView: View {
                 catalogueSection(catalogue)
             }
             huggingFaceSection
+            downloadSettingsSection
         }
         .searchable(text: $query, prompt: Text(verbatim: ModelBrowserText.searchPrompt))
         .navigationTitle(ModelBrowserText.explore)
@@ -88,11 +92,35 @@ struct ModelBrowserView: View {
         }
         .onAppear(perform: reload)
         .onChange(of: ModelDownloadCenter.shared.revision) { reload() }
+        .onChange(of: includeTight) { reload() }
+        .onChange(of: includeUncensored) { reload() }
+        .onChange(of: downloadsUseCellular) { _, allowed in
+            ModelDownloadCenter.shared.allowsCellularDownloads = allowed
+        }
+    }
+
+    private var downloadSettingsSection: some View {
+        Section {
+            Toggle(DownloadSettingsText.cellular, isOn: $downloadsUseCellular)
+                .accessibilityIdentifier("model.downloadsUseCellular")
+        } header: {
+            Text(verbatim: DownloadSettingsText.section)
+        } footer: {
+            Text(verbatim: DownloadSettingsText.cellularFooter)
+        }
     }
 
     private func reload() {
         chat.refreshCatalog()
-        offers = LocalModelCatalog.catalogueOffers()
+        let center = ModelDownloadCenter.shared
+        // A download started on the repo's Hugging Face page is a search record of the same repo.
+        let liveRepos = Set(DownloadRecords.standard.models
+            .filter { center.status(of: $0).canCancel }
+            .map(\.repoID))
+        offers = LocalModelCatalog.catalogueOffers(includeTight: includeTight,
+                                                   includeUncensored: includeUncensored) { entry in
+            liveRepos.contains(entry.repoID) || center.status(of: entry).canCancel
+        }
     }
 
     // MARK: Catalogue
@@ -146,6 +174,8 @@ struct ModelBrowserView: View {
             onCancel: {
                 do {
                     try center.cancel(target)
+                    // A kept card the fit rules hide must go once nothing is left to cancel.
+                    reload()
                 } catch {
                     controlProblem = ControlProblem(title: ModelCardDownloadText.cancelRefusalTitle,
                                                     message: error.localizedDescription)
@@ -205,16 +235,24 @@ struct ModelBrowserView: View {
     private func catalogueSection(_ cards: [CatalogueCard]) -> some View {
         Section {
             if cards.isEmpty {
-                Text(verbatim: filter == .all ? ModelBrowserText.noRecommendations : filter.emptyText)
+                Text(verbatim: filter == .all ? ModelBrowserText.noRecommendations(includesTight: includeTight)
+                     : filter.emptyText)
                     .foregroundStyle(.secondary)
             }
             ForEach(cards) { card in
                 catalogueCard(card)
             }
+            Toggle(ModelBrowserText.includeTightToggle, isOn: $includeTight)
+                .accessibilityIdentifier("model.includeTight")
+            Toggle(ModelBrowserText.includeUncensoredToggle, isOn: $includeUncensored)
+                .accessibilityIdentifier("model.includeUncensored")
         } header: {
             Text(verbatim: ModelBrowserText.recommendedSection)
         } footer: {
-            Text(verbatim: ModelBrowserText.recommendedFooter)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: ModelBrowserText.recommendedFooter)
+                Text(verbatim: ModelBrowserText.uncensoredFooter)
+            }
         }
     }
 

@@ -67,6 +67,10 @@ nonisolated enum ExportDirectory {
     static var appVersion: String? {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     }
+
+    static var appBuild: String? {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    }
 }
 
 /// The system share sheet for one export file. `ShareLink` cannot leave out activities, so this wraps

@@ -14,6 +14,10 @@ struct TerminalComposer: View {
     /// Why the selected engine cannot take `attachment`.
     var imageRefusal: String?
     var onRemoveImage: () -> Void = {}
+    /// One line above the field: a history save refusal, or that a restored chat is not sent as context.
+    var note: String?
+    /// The «Pensamiento» chip under the field (owner Q1); nil for models without a reasoning switch.
+    var reasoningChip: ReasoningChip?
     let onAdd: () -> Void
     let onSend: () -> Void
     let onStop: () -> Void
@@ -26,7 +30,23 @@ struct TerminalComposer: View {
             if let attachment {
                 attachmentRow(attachment)
             }
+            if let note {
+                Text(verbatim: note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("terminal.composerNote")
+            }
             fieldRow
+            if let reasoningChip {
+                HStack {
+                    reasoningChip
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 8)
+            }
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
@@ -152,7 +172,7 @@ struct AddToChatSheet: View {
                         .accessibilityIdentifier("addToChat.intro")
                 }
                 imageSection
-                ReplySettingsSection(chat: chat)
+                ReplySettingsSection(chat: chat, showsWebSearch: true)
             }
             .navigationTitle(ChatComposerText.addTitle)
             .navigationBarTitleDisplayMode(.inline)

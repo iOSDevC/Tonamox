@@ -2,16 +2,18 @@ import Charts
 import SwiftUI
 import TerminalBridgeKit
 
-/// "Comparar modelos": the saved models, newest first, to pick 2 or 3 from. A fourth pick is refused with a message
+/// "Comparar modelos": the listed saved models, newest first, to pick 2 or 3 from. A fourth pick is refused with a message
 /// under its row; an earlier pick is never swapped out.
 struct ComparisonPickerView: View {
     @ObservedObject var store: CapabilityResultStore
+    /// What «Resultados guardados» lists: deleted models only when they are shown there.
+    let modelKeys: [String]
     @State private var selection = ComparisonSelection()
     @State private var refusedKey: String?
     @State private var showsComparison = false
 
     var body: some View {
-        let saved = store.savedModels
+        let saved = modelKeys
         List {
             Section {
                 ForEach(saved, id: \.self) { modelKey in
@@ -49,10 +51,10 @@ struct ComparisonPickerView: View {
         .navigationTitle(CapabilityText.comparePickerTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showsComparison) {
-            ModelComparisonView(store: store, modelKeys: selection.ordered(by: store.savedModels))
+            ModelComparisonView(store: store, modelKeys: selection.ordered(by: modelKeys))
         }
         .onChange(of: saved) {
-            selection = selection.pruned(to: store.savedModels)
+            selection = selection.pruned(to: modelKeys)
         }
     }
 
@@ -171,7 +173,7 @@ struct ModelComparisonView: View {
                     Picker(CapabilityText.compareLevelPicker, selection: levelBinding(level)) {
                         ForEach(levels, id: \.self) { item in
                             Text(verbatim: CapabilityText.levelSegment(item, count: levels.count))
-                                .accessibilityLabel(Text(verbatim: "Nivel \(item.number)"))
+                                .accessibilityLabel(Text(verbatim: CapabilityText.levelPicker + " \(item.number)"))
                                 .tag(item)
                         }
                     }
@@ -185,6 +187,12 @@ struct ModelComparisonView: View {
                     if let note = CapabilityComparison.settingsNote(models, level: level) {
                         settingsWarning(note)
                     }
+                    if let note = CapabilityComparison.environmentNote(models, level: level) {
+                        Label(note, systemImage: "cpu")
+                            .font(.callout.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("compare.environmentDiffers")
+                    }
                     if let note = CapabilityComparison.olderBatteryNote(models, level: level) {
                         Label(note, systemImage: "info.circle")
                             .font(.callout)
@@ -197,7 +205,20 @@ struct ModelComparisonView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("compare.excluded")
                     }
+                    if let note = CapabilityComparison.commonSetNote(models, level: level) {
+                        Label(note, systemImage: "equal.circle")
+                            .font(.callout.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("compare.commonSet")
+                    }
+                    if let gain = CapabilityComparison.baseGain(models, level: level) {
+                        Label(gain, systemImage: "arrow.up.right.circle")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("compare.baseGain")
+                    }
                     verdictCard(models, level: level)
+                    perfCard(models, level: level)
                     capabilityCard(models, level: level)
                     matrixCard(models, level: level)
                 }
@@ -337,6 +358,9 @@ struct ModelComparisonView: View {
                         Text(verbatim: CapabilityComparison.settingsSummary(report))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Text(verbatim: CapabilityComparison.engineLine(report))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -345,6 +369,89 @@ struct ModelComparisonView: View {
                 .accessibilityIdentifier("compare.verdict." + model.letter)
             }
         }
+    }
+
+    /// Speed side by side over the probes every model ran; the best value of a speed row is bold and marked.
+    @ViewBuilder
+    private func perfCard(_ models: [ComparedModel], level: CapabilityLevel) -> some View {
+        let rows = CapabilityPerfComparison.rows(models, level: level)
+        if !rows.isEmpty {
+            card(CapabilityPerfComparison.title) {
+                if let scope = CapabilityPerfComparison.scopeNote(models, level: level) {
+                    Text(verbatim: scope)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if typeSize.isAccessibilitySize {
+                    stackedPerf(rows, models: models)
+                } else {
+                    gridPerf(rows, models: models)
+                }
+                Text(verbatim: CapabilityPerfComparison.legend(
+                    CapabilityPerfComparison.lowerBoundNote(models, level: level)))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("compare.perf")
+        }
+    }
+
+    private func gridPerf(_ rows: [PerfComparisonRow], models: [ComparedModel]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+            GridRow {
+                Color.clear
+                    .gridCellUnsizedAxes([.horizontal, .vertical])
+                ForEach(models, id: \.modelKey) { model in
+                    Text(verbatim: model.letter)
+                        .font(.caption.weight(.bold))
+                }
+            }
+            .accessibilityHidden(true)
+            ForEach(rows, id: \.metric) { row in
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(verbatim: row.metric.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(row.cells, id: \.letter) { cell in
+                        perfValue(cell)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: CapabilityPerfComparison.spokenRow(row, models: models)))
+                .accessibilityIdentifier("compare.perf." + row.metric.rawValue)
+            }
+        }
+    }
+
+    private func stackedPerf(_ rows: [PerfComparisonRow], models: [ComparedModel]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(rows, id: \.metric) { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.metric.title)
+                        .font(.callout.weight(.semibold))
+                    ForEach(row.cells, id: \.letter) { cell in
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(verbatim: cell.letter)
+                                .fontWeight(.bold)
+                            perfValue(cell)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: CapabilityPerfComparison.spokenRow(row, models: models)))
+                .accessibilityIdentifier("compare.perf." + row.metric.rawValue)
+            }
+        }
+    }
+
+    private func perfValue(_ cell: PerfComparisonCell) -> some View {
+        Text(verbatim: cell.text)
+            .font(.caption.weight(cell.isFastest ? .bold : .regular))
+            .monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func capabilityCard(_ models: [ComparedModel], level: CapabilityLevel) -> some View {
@@ -392,7 +499,7 @@ struct ModelComparisonView: View {
                 AxisGridLine()
                 AxisValueLabel {
                     if let percent = value.as(Int.self) {
-                        Text(verbatim: "\(percent) %")
+                        Text(verbatim: AppLanguage.current.percent(percent))
                     }
                 }
             }
@@ -545,8 +652,10 @@ struct ModelComparisonView: View {
     @ViewBuilder
     private func detail(_ item: OpenedProbe) -> some View {
         if let probe = CapabilityBattery.probe(withID: item.probeID),
-           let result = store.report(modelKey: item.modelKey, level: item.level)?.result(for: item.probeID) {
-            ProbeDetailPage(facts: ProbeDetailFacts(probe: probe, result: result), context: item.context)
+           let report = store.report(modelKey: item.modelKey, level: item.level),
+           let result = report.result(for: item.probeID) {
+            ProbeDetailPage(facts: ProbeDetailFacts(probe: probe, result: result, comparable: report.isComparable),
+                            context: item.context)
         }
     }
 }

@@ -42,7 +42,7 @@ struct CommandBlockView: View {
                 }
             }
             if !block.isShell {
-                Text(verbatim: "Bloque marcado como «\(block.language)», no como shell: no se puede escribir desde aquí.")
+                Text("Bloque marcado como «\(block.language)», no como shell: no se puede escribir desde aquí.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -92,9 +92,9 @@ struct CommandLineRow: View {
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
     @AppStorage(KeyboardLayoutPreference.layoutKey) private var layoutRaw = ""
 
-    static let networkNote = "El ordenador envía a este iPhone la salida y los errores (de la última orden si hay "
-        + "una tubería) por http sin cifrar. La orden se ejecuta dentro de una tubería, por eso cd, export y "
-        + "similares no se permiten. Nada llega al modelo hasta que lo revises."
+    static var networkNote: String {
+        String(localized: "El ordenador envía a este iPhone la salida y los errores (de la última orden si hay una tubería) por http sin cifrar. La orden se ejecuta dentro de una tubería, por eso cd, export y similares no se permiten. Nada llega al modelo hasta que lo revises.")
+    }
 
     private var sendState: CommandSendState { chat.sendState(for: candidate) }
     private var capture: CaptureLines? { chat.captures[candidate.id] }
@@ -151,15 +151,44 @@ struct CommandLineRow: View {
         localWarnings.compactMap { RiskyRule(rawValue: $0) }
     }
 
+    private var lineCaution: LineCaution {
+        chat.caution(for: candidate)
+    }
+
     @ViewBuilder
     private var warningsAndNotes: some View {
-        if !warningRules.isEmpty {
+        if !warningRules.isEmpty || lineCaution.requiresConfirmation {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { warningChips }
-                VStack(alignment: .leading, spacing: 4) { warningChips }
+                HStack(spacing: 6) { cautionChips; warningChips }
+                VStack(alignment: .leading, spacing: 4) { cautionChips; warningChips }
             }
         }
         notes
+    }
+
+    /// The web mark first: it says where the line came from, the rest say what it does.
+    @ViewBuilder
+    private var cautionChips: some View {
+        if lineCaution.fromWebTurn {
+            Label(LineCautionText.webChip, systemImage: "globe")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .foregroundStyle(.purple)
+                .background(.purple.opacity(0.15), in: Capsule())
+                .accessibilityLabel(Text(verbatim: LineCautionText.webChipAccessibility))
+                .accessibilityIdentifier("command.webOrigin.\(position)")
+        }
+        ForEach(lineCaution.egress, id: \.self) { rule in
+            Label(rule.title, systemImage: "network")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .foregroundStyle(.orange)
+                .background(.orange.opacity(0.15), in: Capsule())
+                .accessibilityLabel(Text(verbatim: rule.title + ": " + rule.explanation))
+                .accessibilityIdentifier("command.egress.\(position).\(rule.rawValue)")
+        }
     }
 
     private var warningChips: some View {
@@ -210,7 +239,7 @@ struct CommandLineRow: View {
                 CommandCodeRow(
                     text: capture.wrapped, isSecondary: true, textIdentifier: "command.captureLine.\(position)"
                 ) { actionCluster }
-                Text(verbatim: "Archivo en el ordenador: " + capture.filePath)
+                Text("Archivo en el ordenador: \(capture.filePath)")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +251,7 @@ struct CommandLineRow: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("command.capture.section.\(position)")
         } else if let refusal = chat.captureRefusals[candidate.id] {
-            Text(verbatim: "Sin captura: " + refusal)
+            Text("Sin captura: \(refusal)")
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
@@ -239,7 +268,7 @@ struct CommandLineRow: View {
                 CommandCodeRow(
                     text: network.line, isSecondary: true, textIdentifier: "command.networkLine.\(position)"
                 ) { actionCluster }
-                Text(verbatim: "\(network.line.utf8.count) de \(CommandTextPolicy.maxBytes) bytes. " + Self.networkNote)
+                Text(verbatim: String(localized: "\(network.line.utf8.count) de \(CommandTextPolicy.maxBytes) bytes.") + " " + Self.networkNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -357,7 +386,8 @@ struct CommandLineRow: View {
             symbol: SendChannel.helper.symbol,
             label: SendChannel.helper.accessibilityLabel(CommandIconPhase(helper: sendState)),
             hint: blockedReason
-                ?? (isKeyboardBusy ? "Esta línea se está tecleando por Bluetooth." : "Escribe la orden en la Mac sin pulsar Enter."),
+                ?? (isKeyboardBusy ? String(localized: "Esta línea se está tecleando por Bluetooth.")
+                    : String(localized: "Escribe la orden en la Mac sin pulsar Enter.")),
             isInFlight: CommandIconPhase(helper: sendState) == .inFlight,
             successID: CommandRowActions.successID(helper: sendState),
             action: primaryAction
@@ -377,7 +407,7 @@ struct CommandLineRow: View {
                 helper: chat.helperActivity(for: candidate),
                 keyboard: chat.keyboardActivity(for: candidate),
                 isTypeable: isTypeable
-            ) ?? "Copia la orden al portapapeles para pegarla en la Mac.",
+            ) ?? String(localized: "Copia la orden al portapapeles para pegarla en la Mac."),
             successID: CommandRowActions.successID(clipboard: copyState),
             announcement: CommandRowActions.copiedAnnouncement
         ) {
@@ -436,24 +466,23 @@ struct CommandLineRow: View {
     private func sentStatus(_ ack: WriteAck, target: String) -> some View {
         switch ack.result {
         case .typed where ack.verified:
-            Text(verbatim: "Escrito en \(target) · verificado. Pulsa Enter en la Mac para ejecutarla.")
+            Text("Escrito en \(target) · verificado. Pulsa Enter en la Mac para ejecutarla.")
                 .font(.caption)
                 .foregroundStyle(.green)
                 .fixedSize(horizontal: false, vertical: true)
         case .typed:
             // Copy mode cannot be detected before typing, so an unverified write is a visible warning.
-            Text(verbatim: "Escrito en \(target) · no verificado: puede haber ido a un aviso o al modo copia de "
-                + "screen. Revisa la terminal antes de pulsar Enter.")
+            Text("Escrito en \(target) · no verificado: puede haber ido a un aviso o al modo copia de screen. Revisa la terminal antes de pulsar Enter.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
         case .alreadyTyped:
-            Text(verbatim: "Ya estaba escrito en \(target); no se escribió otra vez.")
+            Text("Ya estaba escrito en \(target); no se escribió otra vez.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .unrecognized(let value):
-            Text(verbatim: "Respuesta desconocida de la Mac: \(value)")
+            Text("Respuesta desconocida de la Mac: \(value)")
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
@@ -490,12 +519,12 @@ struct CommandLineRow: View {
     }
 
     private var captureHint: String {
-        if !isLineTypeable { return "Esta línea no se puede enviar." }
-        if !offersCapture { return "Línea para recuperar la salida." }
+        if !isLineTypeable { return String(localized: "Esta línea no se puede enviar.") }
+        if !offersCapture { return String(localized: "Línea para recuperar la salida.") }
         if !chat.canChangeCapture(for: candidate) {
-            return "La captura solo se cambia antes de enviar la línea por cualquier canal."
+            return String(localized: "La captura solo se cambia antes de enviar la línea por cualquier canal.")
         }
-        return "Capturar la salida y otras opciones."
+        return String(localized: "Capturar la salida y otras opciones.")
     }
 
     private var canToggleNetwork: Bool {
@@ -547,9 +576,10 @@ struct CommandLineRow: View {
     }
 
     private func primaryAction() {
-        switch CommandWriteFlow.step(for: sendState, localWarnings: localWarnings, newID: UUID.init) {
+        switch CommandWriteFlow.step(for: sendState, localWarnings: localWarnings, caution: lineCaution,
+                                     newID: UUID.init) {
         case .write(let writeID, let acknowledged):
-            chat.write(candidate, writeID: writeID, acknowledged: acknowledged, bridge: bridge)
+            chat.write(candidate, writeID: writeID, acknowledged: acknowledged, confirmedCaution: nil, bridge: bridge)
         case .confirm(let writeID):
             chat.beginConfirmation(for: candidate, writeID: writeID)
         case .nothing:
@@ -560,7 +590,7 @@ struct CommandLineRow: View {
     // MARK: Confirmation
 
     private var pending: CommandConfirmation? {
-        CommandWriteFlow.confirmation(for: sendState, localWarnings: localWarnings)
+        CommandWriteFlow.confirmation(for: sendState, localWarnings: localWarnings, caution: lineCaution)
     }
 
     private var confirmationBinding: Binding<Bool> {
@@ -573,23 +603,27 @@ struct CommandLineRow: View {
     }
 
     private var confirmationTitle: String {
-        pending?.isRewrite == true ? "¿Escribir de nuevo?" : "Esta orden tiene avisos"
+        if pending?.isRewrite == true { return String(localized: "¿Escribir de nuevo?") }
+        if pending?.acknowledged.isEmpty == false { return String(localized: "Esta orden tiene avisos") }
+        return LineCautionText.title(pending?.caution ?? .none)
     }
 
     private var confirmationMessage: String {
         let warnings = (pending?.acknowledged ?? []).map { Self.warningLine($0) }
-        let lead = pending?.isRewrite == true ? "Se escribirá otra vez en la terminal." : ""
-        let tail = "Se escribe sin pulsar Enter: revísala en la Mac antes de ejecutarla."
-        return ([lead] + warnings + [tail]).filter { !$0.isEmpty }.joined(separator: "\n")
+        let lead = pending?.isRewrite == true ? String(localized: "Se escribirá otra vez en la terminal.") : ""
+        let cautions = LineCautionText.lines(pending?.caution ?? .none)
+        let tail = String(localized: "Se escribe sin pulsar Enter: revísala en la Mac antes de ejecutarla.")
+        return ([lead] + cautions + warnings + [tail]).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     @ViewBuilder
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let title = pending.acknowledged.isEmpty ? "Escribir" : "Escribir igualmente"
-            Button(title, role: pending.acknowledged.isEmpty ? nil : .destructive) {
-                chat.write(candidate, writeID: pending.writeID, acknowledged: pending.acknowledged, bridge: bridge)
+            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
+            Button(plain ? "Escribir" : "Escribir igualmente", role: plain ? nil : .destructive) {
+                chat.write(candidate, writeID: pending.writeID, acknowledged: pending.acknowledged,
+                           confirmedCaution: pending.caution, bridge: bridge)
             }
         }
         Button("Cancelar", role: .cancel) {
@@ -620,8 +654,9 @@ struct KeyboardLineControls: View {
     @ObservedObject var chat: TerminalChatViewModel
     @ObservedObject var keyboard: BluetoothKeyboard
 
-    static let optionNotice = "Esta orden usa la tecla Opción. Si Terminal tiene «Usar Opción como tecla Meta», "
-        + "llegará como Escape más una tecla y puede alterar o enviar la línea."
+    static var optionNotice: String {
+        String(localized: "Esta orden usa la tecla Opción. Si Terminal tiene «Usar Opción como tecla Meta», llegará como Escape más una tecla y puede alterar o enviar la línea.")
+    }
 
     private var sendState: KeyboardSendState { chat.keyboardState(for: candidate) }
 
@@ -660,7 +695,7 @@ struct KeyboardLineControls: View {
     @ViewBuilder
     private var buttons: some View {
         if case .typing = sendState {
-            CommandIconButton(symbol: "stop.fill", label: "Detener el tecleo", role: .destructive) {
+            CommandIconButton(symbol: "stop.fill", label: String(localized: "Detener el tecleo"), role: .destructive) {
                 keyboard.cancelTyping(.cancelled)
             }
             .foregroundStyle(.red)
@@ -670,7 +705,7 @@ struct KeyboardLineControls: View {
             symbol: SendChannel.keyboard.symbol,
             label: SendChannel.keyboard.accessibilityLabel(CommandIconPhase(keyboard: sendState)),
             hint: blockedReason ?? previewRefusal
-                ?? "Teclea la orden en la ventana con el foco del ordenador, sin pulsar Enter.",
+                ?? String(localized: "Teclea la orden en la ventana con el foco del ordenador, sin pulsar Enter."),
             isInFlight: CommandIconPhase(keyboard: sendState) == .inFlight,
             successID: CommandRowActions.successID(keyboard: sendState),
             action: primaryAction
@@ -683,17 +718,16 @@ struct KeyboardLineControls: View {
     private var statusText: some View {
         switch sendState {
         case .typing(_, let sent, let total):
-            Text(verbatim: "Tecleando… \(sent)/\(total)")
+            Text("Tecleando… \(sent)/\(total)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("command.bluetoothState.\(position)")
         case .typed(_, let layoutID, _, let unverified):
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "Tecleado por Bluetooth (\(HostKeyboardLayout.layout(layoutID).title)). "
-                    + "Compruébalo en el ordenador antes de pulsar Enter.")
+                Text("Tecleado por Bluetooth (\(HostKeyboardLayout.layout(layoutID).title)). Compruébalo en el ordenador antes de pulsar Enter.")
                     .foregroundStyle(.green)
                 if !unverified.isEmpty {
-                    Text(verbatim: "Incluye caracteres no verificados en esta distribución: \(unverified)")
+                    Text("Incluye caracteres no verificados en esta distribución: \(unverified)")
                         .foregroundStyle(.orange)
                 }
             }
@@ -716,6 +750,10 @@ struct KeyboardLineControls: View {
 
     private var localWarnings: [String] {
         chat.localWarnings(for: candidate)
+    }
+
+    private var lineCaution: LineCaution {
+        chat.caution(for: candidate)
     }
 
     /// The plan the outgoing line (original or capture) would get now, warnings taken as acknowledged; nil for
@@ -758,13 +796,14 @@ struct KeyboardLineControls: View {
             for: sendState,
             helper: helper,
             localWarnings: localWarnings,
+            caution: lineCaution,
             needsOptionNotice: needsOptionNotice,
             newID: UUID.init
         )
         switch step {
         case .write(let jobID, let acknowledged):
             chat.typeOverBluetooth(
-                candidate, jobID: jobID, acknowledged: acknowledged,
+                candidate, jobID: jobID, acknowledged: acknowledged, confirmedCaution: nil,
                 expectedLayout: layout.id, layout: layout, keyboard: keyboard
             )
         case .confirm(let jobID):
@@ -778,7 +817,8 @@ struct KeyboardLineControls: View {
 
     private var pending: KeyboardConfirmation? {
         KeyboardWriteFlow.confirmation(
-            for: sendState, helper: helper, localWarnings: localWarnings, needsOptionNotice: needsOptionNotice
+            for: sendState, helper: helper, localWarnings: localWarnings, caution: lineCaution,
+            needsOptionNotice: needsOptionNotice
         )
     }
 
@@ -793,32 +833,37 @@ struct KeyboardLineControls: View {
 
     private var confirmationTitle: String {
         let causes = pending?.causes ?? []
-        if causes.contains(.warnings) { return "Esta orden tiene avisos" }
-        if causes.contains(.afterPartialTyping) { return "¿Teclear otra vez tras un corte?" }
-        if causes.contains(.retype) || causes.contains(.helperAlreadyTyped) || causes.contains(.helperMayHaveTyped) {
-            return "¿Teclear de nuevo?"
+        if causes.contains(.warnings) { return String(localized: "Esta orden tiene avisos") }
+        if causes.contains(.webOrigin) || causes.contains(.egress) {
+            return LineCautionText.title(pending?.caution ?? .none)
         }
-        return "Esta orden usa la tecla Opción"
+        if causes.contains(.afterPartialTyping) { return String(localized: "¿Teclear otra vez tras un corte?") }
+        if causes.contains(.retype) || causes.contains(.helperAlreadyTyped) || causes.contains(.helperMayHaveTyped) {
+            return String(localized: "¿Teclear de nuevo?")
+        }
+        return String(localized: "Esta orden usa la tecla Opción")
     }
 
     private var confirmationMessage: String {
         guard let pending else { return "" }
-        let leads = pending.causes.compactMap { Self.lead($0) }
+        let leads = LineCautionText.lines(pending.caution) + pending.causes.compactMap { Self.lead($0) }
         let warnings = pending.acknowledged.map { CommandLineRow.warningLine($0) }
         let confirmed = HostKeyboardLayout.layout(pending.layoutID)
-        let target = "Se teclea con la distribución «\(confirmed.title)» de \(confirmed.host.title), en la ventana "
-            + "que tenga el foco en el ordenador y sin pulsar Enter: revísala allí antes de ejecutarla."
+        let target = String(localized: "Se teclea con la distribución «\(confirmed.title)» de \(confirmed.host.title), en la ventana que tenga el foco en el ordenador y sin pulsar Enter: revísala allí antes de ejecutarla.")
         return (leads + warnings + [target]).joined(separator: "\n")
     }
 
     private static func lead(_ cause: KeyboardConfirmation.Prompt) -> String? {
         switch cause {
         case .warnings: nil
-        case .retype: "Esta línea ya se tecleó por Bluetooth; se tecleará otra vez."
-        case .afterPartialTyping: "El intento anterior se cortó: borra en el ordenador el texto a medias antes de seguir."
-        case .helperAlreadyTyped: "Esta línea ya se escribió con el ayudante de la Mac."
-        case .helperMayHaveTyped: "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt."
+        case .retype: String(localized: "Esta línea ya se tecleó por Bluetooth; se tecleará otra vez.")
+        case .afterPartialTyping:
+            String(localized: "El intento anterior se cortó: borra en el ordenador el texto a medias antes de seguir.")
+        case .helperAlreadyTyped: String(localized: "Esta línea ya se escribió con el ayudante de la Mac.")
+        case .helperMayHaveTyped:
+            String(localized: "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt.")
         case .optionChords: optionNotice
+        case .webOrigin, .egress: nil
         }
     }
 
@@ -826,11 +871,12 @@ struct KeyboardLineControls: View {
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let title = pending.acknowledged.isEmpty ? "Teclear" : "Teclear igualmente"
-            Button(title, role: pending.acknowledged.isEmpty ? nil : .destructive) {
+            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
+            Button(plain ? "Teclear" : "Teclear igualmente", role: plain ? nil : .destructive) {
                 if pending.causes.contains(.optionChords) { chat.acceptOptionNotice(keyboard: keyboard) }
                 chat.typeOverBluetooth(
                     candidate, jobID: pending.jobID, acknowledged: pending.acknowledged,
+                    confirmedCaution: pending.caution,
                     expectedLayout: pending.layoutID, layout: layout, keyboard: keyboard
                 )
             }
@@ -847,10 +893,12 @@ struct ClipboardLineControls: View {
     let position: String
     @ObservedObject var chat: TerminalChatViewModel
 
-    static let exposureNote = "Reemplazó lo que tenías en el portapapeles, y cualquier app de la Mac puede leerla "
-        + "o cambiarla."
-    static let reachNote = "Solo llega a la Mac con la misma cuenta de Apple y Bluetooth, Wi-Fi y Handoff activados "
-        + "en los dos. Sin verificar en hardware."
+    static var exposureNote: String {
+        String(localized: "Reemplazó lo que tenías en el portapapeles, y cualquier app de la Mac puede leerla o cambiarla.")
+    }
+    static var reachNote: String {
+        String(localized: "Solo llega a la Mac con la misma cuenta de Apple y Bluetooth, Wi-Fi y Handoff activados en los dos. Sin verificar en hardware.")
+    }
 
     private var copyState: ClipboardCopyState { chat.clipboardState(for: candidate) }
 
@@ -922,7 +970,8 @@ struct ClipboardLineControls: View {
             for: copyState,
             helper: chat.helperActivity(for: candidate),
             keyboard: chat.keyboardActivity(for: candidate),
-            localWarnings: localWarnings
+            localWarnings: localWarnings,
+            caution: chat.caution(for: candidate)
         )
     }
 
@@ -936,26 +985,32 @@ struct ClipboardLineControls: View {
     }
 
     private var confirmationTitle: String {
-        pending?.causes.contains(.warnings) == true ? "Esta orden tiene avisos" : "¿Copiar para pegar?"
+        guard let pending else { return String(localized: "¿Copiar para pegar?") }
+        if pending.causes.contains(.warnings) { return String(localized: "Esta orden tiene avisos") }
+        if pending.caution.requiresConfirmation { return LineCautionText.title(pending.caution) }
+        return String(localized: "¿Copiar para pegar?")
     }
 
     private var confirmationMessage: String {
         guard let pending else { return "" }
-        let leads = pending.causes.compactMap { Self.lead($0) }
+        let leads = LineCautionText.lines(pending.caution) + pending.causes.compactMap { Self.lead($0) }
         let warnings = pending.acknowledged.map { CommandLineRow.warningLine($0) }
-        let tail = "Se copia al portapapeles para pegarla en la Mac: revísala allí antes de pulsar Enter."
+        let tail = String(localized: "Se copia al portapapeles para pegarla en la Mac: revísala allí antes de pulsar Enter.")
         return (leads + warnings + [tail]).joined(separator: "\n")
     }
 
     private static func lead(_ cause: ClipboardConfirmation.Prompt) -> String? {
         switch cause {
         case .warnings: nil
-        case .helperTyped: "Esta línea ya se escribió con el ayudante de la Mac: si además la pegas, quedará dos veces."
+        case .helperTyped:
+            String(localized: "Esta línea ya se escribió con el ayudante de la Mac: si además la pegas, quedará dos veces.")
         case .helperMayHaveTyped:
-            "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt antes de pegar."
-        case .keyboardTyped: "Esta línea ya se tecleó por Bluetooth: si además la pegas, quedará dos veces."
+            String(localized: "El ayudante de la Mac falló al escribir esta línea y pudo haberla escrito: revisa el prompt antes de pegar.")
+        case .keyboardTyped:
+            String(localized: "Esta línea ya se tecleó por Bluetooth: si además la pegas, quedará dos veces.")
         case .keyboardMayHaveTyped:
-            "El tecleo por Bluetooth de esta línea se cortó: borra en el ordenador el texto a medias antes de pegar."
+            String(localized: "El tecleo por Bluetooth de esta línea se cortó: borra en el ordenador el texto a medias antes de pegar.")
+        case .webOrigin, .egress: nil
         }
     }
 
@@ -963,9 +1018,10 @@ struct ClipboardLineControls: View {
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let title = pending.acknowledged.isEmpty ? "Copiar" : "Copiar igualmente"
-            Button(title, role: pending.acknowledged.isEmpty ? nil : .destructive) {
-                chat.copy(candidate, copyID: pending.copyID, acknowledged: pending.acknowledged)
+            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
+            Button(plain ? "Copiar" : "Copiar igualmente", role: plain ? nil : .destructive) {
+                chat.copy(candidate, copyID: pending.copyID, acknowledged: pending.acknowledged,
+                          confirmedCaution: pending.caution)
             }
         }
         Button("Cancelar", role: .cancel) {
@@ -976,25 +1032,18 @@ struct ClipboardLineControls: View {
 
 /// What a capture changes, per host, shown under the wrapped line.
 enum CaptureNote {
-    static let undetectable = "La app no detecta tus alias ni funciones que cambien la sesión."
+    static var undetectable: String { String(localized: "La app no detecta tus alias ni funciones que cambien la sesión.") }
 
     static func text(for host: HostOS) -> String {
         switch host {
         case .macOS:
-            "Al terminar se copian al portapapeles de la Mac los últimos \(CaptureWrapper.readBackBytes) bytes: "
-                + "usa «Pegar salida» aquí. Eso sustituye lo que tenías copiado, no caduca en la Mac, cualquier "
-                + "programa de la Mac puede leerlo, Portapapeles Universal puede llevarlo a tus otros dispositivos "
-                + "y los gestores de historial lo guardan. El archivo sigue en el ordenador hasta que envíes "
-                + "«Limpiar capturas». Se ejecuta en un subshell: no cambia la carpeta, las variables ni las "
-                + "opciones de la sesión, y su estado de salida es la línea [estado: N], no el del shell. " + undetectable
+            String(localized: "Al terminar se copian al portapapeles de la Mac los últimos \(CaptureWrapper.readBackBytes) bytes: usa «Pegar salida» aquí. Eso sustituye lo que tenías copiado, no caduca en la Mac, cualquier programa de la Mac puede leerlo, Portapapeles Universal puede llevarlo a tus otros dispositivos y los gestores de historial lo guardan. El archivo sigue en el ordenador hasta que envíes «Limpiar capturas». Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N], no el del shell.")
+                + " " + undetectable
         case .linux:
-            "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Se ejecuta en "
-                + "un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de "
-                + "salida es la línea [estado: N]. " + undetectable
+            String(localized: "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N].")
+                + " " + undetectable
         case .windows:
-            "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Solo para "
-                + "PowerShell 5.1 o 7 (en cmd.exe no funciona). El estado de salida del shell pasa a ser el de la "
-                + "tubería. Los permisos del archivo no se han comprobado."
+            String(localized: "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Solo para PowerShell 5.1 o 7 (en cmd.exe no funciona). El estado de salida del shell pasa a ser el de la tubería. Los permisos del archivo no se han comprobado.")
         }
     }
 }

@@ -22,8 +22,8 @@ struct SafetyFiltersMark: View {
         ModifiedModelHeuristic.applies(repoID: repoID, tags: tags) ? ModifiedModelHeuristic.label : nil
     }
 
-    /// GGUF file names of catalogue entries flagged `Model.isUncensored`. `Model.textModels` leaves those entries
-    /// out, so a downloaded one reaches the picker only as a file, whose name may carry no term (Dolphin 3.0).
+    /// GGUF file names of catalogue entries flagged `Model.isUncensored`: a row built from the file loses that flag,
+    /// and its name may carry no term (Dolphin 3.0).
     static func flaggedCatalogueFiles() -> Set<String> {
         Set(Model.allModels.filter(\.isUncensored).compactMap(\.ggufFilename))
     }

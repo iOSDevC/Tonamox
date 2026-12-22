@@ -40,14 +40,17 @@ struct ModelCardContent: Identifiable {
         summary: CapabilitySummary?, profile: HardwareProfile
     ) -> ModelCardContent? {
         guard case .onDisk(let local) = choice.kind, let weights = choice.weights else { return nil }
-        let estimated = HardwareAnalyzer.recommendedContextWindow(for: local)
-        // GGUF ignores free memory (no KV metadata, see LocalModelCatalog.ggufContextWindow); MLX reads it at load.
-        let limits = DeviceLimits(context: measured?.contextWindow ?? estimated,
-                                  isApproximate: measured?.contextWindow == nil && local.format == .mlx,
+        let sizing = LocalModelCatalog.sizingModel(for: local, catalogueID: catalogueEntry?.id)
+        let estimated = HardwareAnalyzer.automaticContextWindow(for: sizing)
+        // A chosen GGUF window is exact; otherwise the last load's, else today's estimate from free memory.
+        let chosen = local.format == .gguf ? local.contextWindowOverride : nil
+        let limits = DeviceLimits(context: chosen ?? measured?.contextWindow ?? estimated,
+                                  isApproximate: chosen == nil && measured?.contextWindow == nil,
                                   length: length, systemPromptTokens: systemPromptTokens)
         let fit: ModelFitLevel? = switch local.format {
-        case .gguf: weights.byteCount.map { HardwareAnalyzer.fitLevel(forWeightsBytes: Int($0), kind: .llm,
-                                                                         profile: profile) }
+        case .gguf: bytesInMemory(sizing, weights: weights).map {
+            HardwareAnalyzer.fitLevel(forWeightsBytes: Int($0), kind: .llm, profile: profile)
+        }
         case .mlx: HardwareAnalyzer.assess(local, profile: profile).fitLevel
         }
         let origin: ModelOrigin = if let catalogueEntry {
@@ -62,6 +65,7 @@ struct ModelCardContent: Identifiable {
             id: choice.id, name: name, weights: weights,
             originLine: ImportedModels.record(for: choice)?.originLine ?? ModelCardText.originLine(origin),
             tags: ModelCardTag.tags(traits(of: local, entry: catalogueEntry, weights: weights,
+                                           bytesInMemory: bytesInMemory(sizing, weights: weights),
                                            thinks: measured?.thinks, profile: profile)),
             safetyFiltersRemoved: choice.safetyFiltersRemoved, summary: summary, limits: limits,
             // Layer streaming is off on iPhone and iPad (TD-074).
@@ -73,32 +77,34 @@ struct ModelCardContent: Identifiable {
     @MainActor
     static func catalogue(_ entry: Model, length: ReplyLength, profile: HardwareProfile) -> ModelCardContent {
         let weights = LocalModelCatalog.catalogueWeights(entry)
-        let limits = switch entry.format {
-        case .gguf:
-            DeviceLimits(context: LocalModelCatalog.ggufContextWindow(), length: length,
-                         systemPromptTokens: systemPromptTokens)
-        case .mlx:
-            DeviceLimits(context: HardwareAnalyzer.recommendedContextWindow(for: entry), isApproximate: true,
-                         length: length, systemPromptTokens: systemPromptTokens)
-        }
+        let limits = DeviceLimits(context: HardwareAnalyzer.automaticContextWindow(for: entry, profile: profile),
+                                  isApproximate: true, length: length, systemPromptTokens: systemPromptTokens)
         return ModelCardContent(
             id: "catalogue:" + entry.id, name: entry.displayName, weights: weights,
             originLine: ModelCardText.originLine(.catalogue(repoID: entry.repoID, license: entry.license)),
-            tags: ModelCardTag.tags(traits(of: entry, entry: entry, weights: weights, thinks: nil, profile: profile)),
+            tags: ModelCardTag.tags(traits(of: entry, entry: entry, weights: weights,
+                                           bytesInMemory: bytesInMemory(entry, weights: weights), thinks: nil,
+                                           profile: profile)),
             safetyFiltersRemoved: entry.isUncensored
                 || ModifiedModelHeuristic.applies(repoID: entry.repoID, displayName: entry.displayName),
             summary: nil, limits: limits, fit: DeviceFit(HardwareAnalyzer.assess(entry, profile: profile).fitLevel.on(.current)),
             repoID: entry.repoID, fileID: entry.ggufFilename ?? entry.repoID, license: entry.license)
     }
 
+    /// The size on disk, or what stays in memory when llama.cpp leaves the model's lookup table in the file.
+    private static func bytesInMemory(_ sizing: Model, weights: LocalWeightsSummary) -> Int64? {
+        sizing.lookupTableSizeMB == nil ? weights.byteCount : Int64(sizing.weightsInMemoryMB) * 1_048_576
+    }
+
     private static func traits(
-        of weightsModel: Model, entry: Model?, weights: LocalWeightsSummary, thinks: Bool?, profile: HardwareProfile
+        of weightsModel: Model, entry: Model?, weights: LocalWeightsSummary, bytesInMemory: Int64?, thinks: Bool?,
+        profile: HardwareProfile
     ) -> ModelTraits {
         let capabilities = weightsModel.capabilities
         return ModelTraits(
             thinks: thinks, acceptsImages: capabilities.contains(.vision), runsTools: capabilities.contains(.tools),
             extractsDocuments: capabilities.contains(.documentExtraction), domainRaw: entry?.domain?.rawValue,
-            hasExperts: entry?.experts != nil, bitsPerWeight: weights.bitsPerWeight, byteCount: weights.byteCount,
+            hasExperts: entry?.experts != nil, bitsPerWeight: weights.bitsPerWeight, byteCount: bytesInMemory,
             budgetBytes: Int64(profile.availableMemoryGB * 1_073_741_824))
     }
 }

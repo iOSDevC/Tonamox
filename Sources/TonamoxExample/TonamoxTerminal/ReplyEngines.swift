@@ -20,6 +20,8 @@ struct ReplyTurn {
     var systemPrompt: String?
     /// One image per turn, already scaled and stripped of metadata. Engines that cannot take it refuse the turn.
     var image: PreparedChatImage?
+    /// A temporary chat's remote reply is not kept in the in-session response cache (G5).
+    var bypassesResponseCache = false
 
     /// Read once per turn, so the budget and the decode agree even if the setting changes meanwhile.
     var resolvedSystemPrompt: String { systemPrompt ?? TerminalSystemPrompt.current }
@@ -59,6 +61,18 @@ protocol ReplyEngine: AnyObject {
     var lastReplyFilledWindow: Int? { get }
     /// The answer limit the last reply was stopped at (``ReplyBudget/reachedAnswerLimit``); read once its stream ended.
     var lastReplyCutAt: Int? { get }
+    /// The last reply's token counts and timings; nil when the engine cannot measure them (remote, Apple
+    /// Intelligence, echo) or the reply did not finish. Read once its stream ended.
+    var lastReplyStats: GenerationStats? { get }
+    /// What the last remote reply cost and what its response said about the account; nil for local engines.
+    /// Read once its stream ended and ``finishLastReply()`` returned.
+    var lastReplyRemoteAccounting: RemoteReplyAccounting? { get }
+    /// The last turn went in clear to a model that offers end-to-end encryption (``VenicePlaintextSend``).
+    var lastReplySentInClear: Bool { get }
+    /// What the loaded model ran the last reply with; nil for engines that cannot say. Read once its stream ended.
+    var lastReplyRuntime: BackendRuntimeReport? { get }
+    /// Waits for the last reply's producer: a stop ends the stream before the producer records what was billed.
+    func finishLastReply() async
 }
 
 extension ReplyEngine {
@@ -66,6 +80,11 @@ extension ReplyEngine {
     var lastReplyLimit: ReplyBudget.Clamp? { nil }
     var lastReplyFilledWindow: Int? { nil }
     var lastReplyCutAt: Int? { nil }
+    var lastReplyStats: GenerationStats? { nil }
+    var lastReplyRemoteAccounting: RemoteReplyAccounting? { nil }
+    var lastReplySentInClear: Bool { false }
+    var lastReplyRuntime: BackendRuntimeReport? { nil }
+    func finishLastReply() async {}
 }
 
 enum ReplyEngines {
@@ -81,22 +100,29 @@ enum ReplyEngines {
     }
 
     /// `turnstile` is the one the web server shares, so the chat and a served request never decode at once.
-    /// `reasoning` and `topP` apply to on-disk models only; `length` and `temperature` to every engine. The chat
-    /// passes ``chatSampling(for:)``, the battery its own temperature; the web server keeps the default.
+    /// `reasoning` is the global «Límite de razonamiento», resolved with the model's stored «Pensamiento» and
+    /// «Esfuerzo» (the battery uses them too, owner Q3); `topP` applies to on-disk models only; `length` and
+    /// `temperature` to every engine. The chat passes ``chatSampling(for:)``, the battery its own temperature; the web
+    /// server keeps the default. `resolved` replaces that resolution: the battery keeps the one its report is labelled
+    /// with for the whole run.
     static func make(for choice: ModelChoice, turnstile: GenerationTurnstile,
                      reasoning: ReasoningSetting = reasoningSetting,
+                     resolved fixed: ResolvedReasoning? = nil,
                      length: ReplyLength = replyLength,
                      temperature: Float = defaultTemperature,
                      topP: Float? = nil) throws -> any ReplyEngine {
+        let resolved = fixed ?? ReasoningControls.resolved(for: choice, level: reasoning)
         switch choice.kind {
-        case .onDisk:
-            return TonamoxReplyEngine(choiceID: choice.id, turnstile: turnstile, reasoning: reasoning,
+        case .onDisk(let weights):
+            return TonamoxReplyEngine(choiceID: choice.id, turnstile: turnstile, reasoning: resolved,
+                                      engine: ReasoningControls.localEngineKind(of: weights),
                                       answerTokens: length.tokens, temperature: temperature, topP: topP)
         case .appleIntelligence:
             guard #available(iOS 27, *) else { throw CatalogError.appleNeedsNewerSystem }
             return AppleReplyEngine(turnstile: turnstile, answerTokens: length.tokens, temperature: temperature)
         case .remote(let kind):
-            return RemoteReplyEngine(kind: kind, answerTokens: length.tokens, temperature: temperature)
+            return RemoteReplyEngine(kind: kind, answerTokens: length.tokens, temperature: temperature,
+                                     reasoning: resolved)
         #if DEBUG
         case .echo:
             return EchoReplyEngine()
@@ -169,7 +195,8 @@ struct SharedModelCache: ResidentModelCache {
 final class TonamoxReplyEngine: ReplyEngine {
     private let choiceID: String
     private let turnstile: GenerationTurnstile
-    private let reasoning: ReasoningSetting
+    private let reasoning: ResolvedReasoning
+    private let engine: ReasoningEngineKind
     private let answerTokens: Int
     private let temperature: Float
     private let topP: Float?
@@ -178,25 +205,31 @@ final class TonamoxReplyEngine: ReplyEngine {
     private(set) var lastReplyLimit: ReplyBudget.Clamp?
     private(set) var lastReplyFilledWindow: Int?
     private(set) var lastReplyCutAt: Int?
+    private(set) var lastReplyRuntime: BackendRuntimeReport?
+    private var statsSlot = LatestReplySlot<GenerationStats>()
+    var lastReplyStats: GenerationStats? { statsSlot.latest }
 
-    init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ReasoningSetting, answerTokens: Int,
-         temperature: Float, topP: Float? = nil) {
+    init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ResolvedReasoning, engine: ReasoningEngineKind,
+         answerTokens: Int, temperature: Float, topP: Float? = nil) {
         self.choiceID = choiceID
         self.turnstile = turnstile
         self.reasoning = reasoning
+        self.engine = engine
         self.answerTokens = answerTokens
         self.temperature = temperature
         self.topP = topP
     }
 
-    /// The setting's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
-    static func budget(for llm: Tonamox, prompt: String, systemPrompt: String, reasoning: ReasoningSetting,
-                       answerTokens: Int) -> (budget: ReplyBudget, options: ReasoningOptions) {
+    /// The resolved choice's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
+    static func budget(
+        for llm: Tonamox, prompt: String, systemPrompt: String, reasoning: ResolvedReasoning,
+        engine: ReasoningEngineKind, answerTokens: Int
+    ) -> (budget: ReplyBudget, options: ReasoningOptions) {
         let plan = ReplyBudget.planned(
-            answer: answerTokens, reasoning: reasoning, enforcesBudget: llm.reasoningSupport.enforcesBudget,
-            window: llm.contextWindow,
+            answer: answerTokens, resolved: reasoning, engine: engine,
+            enforcesBudget: llm.reasoningSupport.enforcesBudget, window: llm.contextWindow,
             promptTokens: ReplyBudget.estimatedPromptTokens(systemPrompt: systemPrompt, prompt: prompt))
-        return (plan.budget, plan.reasoningRequest.map(ReasoningOptions.budgeted) ?? .disabled)
+        return (plan.budget, ReasoningControls.options(plan.request))
     }
 
     /// The window a finished reply may have filled. Only llama.cpp's measured stream counts one piece per token and
@@ -223,10 +256,11 @@ final class TonamoxReplyEngine: ReplyEngine {
         return reached ? answerLimit : nil
     }
 
-    static let waitingText = "Esperando: el servidor web está usando el modelo…"
+    static var waitingText: String { String(localized: "Esperando: el servidor web está usando el modelo…") }
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
+        let replyID = statsSlot.begin()
         let weights = try LocalModelCatalog.readyModel(for: choiceID)
         if turn.image != nil, let refusal = ChatImageSupport.refusal(for: .localModel(
             acceptsImages: weights.capabilities.contains(.vision), isGGUF: weights.format == .gguf)) {
@@ -237,6 +271,7 @@ final class TonamoxReplyEngine: ReplyEngine {
         let prompt = turn.prompt
         let systemPrompt = turn.resolvedSystemPrompt
         let reasoning = self.reasoning
+        let engine = self.engine
         let answerTokens = self.answerTokens
         let choiceID = self.choiceID
         let temperature = self.temperature
@@ -265,18 +300,21 @@ final class TonamoxReplyEngine: ReplyEngine {
                         }
                         // A cancelled load can still return an instance; don't generate with it.
                         try Task.checkCancellation()
+                        self?.lastReplyRuntime = llm.runtimeReport
                         if let image {
                             try await Self.generateVision(llm, image: image, prompt: prompt,
                                                           systemPrompt: systemPrompt, answerTokens: answerTokens) {
                                 continuation.yield($0)
                             }
+                            self?.statsSlot.publish(llm.lastGenerationStats, for: replyID)
                             MeasuredDecodeStore.record(
                                 llm.lastGenerationStats, for: choiceID, reasoningCounts: false,
                                 contextWindow: llm.contextWindow, thinks: false)
                             return
                         }
                         let (budget, options) = Self.budget(for: llm, prompt: prompt, systemPrompt: systemPrompt,
-                                                            reasoning: reasoning, answerTokens: answerTokens)
+                                                            reasoning: reasoning, engine: engine,
+                                                            answerTokens: answerTokens)
                         self?.lastReplyLimit = budget.limit
                         if let refusal = budget.limit?.refusal { throw ReplyBudgetRefusal(message: refusal) }
                         // The template opened the block in the prompt: without the tag, reasoning cut off by the
@@ -292,6 +330,7 @@ final class TonamoxReplyEngine: ReplyEngine {
                                                                             systemPrompt: systemPrompt,
                                                                             answerLimit: budget.answerTokens)
                             self?.lastReplyCutAt = Self.cutAt(of: llm, answerLimit: budget.answerTokens)
+                            self?.statsSlot.publish(llm.lastGenerationStats, for: replyID)
                             MeasuredDecodeStore.record(
                                 llm.lastGenerationStats, for: choiceID,
                                 reasoningCounts: llm.reasoningSupport.enforcesBudget,
@@ -356,7 +395,7 @@ enum LocalTurnError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .serverBusy:
-            "El servidor web está usando el modelo y tiene peticiones en cola. Espera un momento y vuelve a enviar."
+            String(localized: "El servidor web está usando el modelo y tiene peticiones en cola. Espera un momento y vuelve a enviar.")
         }
     }
 }
@@ -434,61 +473,109 @@ final class AppleReplyEngine: ReplyEngine {
 /// first, then the Spanish consent sheet with the exact payload. The answer only proposes commands, like any other.
 final class RemoteReplyEngine: ReplyEngine {
     private let kind: RemoteEngineKind
-    /// Also the output the consent sheet shows and the cost cap projects.
+    /// Plus ``reasoningAllowance``: the output the consent sheet shows and the cost cap projects.
     private let answerTokens: Int
     private let temperature: Float
+    /// nil sends no reasoning field: the provider's default.
+    private let reasoning: RemoteReasoning?
+    /// Output tokens for the model's thinking, so it does not eat the answer (owner Q5).
+    private let reasoningAllowance: Int
+    private var accountingSlot = LatestReplySlot<RemoteReplyAccounting>()
+    private var producer: Task<Void, Never>?
+    var lastReplyRemoteAccounting: RemoteReplyAccounting? { accountingSlot.latest }
+    private(set) var lastReplySentInClear = false
 
-    init(kind: RemoteEngineKind, answerTokens: Int, temperature: Float) {
+    func finishLastReply() async {
+        await producer?.value
+    }
+
+    init(kind: RemoteEngineKind, answerTokens: Int, temperature: Float, reasoning: ResolvedReasoning = .init()) {
         self.kind = kind
         self.answerTokens = answerTokens
         self.temperature = temperature
+        self.reasoning = ReasoningControls.remoteReasoning(reasoning)
+        reasoningAllowance = reasoning.allowance ?? 0
     }
 
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
+        // Begun before any throw, so a declined consent does not settle the previous reply's accounting again.
+        let replyID = accountingSlot.begin()
+        producer = nil
+        lastReplySentInClear = false
         if turn.image != nil, let refusal = ChatImageSupport.refusal(for: Self.imageEngine(kind)) {
             throw ImageNotAccepted(message: refusal)
         }
         let target = try RemoteTargets.target(for: kind)
-        progress("Esperando tu confirmación…")
+        progress(String(localized: "Esperando tu confirmación…"))
         let authorized: RemoteEscalation.Authorized
         do {
-            authorized = try await RemoteEscalation.authorize(
+            var made = try await RemoteEscalation.authorize(
                 target: target,
                 systemPrompt: turn.resolvedSystemPrompt,
                 question: turn.prompt,
-                maxTokens: answerTokens,
+                maxTokens: Self.requestMaxTokens(kind, planned: answerTokens + reasoningAllowance),
                 consentRule: .always,
                 disclosures: RemoteTurnDisclosure.lines(
                     pastedOutputBytes: turn.pastedOutputBytes, isCloud: !target.isLocalNetwork,
-                    includesCapturedCommand: turn.includesCapturedCommand, image: turn.image),
+                    includesCapturedCommand: turn.includesCapturedCommand, image: turn.image,
+                    reasoningAllowance: reasoningAllowance),
                 temperature: temperature,
+                reasoning: reasoning,
                 image: turn.image.map { RemoteImage(data: $0.jpegData, mediaType: "image/jpeg") }
             )
+            made.usesResponseCache = !turn.bypassesResponseCache
+            authorized = made
         } catch let failure as RemoteEscalation.Failure {
             throw RemoteReplyError(failure)
         }
-        return AsyncThrowingStream { continuation in
-            let feed = DeltaFeed(continuation: continuation)
-            let producer = Task { @MainActor in
-                do {
-                    let result = try await authorized.send { feed.take($0) }
-                    // The cache path reports the answer once; for a streamed one this repeats the last update.
-                    feed.take(result.answer)
-                    feed.finish()
-                } catch TonamoxError.remoteFailed(let status, _) {
-                    // The body is server-controlled text; show only the status.
-                    feed.finish(throwing: RemoteReplyError.serverStatus(status))
-                } catch {
-                    feed.finish(throwing: error)
-                }
+        let sendsInClear = RemoteTargets.sendsInClearToEncryptedModel(
+            providerID: target.provider.id, modelID: target.modelID)
+        let kind = self.kind
+        let presetID: ProviderPresetID? = if case .preset(let id) = kind { id } else { nil }
+        let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
+        let feed = DeltaFeed(continuation: continuation)
+        let producer = Task { @MainActor [weak self] in
+            var record: CostLedger.Record?
+            do {
+                let result = try await authorized.send(onToken: { feed.take($0) }, onRecord: { record = $0 })
+                self?.lastReplySentInClear = VenicePlaintextSend.marksTurn(
+                    applies: sendsInClear, fromCache: result.fromCache)
+                self?.accountingSlot.publish(RemoteReplyAccounting(
+                    presetID: presetID, costRecord: result.costRecord, responseInfo: result.responseInfo,
+                    fromCache: result.fromCache, limit: nil, succeeded: true), for: replyID)
+                // The cache path reports the answer once; for a streamed one this repeats the last update.
+                feed.take(result.answer)
+                feed.finish()
+            } catch TonamoxError.remoteFailed(let status, let body) {
+                let failure = RemoteTargets.httpFailure(kind: kind, status: status, body: body)
+                self?.lastReplySentInClear = VenicePlaintextSend.marksTurn(applies: sendsInClear, fromCache: false)
+                self?.accountingSlot.publish(RemoteReplyAccounting(
+                    presetID: presetID, costRecord: record, responseInfo: nil, fromCache: false,
+                    limit: failure.limit), for: replyID)
+                feed.finish(throwing: RemoteReplyError.serverStatus(failure))
+            } catch {
+                self?.lastReplySentInClear = VenicePlaintextSend.marksTurn(applies: sendsInClear, fromCache: false)
+                self?.accountingSlot.publish(RemoteReplyAccounting(
+                    presetID: presetID, costRecord: record, responseInfo: nil, fromCache: false, limit: nil),
+                    for: replyID)
+                feed.finish(throwing: error)
             }
-            continuation.onTermination = { _ in producer.cancel() }
         }
+        continuation.onTermination = { _ in producer.cancel() }
+        self.producer = producer
+        return stream
     }
 
     func cancelLoad() {
         HybridSettings.shared.consent.declinePending()
+    }
+
+    private static func requestMaxTokens(_ kind: RemoteEngineKind, planned: Int) -> Int {
+        switch kind {
+        case .preset(let id): ProviderPreset.preset(id).requestMaxTokens(planned)
+        case .compatibleServer: planned
+        }
     }
 
     private static func imageEngine(_ kind: RemoteEngineKind) -> ChatImageEngine {
@@ -530,7 +617,7 @@ enum RemoteReplyError: LocalizedError, Equatable {
     case refused(UserRequestRefusal)
     case declined
     case busy
-    case serverStatus(Int)
+    case serverStatus(RemoteHTTPFailure)
     case missingKey(provider: String)
     case modelNotChosen(provider: String)
     case serverNotConfigured
@@ -546,25 +633,21 @@ enum RemoteReplyError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .refused(.policyOff): "El envío remoto está desactivado en «Claves API y envío remoto»."
+        case .refused(.policyOff): String(localized: "El envío remoto está desactivado en «Claves API y envío remoto».")
         case .refused(.cloudNotAllowed):
-            "Activa «Allow cloud providers» en «Claves API y envío remoto» para usar este motor."
-        case .refused(.offline): "Sin conexión: el motor en la nube no está disponible."
+            String(localized: "Activa «Allow cloud providers» en «Claves API y envío remoto» para usar este motor.")
+        case .refused(.offline): String(localized: "Sin conexión: el motor en la nube no está disponible.")
         case .refused(.overCostCap):
-            "Superarías el límite de gasto de la sesión. Súbelo en «Claves API y envío remoto» o empieza una "
-                + "sesión nueva."
-        case .declined: "No se envió nada: rechazaste el envío."
-        case .busy: "No se envió nada: ya hay otra petición de permiso abierta."
-        case .serverStatus(let status) where (300..<400).contains(status):
-            "El servidor intentó redirigir la petición a otra dirección (código \(status)); no se siguió."
-        case .serverStatus(let status) where status < 0: "El servidor no devolvió una respuesta HTTP."
-        case .serverStatus(let status): "El servidor respondió con un error (código \(status))."
+            String(localized: "Superarías el límite de gasto de la sesión. Súbelo en «Claves API y envío remoto» o empieza una sesión nueva.")
+        case .declined: String(localized: "No se envió nada: rechazaste el envío.")
+        case .busy: String(localized: "No se envió nada: ya hay otra petición de permiso abierta.")
+        case .serverStatus(let failure): failure.message
         case .missingKey(let provider):
-            "Falta la clave de \(provider). Añádela en «Claves API y envío remoto» › «Proveedores»."
+            String(localized: "Falta la clave de \(provider). Añádela en «Claves API y envío remoto» › «Proveedores».")
         case .modelNotChosen(let provider):
-            "Elige el modelo de \(provider) con el botón de información (i) de su fila en «Selecciona un modelo»."
-        case .serverNotConfigured: "Configura el servidor compatible con OpenAI antes de usarlo."
-        case .inconsistentStream: "La respuesta remota cambió a mitad de camino; se descartó el resto."
+            String(localized: "Elige el modelo de \(provider) con el botón de información (i) de su fila en «Selecciona un modelo».")
+        case .serverNotConfigured: String(localized: "Configura el servidor compatible con OpenAI antes de usarlo.")
+        case .inconsistentStream: String(localized: "La respuesta remota cambió a mitad de camino; se descartó el resto.")
         }
     }
 }

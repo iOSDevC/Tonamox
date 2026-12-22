@@ -21,6 +21,10 @@ struct ContentView: View {
     /// argument has its own key: one on the stored key would win every read and pin the tab.
     @State private var selectedTab: AppTab
     @State private var imageState = ImageGenState()
+    #if os(macOS)
+    /// Here rather than in the iPhones tab, so a pending wired-limit restore shows on every tab.
+    @State private var macSide = MacReference(isPreview: IPhonesPreview.isOn)
+    #endif
 
     init() {
         let defaults = UserDefaults.standard
@@ -66,6 +70,13 @@ struct ContentView: View {
                     OpenSourceNoticesTab()
                 }
 
+                // USB iPhone workers: usbmux exists only on the Mac.
+                #if os(macOS)
+                Tab("iPhones", systemImage: "iphone", value: AppTab.iphones) {
+                    IPhonesTab(reference: macSide)
+                }
+                #endif
+
                 // AgentCrew needs Apple Intelligence (OS 27); its long pipeline suits a Mac, not a phone.
                 #if !os(iOS)
                 if #available(macOS 27, visionOS 27, *) {
@@ -81,6 +92,14 @@ struct ContentView: View {
         #if os(iOS)
         .background(KeyboardDismissOnTap())
         #endif
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if selectedTab != .iphones {
+                WiredLimitRestoreBar(reference: macSide) { selectedTab = .iphones }
+            }
+        }
+        .task { await macSide.watchWiredLimit() }
+        #endif
         .onChange(of: selectedTab) { _, tab in storedTab = tab }
         .onSharedStorageChange([.models]) {
             ModelDownloadCenter.shared.reloadSharedState()
@@ -90,12 +109,14 @@ struct ContentView: View {
 }
 
 enum AppTab: String {
-    case chat, voice, image, library, models, hybrid, ml, licenses, agents
+    case chat, voice, image, library, models, hybrid, ml, licenses, agents, iphones
 
     /// Tabs this platform shows; a remembered tab outside it falls back to Chat.
     static var shown: Set<AppTab> {
         #if os(iOS)
         [.chat, .voice, .image, .library, .models, .hybrid, .ml, .licenses]
+        #elseif os(macOS)
+        [.chat, .voice, .image, .library, .models, .hybrid, .ml, .licenses, .agents, .iphones]
         #else
         [.chat, .voice, .image, .library, .models, .hybrid, .ml, .licenses, .agents]
         #endif

@@ -40,8 +40,20 @@ struct ProbeRow: Identifiable, Equatable {
     var temperature: Double?
     /// Kept from the saved report instead of being run again.
     var isReused = false
+    /// How fast the engine answered; nil when it cannot say or the attempt never reached it.
+    var perf: ProbePerf?
+    /// The run session (``BatteryRun``) that produced the row; nil for a generated set's rows.
+    var runID: String?
+    /// Busy retries, background cuts and thermal pauses before the row's outcome.
+    var attempts: ProbeAttempts?
 
     var id: String { probe.id }
+
+    /// The first ``CalculationDiagnosis`` line of a finished calculation row; empty otherwise.
+    var diagnosisSummary: String {
+        guard case .finished = phase, !isExcluded else { return "" }
+        return CalculationDiagnosis.make(result, comparable: true).lines.first ?? ""
+    }
 
     /// What «Evaluar con Claude» keys this attempt's request by.
     var judgeKey: String { attemptID.uuidString + "." + probe.id }
@@ -70,7 +82,7 @@ struct ProbeRow: Identifiable, Equatable {
         }
         return ProbeResult(probeID: probe.id, state: state, reason: reason, seconds: seconds, notes: notes,
                            savedReply: savedReply, blockedBeforeReply: blockedBeforeReply).validated(on: validatedOn)
-            .judged(secondOpinion).produced(at: temperature)
+            .judged(secondOpinion).produced(at: temperature).measured(perf).inRun(runID).attempted(attempts)
     }
 
     /// Takes a saved row as this row's outcome, marks and second opinion included.
@@ -86,6 +98,9 @@ struct ProbeRow: Identifiable, Equatable {
         secondOpinion = saved.secondOpinion
         blockedBeforeReply = saved.isBlockedBeforeReply
         temperature = saved.temperature
+        perf = saved.perf
+        runID = saved.runID
+        attempts = saved.attempts
         isReused = true
     }
 
@@ -117,7 +132,7 @@ final class CapabilityRunner: ObservableObject {
         case loadFailed(String)
         /// The engine failed after at least one probe finished.
         case stopped(String)
-        /// The app went to the background before the level finished; the rows not reached are `notRun`.
+        /// The app went to the background more often than one probe retries; the rows not reached are `notRun`.
         case stoppedInBackground
     }
 
@@ -138,7 +153,7 @@ final class CapabilityRunner: ObservableObject {
 
     /// Not-passed rows with a kept answer and no second opinion yet: what «Evaluar con Claude» sends.
     var judgeSubjects: [(key: String, subject: ClaudeJudgeSubject)] {
-        guard !isRunning else { return [] }
+        guard !isRunning, generatedSetID == nil else { return [] }
         return executionOrder(Array(rows.indices)).compactMap { index in
             let row = rows[index]
             guard row.secondOpinion == nil, let subject = ClaudeJudgeSubject(probe: row.probe, result: row.result)
@@ -171,6 +186,9 @@ final class CapabilityRunner: ObservableObject {
     @Published private(set) var runTitle: String?
     @Published private(set) var minutesLeft: Int?
     let archive = CapabilityResultStore()
+    let generatedSets = GeneratedTestStore()
+    /// Set while the rows are a generated set's: its results go to `generatedSets`, never to `archive`.
+    @Published private(set) var generatedSetID: UUID?
     /// The archive entry this level's report was saved as; while it stands, marks follow it both ways.
     private var savedRun: (modelKey: String, level: CapabilityLevel, date: Date)?
     private var marksFromArchive: AnyCancellable?
@@ -180,8 +198,9 @@ final class CapabilityRunner: ObservableObject {
     private var work: Task<Void, Never>?
     private var activeEngine: (any ReplyEngine)?
     private var runChoice: ModelChoice?
-    /// Read from the model sheet when a run starts; retries and the saved report use the same one.
-    private var runReasoning = ReasoningSetting.medium
+    /// The chat's per-model choice, resolved when a run starts; retries and the saved report use the same one.
+    private var runReasoning = BatteryReasoning(capability: .unknown, choice: .modelDefault, globalThinkingOff: false,
+                                                level: .medium, engine: nil)
     private var runLength = ReplyLength.short
     /// The slider's value when the run started; the report keeps it as the run's temperature.
     private var reportTemperature = TemperatureText.batteryDefault
@@ -195,23 +214,50 @@ final class CapabilityRunner: ObservableObject {
     private var loadedOtherSampling = false
     /// Called after such a run, so the web server loads its copy again; set by the app.
     var servedModelReleased: (@MainActor () -> Void)?
+    /// Records each attempt's worst thermal level and pauses the run at critical; set by the app.
+    var thermal: ThermalStateMonitor?
+    /// Set while a critical thermal state or the background holds the run; the phase stays `.running` so a stop
+    /// still works.
+    @Published private(set) var pauseGate = BatteryPauseGate()
+    /// The probe running again after the background cut it off; cleared once it settles.
+    @Published private(set) var backgroundRetry: InterruptedProbe?
     /// A reply still streaming this many seconds after its first delta is cut off; set with the run's budgets.
     private var replySeconds = ReplyLength.probeTimeLimit(answerTokens: ReplyLength.short.tokens,
                                                           reasoningTokens: ReasoningSetting.medium.budget)
     private var pendingStop: StopCause?
-    private var attemptStart: ContinuousClock.Instant?
-    private var firstDeltaAt: ContinuousClock.Instant?
+    /// Active time only: spans while the app is inactive or in the background count toward no limit.
+    private var attemptClock: ProbeActiveClock?
+    /// `attemptClock`'s reading at the first delta.
+    private var firstDeltaAt: Duration?
+    private var isSceneActive = true
+    /// From `.background` until `.active`; `.inactive` alone (a call) lets the run go on.
+    private var isInBackground = false
     private var attemptTimedOut = false
     private var attemptSkipped = false
+    /// The watchdog cut the attempt off for the thermal pause: it is discarded, never graded.
+    private var attemptPaused = false
+    /// The app went to the background during the attempt: it is discarded and the probe runs again on return.
+    private var attemptBackgrounded = false
+    /// The consumer returned (reply, error or cancel); the watchdog no longer pauses this attempt.
+    private var attemptStreamEnded = false
     @Published private var currentAttempt: Task<Void, Error>?
     /// A cut-off producer keeps the turnstile until its decode stops, so the next probe's wait is ours.
     private var previousAttemptCutOff = false
     /// Seconds used for the estimate: from the first delta for the run's first probe, which includes the load.
     private var lastEstimateSample: Double?
+    /// The run session new rows are stamped with; nil between runs and for a generated set.
+    private var openRun: BatteryRun?
+    /// Closed sessions of this level and the saved sessions reused rows point at; the report keeps the referenced ones.
+    private var levelRuns: [BatteryRun] = []
 
     init(turnstile: GenerationTurnstile, chat: TerminalChatViewModel) {
         self.turnstile = turnstile
         self.chat = chat
+        // The first draw of each sampled level, and a top-up after a stale or hand-edited stored sample.
+        var plan = runPlan
+        var generator = SystemRandomNumberGenerator()
+        plan.reconcileSamples(using: &generator)
+        store(plan)
         rows = freshRows(for: level)
         // A mark made or undone on the saved page has to show on this run's rows and summary too.
         marksFromArchive = archive.$reports.sink { [weak self] reports in
@@ -221,9 +267,9 @@ final class CapabilityRunner: ObservableObject {
 
     var isRunning: Bool { phase == .running }
 
-    /// The rows as a report; unfinished rows are `notRun`.
+    /// The rows as a report; unfinished rows are `notRun`. Nil for a generated set, which is reported apart.
     var currentReport: CapabilityReport? {
-        guard let runChoice, phase != .idle else { return nil }
+        guard let runChoice, phase != .idle, generatedSetID == nil else { return nil }
         return makeReport(for: runChoice)
     }
 
@@ -249,10 +295,22 @@ final class CapabilityRunner: ObservableObject {
     func reuseCounts(levels: [CapabilityLevel], temperature: Double) -> (reused: Int, toRun: Int)? {
         guard startBlocker(for: levels) == nil, let choice = chat.selectedChoice,
               CapabilityResultStore.modelKey(for: choice) != nil else { return nil }
-        let settings = runSettings(for: choice, temperature: temperature, reasoning: ReplyEngines.reasoningSetting,
+        // A view body asks this: the capability the chat already found, never a probe.
+        let capability = ReasoningControls.cachedCapability(for: choice) ?? chat.reasoningCapability
+        let reasoning = ReasoningControls.battery(for: choice, level: ReplyEngines.reasoningSetting,
+                                                  capability: capability)
+        let settings = runSettings(for: choice, temperature: temperature, reasoning: reasoning,
                                    length: ReplyEngines.replyLength)
         let plans = levels.map { reusePlan(for: $0, choice: choice, settings: settings, reusingSaved: true) }
         return (plans.map(\.reused.count).reduce(0, +), plans.map(\.toRun.count).reduce(0, +))
+    }
+
+    /// The start sheet's reasoning line for the selected model; nil when a run would send no reasoning control.
+    var reasoningStartLine: String? {
+        guard let choice = chat.selectedChoice else { return nil }
+        let capability = ReasoningControls.cachedCapability(for: choice) ?? chat.reasoningCapability
+        return ReasoningControls.battery(for: choice, level: ReplyEngines.reasoningSetting, capability: capability)
+            .startLine
     }
 
     private static func honoursTemperature(_ choice: ModelChoice?) -> Bool {
@@ -260,11 +318,13 @@ final class CapabilityRunner: ObservableObject {
         return ProviderPreset.preset(id).honoursTemperature
     }
 
-    private func runSettings(for choice: ModelChoice, temperature: Double, reasoning: ReasoningSetting,
+    private func runSettings(for choice: ModelChoice, temperature: Double, reasoning: BatteryReasoning,
                              length: ReplyLength) -> CapabilityRunSettings {
         CapabilityRunSettings(
             temperature: Self.honoursTemperature(choice) ? Self.batteryTemperature(temperature) : nil,
-            reasoning: Self.reasoningLabel(reasoning, choice: choice), answerLength: length.tokens)
+            reasoning: reasoning.labelText, legacyReasoningDefaults: reasoning.legacyDefaults,
+            answerLength: length.tokens,
+            environmentFingerprint: InferenceEnvironmentMapping.environment(for: choice)?.fingerprint)
     }
 
     private static func batteryTemperature(_ value: Double) -> Double {
@@ -274,21 +334,25 @@ final class CapabilityRunner: ObservableObject {
     /// The included probes of `level` in run order, against the model's saved report of that level.
     private func reusePlan(for level: CapabilityLevel, choice: ModelChoice, settings: CapabilityRunSettings,
                            reusingSaved: Bool) -> CapabilityReusePlan {
-        let included = level.probes.map(\.id).filter { !runPlan.isExcluded($0) }
         let saved = CapabilityResultStore.modelKey(for: choice).flatMap { archive.report(modelKey: $0, level: level) }
-        return CapabilityReusePlan(probeIDs: runPlan.executionOrder(of: included, in: level), level: level,
+        return CapabilityReusePlan(probeIDs: runPlan.executionOrder(of: level).map(\.id), level: level,
                                    saved: saved, settings: settings, reusingSaved: reusingSaved)
     }
 
     /// Saved rows the run keeps go into `rows`; returns the indices still to run, in execution order.
     private func adoptSavedRows(choice: ModelChoice) -> [Int] {
-        let settings = CapabilityRunSettings(temperature: runTemperature,
-                                             reasoning: Self.reasoningLabel(runReasoning, choice: choice),
-                                             answerLength: runLength.tokens)
+        let settings = CapabilityRunSettings(
+            temperature: runTemperature, reasoning: runReasoning.labelText,
+            legacyReasoningDefaults: runReasoning.legacyDefaults, answerLength: runLength.tokens,
+            environmentFingerprint: InferenceEnvironmentMapping.environment(for: choice)?.fingerprint)
         let plan = reusePlan(for: level, choice: choice, settings: settings, reusingSaved: runReusesSaved)
         for index in rows.indices {
             if let saved = plan.reused[rows[index].id] { rows[index].adopt(saved) }
         }
+        let savedRuns = CapabilityResultStore.modelKey(for: choice)
+            .flatMap { archive.report(modelKey: $0, level: level) }?.runs ?? []
+        let known = Set(levelRuns.map(\.id))
+        levelRuns += savedRuns.filter { !known.contains($0.id) }
         let toRun = Set(plan.toRun)
         return executionOrder(rows.indices.filter { toRun.contains(rows[$0].id) })
     }
@@ -297,7 +361,7 @@ final class CapabilityRunner: ObservableObject {
     /// at load: another value is another cached instance, which the engine's load swaps in inside the turnstile.
     private func makeEngine(for choice: ModelChoice, temperature: Double?) throws -> any ReplyEngine {
         let value = temperature.map(Float.init) ?? ReplyEngines.defaultTemperature
-        let engine = try ReplyEngines.make(for: choice, turnstile: turnstile, reasoning: runReasoning,
+        let engine = try ReplyEngines.make(for: choice, turnstile: turnstile, resolved: runReasoning.resolved,
                                            length: runLength, temperature: value)
         if case .onDisk = choice.kind, abs(value - ReplyEngines.defaultTemperature) > 0.001 {
             loadedOtherSampling = true
@@ -307,16 +371,19 @@ final class CapabilityRunner: ObservableObject {
 
     /// Only for a busy-server row of the run on screen, while the chat still has that model selected.
     func canRetry(_ row: ProbeRow) -> Bool {
-        guard row.phase == .finished(.error), !row.isExcluded, !isRunning, startBlocker == nil else { return false }
+        guard row.phase == .finished(.error), !row.isExcluded, !isRunning, startBlocker == nil,
+              generatedSetID == nil else { return false }
         return runChoice?.id == chat.selectedChoiceID
     }
 
     /// Drops the rows of another model's run so the page never shows them under the selected model's title.
     func selectionChanged() {
         guard !isRunning, let runChoice, runChoice.id != chat.selectedChoiceID else { return }
+        generatedSetID = nil
         self.runChoice = nil
         runTitle = nil
         rows = freshRows(for: level)
+        clearRuns()
         runLevels = []
         levelPosition = 0
         phase = .idle
@@ -330,6 +397,7 @@ final class CapabilityRunner: ObservableObject {
         guard phase == .idle, let first = levels.first, first != level else { return }
         level = first
         rows = freshRows(for: first)
+        clearRuns()
         ClaudeJudgeService.shared.clearNotes(scope: Self.judgeScope)
     }
 
@@ -377,7 +445,7 @@ final class CapabilityRunner: ObservableObject {
         // A level with every probe excluded has nothing to run or save; «Todos» goes on without it.
         let included = requested.filter { !runPlan.excludesEverything(in: $0) }
         guard !isRunning, startBlocker == nil, let choice = chat.selectedChoice else { return }
-        let reasoning = ReplyEngines.reasoningSetting
+        let reasoning = ReasoningControls.battery(for: choice, level: ReplyEngines.reasoningSetting)
         let length = ReplyEngines.replyLength
         let settings = runSettings(for: choice, temperature: temperature, reasoning: reasoning, length: length)
         let levels = included.filter {
@@ -390,7 +458,8 @@ final class CapabilityRunner: ObservableObject {
         reportTemperature = Self.batteryTemperature(temperature)
         runTemperature = settings.temperature
         runReusesSaved = reusingSaved
-        replySeconds = ReplyLength.probeTimeLimit(answerTokens: runLength.tokens, reasoningTokens: runReasoning.budget)
+        replySeconds = ReplyLength.probeTimeLimit(answerTokens: runLength.tokens,
+                                                  reasoningTokens: runReasoning.extraTokens)
         do {
             engine = try makeEngine(for: choice, temperature: runTemperature)
         } catch {
@@ -411,10 +480,12 @@ final class CapabilityRunner: ObservableObject {
     }
 
     private func setLevels(_ levels: [CapabilityLevel], current: CapabilityLevel) {
+        generatedSetID = nil
         runLevels = levels
         levelPosition = 0
         level = current
         rows = freshRows(for: current)
+        clearRuns()
     }
 
     func retry(_ probeID: String) {
@@ -438,8 +509,8 @@ final class CapabilityRunner: ObservableObject {
 
     /// Off for presets that send no temperature (Gemini, MiniMax): the retry would change nothing.
     var canRetryFailed: Bool {
-        !isRunning && startBlocker == nil && runChoice?.id == chat.selectedChoiceID && !failedIndices.isEmpty
-            && runHonoursTemperature
+        !isRunning && generatedSetID == nil && startBlocker == nil && runChoice?.id == chat.selectedChoiceID
+            && !failedIndices.isEmpty && runHonoursTemperature
     }
 
     private var runHonoursTemperature: Bool { Self.honoursTemperature(runChoice) }
@@ -464,6 +535,13 @@ final class CapabilityRunner: ObservableObject {
 
     var canSkipCurrentProbe: Bool { isRunning && currentAttempt != nil }
 
+    /// «Reanudar»: the interrupted probe runs again from its start once the state is below critical.
+    func resumeAfterThermalPause() {
+        // Keeps the banner's reading in step with the fresh one the gate decides on.
+        thermal?.refresh()
+        _ = pauseGate.resume(thermal: thermal?.current)
+    }
+
     /// Cuts the probe in progress the way the time limit does, and the run goes on with the next one.
     func skipCurrentProbe() {
         guard let currentAttempt else { return }
@@ -474,7 +552,8 @@ final class CapabilityRunner: ObservableObject {
     }
 
     var canRunPending: Bool {
-        !isRunning && startBlocker == nil && runChoice?.id == chat.selectedChoiceID && !pendingIndices.isEmpty
+        !isRunning && generatedSetID == nil && startBlocker == nil && runChoice?.id == chat.selectedChoiceID
+            && !pendingIndices.isEmpty
     }
 
     /// Runs only the ungraded probes of the current level, keeping the graded ones, so the level can still be saved.
@@ -499,13 +578,15 @@ final class CapabilityRunner: ObservableObject {
 
     private func launch(engine: any ReplyEngine, indices: [Int], continuesToNextLevel: Bool, temperature: Double?) {
         attemptTemperature = temperature
+        pauseGate.clear()
         phase = .running
         savedRun = nil
         ClaudeJudgeService.shared.clearNotes(scope: Self.judgeScope)
         pendingStop = nil
         previousAttemptCutOff = false
         activeEngine = engine
-        // Auto-Lock would background the app mid-probe, which stops the run.
+        openSession()
+        // Auto-Lock would background the app mid-probe; each cut costs a background retry.
         ScreenAwakeCoordinator.shared.setHeld(true, for: .capabilityTests)
         work = Task {
             await self.run(indices, engine: engine, continuesToNextLevel: continuesToNextLevel)
@@ -544,6 +625,8 @@ final class CapabilityRunner: ObservableObject {
         levelPosition += 1
         level = next
         rows = freshRows(for: next)
+        clearRuns()
+        openSession()
         savedRun = nil
         minutesLeft = nil
         phase = .running
@@ -577,19 +660,30 @@ final class CapabilityRunner: ObservableObject {
 
     private func finish(failure: String?) {
         minutesLeft = nil
+        pauseGate.clear()
+        backgroundRetry = nil
         for index in rows.indices where !Self.isFinished(rows[index]) {
             rows[index].phase = .finished(.notRun)
             rows[index].progress = ""
         }
+        if let generatedSetID {
+            finishGenerated(generatedSetID, failure: failure)
+            return
+        }
         if let failure {
             let anyFinished = rows.contains(where: \.hasRun)
+            closeSession(.stopped)
             phase = anyFinished ? .stopped(failure) : .loadFailed(failure)
             return
         }
         guard let runChoice, makeReport(for: runChoice).isComplete else {
-            phase = pendingStop == .background ? .stoppedInBackground : .incomplete
+            let inBackground = pendingStop == .background
+            closeSession(inBackground ? .stoppedInBackground : .incomplete)
+            phase = inBackground ? .stoppedInBackground : .incomplete
             return
         }
+        // Closed before the report is built: a saved report is later compared with a rebuilt one.
+        closeSession(.finished)
         phase = .finished
         // Echo has no key: its runs are never saved. The archive also refuses runs with busy-server rows.
         if let key = CapabilityResultStore.modelKey(for: runChoice) {
@@ -607,6 +701,10 @@ final class CapabilityRunner: ObservableObject {
         case stop(String)
         /// The row finished as `error` with an error no rule classifies; ``runRows`` watches for it repeating.
         case unclassifiedError(String)
+        /// Cut off by the thermal pause; the row is reset and ``runProbe`` runs it again after the resume.
+        case pausedForThermal
+        /// Cut off by the background; the row is reset and ``runProbe`` runs it again once the app is active.
+        case cutByBackground
 
         var unclassifiedDescription: String? {
             if case .unclassifiedError(let description) = self { return description }
@@ -614,15 +712,50 @@ final class CapabilityRunner: ObservableObject {
         }
     }
 
+    /// Retries the same index after a busy server, a thermal pause or a background cut.
     private func runProbe(at index: Int, engine: any ReplyEngine) async -> AttemptOutcome {
         var busyReason: String?
-        for attempt in 0...Self.busyRetries {
+        var busyAttempts = 0
+        var backgroundCuts = 0
+        var counted = ProbeAttempts()
+        defer {
+            backgroundRetry = nil
+            if rows.indices.contains(index) { rows[index].attempts = counted.isEmpty ? nil : counted }
+        }
+        while busyAttempts <= Self.busyRetries {
+            if pauseForThermal(at: index, wasStarted: false) {
+                countInterruption(Self.thermalPause, into: &counted)
+                guard await waitWhilePaused() else { return .cancelled }
+            }
+            // While in the background the SDK refuses every generation at once, which would use up the retries.
+            if isInBackground || BackgroundLifecycle.shared.isPaused, pauseForBackground(at: index, wasStarted: false) {
+                guard await waitWhilePaused() else { return .cancelled }
+            }
             let outcome = await attemptProbe(at: index, engine: engine)
-            guard case .serverBusy(let reason) = outcome else { return outcome }
-            busyReason = reason
-            if attempt < Self.busyRetries {
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return .cancelled }
+            switch outcome {
+            case .pausedForThermal:
+                // Not an attempt: the busy-retry budget stays as it was.
+                countInterruption(Self.thermalPause, into: &counted)
+                guard await waitWhilePaused() else { return .cancelled }
+            case .cutByBackground:
+                backgroundCuts += 1
+                countInterruption(Self.backgroundCut, into: &counted)
+                guard BackgroundRetryPolicy.decision(cuts: backgroundCuts) == .retry else {
+                    pendingStop = .background
+                    return .cancelled
+                }
+                _ = pauseForBackground(at: index, wasStarted: true)
+                guard await waitWhilePaused() else { return .cancelled }
+            case .serverBusy(let reason):
+                busyReason = reason
+                busyAttempts += 1
+                if busyAttempts <= Self.busyRetries {
+                    countInterruption(Self.busyRetry, into: &counted)
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return .cancelled }
+                }
+            default:
+                return outcome
             }
         }
         rows[index].phase = .finished(.error)
@@ -631,6 +764,18 @@ final class CapabilityRunner: ObservableObject {
         lastEstimateSample = nil
         return .done
     }
+
+    /// Counted on the row and, at once, on the open run, so cuts of a row that ends cancelled still add up.
+    private func countInterruption(_ change: ProbeAttempts, into counted: inout ProbeAttempts) {
+        counted = counted + change
+        guard var run = openRun else { return }
+        run.interruptions = run.interruptions + change
+        openRun = run
+    }
+
+    private static let thermalPause = ProbeAttempts(thermalPauses: 1)
+    private static let backgroundCut = ProbeAttempts(backgroundCuts: 1)
+    private static let busyRetry = ProbeAttempts(busyRetries: 1)
 
     private func attemptProbe(at index: Int, engine: any ReplyEngine) async -> AttemptOutcome {
         let probe = rows[index].probe
@@ -656,18 +801,23 @@ final class CapabilityRunner: ObservableObject {
         rows[index].progress = ""
         rows[index].temperature = attemptTemperature
         rows[index].isReused = false
+        rows[index].perf = nil
+        rows[index].runID = openRun?.id
         await debugPacing()
-        let clock = ContinuousClock()
-        let started = clock.now
-        attemptStart = started
+        let startSample = ProbeDeviceSample.current()
+        thermal?.beginAttempt(start: startSample.thermal)
+        attemptClock = ProbeActiveClock(start: .now, paused: !isSceneActive)
         firstDeltaAt = nil
         attemptTimedOut = false
         attemptSkipped = false
+        attemptPaused = false
+        attemptBackgrounded = false
+        attemptStreamEnded = false
         let turn = ReplyTurn(prompt: probe.turnPrompt, pastedOutputBytes: probe.pastedOutputBytes,
                              systemPrompt: probe.systemPrompt, image: image)
         let consumer = makeConsumer(index: index, turn: turn, engine: engine)
         currentAttempt = consumer
-        let watchdog = makeWatchdog(consumer: consumer, engine: engine)
+        let watchdog = makeWatchdog(consumer: consumer, engine: engine, index: index)
         let result = await withTaskCancellationHandler {
             await consumer.result
         } onCancel: {
@@ -675,42 +825,63 @@ final class CapabilityRunner: ObservableObject {
         }
         watchdog.cancel()
         currentAttempt = nil
-        let ended = clock.now
-        let seconds = Self.seconds(ended - started)
+        captureRuntime(from: engine)
+        let activeSeconds = attemptClock?.elapsed(at: .now) ?? .zero
+        let seconds = Self.seconds(activeSeconds)
+        let measured = ProbePerf(stats: engine.lastReplyStats, start: startSample, end: .current(),
+                                 thermalPeak: thermal?.endAttempt())
+        let perf = attemptClock?.measuresPerf == false ? nil : measured
+        // Checked first, even over a finished reply: a paused attempt leaves no grade, time, perf or retry behind.
+        // Thermal before background, so a run under both waits for «Reanudar».
+        if attemptPaused {
+            discardPausedAttempt(at: index)
+            return Task.isCancelled || pendingStop != nil ? .cancelled : .pausedForThermal
+        }
+        if attemptBackgrounded || (!attemptTimedOut && Self.isBackgroundInterruption(result)) {
+            discardPausedAttempt(at: index)
+            return Task.isCancelled || pendingStop != nil ? .cancelled : .cutByBackground
+        }
         let isFirstOfRun = !rows.contains { $0.id != probe.id && $0.hasRun && !$0.isReused }
-        lastEstimateSample = isFirstOfRun ? firstDeltaAt.map { Self.seconds(ended - $0) } : seconds
+        lastEstimateSample = isFirstOfRun ? firstDeltaAt.map { Self.seconds(activeSeconds - $0) } : seconds
         rows[index].progress = ""
         if attemptTimedOut {
             previousAttemptCutOff = true
             rows[index].finish(.timedOut)
             if attemptSkipped {
-                rows[index].reason = "Saltada a mano a los \(Int(seconds)) s."
+                rows[index].reason = String(localized: "Saltada a mano a los \(Int(seconds)) s.")
             } else {
                 rows[index].reason = firstDeltaAt == nil ? "" : ReplyLength.timeoutReason(
-                    seconds: replySeconds, tokens: runLength.tokens + (runReasoning.budget ?? 0))
+                    seconds: replySeconds, tokens: runLength.tokens + (runReasoning.extraTokens ?? 0))
             }
             rows[index].seconds = seconds
+            rows[index].perf = perf
             return .done
         }
         if Task.isCancelled || pendingStop != nil { return .cancelled }
         switch result {
         case .success:
-            let verdict = CapabilityGrader.grade(probe.id, reply: rows[index].reply)
+            let verdict = CapabilityGrader.grade(probe, reply: rows[index].reply)
             rows[index].finish(ProbeRunState(verdict.outcome))
             rows[index].reason = Self.reason(verdict.reason, engine: engine)
             rows[index].notes = verdict.notes
             rows[index].seconds = seconds
+            rows[index].perf = perf
             return .done
         case .failure(LocalTurnError.serverBusy):
             return .serverBusy(nil)
-        case .failure(let interrupted as GenerationInterrupted):
-            if interrupted.reason == .appBackgrounded { pendingStop = .background }
+        case .failure(is GenerationInterrupted):
             return .cancelled
         case .failure(is CancellationError):
             return .cancelled
         case .failure(let error):
-            return finishFailed(at: index, error: error, engine: engine, seconds: seconds)
+            return finishFailed(at: index, error: error, engine: engine, seconds: seconds, perf: perf)
         }
+    }
+
+    /// The SDK's own stop when the app backgrounds, which can arrive before the scene phase does.
+    private static func isBackgroundInterruption(_ result: Result<Void, Error>) -> Bool {
+        guard case .failure(let interrupted as GenerationInterrupted) = result else { return false }
+        return interrupted.reason == .appBackgrounded
     }
 
     /// Nothing is sent: the row records why, without a reply, a time or a temperature.
@@ -723,16 +894,18 @@ final class CapabilityRunner: ObservableObject {
         rows[index].notes = []
         rows[index].seconds = nil
         rows[index].temperature = nil
+        rows[index].perf = nil
         rows[index].isReused = false
         rows[index].attemptID = UUID()
+        rows[index].runID = openRun?.id
         lastEstimateSample = nil
     }
 
-    private func finishFailed(at index: Int, error: any Error, engine: any ReplyEngine, seconds: Double)
-        -> AttemptOutcome {
+    private func finishFailed(at index: Int, error: any Error, engine: any ReplyEngine, seconds: Double,
+                              perf: ProbePerf?) -> AttemptOutcome {
         let description = TerminalChatViewModel.describe(error)
         let errorClass = ProbeErrorClass(Self.errorKind(error), partialReply: rows[index].reply)
-        guard let finished = errorClass.finishedRow(probeID: rows[index].probe.id, reply: rows[index].reply,
+        guard let finished = errorClass.finishedRow(probe: rows[index].probe, reply: rows[index].reply,
                                                     errorReason: Self.probeFailureReason(error, engine: engine)) else {
             return errorClass == .busy ? .serverBusy(description) : .stop(description)
         }
@@ -741,6 +914,7 @@ final class CapabilityRunner: ObservableObject {
         rows[index].reason = finished.reason
         rows[index].notes = finished.notes
         rows[index].seconds = seconds
+        rows[index].perf = perf
         return errorClass == .unclassified ? .unclassifiedError(description) : .done
     }
 
@@ -767,8 +941,8 @@ final class CapabilityRunner: ObservableObject {
             return .stopsRun
         case .busy:
             return .busy
-        case .serverStatus(let status):
-            return ProbeErrorKind(serverStatus: status)
+        case .serverStatus(let failure):
+            return ProbeErrorKind(serverStatus: failure.status)
         case .inconsistentStream:
             return .other
         }
@@ -797,13 +971,14 @@ final class CapabilityRunner: ObservableObject {
 
     private func makeConsumer(index: Int, turn: ReplyTurn, engine: any ReplyEngine) -> Task<Void, Error> {
         Task {
+            defer { attemptStreamEnded = true }
             let stream = try await engine.reply(to: turn) { message in
                 let ownWait = self.previousAttemptCutOff && message == TonamoxReplyEngine.waitingText
                 self.rows[index].progress = ownWait ? CapabilityText.waitingForPrevious : message
             }
             for try await chunk in stream {
                 if firstDeltaAt == nil {
-                    firstDeltaAt = ContinuousClock.now
+                    firstDeltaAt = attemptClock?.elapsed(at: .now) ?? .zero
                     previousAttemptCutOff = false
                 }
                 rows[index].progress = ""
@@ -813,12 +988,21 @@ final class CapabilityRunner: ObservableObject {
         }
     }
 
-    /// Checks both time limits once a second and cuts the attempt off when one is exceeded.
-    private func makeWatchdog(consumer: Task<Void, Error>, engine: any ReplyEngine) -> Task<Void, Never> {
+    /// Checks the thermal state and both time limits once a second and cuts the attempt off when one calls for it.
+    private func makeWatchdog(consumer: Task<Void, Error>, engine: any ReplyEngine, index: Int) -> Task<Void, Never> {
         Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
+                // A skip, a time limit or a finished reply already settled the attempt; the next probe's check
+                // pauses instead, so the pause never discards an outcome.
+                guard !self.attemptTimedOut, !self.attemptStreamEnded, !self.attemptBackgrounded else { return }
+                if self.pauseForThermal(at: index, wasStarted: true) {
+                    self.attemptPaused = true
+                    engine.cancelLoad()
+                    consumer.cancel()
+                    return
+                }
                 if self.isPastLimit(now: .now) {
                     self.attemptTimedOut = true
                     engine.cancelLoad()
@@ -829,19 +1013,119 @@ final class CapabilityRunner: ObservableObject {
         }
     }
 
+    /// Pauses the run when the device is critical; true only when this call paused it.
+    private func pauseForThermal(at index: Int, wasStarted: Bool) -> Bool {
+        guard let thermal else { return false }
+        thermal.refresh()
+        let held = interruptedProbe(at: index, wasStarted: wasStarted)
+        guard pauseGate.pauseIfNeeded(thermal: thermal.current, at: held) else { return false }
+        minutesLeft = nil
+        let title = rows[index].probe.title
+        AccessibilityNotification.Announcement(ThermalPauseText.announcement(probeTitle: title, wasStarted: wasStarted))
+            .post()
+        return true
+    }
+
+    private func interruptedProbe(at index: Int, wasStarted: Bool) -> InterruptedProbe {
+        InterruptedProbe(probeID: rows[index].id, rowIndex: index, levelPosition: levelPosition, wasStarted: wasStarted)
+    }
+
+    /// False when a stop or the background ended the run during the pause.
+    private func waitWhilePaused() async -> Bool {
+        while pauseGate.isPaused {
+            // A cut that returns after `.active` was handled would otherwise wait for a return that already came.
+            if pauseGate.reason == .appBackgrounded, isSceneActive, !isInBackground,
+               !BackgroundLifecycle.shared.isPaused {
+                resumeAfterBackground()
+                continue
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return false
+            }
+        }
+        return !Task.isCancelled && pendingStop == nil
+    }
+
+    /// The row goes back to queued as if the attempt never started.
+    private func discardPausedAttempt(at index: Int) {
+        resetRow(at: index)
+        lastEstimateSample = nil
+        previousAttemptCutOff = true
+    }
+
     private func isPastLimit(now: ContinuousClock.Instant) -> Bool {
-        if let firstDeltaAt { return now - firstDeltaAt > .seconds(replySeconds) }
-        guard let attemptStart else { return false }
-        return now - attemptStart > Self.firstDeltaLimit
+        guard let attemptClock else { return false }
+        return ProbeTimeLimit.isPast(elapsed: attemptClock.elapsed(at: now), firstDeltaAt: firstDeltaAt,
+                                     replyLimit: .seconds(replySeconds), firstDeltaLimit: Self.firstDeltaLimit)
+    }
+
+    // MARK: Background
+
+    /// The app's scene phase. The run outlives the background: the attempt in flight is cut off and discarded, and
+    /// the same probe runs again once the app is active (``BackgroundRetryPolicy``).
+    func sceneChanged(to scene: ScenePhase) {
+        isSceneActive = scene == .active
+        if isSceneActive {
+            attemptClock?.resume(at: .now)
+        } else {
+            attemptClock?.pause(at: .now)
+        }
+        switch scene {
+        case .background:
+            isInBackground = true
+            cutAttemptForBackground()
+        case .active:
+            isInBackground = false
+            resumeAfterBackground()
+        default:
+            break
+        }
+    }
+
+    /// Like the thermal watchdog: an attempt already settled (reply, skip, time limit) keeps its outcome.
+    private func cutAttemptForBackground() {
+        guard isRunning, let currentAttempt, !attemptTimedOut, !attemptStreamEnded, !attemptPaused else { return }
+        attemptBackgrounded = true
+        activeEngine?.cancelLoad()
+        currentAttempt.cancel()
+    }
+
+    private func resumeAfterBackground() {
+        guard pauseGate.reason == .appBackgrounded else { return }
+        thermal?.refresh()
+        let held = pauseGate.resumeFromBackground(thermal: thermal?.current)
+        guard let index = held.map(\.rowIndex) ?? pauseGate.interrupted?.rowIndex, rows.indices.contains(index)
+        else { return }
+        let title = rows[index].probe.title
+        if pauseGate.isThermalPause {
+            minutesLeft = nil
+            let wasStarted = pauseGate.interrupted?.wasStarted ?? true
+            AccessibilityNotification.Announcement(
+                ThermalPauseText.announcement(probeTitle: title, wasStarted: wasStarted)).post()
+            return
+        }
+        guard let held, held.wasStarted else { return }
+        backgroundRetry = held
+        AccessibilityNotification.Announcement(BackgroundRetryText.announcement(probeTitle: title)).post()
+    }
+
+    /// Holds the run until the app is active; false when another pause already holds it.
+    private func pauseForBackground(at index: Int, wasStarted: Bool) -> Bool {
+        pauseGate.pauseForBackground(at: interruptedProbe(at: index, wasStarted: wasStarted))
     }
 
     /// The grade's reason plus what the answer limit and the context window did to the reply, so the saved report
     /// keeps it.
     private static func reason(_ graded: String, engine: any ReplyEngine) -> String {
-        let cut = engine.lastReplyCutAt.map(ReplyBudget.cutNote)
-        let window = engine.lastReplyFilledWindow.map(ReplyBudget.windowFilledNote)
-        return ([graded, cut, engine.lastReplyLimit?.note, window].compactMap { $0 }.filter { !$0.isEmpty })
-            .joined(separator: " ")
+        // Spanish like the grader reason they follow: the row reason is persisted and can reach the judge prompt.
+        AppLanguage.$override.withValue(.es) {
+            let cut = engine.lastReplyCutAt.map(ReplyBudget.cutNote)
+            let window = engine.lastReplyFilledWindow.map(ReplyBudget.windowFilledNote)
+            return ([graded, cut, engine.lastReplyLimit?.note, window].compactMap { $0 }.filter { !$0.isEmpty })
+                .joined(separator: " ")
+        }
     }
 
     /// Echo answers at once; the pause keeps Cancelar reachable for the simulator check.
@@ -853,25 +1137,57 @@ final class CapabilityRunner: ObservableObject {
 
     // MARK: Report
 
-    /// Only GGUF backends apply the setting; MLX ignores it.
-    private static func reasoningLabel(_ setting: ReasoningSetting, choice: ModelChoice) -> String? {
-        if case .onDisk(let weights) = choice.kind, weights.format == .gguf { return setting.reportLabel }
-        return nil
-    }
-
     private func makeReport(for choice: ModelChoice, date: Date = .now) -> CapabilityReport {
         CapabilityReport(
             modelKey: CapabilityResultStore.modelKey(for: choice) ?? choice.id,
             modelTitle: choice.title,
             level: level,
             temperature: reportTemperature,
-            reasoning: Self.reasoningLabel(runReasoning, choice: choice),
+            reasoning: runReasoning.labelText,
             answerLength: runLength.tokens,
             date: date,
             results: rows.filter { !$0.isExcluded }.map(\.result),
             excludedProbeIDs: rows.filter(\.isExcluded).map(\.id),
-            safetyFiltersRemoved: choice.safetyFiltersRemoved
+            selectedProbeIDs: level.isSampled ? rows.map(\.id) : nil,
+            safetyFiltersRemoved: choice.safetyFiltersRemoved,
+            runs: levelRuns + (openRun.map { [$0] } ?? [])
         )
+    }
+
+    // MARK: Run sessions
+
+    /// A new session for the rows this launch runs; none for a generated set or an engine whose runs are not saved.
+    private func openSession() {
+        guard generatedSetID == nil, let runChoice,
+              let environment = InferenceEnvironmentMapping.opening(for: runChoice, level: level) else {
+            openRun = nil
+            return
+        }
+        openRun = BatteryRun(startedAt: .now, environment: environment)
+    }
+
+    /// No-op without an open session (an exclusion change finishing a stopped run).
+    private func closeSession(_ ending: BatteryRunEnding) {
+        guard var run = openRun else { return }
+        run.endedAt = .now
+        run.ending = ending
+        levelRuns.append(run)
+        openRun = nil
+    }
+
+    private func clearRuns() {
+        openRun = nil
+        levelRuns = []
+    }
+
+    /// The model loads inside the first reply, so its settings are known only once an attempt's stream ended; a
+    /// later reload (another sampling) updates them.
+    private func captureRuntime(from engine: any ReplyEngine) {
+        guard let runtime = engine.lastReplyRuntime, var run = openRun else { return }
+        let updated = run.environment.applying(runtime)
+        guard updated != run.environment else { return }
+        run.environment = updated
+        openRun = run
     }
 
     private func updateEstimate(elapsed: [Double], remaining: Int) {
@@ -901,8 +1217,9 @@ final class CapabilityRunner: ObservableObject {
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
 
+    /// Every probe of a fixed level (excluded ones flagged); the stored sample of a sampled one.
     private func freshRows(for level: CapabilityLevel) -> [ProbeRow] {
-        level.probes.map { probe in
+        (level.isSampled ? runPlan.executionOrder(of: level) : level.probes).map { probe in
             var row = ProbeRow(probe: probe)
             row.isExcluded = runPlan.isExcluded(probe.id)
             return row
@@ -920,6 +1237,74 @@ final class CapabilityRunner: ObservableObject {
         return runPlan.executionOrder(of: indices.map { rows[$0].id }, in: level).compactMap { byID[$0] }
     }
 
+    // MARK: Generated sets
+
+    /// Runs every item of `set` once with the chat's selected engine, through the same per-probe path as the
+    /// battery. Nothing is reused, excluded or saved under a level; a run where every item got an outcome is kept
+    /// with the set.
+    func startGenerated(_ set: GeneratedTestSet, temperature: Double) {
+        guard !isRunning, startBlocker == nil, !set.items.isEmpty, let choice = chat.selectedChoice else { return }
+        let reasoning = ReasoningControls.battery(for: choice, level: ReplyEngines.reasoningSetting)
+        let length = ReplyEngines.replyLength
+        let settings = runSettings(for: choice, temperature: temperature, reasoning: reasoning, length: length)
+        runReasoning = reasoning
+        runLength = length
+        reportTemperature = Self.batteryTemperature(temperature)
+        runTemperature = settings.temperature
+        replySeconds = ReplyLength.probeTimeLimit(answerTokens: runLength.tokens,
+                                                  reasoningTokens: runReasoning.extraTokens)
+        generatedSetID = set.id
+        runChoice = choice
+        runTitle = choice.title
+        runLevels = []
+        levelPosition = 0
+        savedRun = nil
+        minutesLeft = nil
+        rows = set.probes.map { ProbeRow(probe: $0) }
+        clearRuns()
+        let engine: any ReplyEngine
+        do {
+            engine = try makeEngine(for: choice, temperature: runTemperature)
+        } catch {
+            phase = .loadFailed(TerminalChatViewModel.describe(error))
+            return
+        }
+        guard chat.beginCapabilityRun() else { return }
+        launch(engine: engine, indices: Array(rows.indices), continuesToNextLevel: false, temperature: runTemperature)
+    }
+
+    /// Graded battery rows that a generated run would replace and that no saved report holds.
+    var hasUnsavedBatteryRows: Bool {
+        generatedSetID == nil && savedRun == nil && rows.contains(where: \.hasRun)
+    }
+
+    /// Back to the battery's rows once a generated run is over; nothing while it runs.
+    func leaveGeneratedRun() {
+        guard !isRunning, generatedSetID != nil else { return }
+        generatedSetID = nil
+        runChoice = nil
+        runTitle = nil
+        rows = freshRows(for: level)
+        clearRuns()
+        phase = .idle
+        minutesLeft = nil
+    }
+
+    private func finishGenerated(_ setID: UUID, failure: String?) {
+        if let failure {
+            phase = rows.contains(where: \.hasRun) ? .stopped(failure) : .loadFailed(failure)
+            return
+        }
+        let complete = rows.allSatisfy { $0.hasRun && $0.phase != .finished(.error) }
+        guard complete, let runChoice else {
+            phase = pendingStop == .background ? .stoppedInBackground : .incomplete
+            return
+        }
+        phase = .finished
+        generatedSets.record(GeneratedSetRun(date: .now, modelTitle: runChoice.title, results: rows.map(\.result)),
+                             setID: setID)
+    }
+
     // MARK: Exclusions and order
 
     var canEditRunPlan: Bool { !isRunning }
@@ -928,9 +1313,47 @@ final class CapabilityRunner: ObservableObject {
         guard canEditRunPlan else { return }
         var plan = runPlan
         plan.setExcluded(excluded, probeID: probeID)
+        applyExclusions(plan, changed: [probeID])
+    }
+
+    /// An area header of the order sheet: checks or unchecks every probe of the area in that level.
+    func toggleArea(_ area: Capability, in level: CapabilityLevel) {
+        guard canEditRunPlan else { return }
+        var plan = runPlan
+        plan.toggleArea(area, in: level)
+        applyExclusions(plan, changed: Set(level.probes.filter { $0.area == area }.map(\.id)))
+    }
+
+    /// «Restablecer selección»: every probe of the level checked again; the order and the sample stay.
+    func resetSelection(in level: CapabilityLevel) {
+        guard canEditRunPlan else { return }
+        var plan = runPlan
+        plan.resetSelection(in: level)
+        applyExclusions(plan, changed: Set(level.probes.map(\.id)))
+    }
+
+    /// «Sortear otras»: the next fresh run of the level asks a new sample. Rows of a stopped, incomplete or
+    /// finished run keep theirs, so pending and failed probes still finish the old one; unrun rows show the new one.
+    func redrawSample(of level: CapabilityLevel) {
+        guard canEditRunPlan, level.isSampled else { return }
+        var plan = runPlan
+        var generator = SystemRandomNumberGenerator()
+        plan.redrawSample(level, using: &generator)
         store(plan)
+        refreshUnrunSample()
+    }
+
+    /// Unchecking a sampled probe tops its area up, so the sample of the next fresh run stays full. Rows of a run
+    /// keep their own sample; unrun rows show the new one.
+    private func applyExclusions(_ edited: CapabilityRunPlan, changed: Set<String>) {
+        var plan = edited
+        var generator = SystemRandomNumberGenerator()
+        plan.reconcileSamples(using: &generator)
+        store(plan)
+        // Before the guard below: a top-up brings in a probe that is not on screen yet.
+        if refreshUnrunSample() { return }
         // The order sheet lists other levels too; their toggles leave the run on screen alone.
-        guard rows.contains(where: { $0.id == probeID }) else { return }
+        guard rows.contains(where: { changed.contains($0.id) }) else { return }
         for index in rows.indices { rows[index].isExcluded = plan.isExcluded(rows[index].id) }
         exclusionsChanged()
     }
@@ -947,6 +1370,18 @@ final class CapabilityRunner: ObservableObject {
         var plan = runPlan
         plan.resetOrder(level)
         store(plan)
+    }
+
+    /// Rows that never ran list the stored sample, which «Empezar» rebuilds them from; true when they were stale.
+    @discardableResult
+    private func refreshUnrunSample() -> Bool {
+        let isUnrun = switch phase {
+        case .idle, .loadFailed: true
+        default: false
+        }
+        guard isUnrun, generatedSetID == nil, runPlan.listsAnOldSample(rows.map(\.id), of: level) else { return false }
+        rows = freshRows(for: level)
+        return true
     }
 
     private func store(_ plan: CapabilityRunPlan) {
