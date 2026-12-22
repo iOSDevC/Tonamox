@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Linking a Mac to the phone's web server over USB (plan 2026-12-02-mac-worker-assistant, phase B): the owner opens
+/// Linking a Mac to the phone's web server over USB: the owner opens
 /// a window on the phone, the Mac asks for a key, both screens show a 6-digit comparison code and the owner approves
 /// on the phone. The key travels once, over the same usbmux connection, into the Mac keychain.
 public enum WorkerEnrollmentConstants {

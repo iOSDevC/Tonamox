@@ -4,8 +4,8 @@ import PhotosUI
 
 // MARK: - Vision Tab
 //
-// §3.4: ViewThatFits for adaptive layout (wide vs. narrow).
-// §4.2: .hoverEffect() on interactive elements.
+// ViewThatFits for adaptive layout (wide vs. narrow).
+// .hoverEffect() on interactive elements.
 
 /// Image analysis. A model that is not on this device shows a ``ModelDownloadPlaceholder`` in place of the run
 /// button until the user downloads it.
@@ -30,7 +30,7 @@ public struct VisionTab: View {
         let revision = ModelDownloadCenter.shared.revision
         NavigationStack {
             ScrollView {
-                // §3.4: ViewThatFits — wide layout shows image + controls side by side;
+                // ViewThatFits — wide layout shows image + controls side by side;
                 // narrow layout stacks them vertically.
                 ViewThatFits(in: .horizontal) {
                     wideLayout

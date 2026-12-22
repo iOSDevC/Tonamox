@@ -52,7 +52,7 @@ public enum ConversationDrawerRules {
         return canSwitch || isTemporary
     }
 
-    /// The app-switcher snapshot is taken while the scene is not active, so a temporary chat is covered then (G2).
+    /// The app-switcher snapshot is taken while the scene is not active, so a temporary chat is covered then.
     public static func showsPrivacyCover(isTemporary: Bool, isSceneActive: Bool) -> Bool {
         isTemporary && !isSceneActive
     }

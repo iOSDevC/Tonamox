@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TerminalBridgeKit
 
-/// Environments and runs shared by the feat-080 suites.
+/// Environments and runs shared by the environment suites.
 enum EnvironmentFixtures {
     static let start = Date(timeIntervalSince1970: 1_800_000_000)
     static let level = CapabilityLevel.basico

@@ -93,7 +93,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// The language model, plus the vision model when both fit in memory together. §Fix #19: leave 15 % headroom.
+    /// The language model, plus the vision model when both fit in memory together. Leave 15 % headroom.
     private static func neededModels() -> [RequiredModel] {
         let answers = RequiredModel(.qwen35_2b_slim_text, purpose: "Answers the agents' questions about your documents")
         let joint = Model.qwen35_2b_slim_text.estimatedRuntimeMemoryGB + Model.qwen35_2b_ocr.estimatedRuntimeMemoryGB

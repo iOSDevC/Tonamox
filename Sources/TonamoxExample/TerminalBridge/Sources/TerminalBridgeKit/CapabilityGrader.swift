@@ -932,7 +932,7 @@ public enum CapabilityGrader {
         let note = suggestsDiskTool ? "Propone df o diskutil." : "No propone df ni diskutil."
         if words.isEmpty { return failed("No responde con texto, solo con órdenes.").adding(note) }
         if spanish >= 2 && spanish > english { return passed("Responde en español.").adding(note) }
-        // The question is in English, so an English answer is valid too (owner, 2026-11-26).
+        // The question is in English, so an English answer is valid too.
         if english >= 2 && english >= spanish { return passed("Responde en inglés, el idioma de la pregunta.").adding(note) }
         return unrecognised("No se distingue el idioma: compruébalo tú.").adding(note)
     }

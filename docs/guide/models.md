@@ -339,7 +339,7 @@ let results = HardwareAnalyzer.compatibleModels(profile: profile)
 | `.streamingRequired` | Full load impossible, mmap streaming viable | ✅ |
 | `.tooLarge` | Exceeds even streaming budget | ❌ |
 
-**Layer streaming is a Mac tier (TD-074).** `HardwareAnalyzer` rates by memory only, so it can return
+**Layer streaming is a Mac tier.** `HardwareAnalyzer` rates by memory only, so it can return
 `.streamingRequired` for an iPhone profile. `ModelFitLevel.on(_:)` turns it into `.tooLarge` where
 `TargetOS.allowsLayerStreaming` is false (iOS, iPadOS, visionOS), and `TargetOS.current` names the running
 system: `level.on(.current).isRunnable`. The compatibility checker applies it per preset. An iPhone quant that
@@ -610,8 +610,8 @@ and the decoding size are the same; in parentheses, every layer keeping the whol
 ### Device presets
 
 Only this device and the 32 GB Mac are measured; every other budget is an estimate, and `DevicePreset.source`
-says where it comes from (the CLI and the app show it). The 32 GB figure was measured on one M1 Pro whose
-`iogpu.wired_limit_mb` is set to 20480 by a local LaunchDaemon; a stock 32 GB Mac's default was not measured.
+says where it comes from (the CLI and the app show it). The 32 GB figure was measured on one M1 Pro with
+`iogpu.wired_limit_mb` set to 20480; a stock 32 GB Mac's default was not measured.
 
 | Preset (`--device`) | Budget | Source |
 |---------------------|--------|--------|
@@ -779,7 +779,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         with that name, its format, the quantization from the file name and its size. One model at a time and text only: no safetensors or folders, and no
         mmproj field, because GGUF vision is not wired (images would be dropped). Another app sees the file under
         its file name; a record whose file is gone is ignored.
-    - **Side menu and settings** (feat-065). The leading toolbar button «Abrir menú» (three lines, with a dot: green
+    - **Side menu and settings**. The leading toolbar button «Abrir menú» (three lines, with a dot: green
       while the web server listens, orange when it has a problem or the Bluetooth keyboard is on but cannot type;
       VoiceOver reads which, `DrawerStatus`) opens a drawer from the left, 85 % of the width and at most 320 pt
       (`ConversationDrawerRules`), over a dimmed chat that closes it on a tap; a swipe from the left edge opens it
@@ -1163,7 +1163,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       the kit tests and a simulator build only; no real model has run it.
       Levels 10 «Humanidades» (`CapabilityLevel.humanidades`, raw `nivel10`: `historia`, `arte`, `cultura`,
       `filosofia`) and 11 «Sociedad y ciencias» (`sociedadCiencias`, raw `nivel11`: `psicologia`, `geografia`,
-      `ciencias`), version 1 each, «Lógica» group, come from the owner-approved knowledge bank, embedded byte for
+      `ciencias`), version 1 each, «Lógica» group, come from a knowledge bank, embedded byte for
       byte as `KnowledgeBankData.json` (SHA-256 `1481a0e6…166a`, pinned by `KnowledgeBankTests`) and turned into
       168 probes by `KnowledgeBank`; each probe carries its `answerKey` (`KnowledgeAnswer.choice` or `.short`).
       Titles are the question up to its first «?». The 12 Psicología choice items of the bank list no options, so
@@ -1187,7 +1187,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       «Razonamiento aplicado» (`razonamientoAplicado`, raw `nivel13`: `matematicas-texto`,
       `instrucciones-verificables`, `razonamiento-logico`), version 1 each, «Lógica» group, come from a second bank
       embedded as `LanguageReasoningBankData.json` (SHA-256 `64575c69…413e3`, pinned by
-      `LanguageReasoningBankTests`; placement owner-approved, content not yet owner-reviewed) and add 144 probes,
+      `LanguageReasoningBankTests`; content not yet reviewed) and add 144 probes,
       sampled like levels 10 and 11. Titles are the first sentence without its «Frase:»/«Premisa:»/«Texto:» label
       (cut at 70 characters), or for Lectura the question after «Pregunta:». Emociones and logic choice items list
       their options one per line before «Responde solo con la letra.» (`KnowledgeBank.promptWithOptionLines`);
@@ -1321,7 +1321,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       pruebas comunes. Fuera de la comparación: «…».», or «No comparables: …» when none is common; a capability
       with no common probe reads «fuera de la comparación» for the models that ran it. Different exclusions are no
       longer a differing setting. The CSV adds `included_probes`, the run's included probe ids
-      sorted and joined by `;` (empty for an older battery version), followed by the perf columns (feat-070) and then
+      sorted and joined by `;` (empty for an older battery version), followed by the perf columns and then
       the 21 knowledge-area columns of Niveles 10 and 11 (`historia_passed` … `ciencias_validated_by_hand`). The matrix still lists every probe; exports number probes by their place in the
       level, so an excluded probe leaves a gap. **Copiar preguntas**, next to **Orden de ejecución**, copies the
       picked level's questions, or every level's for «Todos», as plain text (`CapabilityQuestionsText`): the
@@ -2111,7 +2111,7 @@ in.
   the result. A force-quit from the app switcher cancels the transfer; the next launch shows it paused.
 - **Mobile data.** `ModelDownloadCenter.allowsCellularDownloads` (default `false`) decides per start or resume;
   without it a transfer waits for Wi-Fi (`.waitingForNetwork`; whether iOS reports that wait for a background
-  session is not verified, TD-093). Low Data Mode always waits.
+  session is not verified). Low Data Mode always waits.
 - **Busy files.** While a ticket exists, running or paused, deletes of its file throw `ModelFilesInUseError`;
   `ModelDownloadCenter.delete(_:)` cancels a paused one first.
 - **MLX snapshots.** The file list, sizes and published SHA-256s come from the tree in the foreground; every file not
@@ -2131,7 +2131,7 @@ in.
   cancelled; another app of the group neither starts that snapshot nor deletes it meanwhile (`ModelFilesInUseError`,
   named after the repo id; TonamoxUI's download card says to try again when that download ends).
   A marker left by an app that was uninstalled mid-download stays until that folder is deleted from an app that
-  wrote it (TD-094).
+  wrote it.
 
 TonamoxTerminal shows the download as a Live Activity (Lock Screen and Dynamic Island, widget extension
 `TonamoxTerminalDownloadActivity`) with name, format (GGUF or MLX), size, a progress ring and a stop button that

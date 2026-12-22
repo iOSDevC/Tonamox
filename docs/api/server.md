@@ -173,7 +173,7 @@ Inkling `<|content_thinking|>` part, a Harmony (gpt-oss) non-final channel, a Mu
   `chat_template_kwargs` that is not an object or an `enable_thinking` that is not a boolean (`invalid_json`, with
   `param`), and `reasoning_effort: "none"` together with `enable_thinking: true` (`conflicting_reasoning`). Other
   `chat_template_kwargs` keys are ignored and listed in `X-Tonamox-Ignored-Params` as `chat_template_kwargs.<key>`.
-- Applies to GGUF and MLX text models; an MLX vision model adds the budget to its reply limit instead (TD-104). When the model has a context length, a budget that does not
+- Applies to GGUF and MLX text models; an MLX vision model adds the budget to its reply limit instead. When the model has a context length, a budget that does not
   fit next to the prompt estimate and `max_tokens` (less 48 tokens for the forced close) is lowered to what fits,
   down to 0; only a prompt plus `max_tokens` over the window is refused (`context_length_exceeded`).
 

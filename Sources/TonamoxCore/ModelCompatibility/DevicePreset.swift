@@ -19,7 +19,7 @@ public enum TargetOS: String, Sendable, Codable, CaseIterable {
     }
 
     /// Whether Tonamox offers the layer-streaming tier here. Off on iPhone and iPad until a device run shows that
-    /// iOS tolerates a GGUF larger than the app's memory limit (TD-074).
+    /// iOS tolerates a GGUF larger than the app's memory limit.
     public var allowsLayerStreaming: Bool { self == .macOS }
 }
 
@@ -196,7 +196,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     public static let mac32GB = DevicePreset(
         id: "mac-32gb", displayName: "Mac, 32 GB (M1 Pro)", platform: .macOS,
         totalMemoryGB: 32, budgetGB: 20.0, isMeasured: true,
-        source: "Measured on one M1 Pro 32 GB whose iogpu.wired_limit_mb is set to 20480 by a local LaunchDaemon; "
+        source: "Measured on an M1 Pro 32 GB with iogpu.wired_limit_mb set to 20480; "
             + "Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's "
             + "default was not measured (≈2/3 of RAM by the 16 GB rule).",
         bandwidthGBs: 200, basis: .fixedClass(.mac32GB))

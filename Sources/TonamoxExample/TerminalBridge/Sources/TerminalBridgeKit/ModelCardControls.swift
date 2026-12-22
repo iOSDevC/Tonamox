@@ -44,7 +44,7 @@ public enum ModelParameterEstimate {
         return estimate < recommendedMinimumBillions
     }
 
-    /// Catalogue entries the owner chose to recommend despite the floor (2026-11-30).
+    /// Catalogue entries recommended despite the floor.
     public static let recommendedDespiteSize: Set<String> = ["qwen35_0_8b", "lfm2_5_230m_gguf", "lfm2_5_350m_gguf"]
 
     public static func isBelowRecommendedSize(catalogueID: String, names: [String], byteCount: Int64?,

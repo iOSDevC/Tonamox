@@ -104,7 +104,7 @@ final class TerminalChatViewModel: ObservableObject {
     /// Store calls run one after another, so an older snapshot never lands after a newer one.
     private var historyWork: Task<Void, Never>?
     private var openGate = ConversationOpenGate()
-    /// Tickets of a conversation that was left; the web server cancels them and drops their outputs (G11).
+    /// Tickets of a conversation that was left; the web server cancels them and drops their outputs.
     var ticketsAbandoned: ((Set<UUID>) -> Void)?
     /// The answer part of the reply being streamed; the reasoning goes to `streamingReasoning`.
     @Published private(set) var streamingText = ""
@@ -317,7 +317,7 @@ final class TerminalChatViewModel: ObservableObject {
         !isBusy && !isRunningCapabilityTests
     }
 
-    /// A temporary chat writes no export file (G4).
+    /// A temporary chat writes no export file.
     var allowsExport: Bool {
         conversation.persistenceKind.allowsExport
     }
@@ -384,7 +384,7 @@ final class TerminalChatViewModel: ObservableObject {
     func saveConversation() {
         guard conversation.needsSave else { return }
         conversation.needsSave = false
-        // Nil for temporary and Test Mode chats: their transcript is not even mapped (G1).
+        // Nil for temporary and Test Mode chats: their transcript is not even mapped.
         guard let snapshot = conversation.snapshot(modelName: selectedChoice?.title, now: .now) else { return }
         let kind = conversation.persistenceKind
         let sessionID = conversation.id
@@ -413,9 +413,9 @@ final class TerminalChatViewModel: ObservableObject {
         }
     }
 
-    /// The whole per-conversation state goes at once (G8): entries, stores, pending image and paste. The image
+    /// The whole per-conversation state goes at once: entries, stores, pending image and paste. The image
     /// still being prepared is cancelled, line caches are dropped, and the left conversation's tickets are cancelled
-    /// so a late output is never pasted here (G11).
+    /// so a late output is never pasted here.
     private func replaceConversation(with next: ChatSession, savingCurrent: Bool = true) {
         if savingCurrent { saveConversation() }
         let left = conversation
@@ -603,7 +603,7 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// A newer pick replaces one still being prepared, so the last pick wins rather than the last to finish.
     private func prepareAttachment(_ make: @escaping () async -> ChatAttachment?) {
-        // The MLX engine writes a temporary JPEG, so a temporary chat takes no image (G3).
+        // The MLX engine writes a temporary JPEG, so a temporary chat takes no image.
         guard conversation.persistenceKind.allowsImageAttach else { return }
         attachmentTask?.cancel()
         isPreparingImage = true
@@ -1308,7 +1308,7 @@ final class TerminalChatViewModel: ObservableObject {
         Task {
             let result = await server.makeLineTicket(label: label)
             guard conversation.instance == sessionInstance else {
-                // Made after its conversation was left, so the ticket list of that conversation missed it (G11).
+                // Made after its conversation was left, so the ticket list of that conversation missed it.
                 if case .made(let ticket, _) = result { await server.cancelTicket(ticket.id) }
                 return
             }

@@ -68,7 +68,7 @@ struct ModelCardContent: Identifiable {
                                            bytesInMemory: bytesInMemory(sizing, weights: weights),
                                            thinks: measured?.thinks, profile: profile)),
             safetyFiltersRemoved: choice.safetyFiltersRemoved, summary: summary, limits: limits,
-            // Layer streaming is off on iPhone and iPad (TD-074).
+            // Layer streaming is off on iPhone and iPad.
             fit: fit.map { DeviceFit($0.on(.current)) }, repoID: repoID,
             fileID: local.format == .gguf ? (local.ggufFilename ?? choice.title) : local.repoID,
             license: catalogueEntry?.license)

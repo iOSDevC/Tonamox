@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TerminalBridgeKit
 
-/// Reports and models with run environments for the feat-080 export and comparison tests.
+/// Reports and models with run environments for the environment export and comparison tests.
 enum EnvironmentExportFixtures {
     typealias Fixtures = EnvironmentFixtures
 

@@ -168,8 +168,8 @@ requests carrying `_meta`, `server/discover`) and the legacy `initialize` handsh
 
 ## Connecting an agent
 
-Not run by the maintainers' agents: these snippets follow each client's documentation (read 2026-12-01) and only the
-owner runs them against a live agent. Replace the two paths with the built binary and your project folder.
+These snippets follow each client's documentation (read 2026-12-01) and have not been run
+against a live agent. Replace the two paths with the built binary and your project folder.
 
 **Claude Code**
 
@@ -204,12 +204,12 @@ args = ["--root", "/path/to/project"]
 ## Not verified
 
 - No live agent has called the server yet: which era each client uses, Codex's timeouts and Claude Code's output
-  handling wait for the owner's run. The protocol is covered by `TonamoxMCPTests` and by
+  handling are unverified. The protocol is covered by `TonamoxMCPTests` and by
   `scripts/mcp-session-check.sh <path to tonamox-mcp>`, which drives a built binary over stdio.
 - The first `document_text` call after start took 35-92 s in three of the measured runs; a later call on the same
   file took 0.7 s. A slow first call can end at the 50 s deadline with a partial result. The cold Vision model
   compile alone took about 55 s in a standalone binary. When Vision then fails with its Neural Engine error, the
   reader retries once after 0.5 s; in the failures measured so far (2026-12-02) the retry did not recover, later
-  reads in the same process kept failing, and in probes only a new process recovered (TD-109).
+  reads in the same process kept failing, and in probes only a new process recovered.
 - The refusals for another volume, a non-local root and cloud placeholders are untested (no such volume or file was
   available). Cold start was measured on a warm page cache only.

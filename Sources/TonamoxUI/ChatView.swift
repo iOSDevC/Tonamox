@@ -22,7 +22,7 @@ public struct ChatView: View {
                     }
                     .padding()
                 }
-                // §Fix #10: Replace onTapGesture keyboard dismiss with proper API
+                // Replace onTapGesture keyboard dismiss with proper API
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: vm.streamingText) { _, _ in
                     withAnimation { proxy.scrollTo("streaming", anchor: .bottom) }
@@ -46,7 +46,7 @@ public struct ChatView: View {
             inputBar
         }
         .background(Color.groupedBackground)
-        // §5.1: Wire send action for Cmd+Return via FocusedValue
+        // Wire send action for Cmd+Return via FocusedValue
         .focusedValue(\.sendMessageAction) {
             sendCurrentPrompt()
         }
@@ -71,8 +71,8 @@ public struct ChatView: View {
 
     // MARK: - Send Button
     //
-    // §7.1: Minimum 60pt for visionOS; 44pt for iOS.
-    // §4.2: .hoverEffect() for iPadOS pointer magnetism and visionOS gaze highlight.
+    // Minimum 60pt for visionOS; 44pt for iOS.
+    // .hoverEffect() for iPadOS pointer magnetism and visionOS gaze highlight.
 
     private var sendButton: some View {
         Button {

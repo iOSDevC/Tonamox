@@ -146,7 +146,7 @@ extension DeviceClass {
         case .mac16GB:
             String(localized: "Estimate: default Metal working set ≈ 2/3 of RAM on Macs up to 36 GB (recommendedMaxWorkingSetSize as reported in llama.cpp load logs).", bundle: .module)
         case .mac32GB:
-            String(localized: "Measured on one M1 Pro 32 GB whose iogpu.wired_limit_mb is set to 20480 by a local LaunchDaemon; Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's default was not measured (≈2/3 of RAM by the 16 GB rule).", bundle: .module)
+            String(localized: "Measured on an M1 Pro 32 GB with iogpu.wired_limit_mb set to 20480; Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's default was not measured (≈2/3 of RAM by the 16 GB rule).", bundle: .module)
         case .mac64GB:
             String(localized: "Estimate: default Metal working set ≈ 3/4 of RAM on Macs above 36 GB (recommendedMaxWorkingSetSize as reported in llama.cpp load logs).", bundle: .module)
         }

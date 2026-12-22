@@ -34,7 +34,7 @@ let package = Package(
         // the ROOT package's Package.resolved.
         //
         // LOCAL ONLY: the sibling fork moves llama.cpp to b13580 (LFM3, Inkling 2, Qwen4). Before a release it must become a
-        // published fork pinned by `revision:` with a hosted xcframework (owner approval). Upstream pin was
+        // published fork pinned by `revision:` with a hosted xcframework. Upstream pin was
         // url: "https://github.com/tattn/LocalLLMClient.git", revision: "edc39ef2ffc1cef9cf856b0788de8d331f776c2e".
         // A path package's identity is its folder name, hence `package: "LocalLLMClient-tonamox"` below.
         .package(path: "../LocalLLMClient-tonamox"),
@@ -168,9 +168,9 @@ let package = Package(
             swiftSettings: [.interoperabilityMode(.Cxx)]
         ),
 
-        // MARK: - Recibo spike (not a product)
-        // The deterministic half of the Recibo spike: the rule-based baseline, the prompt, the OCR anchors and the
-        // scoring that `tonamox receipt` drives. Recibo itself lives in its own repository.
+        // MARK: - Receipt spike (not a product)
+        // The deterministic half of the receipt spike: the rule-based baseline, the prompt, the OCR anchors and the
+        // scoring that `tonamox receipt` drives.
         .target(
             name: "ReceiptSpike",
             dependencies: ["TonamoxCore"],

@@ -21,7 +21,7 @@ enum IPhonesPreview {
     }
 }
 
-/// The iPhone worker assistant (plan 2026-12-02-mac-worker-assistant): pick a USB iPhone, wait for its server, check
+/// The iPhone worker assistant: pick a USB iPhone, wait for its server, check
 /// it refuses a request without a key, link this Mac, check with the key and run one answer. Nothing listens on the
 /// Mac; every request is a usbmux tunnel.
 @MainActor

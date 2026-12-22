@@ -42,7 +42,7 @@ public enum ReasoningSetting: String, CaseIterable, Sendable {
         }
     }
 
-    /// Where the migrated global «Pensamiento desactivado» lives (owner Q2): the default of every switchable model
+    /// Where the migrated global «Pensamiento desactivado» lives: the default of every switchable model
     /// without a per-model choice.
     public static let thinkingOffDefaultsKey = "terminal.thinkingOffByDefault"
 

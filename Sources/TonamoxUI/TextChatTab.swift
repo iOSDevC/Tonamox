@@ -106,7 +106,7 @@ public struct TextChatTab: View {
                     refreshNeedsDownload()
                 }
                 .onChange(of: selectedModel) { refreshNeedsDownload() }
-                // §5.1: Wire FocusedValue actions for Menu Bar commands
+                // Wire FocusedValue actions for Menu Bar commands
                 .focusedValue(\.newConversationAction) {
                     Task { await vm.newConversation(model: selectedModel) }
                 }

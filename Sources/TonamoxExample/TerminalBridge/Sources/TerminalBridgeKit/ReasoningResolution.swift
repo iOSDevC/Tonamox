@@ -43,7 +43,7 @@ public struct ResolvedReasoning: Sendable, Equatable {
     }
 }
 
-/// Tokens added to the generation limit when reasoning is on and the engine does not enforce a budget (owner Q5).
+/// Tokens added to the generation limit when reasoning is on and the engine does not enforce a budget.
 public enum ReasoningAllowance {
     public static let low = 1024
     public static let medium = 4096
@@ -68,7 +68,7 @@ public enum ReasoningAllowance {
 
 public enum ReasoningResolution {
     /// - Parameters:
-    ///   - globalThinkingOff: the migrated global «Pensamiento desactivado» (owner Q2); applies only to switchable
+    ///   - globalThinkingOff: the migrated global «Pensamiento desactivado»; applies only to switchable
     ///     models without a per-model choice.
     ///   - level: the global «Límite de razonamiento»; a legacy ``ReasoningSetting/disabled`` counts as global off.
     ///   - hasTools: the turn passes tools, which some templates read instead of the effort.

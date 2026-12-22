@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Focused Action Keys
 //
-// §5.1 FocusedValue: Reimplements the responder chain in SwiftUI.
+// FocusedValue: Reimplements the responder chain in SwiftUI.
 // Defined in TonamoxUI so both library views and the host app can share them.
 // The host app's Commands read these; views attach their concrete actions.
 

@@ -358,7 +358,7 @@ resultados» when the source returned more). A turn stopped after the search say
 asked and the source is never called. Test Mode questions, «Pegar salida» turns, image turns and the capability battery
 never search.
 
-Web results can carry instructions aimed at the model, so the chat adds deterministic guards (feat-028 P0):
+Web results can carry instructions aimed at the model, so the chat adds deterministic guards:
 
 - **Web mark.** A reply whose prompt held results stores a `WebTurnMark` on its `TerminalEntry` (`webOrigin`), set
   from `WebSearchTurnResult.searched(.results, _)`, never from the reply's text. A «Pegar salida» turn traced by its
@@ -409,8 +409,8 @@ remote one. No app uses them yet and they have run only against fakes.
   whole, shortened or omitted, framed or not, and how many redactions it had.
 - **`CircuitBreakerRegistry`** keeps one `CircuitBreaker` per provider and model, in memory: 3 network failures
   (offline, timeout, unreachable host, 429, 5xx) within 60 s open it for 120 s, a failed probe doubles that up to
-  600 s. Cancellation, a declined consent and 401/402/403 are not counted. The thresholds come from another
-  project and are not measured here.
+  600 s. Cancellation, a declined consent and 401/402/403 are not counted. The thresholds are borrowed
+  from another project and are not measured here.
 - **`TaskOrchestrator`** runs an `OrchestrationPlan` (`PlanStep`: role, `EngineChoice`, `InputSelector`s, allowed
   `ToolClass`es, `allowsEgress`). Local steps go through your `StepExecutor`; `RoutingRuleTable.standard` (first match
   wins) keeps image and `.local` steps local, only offers a tainted step whose trigger fired or an oversized one,
@@ -418,20 +418,20 @@ remote one. No app uses them yet and they have run only against fakes.
   `routeAndEscalate` with the `EgressPlan` context, never the whole history. `TaskTally` lists the task's remote
   calls, a cache hit at zero cost.
 - **`RunTrace`** records the goal, steps, engine calls (call id, system prompt, usage only when reported), egress
-  manifests and the owner's verdicts in memory; `RunTraceExporter.export(_:to:)` writes `steps.jsonl` and
+  manifests and the user's verdicts in memory; `RunTraceExporter.export(_:to:)` writes `steps.jsonl` and
   `review.json`, masked best-effort (escapes and invisible characters, `PIIRedactor` patterns, IPv4). Paths,
   usernames, hostnames and unprefixed tokens are not masked.
 
 A tainted request is never sent without asking: `routeAndEscalate(tainted: true)` and `RoutingInput.isTainted` turn
 the LAN `.escalate` of `.autoWithConsentMemory` into `.offer` and its `.send` into `.ask`. Both default to `false`.
 
-Defaults follow the owner decisions of 2026-12-01: task egress redacts for every target, the LAN box included
+Defaults: task egress redacts for every target, the LAN box included
 (`EscalationPolicy.forTaskEgress`); web-derived entries reach a remote engine only in a step with no private entry,
 and never automatically; the trace stays in memory and is written only on export; task state is memory only.
 
 Not built yet: the «Tarea» mode in Tonamox Remote with its consent sheet and provenance chips, the per-task consent
-allowance, AgentCrew's framed and fitted `reviewerNotes` (C7), code-driven escalation triggers (2b), the terminal
-command gate (2c), the remote planner, and the 25 % cap on context handed to a local engine (decision 5).
+allowance, AgentCrew's framed and fitted `reviewerNotes`, code-driven escalation triggers, the terminal
+command gate, the remote planner, and the 25 % cap on context handed to a local engine.
 
 ## Privacy & cost
 

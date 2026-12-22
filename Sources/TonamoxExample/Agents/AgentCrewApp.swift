@@ -5,7 +5,7 @@ import TonamoxAppleIntelligence
 //
 // Preserved for backward compatibility.
 // The primary integration now goes through AgentCrewInlineView in ContentView.
-// §Fix #24: Wraps content in AIAvailabilityGate to show clear messaging
+// Wraps content in AIAvailabilityGate to show clear messaging
 // when Apple Intelligence is unavailable.
 
 @available(iOS 27, macOS 27, visionOS 27, *)

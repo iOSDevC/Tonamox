@@ -4,7 +4,7 @@ import XCTest
 import TonamoxCore
 @testable import TonamoxImageGen
 
-/// Recorded Hugging Face data (`Fixtures/CoreMLDiffusion`, copied verbatim from the 2026-10-15 survey) and
+/// Recorded Hugging Face data (`Fixtures/CoreMLDiffusion`, verbatim as of 2026-10-15) and
 /// builders for folders and listings.
 enum CoreMLDiffusionFixtures {
     static let sd21Split = "apple_coreml-stable-diffusion-2-1-base-palettized__split_einsum_v2~compiled__Unet"

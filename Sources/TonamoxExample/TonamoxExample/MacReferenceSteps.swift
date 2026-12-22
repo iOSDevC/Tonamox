@@ -13,7 +13,7 @@ enum LocalServeStatus: Equatable {
 
 /// Step 6: the Mac reference side. The wired limit is only read: the owner runs the `sudo` command shown, and the
 /// value read before stays saved until the reading returns to it or the Mac reboots. `tonamox serve` is started by
-/// the owner (Q7). Owned by ContentView so the restore reminder shows on every tab.
+/// the owner. Owned by ContentView so the restore reminder shows on every tab.
 @MainActor
 @Observable
 final class MacReference {

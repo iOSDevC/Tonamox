@@ -6,8 +6,8 @@ import Testing
 @testable import TonamoxServer
 import TonamoxTestSupport
 
-/// The labelled-classification runner against a real server with a scripted model. The set is synthetic: the G1
-/// gold set never enters the repository.
+/// The labelled-classification runner against a real server with a scripted model. The set is synthetic: the
+/// gold set of the reference classification run (G1) is not in the repository.
 @Suite("Labelled classification over HTTP", .serialized)
 @MainActor
 struct LabelledClassificationServerTests {

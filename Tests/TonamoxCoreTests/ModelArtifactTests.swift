@@ -5,7 +5,7 @@ import Testing
 @Suite("ModelArtifact: adapters and auxiliary files are not versions of a model")
 struct ModelArtifactTests {
 
-    // MARK: The screenshot case
+    // MARK: An adapter published as a GGUF
 
     @Test func loraAdapterGGUFIsNotAStandaloneModelAndOffersNoVersion() throws {
         let header = try GGUFHeaderParser.parse(Self.adapterHeader(baseURL: "https://huggingface.co/Qwen/Qwen3.8-27B").encoded)
@@ -338,7 +338,7 @@ struct ModelArtifactTests {
 
     // MARK: Helpers
 
-    /// Shaped like the screenshot's file: qwen35 adapter, 512 tensors, 6 keys.
+    /// Shaped like a published adapter's file: qwen35 adapter, 512 tensors, 6 keys.
     static func adapterHeader(baseURL: String) -> GGUFBytes {
         var file = GGUFBytes(tensorCount: 512)
         file.key("general.architecture", .string) { $0.string("qwen35") }

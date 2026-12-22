@@ -17,7 +17,7 @@ public enum CapabilityComparisonCSV {
 
     /// Areas whose columns sit in the middle of the row, as before the knowledge levels.
     static let middleAreas = Capability.allCases.filter { !$0.isKnowledge }
-    /// The knowledge areas' columns go after ``perfColumns`` (owner decision 6, 2026-12-03), so every older column
+    /// The knowledge areas' columns go after ``perfColumns``, so every older column
     /// keeps its position.
     static let knowledgeAreas = Capability.allCases.filter(\.isKnowledge)
 

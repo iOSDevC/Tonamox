@@ -1,6 +1,6 @@
 #if os(macOS)
 /// Which of the assistant's step tasks (link, check, smoke) may still write its state. Starting a step or resetting
-/// makes every earlier run stale: a run that outlives its cancellation (`connectUSB` ignores it, TD-116) must not
+/// makes every earlier run stale: a run that outlives its cancellation (`connectUSB` ignores it) must not
 /// overwrite the next run's state or end it.
 public struct IPhoneStepRuns: Equatable, Sendable {
     public struct Run: Equatable, Sendable {

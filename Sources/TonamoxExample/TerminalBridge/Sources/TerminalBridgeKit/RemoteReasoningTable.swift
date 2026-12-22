@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reasoning capability of remote models (owner Q8: Venice, DeepSeek and Anthropic; 2026-12-03: the always-reasoning
-/// Silk Compute, Z.ai, Morse and Bedrock). A model id not listed
+/// Reasoning capability of remote models: Venice, DeepSeek, Anthropic, and the always-reasoning Silk Compute, Z.ai,
+/// Morse and Bedrock. A model id not listed
 /// is ``ReasoningCapability/unknown``: no control and nothing sent, rather than a guess that ends in a 400.
 public enum RemoteReasoningTable {
     /// - Parameter veniceSnapshot: the capability stored when the user picked the Venice model from its list.
@@ -21,8 +21,8 @@ public enum RemoteReasoningTable {
         }
     }
 
-    /// Venice publishes per-model capabilities in `GET /models`. Reasoning models without effort options are locked on
-    /// (owner Q4); `none` among the options is the off switch, which Venice may still map to a minimal effort.
+    /// Venice publishes per-model capabilities in `GET /models`. Reasoning models without effort options are locked on;
+    /// `none` among the options is the off switch, which Venice may still map to a minimal effort.
     public static func capability(venice entry: ProviderModelEntry) -> ReasoningCapability {
         guard entry.supportsReasoning else {
             return ReasoningCapability(thinking: .unavailable, origin: .veniceModels)
@@ -74,7 +74,7 @@ public enum RemoteReasoningTable {
             offRequiresEffortAtMost: offCap, effortAppliesWhenOff: true, origin: .providerTable)
     }
 
-    // Anthropic thinking/effort reference, read 2026-12-01 (plan 2026-12-01-reasoning-controls, Design §2).
+    // Anthropic thinking/effort reference, read 2026-12-01.
     static let anthropicRows: [Row] = [
         Row(prefix: "claude-opus-5-5", capability: anthropic(.alwaysOn, effort: fullEffort, defaultEffort: "medium")),
         Row(prefix: "claude-fable-5", anyVersion: true, capability: anthropic(.alwaysOn, effort: fullEffort)),
@@ -96,13 +96,13 @@ public enum RemoteReasoningTable {
             capability: anthropic(.switchable(defaultOn: false), effort: ["low", "medium", "high", "max"])),
         Row(prefix: "claude-opus-4-5",
             capability: anthropic(.switchable(defaultOn: false), effort: ["low", "medium", "high"])),
-        // Sonnet/Haiku 4.5 reject an effort; «on» is `enabled` + `budget_tokens` (owner Q7).
+        // Sonnet/Haiku 4.5 reject an effort; «on» is `enabled` + `budget_tokens`.
         Row(prefix: "claude-sonnet-4-5", capability: anthropic(.switchable(defaultOn: false), effort: nil)),
         Row(prefix: "claude-haiku-4-5", capability: anthropic(.switchable(defaultOn: false), effort: nil))
     ]
 
     // DeepSeek thinking-mode docs, read 2026-12-01: on by default at high; off through `thinking: {type: disabled}`,
-    // which the app uses by default (owner Q6).
+    // which the app uses by default.
     static let deepSeekRows: [Row] = ["deepseek-flash", "deepseek-v4-pro"].map { prefix in
         Row(prefix: prefix, capability: ReasoningCapability(
             thinking: .switchable(defaultOn: true),
@@ -131,7 +131,7 @@ public enum RemoteReasoningTable {
     }
 
     // trymorse.ai/inference/models pages, read 2026-12-03. DeepSeek and Kimi also list `none`, whose effect is not
-    // documented: left out until a live test (owner, 2026-12-03).
+    // documented: left out until a live test.
     static let morseRows: [Row] = ["deepseek/deepseek-v4.1-flash", "moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3-flash"]
         .map { Row(prefix: $0, capability: alwaysOn(["low", "high", "max"], sending: "low")) }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// How the capability PDFs and the comparison screen chart results: donuts (the owner's preference, so the default)
+/// How the capability PDFs and the comparison screen chart results: donuts (the default)
 /// or the grouped bars. The last choice is kept under `defaultsKey`; Markdown, CSV and JSON carry no charts.
 public enum CapabilityChartStyle: String, CaseIterable, Sendable {
     case donuts = "donas"

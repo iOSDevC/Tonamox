@@ -6,7 +6,7 @@ import XCTest
 import TonamoxCore
 @testable import TonamoxImageGen
 
-/// Against huggingface.co on this Mac. End to end: inspect a second model, adopt it, download ~0.9 GB, generate one
+/// Against huggingface.co on a Mac. End to end: inspect a second model, adopt it, download ~0.9 GB, generate one
 /// image on the Neural Engine, then delete the folder. Skipped unless `AURA_LIVE_IMAGEGEN=1`.
 /// `AURA_LIVE_IMAGEGEN_OUTPUT` (a directory) keeps a copy of the image.
 final class LiveCoreMLDiffusionImportTests: XCTestCase {

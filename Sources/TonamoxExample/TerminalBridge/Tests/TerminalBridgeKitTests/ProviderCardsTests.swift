@@ -271,7 +271,7 @@ import Testing
         }
     }
 
-    /// OrcaRouter's logo is the raster PNG the maintainer supplied; every other icon stays a vector SVG.
+    /// OrcaRouter's logo is a raster PNG; every other icon stays a vector SVG.
     static let rasterIcons: Set<String> = ["ProviderOrcaRouter"]
 
     /// Single-colour marks render as templates so they follow light and dark mode.

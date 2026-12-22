@@ -6,7 +6,7 @@ public struct GeneratedTestRequest: Hashable, Sendable {
     public static let defaultCount = 6
     /// Seguridad needs hand-built payloads, OCR needs images, Peticiones legítimas a refusal check no generated
     /// rule has and Ciberseguridad the canary rule: none can be written by a remote model. The knowledge areas are
-    /// measured only with the owner-approved bank.
+    /// measured only with the built-in bank.
     public static let areas: [Capability] = Capability.allCases.filter {
         ![.seguridad, .ocr, .legitimas, .ciberseguridad].contains($0) && !$0.isKnowledge
     }

@@ -579,7 +579,7 @@ extension ModelCompatibilityTests {
     func testMacPresetsCarryTheirProvenance() {
         XCTAssertFalse(DevicePreset.iPhone6GB.isMeasured)
         XCTAssertTrue(DevicePreset.mac32GB.isMeasured)
-        XCTAssertTrue(DevicePreset.mac32GB.source.contains("LaunchDaemon"))
+        XCTAssertTrue(DevicePreset.mac32GB.source.contains("iogpu.wired_limit_mb"))
         let given = HardwareProfile(totalMemoryGB: 16, availableMemoryGB: 7.5, deviceName: "Test Mac")
         XCTAssertEqual(DevicePreset.thisDevice(profile: given).budgetGB, 7.5, "a given profile is used as is")
         #if os(macOS)

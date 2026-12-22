@@ -245,7 +245,7 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertTrue(HardwareAnalyzer.chosenContextWindowFits(model.withContextWindow(2048), profile: tight))
     }
 
-    // MARK: - Expert cache (feat-082)
+    // MARK: - Expert cache
 
     /// 1.63 GiB resident, 10 GiB of experts: offloads at 6.4 GiB.
     private var cacheable: Model { moe(sizeMB: 12_000, residentMB: 1669, expertsMB: 10_240) }
@@ -449,7 +449,7 @@ final class ExpertOffloadTests: XCTestCase {
                        .experts, .gpu, "a file that fits whole keeps today's load")
     }
 
-    // MARK: - Lookup table (feat-079)
+    // MARK: - Lookup table
 
     func testTableOverFourGiBLeavesTheResidentBytes() throws {
         let folder = try SparseGGUFFolder()

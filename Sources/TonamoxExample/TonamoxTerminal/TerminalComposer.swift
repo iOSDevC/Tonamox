@@ -16,7 +16,7 @@ struct TerminalComposer: View {
     var onRemoveImage: () -> Void = {}
     /// One line above the field: a history save refusal, or that a restored chat is not sent as context.
     var note: String?
-    /// The «Pensamiento» chip under the field (owner Q1); nil for models without a reasoning switch.
+    /// The «Pensamiento» chip under the field; nil for models without a reasoning switch.
     var reasoningChip: ReasoningChip?
     let onAdd: () -> Void
     let onSend: () -> Void

@@ -54,7 +54,7 @@ struct ReasoningControlState {
     }
 }
 
-/// The composer's «Pensamiento» chip (owner Q1): a tap switches thinking for the selected model; with effort levels a
+/// The composer's «Pensamiento» chip: a tap switches thinking for the selected model; with effort levels a
 /// long press lists them. A locked model shows a lock and says why on tap.
 struct ReasoningChip: View {
     @ObservedObject var chat: TerminalChatViewModel

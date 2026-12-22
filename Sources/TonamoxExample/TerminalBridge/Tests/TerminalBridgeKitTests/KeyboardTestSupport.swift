@@ -25,7 +25,7 @@ extension HostKeyboardLayout {
     static let asciiSymbols: [Character] = printableASCII.filter { !$0.isLetter && !$0.isNumber && $0 != " " }
 }
 
-/// "S1E", "34", "O33 dead": the plan's table cell notation (S Shift, O Option, G AltGr).
+/// "S1E", "34", "O33 dead": the table cell notation of the layout tests (S Shift, O Option, G AltGr).
 func keystrokes(fromCell cell: String) -> [HIDKeystroke]? {
     let parts = cell.split(separator: " ")
     guard let code = parts.first else { return nil }

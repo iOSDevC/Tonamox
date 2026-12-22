@@ -1,10 +1,10 @@
 import Foundation
 
-/// The Mac's GPU wired-memory limit (`iogpu.wired_limit_mb`). The assistant only reads it: the owner runs the
+/// The Mac's GPU wired-memory limit (`iogpu.wired_limit_mb`). The assistant only reads it: the user runs the
 /// `sudo` command it shows, and a banner keeps the value read before until the reading returns to it.
 public enum WiredLimit {
     public static let sysctlName = "iogpu.wired_limit_mb"
-    /// The value G0/G1 used for the 32B reference run on a 32 GB Mac.
+    /// The value the reference classification run (G1) used for its 32B model on a 32 GB Mac.
     public static let suggestedMegabytes = 27648
 
     /// Reads `sysctl <name>` or `sysctl -n <name>` output. `nil` for another oid, a negative value, or anything else.
@@ -21,12 +21,12 @@ public enum WiredLimit {
         return Int(value)
     }
 
-    /// The exact line the owner types in Terminal.
+    /// The exact line the user types in Terminal.
     public static func setCommand(megabytes: Int) -> String {
         "sudo sysctl \(sysctlName)=\(megabytes)"
     }
 
-    /// A target typed by the owner: digits only, from 1 MB up to the Mac's memory.
+    /// A target typed by the user: digits only, from 1 MB up to the Mac's memory.
     public static func target(_ text: String, physicalMemoryMB: Int) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed.allSatisfy({ $0.isASCII && $0.isNumber }),
@@ -109,7 +109,7 @@ public struct WiredLimitChange: Codable, Sendable, Equatable {
     public var restoreCommand: String { WiredLimit.setCommand(megabytes: before) }
     public var needsRestore: Bool { phase == .changed }
 
-    /// Any value other than `before` counts as changed, so a value the owner typed differently still asks for a
+    /// Any value other than `before` counts as changed, so a value the user typed differently still asks for a
     /// restore. Another boot session ends the change in either phase. An unreadable value or session changes nothing.
     public mutating func observe(_ current: Int?, bootSession now: String?) -> Event {
         if let bootSession, let now, now != bootSession { return .rebooted }

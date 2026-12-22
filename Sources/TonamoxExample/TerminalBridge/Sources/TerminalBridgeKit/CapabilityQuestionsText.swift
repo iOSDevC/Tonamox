@@ -10,7 +10,7 @@ public enum CapabilityQuestionsText {
         return blocks.joined(separator: "\n\n") + "\n"
     }
 
-    /// The whole pool of a sampled level, not its sample (owner decision 7, 2026-12-03).
+    /// The whole pool of a sampled level, not its sample.
     public static func questionCount(levels: [CapabilityLevel]) -> Int {
         levels.map(\.probes.count).reduce(0, +)
     }

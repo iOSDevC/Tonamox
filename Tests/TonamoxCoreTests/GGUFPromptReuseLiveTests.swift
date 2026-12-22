@@ -116,7 +116,7 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
     }
 
     /// A turn that trims more of the oldest history than the turn before changes its prompt after the system turn, so
-    /// it keeps at most the part both prompts share (feat-052 resume); one that drops the same exchanges again
+    /// it keeps at most the part both prompts share; one that drops the same exchanges again
     /// extends the cache. Either way the cache must then hold as many tokens as the full prefill's.
     func testWindowTrimmingKeepsOnlyTheSharedPrefix() async throws {
         let reusing = try await makeEngine(context: 1024)

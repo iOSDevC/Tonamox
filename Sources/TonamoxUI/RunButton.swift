@@ -3,8 +3,8 @@ import TonamoxCore
 
 // MARK: - RunButton
 //
-// §4.2: .hoverEffect() for iPadOS/visionOS
-// §7.1: Frame minHeight 60pt for visionOS eye-tracking target sizing
+// .hoverEffect() for iPadOS/visionOS
+// Frame minHeight 60pt for visionOS eye-tracking target sizing
 
 struct RunButton: View {
     let title: String

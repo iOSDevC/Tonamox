@@ -254,7 +254,7 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   from the GGUF's token types): only the rest is decoded. llama.cpp's tokenizer splits on special tokens first, so
   the rest tokenizes as it would at the end of the whole prompt (checked against the model's own tokenizer on
   Qwen2.5 and SmolLM2).
-- **Resuming a changed prompt (feat-052):** a prompt that does not extend the cache exactly keeps it up to the last
+- **Resuming a changed prompt:** a prompt that does not extend the cache exactly keeps it up to the last
   marked special token both texts share, drops the rest and decodes only from there (a regenerated reply, an
   edited last message). Marks are recorded where a reused turn's new part starts, at the last 8 special tokens of
   each decoded part, and at sampled pieces that are exactly a special token's text, so a kept part can hold tokens

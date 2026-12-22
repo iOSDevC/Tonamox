@@ -1,7 +1,7 @@
 import Foundation
 
 /// One retry for Vision text recognition when it fails with the Neural Engine error that can follow a cold model
-/// compile (TD-109). Any other error, a second failure, or cancellation is thrown unchanged; only a second e5rt
+/// compile. Any other error, a second failure, or cancellation is thrown unchanged; only a second e5rt
 /// failure is reported as "failed again".
 enum VisionRetry {
 

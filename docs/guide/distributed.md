@@ -97,7 +97,7 @@ figures for the shipped provider are in [Document RAG]({{ '/guide/rag' | relativ
 | ANE noise from other system clients (GPU idle) | Clean: p50 1.63, p90 1.75 ms. Noisy stretch: p50 4–6 ms, p90 ~65 ms, minimum 1.9 ms | [Verified] |
 | Host-side transport (no USB involved) | Apple's usbmuxd control round trip 0.11 ms. Against a fake usbmuxd and fake device: new connection through `iproxy` 2.26 ms (p99 8.5); keep-alive 0.16 ms through `iproxy`, 0.05 ms through a direct `Connect`; direct `Connect` bulk 422–486 MB/s | [Verified] |
 | Tokenizing e5 input on the Mac | Rust `tokenizers` 0.025 ms per sentence; swift-transformers 0.23–0.25 ms, plus ~0.57 s to load the 17 MB `tokenizer.json` | [Verified] |
-| Mac memory | 14B-4bit: 7.74 GiB weights, 8.22 GiB peak at 512 context; GPU wired limit 20.0 GiB (`iogpu.wired_limit_mb` set to 20480 on this Mac; the stock default was not measured) | [Verified] |
+| Mac memory | 14B-4bit: 7.74 GiB weights, 8.22 GiB peak at 512 context; GPU wired limit 20.0 GiB (`iogpu.wired_limit_mb` set to 20480; the stock default was not measured) | [Verified] |
 
 The contention rows used a synthetic memory-bound 4-bit decode sized like the 14B model (8.46 GB,
 18.5–19.2 tok/s). Phone-side figures, none measured here:
@@ -153,8 +153,9 @@ remote) [Inferred]; the quality of those quantizations was not measured.
   path [Verified]; its data path was tested only against a fake daemon. The port goes in network byte
   order (8080 is sent as 36895); after `Connect` the socket is a byte stream to the phone, no Mac port.
 - **`iproxy` 2.1.1 listens on `*:PORT` (IPv4 and IPv6)**, not 127.0.0.1 as its help says, since libusbmuxd
-  commit `303ece5f` (2024-03-26; issue #140 open). The Mac's LAN address reached it from the Mac itself;
-  the firewall is on but permits `iproxy`. Pass `-s 127.0.0.1`; `-s localhost` binds only `::1` [Verified].
+  commit `303ece5f` (2024-03-26; issue #140 open). The Mac's LAN address reached it from the Mac itself,
+  with the macOS firewall on: do not rely on the firewall.
+  Pass `-s 127.0.0.1`; `-s localhost` binds only `::1` [Verified].
 - **An open `iproxy` port does not mean a device is there**: it binds before any lookup [Verified]. Take
   attach and detach from a usbmuxd `Listen` socket opened before `ListDevices`, keyed by UDID and filtered
   to `ConnectionType == "USB"`; one UDID can also appear over Wi-Fi with another device ID [Verified] in
@@ -303,7 +304,7 @@ that have not been taken, and there is no commitment or timeline:**
 | Phase | Content | Exit criterion |
 |---|---|---|
 | 0: Proof of concept, no device | Python unit tests (HTTP framing, usbmuxd protocol against a fake daemon, role scenarios); speculative equivalence with tiny random Qwen3 models and injected faults; a fake node on the Mac; an iOS Simulator node | Tests green; the simulator node reports honest capabilities (memory `null`, simulated flag); the pipeline runs with an all-Mac baseline; the speculative loop matches greedy |
-| 1: Devices | Day-one checks: the heavy phone's iOS version, a minimal MLX app launched before any draft code, loopback delivery, `Connect` before Trust, real memory limits; then the pre-registered suites below | The rules below. Expected: the draft fails on this Mac, query embeddings fail, bulk indexing and ANE isolation might pass |
+| 1: Devices | Day-one checks: the heavy phone's iOS version, a minimal MLX app launched before any draft code, loopback delivery, `Connect` before Trust, real memory limits; then the pre-registered suites below | The rules below. Expected: the draft fails on the M1 Pro, query embeddings fail, bulk indexing and ANE isolation might pass |
 | 2: Integration | Only if phase 1 passes: the modules above, in order | Each step with tests and an external consumer that resolves the package |
 
 Pre-registered rules (same-session Mac baseline, ABAB interleaving; runs starting at thermal `serious`
@@ -341,22 +342,22 @@ has an **iPhones** tab that replaces the manual `iproxy`/`curl`/`sysctl` steps w
    `TerminalBridgeUSB` product). A device seen only over Wi-Fi is never dialled.
 2. **Phone ready.** A checklist, a connect-only poll of the phone's port 47830 through a usbmux tunnel every 2 s, and
    a keyless `/v1/models` probe that must answer 401. Nothing listens on the Mac.
-3. **Link.** Enrollment over usbmux to the phone's port 47831: both screens show a six-digit code, the owner approves
+3. **Link.** Enrollment over usbmux to the phone's port 47831: both screens show a six-digit code, you approve
    on the phone, and a `mac:<name>` key goes straight to the Mac keychain (`WorkerEnrollmentClient`,
    `WorkerEndpoint`). The key is never shown or copied.
 4. **Check.** 200 with the key, an `on_device` model, its id and context length (`WorkerAPI.checkedModel`).
 5. **Smoke.** One non-streamed answer: wall time, tokens, `finish_reason`, and whether `reasoning_content` came back
    (`WorkerSmokeVerdict`).
 6. **Mac reference (optional).** 6a reads `iogpu.wired_limit_mb` (`WiredLimit`), shows the exact `sudo sysctl`
-   command for the owner to run, waits for the change and keeps a restore reminder with the value read before, on every
+   command for you to run, waits for the change and keeps a restore reminder with the value read before, on every
    tab of the app, until the reading is back or the Mac reboots (`WiredLimitChange` keeps the boot session). 6b finds a
-   `tonamox serve` the owner started by hand (by process name with lsof, never by port; «Cancelar» stops lsof at once)
+   `tonamox serve` you started by hand (by process name with lsof, never by port; «Cancelar» stops lsof at once)
    and runs the same smoke against it (`LocalServe`), with messages that name the Mac's server, not the iPhone.
 7. **Finish.** Restore reminder, «Olvidar este iPhone» (deletes the Mac's keychain copy) and where to revoke the key
    on the phone.
 
-Step **5b, Comparación (clasificación etiquetada)**, repeats the G1 measurement from the app (plan phase D,
-`ClassificationRunner` and `ClassificationReport` in TonamoxCore). It follows the rules of the frozen `g1.py` script (not in this repository): system
+Step **5b, Comparación (clasificación etiquetada)**, repeats the G1 measurement from the app
+(`ClassificationRunner` and `ClassificationReport` in TonamoxCore). It follows the rules of the frozen `g1.py` script (not in this repository): system
 prompt and template, a warm-up item, `reasoning_effort: none`, temperature 0, 16 tokens, a 60 s limit per request,
 one request at a time, an answer valid only without `reasoning_content`, with `finish_reason` `stop` and a listed
 label after `normalise`, and `429 rate_limited` waits (`Retry-After`, up to four attempts) kept out of the job time.

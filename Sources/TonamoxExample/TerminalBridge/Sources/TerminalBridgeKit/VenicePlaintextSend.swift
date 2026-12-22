@@ -1,7 +1,7 @@
 import Foundation
 
 /// Venice's `e2ee-*` models accept a normal request and answer it in TEE mode, so Venice receives the text in clear.
-/// Tonamox does not implement their client-side encryption; these sends are labelled, not blocked (owner, 2026-12-01).
+/// Tonamox does not implement their client-side encryption; these sends are labelled, not blocked.
 public enum VenicePlaintextSend {
     public static let modelPrefix = "e2ee-"
 

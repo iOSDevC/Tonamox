@@ -313,7 +313,7 @@ import Testing
         #expect(Self.grade(try Self.probe("lectura-pintura-barata"), "la gris").outcome == .failed)
     }
 
-    /// The cap is 2·L for logic items too: a one-word answer in a sentence goes to the owner (Open questions).
+    /// The cap is 2·L for logic items too: a one-word answer in a sentence goes to the owner.
     @Test func aOneWordLogicAnswerInASentenceIsUnrecognised() throws {
         let animals = try Self.probe("logica-orden-animales")
         let verdict = Self.grade(animals, "Es el lobo.")

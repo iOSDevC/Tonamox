@@ -44,7 +44,7 @@ enum ReasoningControls {
             globalThinkingOff: globalThinkingOff(), level: level, engine: engine)
     }
 
-    /// The battery's reasoning for `choice` (owner Q3). `capability` overrides the lookup, for a view body that must
+    /// The battery's reasoning for `choice`. `capability` overrides the lookup, for a view body that must
     /// not probe.
     static func battery(for choice: ModelChoice, level: ReasoningSetting,
                         capability known: ReasoningCapability? = nil) -> BatteryReasoning {
@@ -95,7 +95,7 @@ enum ReasoningControls {
         return localCapability(choice, weights: weights, facts: entry?.facts)
     }
 
-    /// Venice publishes per-model reasoning in its list; kept for the model picked from it (owner Q4).
+    /// Venice publishes per-model reasoning in its list; kept for the model picked from it.
     static func rememberVeniceCapability(of entry: ProviderModelEntry, defaults: UserDefaults = .standard) {
         let capability = RemoteReasoningTable.capability(venice: entry)
         defaults.set(ReasoningCapabilityArchive.encode(capability, modelID: entry.id),

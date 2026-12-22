@@ -1,8 +1,9 @@
 import CryptoKit
 import Foundation
 
-// Phase D of the Mac worker assistant: a Swift copy of the frozen G1 script (`g1.py`, sha 5b908969567ee892). Every
-// rule here mirrors one line of that script; where Swift cannot do the same thing the difference is named.
+// G1 is a reference classification run: a frozen Python script (`g1.py`, sha 5b908969567ee892) over a fixed labelled
+// set, neither of them in this repository. This is a Swift copy of that script: every rule here
+// mirrors one line of it, and where Swift cannot do the same thing the difference is named.
 
 /// One task of a labelled set: its definition and the labels an answer may take.
 public struct ClassificationTask: Codable, Sendable, Equatable {
@@ -44,7 +45,7 @@ public enum ClassificationSetError: Error, Sendable, Equatable {
     }
 }
 
-/// A labelled set loaded from a file the owner picked. It is never bundled: the G1 gold set stays outside the tree.
+/// A labelled set loaded from a file the user picked. It is never bundled: the G1 gold set stays outside the tree.
 public struct ClassificationSet: Sendable, Equatable {
     /// The first 16 hex digits of the frozen G1 set's SHA-256.
     public static let registeredG1SHA = "1cb869d346d9d3b8"
@@ -104,7 +105,7 @@ public enum ClassificationSpec {
     /// `g1.py` this runner reproduces (first 16 hex digits of its SHA-256).
     public static let reproducedScriptSHA = "5b908969567ee892"
     /// The evidence id of a passed parity check against `g1.py`; `nil` keeps every result labelled a quick check.
-    public static let parityEvidence: String? = "ev-20261203-163451-284039-g1-parity-071-rerun"
+    public static let parityEvidence: String? = "g1-parity-2026-12-03"
 
     public static let system = "You are a text classifier. Reply with exactly one label from the given list, in "
         + "lowercase, and nothing else."
@@ -433,7 +434,7 @@ public enum ClassificationRunError: Error, Sendable, Equatable {
     public var message: String {
         switch self {
         case .notRegisteredSet(let sha):
-            "El conjunto (sha \(sha)) no es el registrado para G1 (\(ClassificationSet.registeredG1SHA)): una "
+            "El conjunto (sha \(sha)) no es el registrado para la clasificación de referencia (\(ClassificationSet.registeredG1SHA)): una "
                 + "ejecución etiquetada G1 se rechaza. Usa «\(ClassificationRunLabel.quickCheckTitle)»."
         case .noRuns: "Indica al menos una vuelta."
         }

@@ -464,8 +464,8 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
         var reasoningSpent = 0
 
         var reserve: Int { replyReserve ?? maxTokens }
-        /// Without a resident (first turn, reuse off, or after a cut) the prompt decodes in one call, as before
-        /// feat-052: llama.cpp is not batch-invariant, so splitting it could change a temperature-0 reply.
+        /// Without a resident (first turn, reuse off, or after a cut) the prompt decodes in one call:
+        /// llama.cpp is not batch-invariant, so splitting it could change a temperature-0 reply.
         var marksPrefill: Bool { resident != nil }
     }
 

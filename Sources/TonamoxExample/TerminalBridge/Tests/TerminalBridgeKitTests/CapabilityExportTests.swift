@@ -195,7 +195,7 @@ import Testing
             + ",matematicas-texto_validated_by_hand,instrucciones-verificables_passed"
             + ",instrucciones-verificables_graded,instrucciones-verificables_validated_by_hand"
             + ",razonamiento-logico_passed,razonamiento-logico_graded,razonamiento-logico_validated_by_hand"
-        // Every column above keeps its index; the environment block (feat-080) is appended after it.
+        // Every column above keeps its index; the environment block is appended after it.
         let environment = "engine,engine_version,engine_commit,wrapper_version,version_source,app_version,app_build,"
             + "os_version,os_build,device_model,physical_memory_bytes,context_effective,kv_cache_type,top_p,top_k,seed,"
             + "model_sha256,probe_bank_hash,busy_retries,background_cuts,thermal_pauses,mixed_environment"
@@ -380,8 +380,7 @@ import Testing
         #expect(json.count < 1_572_864)
     }
 
-    /// Niveles 12 and 13 add 48 more rows: the whole battery's worst case is about 1.98 MB of JSON (budget pending,
-    /// TD-119).
+    /// Niveles 12 and 13 add 48 more rows: the whole battery's worst case is about 1.98 MB of JSON (budget pending).
     @Test func worstCaseExportWithEveryLevel() throws {
         let reports = CapabilityLevel.allCases.map(Self.worstCaseReport)
         #expect(reports.map(\.results.count).reduce(0, +) == 209)

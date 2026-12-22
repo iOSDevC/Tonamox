@@ -23,7 +23,7 @@ extension LocalModelCatalog {
         }
     }
 
-    /// Catalogue chat models not on disk with at least 1B parameters (save the owner's exceptions in
+    /// Catalogue chat models not on disk with at least 1B parameters (save the exceptions in
     /// `ModelParameterEstimate.recommendedDespiteSize`) that `Array.suggestions` offers here, general ones first.
     /// Those without safety filters only with `includeUncensored`. `keeping` keeps an entry whose download is in
     /// flight or paused whatever its fit or that switch, so its controls stay reachable. Smaller ones stay
@@ -39,7 +39,7 @@ extension LocalModelCatalog {
             #endif
             return true
         }
-        // Layer streaming is off on iPhone and iPad (TD-074); a Mac still offers it, as a tight fit.
+        // Layer streaming is off on iPhone and iPad; a Mac still offers it, as a tight fit.
         return candidates.suggestions(profile: profile, platform: .current, includeTight: includeTight,
                                       keeping: keeping)
     }

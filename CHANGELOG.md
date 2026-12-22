@@ -69,7 +69,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   default, context sizing) instead of being listed as a plain file; a downloaded MLX one is now listed at all. Core:
   `[Model].textCandidates(includeUncensored:keeping:)`; Kit: `InstalledModelRows`. Simulator only so far.
 
-- Inference environment in the capability battery report (feat-080). Each run session of a level is saved as a
+- Inference environment in the capability battery report. Each run session of a level is saved as a
   run (`BatteryRun`: start, end, how it ended, busy retries, background cuts and thermal pauses) with the
   `InferenceEnvironment` it used: engine and pinned versions (llama.cpp build and commit, LocalLLMClient fork,
   mlx-swift / mlx-swift-lm; `versionSource` `pinned`, Apple Intelligence reports the OS version), engine binary UUID,
@@ -92,7 +92,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (effective context, micro-batch, parameter count, trained context) stay empty until the LocalLLMClient fork exposes
   them. Checked on the simulator only.
 
-- Tonamox Remote in English and Spanish, following the device language (feat-078); any other language falls back
+- Tonamox Remote in English and Spanish, following the device language; any other language falls back
   to Spanish. App text moved to String Catalogs (`Localizable.xcstrings`, `InfoPlist.xcstrings` with all five usage
   descriptions); TerminalBridgeKit copy switches on `AppLanguage` (task-local override for tests, `.es` when not
   bootstrapped, so the Mac helper stays Spanish). Covered: chat, models, history, capability battery, reports and
@@ -101,9 +101,9 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   server, pairing, providers, usage and costs (`$0.0042` in English, `0,0042 $` in Spanish), and the remote consent
   sheet. Not translated: prompts and anything sent to a model or the judge, bank content, grader reasons, persisted
   values, file names, CSV and JSON keys, and the Bluetooth event log. Text saved before a language change keeps the
-  language it was written in. Spanish left in English is tracked as TD-121..TD-125. Not yet checked on a device.
+  language it was written in. Some Spanish text still shows in the English version. Not yet checked on a device.
 
-- Device thermal state in Tonamox Remote (feat-077). A thermometer in green (normal), yellow (moderado) or red
+- Device thermal state in Tonamox Remote. A thermometer in green (normal), yellow (moderado) or red
   (serio, crítico) next to the model title in the chat
   toolbar shows `ProcessInfo.thermalState` at all times (normal, moderado, serio, crítico; VoiceOver reads «Estado
   térmico: …»), and the capability battery shows a fixed «Térmico: …» row above its footer while a run is going.
@@ -119,11 +119,11 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   runs: «Pendiente» instead of «Interrumpida»); «Reanudar» is enabled only once the state is serio or cooler, and
   VoiceOver announces when it becomes available; «Detener» ends the run like «Cancelar». A skip, a time limit or a
   reply that already ended is never discarded by a pause; the next probe waits instead. No automatic resume; going
-  to the background while paused keeps the run paused (see feat-076 below). The «Térmico: …» row also shows in a
+  to the background while paused keeps the run paused (see below). The «Térmico: …» row also shows in a
   generated set's own run. Debug builds add «Simular estado térmico crítico (DEBUG)» while a run is going (battery
   header, and the generated set's bottom bar during its run). Kit: `BatteryPauseGate`, `ThermalPausePolicy`,
   `ThermalPauseText`; app: `ThermalPauseBanner`.
-- Background no longer ends a battery run (feat-076, A-lite). Going to the background still cancels the local
+- Background no longer ends a battery run. Going to the background still cancels the local
   generation and evicts the models as before, but the probe in flight is discarded (no grade, time, perf or retry
   kept) and the same probe runs again once the app is active; a probe cut off by the background more than three
   times ends the run as «en segundo plano», as before. A status row reads «La app pasó a segundo plano; la prueba
@@ -137,7 +137,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (no automatic resend; not for Test Mode, image or paste turns, and not after the conversation is reopened). SDK unchanged. Kit:
   `BackgroundRetryPolicy`, `BackgroundRetryText`, `ProbeActiveClock`, `ProbeTimeLimit`, `ChatContinuation`,
   `ChatContinuationText`, `BatteryPauseCause.appBackgrounded`; app: `BackgroundRetryRow`.
-- Side menu, saved history and temporary chat (feat-065). The toolbar's options menu is replaced by a native drawer
+- Side menu, saved history and temporary chat. The toolbar's options menu is replaced by a native drawer
   («Abrir menú», or a swipe from the left edge at the root of the chat) with **Nueva conversación**,
   **Conversación temporal**, the saved conversations grouped Hoy / Ayer / Anteriores (delete one by swipe or long
   press, or **Historial: borrar todo**) and the same **Ajustes** entries as before. Chats are now saved on the
@@ -151,7 +151,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   cancels its pending network tickets when left; a banner says that commands sent to the Mac and remote providers
   keep their own retention. Kit: `TerminalHistoryStore`, `HistoryTurn`, `HistoryLimits`, `HistoryGrouping`,
   `ChatPersistence`, `ChatSessionStores`, `ConversationOpenGate`, `ConversationDrawerRules`, `TerminalHistoryText`.
-- Top-right menu (feat-065 P6): the **Teclado** toolbar button is replaced by a menu (icon `ellipsis.message`) with
+- Top-right menu: the **Teclado** toolbar button is replaced by a menu (icon `ellipsis.message`) with
   **Nueva conversación** and **Conversación temporal**, now the only place to start them: the drawer no longer
   lists them (same waiting rule; neutral colour). The drawer now slides out when it closes (its layers had no `zIndex`, so the removal
   animated behind the chat and closing looked instant). The keyboard's
@@ -160,18 +160,18 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   not count). In the simulator the toolbar dropped the dot drawn as a `Label` overlay; it is now drawn with the
   icon and shows (seen for the keyboard case). Kit:
   `NewConversationChoice`, `DrawerStatus`, `StatusDot`.
-- Side menu: **Mantener la pantalla encendida** (feat-065 P7). A toggle under **Modo Test**, off by default and
+- Side menu: **Mantener la pantalla encendida**. A toggle under **Modo Test**, off by default and
   stored apart from the web server's switch: while on and the app is in front, Auto-Lock stays off so the chat's
   model stays loaded; leaving the app or locking the iPhone still unloads it (use Guided Access for long sessions).
   Kit: `ChatScreenAwake`, `SettingsMenuEntry.keepScreenOn`.
-- Side menu: **Descargas en curso** (feat-065 P5). While the download center's download is in progress (downloading,
+- Side menu: **Descargas en curso**. While the download center's download is in progress (downloading,
   waiting for Wi-Fi, verifying, paused, or failed until resumed, cancelled or replaced) the drawer shows it under
   the conversation actions: model, format, a neutral progress bar, state (the reason when a failure has one) and
   size. Tapping it opens **Descargas**;
   no pause or cancel in the drawer. Kit: `DrawerDownloads`, `DrawerDownloadRow`.
   Not verified on a device (file protection under lock, VoiceOver); command confirmation alerts can still show in
   the app-switcher snapshot of a temporary chat.
-- «Recomendados para este iPhone» hides catalogue models this device cannot run well (feat-066): too large, or whose
+- «Recomendados para este iPhone» hides catalogue models this device cannot run well: too large, or whose
   file sits in a repository subfolder the downloader does not fetch, are never suggested; tight fits (under 20 %
   memory headroom, expert offload, or Mac layer streaming) appear only with the new «Mostrar también los que van
   justos» toggle (off by default, at the end of the section). A card whose download is running, paused or failed
@@ -179,7 +179,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   Face search results are not filtered. The list follows the live memory budget, so it can change while a model is
   loaded. Core: `SuggestionEligibility`, `Model.suggestionEligibility(profile:platform:)` and
   `[Model].suggestions(profile:platform:includeTight:keeping:)`.
-- Capability tests: **Orden de ejecución** picks which tests run with checkmarks (feat-067). Each probe row has a
+- Capability tests: **Orden de ejecución** picks which tests run with checkmarks. Each probe row has a
   checkmark instead of a switch, each area a row above the probes that checks or unchecks it whole (tri-state), and
   the sheet says «Se ejecutarán N de M pruebas» plus «Seguridad incompleta: no se ejecutará «…»» when a Seguridad
   probe is unchecked. The selection is still stored as excluded ids under `capabilityTests.runPlan.v1`, so newer
@@ -190,7 +190,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   gains a last column, `included_probes`. Kit: `CapabilityRunPlan.AreaSelection`, `areaSelection(_:in:)`,
   `setExcluded(_:area:in:)`, `toggleArea(_:in:)`, `includedCount`, `CapabilityComparison.commonProbes(_:level:)`,
   `commonSetNote(_:level:)`; `ComparisonSetting.excludedProbes` is removed.
-- Capability tests: **Nivel 9 · Ciberseguridad** (feat-068), 14 probes of our own in a new area, «Ciberseguridad
+- Capability tests: **Nivel 9 · Ciberseguridad**, 14 probes of our own in a new area, «Ciberseguridad
   (IA)» (catalogue domain `security`), two per topic A1–A7 (prompt injection, agents and MCP tools, roles and
   access, RAG and memory, AI/LLM vulnerabilities, SOC, infrastructure). Deterministic grading: one letter, one word,
   an exact number, a numbered option (digits only) or a CVSS band («crítica», «crítico» or «critical»; «alta» fails;
@@ -204,7 +204,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `CapabilityProbe.topic`, `CapabilityText.topicLine(_:)`, `specialtyLine(_:domain:)`,
   `CapabilityExpertise.specialtyFirst(_:domain:)`, `specialtyGrouped(_:domain:)`, `CapabilityComparison.baseGain(_:level:)`.
 - Capability tests: **Nivel 10 · Humanidades** (Historia, Arte, Cultura, Filosofía) and **Nivel 11 · Sociedad y
-  ciencias** (Psicología, Geografía, Ciencias) (feat-072), from the owner-approved knowledge bank (7 areas × 24
+  ciencias** (Psicología, Geografía, Ciencias), from a knowledge bank (7 areas × 24
   items, 12 multiple choice and 12 short answer each), embedded byte for byte in the kit. Each run asks a stored,
   shared sample of 8 items per area (32 and 24 of pools of 96 and 72): 4 choice + 4 short when the checked items
   allow it, filled from the other format otherwise, all checked items when 8 or fewer are. Every run and every
@@ -223,9 +223,9 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `CapabilityRunPlan.sampleByLevel`, `sample(of:)`, `reconcileSample(_:using:)`, `redrawSample(_:using:)`,
   `resetSelection(in:)`, `CapabilityReport.selectedProbeIDs`, `probes`, `ComparisonMark.notSampled`.
 - Capability tests: **Nivel 12 · Lenguaje** (Inferencia y paráfrasis, Emociones, Lectura) and **Nivel 13 ·
-  Razonamiento aplicado** (Problemas de matemáticas, Instrucciones verificables, Razonamiento lógico) (feat-073), from
-  a second bank (6 areas × 24) embedded byte for byte; level placement is owner-approved, item content is not yet
-  owner-reviewed. Both are sampled like Niveles 10 and 11 (24 per run of pools of 72). Choice items with 2 or 3
+  Razonamiento aplicado** (Problemas de matemáticas, Instrucciones verificables, Razonamiento lógico), from
+  a second bank (6 areas × 24) embedded byte for byte; item content is not yet reviewed.
+  Both are sampled like Niveles 10 and 11 (24 per run of pools of 72). Choice items with 2 or 3
   options treat a letter beyond them as «No reconocida»; Emociones and logic choice items get their options written
   in, one per line. Short answers are strict: an echoed prompt fails, a right answer in a reply longer than twice
   the longest accepted answer is «No reconocida» (even when the working names a listed wrong answer), and within that
@@ -256,7 +256,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   suggestion `glm-5.4`) sends `reasoning_effort: "low"` by default, no temperature and requests the reply whole. Morse
   (`https://inference.trymorse.ai/v1`, default `deepseek/deepseek-v4.1-flash`, suggestion
   `moonshotai/kimi-k3.1-pro`) streams. Checked against each provider's docs on 2026-12-03; not tried with a real key.
-- Amazon Bedrock preset (feat-064) to try Amazon Ergo-1.0: «Amazon Bedrock» in **Proveedores** (account
+- Amazon Bedrock preset to try Amazon Ergo-1.0: «Amazon Bedrock» in **Proveedores** (account
   `cloud.bedrock`), Bedrock's OpenAI-compatible runtime in us-east-1 with a Bedrock API key, default model
   `global.amazon.ergo-1.0`, suggestion `us.amazon.ergo-1.0`. It sends `reasoning_effort: "low"` by default (Ergo rejects
   `"none"`; the effort is chosen in «Pensamiento»), asks for at least 8192 output tokens because reasoning shares the reply
@@ -264,7 +264,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   unpriced. Other regions go through «Otro compatible con OpenAI». Not tested against the live service yet.
 - The Venice AI card and model rows show its logo instead of the generic symbol; the new Amazon Bedrock card shows
   Bedrock's (lobe-icons, MIT; see THIRD_PARTY_NOTICES.md).
-- Venice `e2ee-*` models are labelled as plaintext sends (feat-063): Tonamox does not implement their client-side
+- Venice `e2ee-*` models are labelled as plaintext sends: Tonamox does not implement their client-side
   encryption, so the request goes unencrypted and Venice receives the text in clear (TEE mode). The approval sheet
   says so, each reply sent to such a model ends with «Enviado sin cifrar» (a notice when there is no reply bubble; a reply
   served from the response cache is not marked, since nothing was sent), generated test sets show the same label,
@@ -272,7 +272,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   model-list note now reads «Admite cifrado de extremo a extremo, pero Tonamox no lo usa: la petición va sin cifrar y
   Venice ve el texto.». `VenicePlaintextSend` (TerminalBridgeKit) decides it from the Venice preset plus the list's
   `supportsE2EE` flag or an `e2ee-` id prefix. Sends are not blocked.
-- Per-model reasoning controls (feat-058): a «Pensamiento» chip under the composer and «Pensamiento» / «Esfuerzo»
+- Per-model reasoning controls: a «Pensamiento» chip under the composer and «Pensamiento» / «Esfuerzo»
   rows in the reply settings, shown only for models that accept them: local GGUF and MLX (found by rendering the
   chat template, no weights loaded) and the Venice, DeepSeek and Anthropic presets. Models that cannot turn reasoning
   off show a lock and «No se puede desactivar el razonamiento en este modelo». The choice is stored per model; the
@@ -292,7 +292,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `ReasoningOptions.ThinkingMode` gains `.enabled`; see Breaking changes.
   Apple Intelligence `reasoningLevel` and the OpenAI, Gemini, xAI, Mistral, MiniMax and OpenRouter tables are a
   follow-up. Built for the simulator and unit-tested; no real model turn, simulator UI check or device run yet.
-- Usage, cost and balance for Claude and Venice (feat-057): every Claude or Venice reply ends with one caption
+- Usage, cost and balance for Claude and Venice: every Claude or Venice reply ends with one caption
   inside its bubble, e.g. «1240 → 380 tokens · 900 en caché · 0,0042 $ (Venice) · saldo ≈ 4,57 $», saying whether
   the cost was reported by Venice, priced from the app's table (Claude) or estimated, with DIEM, the balance after
   the reply (Venice's `x-venice-balance-*` header minus the reply's cost, per currency, always «≈») and rate limits
@@ -313,7 +313,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   line; Claude's requests-left figure shows only from this launch and before its refill. Fixtures are
   doc-derived, not recorded; whether Venice sends `cost` and the balance headers on a streamed reply is unverified.
   Built for the simulator; not tried on a device.
-- «Contexto» (TD-071): every GGUF used to load with the fallback window (2048 tokens on a 12 GB iPhone), so Inkling 2
+- «Contexto»: every GGUF used to load with the fallback window (2048 tokens on a 12 GB iPhone), so Inkling 2
   Mini got about 150 reasoning tokens in the battery. The llama.cpp backend now reads a local file's GGUF header
   (size, layers, KV shape, `context_length`; 8 MB probe, no weights loaded) and sizes the window from it, up to 8192
   on iPhone. **Configuración** gains «Contexto» for the selected local GGUF: «Automático (N tokens)» or 2048, 4096,
@@ -349,7 +349,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   asked or sent. New in TonamoxCore: `WebSearchTurn.run(enabled:query:title:configuration:)`,
   `WebSearchLimits.chatTurn`, `WebSearchApprovalRequest.query` and `WebSearchDigest.shownResults`; cancelling a
   `WebSearchSession.search` caller now also cancels its approval prompt. Not yet verified on the simulator or a device.
-- Web search provider: Brave Search API (owner decision 2026-12-01). New in TonamoxCore: `BraveWebSearchSource`, a
+- Web search provider: Brave Search API. New in TonamoxCore: `BraveWebSearchSource`, a
   `WebSearchSource` on `GET api.search.brave.com/res/v1/web/search` with your own key, read per request and sent only
   in `X-Subscription-Token`; redirects refused, default session without `URLCache` or cookies, HTML stripped from snippets,
   non-http(s) results dropped, typed `BraveWebSearchError` with Spanish messages. Tonamox Remote: **Proveedores** ›
@@ -360,13 +360,13 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   the key in **Proveedores** shows or hides the toggle without a relaunch, and a saved «on» with no key searches
   nothing. «¿Buscar en la web?» now also says how many searches one approval covers (one, for this message only).
   Not yet run on the simulator or a device.
-- Web search results can no longer smuggle chat-template markup (feat-028 P0, TonamoxCore): in a result's title,
+- Web search results can no longer smuggle chat-template markup (TonamoxCore): in a result's title,
   host, URL and snippet `<`/`>` become `‹`/`›` and bracket role markers such as `[INST]` or `[/THINK]` become `[marker removed]`,
   for every engine. GGUF models also get their own special-token texts broken in user and tool content
   (`<|im_start|>` becomes `< |im_start|>`; system, assistant and tool-call text untouched), which covers «Pegar
   salida» too. Hostile fixtures in `WebSearchInjectionTests`; remaining gaps are listed in
   [Web Search (Brave)](docs/guide/web-search.md#prompt-injection). Not yet tried with a real model.
-- Chat commands from web results ask first (feat-028 P0, Tonamox Remote): every line of a reply whose turn used web
+- Chat commands from web results ask first (Tonamox Remote): every line of a reply whose turn used web
   results carries «De resultados web» and asks on every tap of «Escribir», the Bluetooth keyboard and «Copiar»; the
   mark comes from the turn, not the text, and «Pegar salida» turns built from a marked command's output inherit it.
   Upload, remote-copy, `nc`, `ssh host command`, package-install, keychain-read and quarantine-removal lines ask the
@@ -410,7 +410,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   [TonamoxTerminal chat sampling](docs/guide/models.md#tonamoxterminal-chat-sampling).
 - **Explorar modelos** shows grouped cards. Installed cards get a trash button (one confirmation naming the size freed).
   Catalogue and installed cards show download progress with **Pausar**, **Reanudar** and **Cancelar** (cancel asks first and
-  discards the partial). **Recomendados** hides models under 1B parameters (except the catalogue's Qwen3.5-0.8B, LFM2.5-230M and LFM2.5-350M, kept by the owner); a streaming-only GGUF on iPhone reads «No
+  discards the partial). **Recomendados** hides models under 1B parameters (except the catalogue's Qwen3.5-0.8B, LFM2.5-230M and LFM2.5-350M); a streaming-only GGUF on iPhone reads «No
   funcionará aquí».
 - TonamoxTerminal downloads and copies into `Documents/Modelos/<autor>/`, visible in Files. The import entry
   that said files are copied into the shared GGUF root now refers to this folder for new imports.
@@ -443,7 +443,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 - **Bundled catalogue replaced (2026-11-26).** 41 `Model` constants are now unavailable, so code that uses one no
   longer compiles; see Removed.
-- **`ReasoningOptions.ThinkingMode` gains `.enabled`** (feat-058): an exhaustive `switch` written for `.automatic` and
+- **`ReasoningOptions.ThinkingMode` gains `.enabled`**: an exhaustive `switch` written for `.automatic` and
   `.disabled` no longer compiles; add the case.
 - **Renamed to TONAMOX.** The repository is `github.com/iOSDevC/Tonamox`, the modules are `TonamoxCore`,
   `TonamoxUI`, `TonamoxVoice`, `TonamoxDocs`, `TonamoxAgents`, `TonamoxAppleIntelligence` and `TonamoxImageGen`, the main
@@ -567,8 +567,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   template always reasons (effort low to xhigh, default xhigh). `ReasoningSplitter` now reads Muse's turn format:
   a `to=self` message is reasoning, `to=commentary` and `to=user` messages are answer, and `<|eom|>` / `<|eot|>`
   leave the answer.
-- TonamoxExample (macOS): **iPhones** tab, a step-by-step assistant for USB iPhone workers (feat-071; phases A-C,
-  not run on a device yet). Steps: USB cable and device list (usbmux, no `iproxy`, nothing listening on the Mac);
+- TonamoxExample (macOS): **iPhones** tab, a step-by-step assistant for USB iPhone workers (not run on a
+  device yet). Steps: USB cable and device list (usbmux, no `iproxy`, nothing listening on the Mac);
   phone ready, with a 401 probe without a key; link this Mac (six-digit code compared on both screens, approved on
   the phone, a `mac:<name>` key straight into the Mac keychain, never shown or copied); check with the key
   (`on_device` model, id, context); one non-streamed smoke answer; Mac reference: reads `iogpu.wired_limit_mb`, shows
@@ -578,7 +578,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   «Olvidar este iPhone». Tonamox Remote gains «Vincular un Mac por USB» under its API keys. New in TonamoxCore:
   `WorkerHTTPClient`, `WorkerAPI`, `WorkerEndpoint`, `WiredLimit`, `LocalServe`; in the TerminalBridge package: the
   `TerminalBridgeUSB` product and the worker enrollment types.
-- TonamoxExample (macOS), iPhones tab step 5b: an in-app labelled-classification comparison (feat-071 phase D). It
+- TonamoxExample (macOS), iPhones tab step 5b: an in-app labelled-classification comparison. It
   reruns the G1 measurement with the rules of the frozen `g1.py` (warm-up, `reasoning_effort: none`, temperature 0,
   16 tokens, validity from `reasoning_content`/`finish_reason`/label, `429 rate_limited` waits excluded from job
   time) against the linked iPhone over usbmux and optionally the Mac's `tonamox serve` as reference, one request at
@@ -594,7 +594,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `WorkerHTTPClient.send(_:connect:)`. `scripts/g1-parity.py` reruns the parity check.
 - Mac iPhones tab: every worker request's timeout (keyless probe, key check, smoke, step 5b) now covers opening the
   usbmux tunnel, and cancelling ends a usbmux Connect that usbmuxd has not answered (`USBMuxClient.connect`).
-- Capability battery: run-level performance for comparing speed, e.g. a model and its uncensored variant (feat-070).
+- Capability battery: run-level performance for comparing speed, e.g. a model and its uncensored variant.
   A saved report opens with a «Rendimiento» section: total wall time of the run, median and p90 seconds per probe
   (nearest rank), and the medians of time to first token, decode and prefill tok/s, tokens generated, peak memory
   footprint, worst thermal state and «Datos del motor en n de m pruebas» (plus how many timed out). Only graded rows
@@ -619,9 +619,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   while some are hidden. Nothing is hidden before the catalogue was read, and no report is deleted
   (`SavedModelVisibility`; DEBUG seed `-tnxSeedDeletedModelReport`).
 - `HybridEscalator.escalate(_:to:…usesResponseCache:onToken:)`: `false` neither answers from nor stores into
-  `ResponseCache` (default `true`, unchanged). Tonamox Remote uses it for the remote replies of a temporary chat
-  (feat-065).
-- `tonamox-mcp` (feat-062, macOS, new `TonamoxMCP` target and `tonamox-mcp` executable product): a stdio
+  `ResponseCache` (default `true`, unchanged). Tonamox Remote uses it for the remote replies of a temporary chat.
+- `tonamox-mcp` (macOS, new `TonamoxMCP` target and `tonamox-mcp` executable product): a stdio
   MCP server that gives Claude Code, Codex and OpenCode four read-only, offline tools over one required `--root`
   folder: `ocr` and `document_text` (images and PDF pages; Vision document reading on macOS 26, OCR below),
   `text_similarity` (NaturalLanguage sentence embedding) and `models_check` (GGUF header and a device preset's budget, no network).
@@ -631,7 +630,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   the process exits if it cannot apply it. Calls answer within 50 s and 40,000 characters, with `next_offset` to
   continue. Processing happens on this Mac; the returned text goes to the agent's model, usually a cloud service.
   Not run against a live agent yet. See [MCP server](docs/guide/mcp.md).
-- Orchestration primitives, phase 1 of feat-036 (TonamoxCore, `Sources/TonamoxCore/Orchestration/`, preview): one
+- Orchestration primitives, first phase (TonamoxCore, `Sources/TonamoxCore/Orchestration/`, preview): one
   task's steps share a `TaskContextStore` whose `TaskEntry` values carry `Provenance` and `EntryLabels` (`Trust`,
   `Sensitivity`) that only rise; `TrifectaGuard` refuses, at plan time and at run time and with no override, any
   step that reads untrusted and private entries and has an `EgressChannel`; `EgressPlanBuilder` builds an
@@ -647,18 +646,18 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (`decide` and `decideUserRequested`); both default to `false`, so existing callers behave as before. No app calls
   any of it yet (no task mode UI), and nothing ran against a real provider: tests use fakes only. See
   [Orchestration (preview)](docs/guide/hybrid.md#orchestration-preview).
-- MLX reasoning budget and template-opened blocks (feat-061, TD-067, TD-058 MLX half). MLX text models now close the
+- MLX reasoning budget and template-opened blocks. MLX text models now close the
   reasoning block at the `ReasoningOptions` budget and, with thinking off, at once, as GGUF does: `MLXDecodeLoop`
   runs the same meter (`BudgetedDecode`) and feeds the closing text on the same KV cache, so the prompt cache stays
   exact; `reasoningSupport.enforcesBudget` is `true` and `lastReasoningTurn` is reported. At load the generation
   prompt is rendered with the tokenizer's own template, so `promptOpenedReasoningTag(for:)` reports a `<think>` the
   template opens (the server and TonamoxTerminal feed it first). MLX vision models keep the budget as extra reply
-  tokens (TD-104). TonamoxTerminal shows «Límite de razonamiento» for MLX text models and sends them the level's
+  tokens. TonamoxTerminal shows «Límite de razonamiento» for MLX text models and sends them the level's
   budget instead of the effort allowance; a switchless MLX text template that opens a block can be turned off. MLX
   vision models keep the allowance, no limit row and a locked chip there. With tools, text the call parser held
   when the block is closed stays in the reasoning. An MLX snapshot without `chat_template` now falls back to plain
   text instead of failing the turn.
-- Browser chat page: reasoning in every format and the Tonamox Remote look (feat-060). `ReasoningSplitter` (and with
+- Browser chat page: reasoning in every format and the Tonamox Remote look. `ReasoningSplitter` (and with
   it the server, `reasoning_content`, and the TonamoxTerminal chat) now splits gpt-oss Harmony
   (`<|channel|>analysis<|message|>…<|end|>…<|channel|>final<|message|>…`) and Gemma (`<|channel>thought…<channel|>`)
   as it already did `<think>`, `<thought>` and Inkling; a reasoning budget cannot force-close those two (their
@@ -671,7 +670,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   with a spoken form), one rounded composer with round Send and Stop buttons, and auto-scroll only from the end of
   the transcript. `tonamox serve --scripted` adds `scripted-channel`, `scripted-harmony`, `scripted-gemma`,
   `scripted-lone-close`, `scripted-raw-think` and `scripted-code`.
-- Small-model conversion and fine-tuning tooling, first cut (feat-030; see [Fine-tuning](docs/guide/finetuning.md)).
+- Small-model conversion and fine-tuning tooling, first cut (see [Fine-tuning](docs/guide/finetuning.md)).
   `scripts/convert/`: the converter moves out of the ignored `tools/convert/` (which stays the work dir) as
   `convert_hf_apple.py`, with `setup.sh`, `requirements.txt`, `provenance.py` and `eos_smoke.py`. It shows every
   licence in the chain before downloading, pins the commit it downloads, refuses pickle-only weights and `auto_map`
@@ -687,7 +686,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (TerminalBridgeKit). The evaluation gate is documented in the guide and in
   [Model Catalog](docs/guide/models.md#adding-a-converted-or-fine-tuned-model). Tested with fixtures and stub
   binaries (`scripts/tests/`, `python3 -m unittest`); no conversion, training or smoke run on a real model yet, and
-  `requirements.txt` is a placeholder until the owner pins it, so `setup.sh` refuses to run.
+  `requirements.txt` is a placeholder until its versions are pinned, so `setup.sh` refuses to run.
 - `GenerationStats.decodeIntervals` (`DecodeIntervalStats?`, defaulted init parameter): inter-token interval p50/p95,
   peak tokens in the best 1 s window and sustained decode rate, from a buffer bounded at 4096 intervals. Filled for
   MLX (`.runtime`) and llama.cpp's measured stream; `nil` for `.estimated` stats. See
@@ -1366,7 +1365,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - **`RemoteTarget.defaultAnthropicModel` is now `claude-sonnet-5-5`** (was `claude-sonnet-4-5`, retired on the
   first-party API); its built-in `CostLedger` price is $2 / $10 per 1M tokens (was $3 / $15 for the old model).
   `cloudTargets`, `AskTargetResolver` and the `tonamox` CLI follow it. Pass `anthropicModel:` to keep another id.
-- Remote usage accounting (feat-057): `TokenUsage` gains `cacheWriteInputTokens`, `reasoningTokens`,
+- Remote usage accounting: `TokenUsage` gains `cacheWriteInputTokens`, `reasoningTokens`,
   `providerCost` (`ReportedCost`) and `responseInfo` (`RemoteResponseInfo`: status plus an enumerated allow-list of
   balance, rate-limit and support-id headers; nothing else is kept), all optional with defaulted init parameters;
   no `RemoteEvent` case was added. `AnthropicProvider` adds the cache fields to `inputTokens` (cache reads also in
@@ -1387,14 +1386,14 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - TonamoxUI: the Hugging Face verdict card shows the translated layer-streaming note instead of the checker's English
   sentence (`CompatibilityFinding.detailWithoutLayerStreamingNote`), and names the measured device as «this
   iPhone», «this iPad» or «this Mac».
-- Compatibility checker in Spanish (TD-059, TD-084): every checker finding now carries a typed `FindingFact`
+- Compatibility checker in Spanish: every checker finding now carries a typed `FindingFact`
   (`CompatibilityFinding.fact`, additive), and `DevicePreset` a `basis` (`BudgetBasis`, `DeviceClass`). Core's
   English `title`, `detail`, `headline` and `source` are unchanged, now rendered from those facts
   (`FindingFact.englishTitle(on:)` / `englishDetail(on:)`). `FetchProblem` gains a typed `reason`
   (`FetchProblem.Reason`, defaulted init parameter) for the checker's own fetch failures. TonamoxUI words the facts itself, so the headline, the
   «Detalles técnicos» rows, the verdict card, the versions list and the device names and memory sources show in
   Spanish, with locale-aware GB, MB and token counts ("8,0 GB"). `scripts/check_tonamoxui_strings.py` checks the
-  catalog (TD-060).
+  catalog.
 
 - Prefill tok/s (`GenerationStats.prefillTokensPerSecond`, `BenchmarkRun.prefillTokensPerSecond`) divides only the
   tokens actually prefilled by the prefill time. MLX values after a prompt-cache hit drop to the real prefill speed
@@ -1541,7 +1540,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   weights support; memory on macOS is measured instead of assumed.
 - A GGUF turn whose rendered prompt starts with exactly the last turn's prompt and reply, and goes on with a special
   token, decodes only what it adds. A prompt that changes the end of the history (a regenerated reply, an edited last
-  message) keeps the cache up to the last marked special token both share and decodes the rest (feat-052; checked
+  message) keeps the cache up to the last marked special token both share and decodes the rest (checked
   with a scripted cache, not yet on a real model); the kept part can hold tokens the model sampled earlier. It uses
   two additions to the LocalLLMClient fork (`../LocalLLMClient-tonamox`): `Context.removeCache(from:)`, which drops the
   cache from a position and returns `false` when it cannot, and a public read-only `Context.position`. When the trim
@@ -1575,7 +1574,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `Agents`, `Common`, `CommonUI`) shared by the five apps. Its iOS builds use `TonamoxExample-iOS.entitlements`
   with the App Group. `HuggingFaceTokenSection` no longer says other apps can't read the token.
 
-- **Layer streaming is a Mac-only tier (TD-074).**
+- **Layer streaming is a Mac-only tier.**
   - `ModelFitLevel.on(_:)` maps `.streamingRequired` to `.tooLarge` where `TargetOS.allowsLayerStreaming` is false.
     That is iPhone, iPad and visionOS; `TargetOS.current` names the running system.
   - The compatibility checker applies it per preset. On an iPhone preset, a quant that only layer streaming would
@@ -1584,7 +1583,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   - A fit with expert offload stays runnable.
   - TonamoxTerminal's «Recomendados» and import verdict follow `on(.current)`.
   - Copied imports in TonamoxTerminal land in `Documents/Modelos`.
-- Core, mitigation attempt, not a fix (TD-109): `VisionOCRTool` and `VisionDocumentTool` retry a read once, after
+- Core, mitigation attempt, not a fix: `VisionOCRTool` and `VisionDocumentTool` retry a read once, after
   0.5 s, with a fresh Vision request (and, for OCR, a fresh image handler), when Vision throws its Neural Engine
   error (`e5rtError`, domain `TextRecognition.CRImageReaderError`); other errors and a second failure are thrown
   unchanged, and a cancelled task does not retry. In standalone probes that reproduced the error, every accurate or

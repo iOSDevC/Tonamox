@@ -64,7 +64,7 @@ extension CapabilityGrader {
 
     /// Rejected variants first, because some contain an accepted one («Indira Gandhi», «ósmosis inversa»). A
     /// rejected variant the prompt already holds is only an echo: it fails the reply only when no right answer is
-    /// given (owner decision 5, 2026-12-03).
+    /// given.
     static func gradeShortAnswer(
         _ reply: GradedReply, prompt: String, answer: String, accepted: [String], rejected: [String]
     ) -> ProbeVerdict {

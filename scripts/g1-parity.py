@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parity check of the Swift labelled-classification runner against the frozen G1 script (feat-071 phase D).
+"""Parity check of the Swift labelled-classification runner against the frozen G1 script.
 
   scripts/g1-parity.py --g1-dir DIR --scratch DIR [--real REF,SIDE,...] [--probe]
 
@@ -11,7 +11,9 @@ report must print the same JSON on the same files, and on scratch copies of the 
 
 Never reads *.header files in DIR, never writes into DIR and never edits g1.py or g1-set.json. Needs
 `swift build --build-tests` first (it runs `.build/debug/tonamox` and `swift test --skip-build`). Exits 1 on any
-difference."""
+difference.
+
+g1.py, g1-set.json and the real logs are not published, so this script cannot run from a clone alone."""
 import argparse, hashlib, json, os, re, shutil, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

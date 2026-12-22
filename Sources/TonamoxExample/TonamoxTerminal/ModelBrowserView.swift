@@ -49,7 +49,7 @@ struct ModelBrowserView: View {
                     }
                 }
             }
-            // Installed models live in the model sheet's «Descargados»; this page is for finding new ones (owner).
+            // Installed models live in the model sheet's «Descargados»; this page is for finding new ones.
             if !queryMatches.isEmpty || query.isEmpty {
                 catalogueSection(catalogue)
             }

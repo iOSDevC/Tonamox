@@ -2080,12 +2080,12 @@
         }
       }
     },
-    "Measured on one M1 Pro 32 GB whose iogpu.wired_limit_mb is set to 20480 by a local LaunchDaemon; Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's default was not measured (≈2/3 of RAM by the 16 GB rule)." : {
+    "Measured on an M1 Pro 32 GB with iogpu.wired_limit_mb set to 20480; Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's default was not measured (≈2/3 of RAM by the 16 GB rule)." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Medido en un M1 Pro de 32 GB cuyo iogpu.wired_limit_mb fija en 20480 un LaunchDaemon local; recommendedMaxWorkingSetSize de Metal lo sigue (20480 MiB, 2026-09-29). No se midió el valor por omisión de un Mac de 32 GB sin cambios (≈2/3 de la RAM según la regla de 16 GB)."
+            "value" : "Medido en un M1 Pro de 32 GB con iogpu.wired_limit_mb fijado en 20480; recommendedMaxWorkingSetSize de Metal lo sigue (20480 MiB, 2026-09-29). No se midió el valor por omisión de un Mac de 32 GB sin cambios (≈2/3 de la RAM según la regla de 16 GB)."
           }
         }
       }

@@ -91,7 +91,7 @@ struct PipelineTab: View {
                 .background(Color.secondarySystemBackground, in: RoundedRectangle(cornerRadius: 12))
                 .focused($focused)
 
-                // §Fix #15: Minimum 60pt target for visionOS eye-tracking
+                // Minimum 60pt target for visionOS eye-tracking
                 Button {
                     focused = false
                     Task {
@@ -138,7 +138,7 @@ struct PipelineTab: View {
 
     private let agentNames = ["Extractor", "Reviewer", "Architect", "Reporter"]
 
-    // §Fix #8: Adaptive grid — 2 columns on compact, up to 4 on wide layouts
+    // Adaptive grid — 2 columns on compact, up to 4 on wide layouts
     private func agentGrid(crew: AgentCrew) -> some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 160, maximum: 300))],

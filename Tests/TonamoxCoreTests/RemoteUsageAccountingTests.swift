@@ -3,7 +3,7 @@ import Synchronization
 import XCTest
 @testable import TonamoxCore
 
-/// Header allow-list, usage completeness and the escalator's ledger record (feat-057). Every body and header set here
+/// Header allow-list, usage completeness and the escalator's ledger record. Every body and header set here
 /// is doc-derived (docs.venice.ai and platform.claude.com, read 2026-12-01), not a recorded capture.
 @MainActor
 final class RemoteUsageAccountingTests: XCTestCase {

@@ -10,7 +10,7 @@ in [HOMEBREW.md](HOMEBREW.md); this page is the order of operations for a releas
 ## Where the tags stand
 
 - When last checked (2026-09-29), the public repository's only tag was `v0.1.0` (97ab9d1, 2026-07-10, MIT).
-  `v1.0.0`–`v1.3.0` exist only in the maintainer's clone; their commits are on `origin/main`, the tags are not.
+  `v1.0.0`–`v1.3.0` are local tags, never pushed; their commits are on `origin/main`.
   Check with `git ls-remote --tags origin` before tagging.
 - `v1.3.0` (7653c93) is older than `v0.1.0`. [CHANGELOG.md](../CHANGELOG.md) counts from `v1.3.0`.
 - Push only the release tag (`git push origin v1.4.0`). `git push --tags` would also publish `v1.0.0`–`v1.3.0`.
@@ -73,5 +73,4 @@ in [HOMEBREW.md](HOMEBREW.md); this page is the order of operations for a releas
 
 ## Credentials
 
-14. Rotate the GitHub personal access token used to push the release, and keep tokens out of remote URLs: use
-    a credential helper or SSH instead.
+14. Push with SSH or a credential helper, and keep tokens out of remote URLs.

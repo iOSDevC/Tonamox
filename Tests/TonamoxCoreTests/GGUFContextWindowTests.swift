@@ -1,7 +1,7 @@
 import XCTest
 @testable import TonamoxCore
 
-/// TD-071: a GGUF loaded as a local file carried no KV metadata, so every one got the fallback window.
+/// A GGUF loaded as a local file carried no KV metadata, so every one got the fallback window.
 final class GGUFContextWindowTests: XCTestCase {
 
     private var folder: URL!

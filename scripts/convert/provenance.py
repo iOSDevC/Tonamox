@@ -71,7 +71,7 @@ def resolve_chat_template(template_file: Path | None, adapter_dir: Path | None,
 
 
 def require_template_for_merge(resolved: tuple[str, str] | None, adapter_repo: str, base_repo: str) -> None:
-    """A merged adapter without a template makes the runtime guess a format, which is how AWS-Sage looped."""
+    """A merged adapter without a template makes the runtime guess a format, and the model can loop."""
     if resolved is None:
         raise ProvenanceError(
             f"Neither {adapter_repo} nor {base_repo} carries a chat template; pass --chat-template-file "
@@ -124,7 +124,7 @@ def repo_record(repo: str | None, commit: str | None, licence: str | None, check
 
 def licence_chain(manifest: dict) -> list[dict]:
     """Every licence the output inherits (base, the bases it declares, adapter, training datasets). G10 reads this;
-    an entry whose licence is None blocks a shared catalogue entry until the owner resolves it."""
+    an entry whose licence is None blocks a shared catalogue entry until it is resolved."""
     chain = []
 
     def add(role: str, record: dict | None) -> None:

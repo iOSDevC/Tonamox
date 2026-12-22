@@ -52,7 +52,7 @@ SECRET_PATTERNS: List[Tuple[str, re.Pattern]] = [
 
 
 class DatasetError(Exception):
-    """A refusal: the message is shown to the owner and the run exits non-zero."""
+    """A refusal: the message is shown to the user and the run exits non-zero."""
 
     def __init__(self, message: str, code: int = 2):
         super().__init__(message)
@@ -378,7 +378,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--test-ratio", type=float, default=0.1)
     parser.add_argument("--skip-invalid", action="store_true", help="drop invalid lines instead of refusing")
     parser.add_argument("--secrets-reviewed", action="store_true",
-                        help="the owner reviewed the flagged examples in problems.json and keeps them")
+                        help="you reviewed the flagged examples in problems.json and keep them")
     return parser.parse_args(argv)
 
 

@@ -58,8 +58,8 @@ public enum EgressPlanError: Error, Sendable, Equatable {
 }
 
 extension EscalationPolicy {
-    /// This policy as task egress uses it: secrets/PII redacted for every target, the LAN box included (owner
-    /// decision 8, 2026-12-01). Pass the same value to the builder and to `routeAndEscalate`.
+    /// This policy as task egress uses it: secrets/PII redacted for every target, the LAN box included.
+    /// Pass the same value to the builder and to `routeAndEscalate`.
     public var forTaskEgress: EscalationPolicy {
         var copy = self
         copy.piiRedaction = .allTargets

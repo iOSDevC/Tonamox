@@ -22,7 +22,7 @@ description: "TonamoxServer: an OpenAI-compatible API on 127.0.0.1 (or, opt-in, 
 `TonamoxServer` exposes an on-device model (GGUF or MLX loaded through `Tonamox`, or Apple Intelligence) through a small
 OpenAI-compatible HTTP API, so tools on the same machine (curl, editors, scripts, the OpenAI SDKs) can use it.
 
-This release (plan phases 1 to 4) is deliberately narrow:
+This release is deliberately narrow:
 
 - By default it listens on **127.0.0.1 only**. Nothing on the network can reach it. Over USB, a forwarder on the
   computer that binds 127.0.0.1 is the path (see [Host names](#host-names-and-usb-forwarders)); that path is not
@@ -666,8 +666,8 @@ listens, or will reopen after a trip to the background, and an orange one when i
 - Traffic is plain HTTP: a process allowed to capture loopback traffic (root) can read it; any local process holding
   the key can use the model. On an interface anyone on that network can read and alter everything, keys included.
 - Interface exposure is tested with injected interface lists and in-memory peers; a real Wi-Fi, hotspot or USB-Ethernet
-  bind on an iPhone (H2-H4) has not been run. Any local process or page can fill the 16 connections (denial of service, no data).
-- `tonamox serve` and the tests run only on macOS. iOS is built but its USB path (H1) is not verified.
+  bind on an iPhone has not been run. Any local process or page can fill the 16 connections (denial of service, no data).
+- `tonamox serve` and the tests run only on macOS. iOS is built but its USB path is not verified.
 - The page has not been checked by hand in Safari, Chrome or Firefox yet; its tests read the files and drive the
   routes, not a browser. On loopback every local process shares 127.0.0.1, so the token's address binding adds
   nothing there; pairing still needs the code shown on the device.

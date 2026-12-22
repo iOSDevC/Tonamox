@@ -68,7 +68,7 @@ public enum LocalServeError: Error, Sendable, Equatable {
     }
 }
 
-/// Finds a `tonamox serve` the owner started by hand and reads its key header file. A listener is used only when it
+/// Finds a `tonamox serve` the user started by hand and reads its key header file. A listener is used only when it
 /// is the only `tonamox` process listening, on 127.0.0.1 alone, on a port no other process holds; nothing connects
 /// and the key file is not read before that.
 public enum LocalServe {

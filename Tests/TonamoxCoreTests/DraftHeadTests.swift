@@ -234,8 +234,8 @@ struct DraftHeadTests {
 
     static let hauhauStem = "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive"
 
-    /// HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF as the model card and the card listed it
-    /// on 2026-11-30; quant file names rebuilt from the card's labels, sizes in decimal GB.
+    /// HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF as the model card listed it on
+    /// 2026-11-30; quant file names rebuilt from the card's labels, sizes in decimal GB.
     static let hauhauFiles: [(String, Int64)] = [
         ("\(hauhauStem)-FastMTP-32K.gguf", 903_000_000),
         ("\(hauhauStem)-IQ2_M.gguf", 10_320_000_000), ("\(hauhauStem)-Q2_K_P.gguf", 10_680_000_000),

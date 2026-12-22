@@ -3,7 +3,7 @@ import Testing
 @testable import TerminalBridgeKit
 
 @Suite struct HostKeyboardLayoutTests {
-    // Transcribed from the plan's "Layout tables to ship" (cited sources there), independent of the kit tables.
+    // Transcribed from published layout sources, independent of the kit tables.
     private static let usCells: [Character: String] = [
         "!": "S1E", "\"": "S34", "#": "S20", "$": "S21", "%": "S22", "&": "S24", "'": "34", "(": "S26",
         ")": "S27", "*": "S25", "+": "S2E", ",": "36", "-": "2D", ".": "37", "/": "38", ":": "S33",

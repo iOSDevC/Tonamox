@@ -167,8 +167,8 @@ extension HostKeyboardLayout {
         "^": dead(0x2F, .leftShift), "_": key(0x38, .leftShift), "`": dead(0x2F),
     ]
 
-    /// Assumption A1: `<`/`>` on HID 0x35 and `\` on HID 0x64 (no ISO swap). Confirmed here by probe H4
-    /// (2026-11-18); still open for `macUS`, whose `` ` ``/`~` on 0x35 would arrive as `§`/`±` on ISO (H3).
+    /// Assumption: `<`/`>` on HID 0x35 and `\` on HID 0x64 (no ISO swap). Confirmed here by the test
+    /// of 2026-11-18; still open for `macUS`, whose `` ` ``/`~` on 0x35 would arrive as `§`/`±` on ISO.
     static let macSpanishSymbols = spanishShiftSymbols.merging([
         "#": key(0x20, .leftAlt), "<": key(0x35), ">": key(0x35, .leftShift),
         "@": key(0x1F, .leftAlt), "[": key(0x2F, .leftAlt), "\\": key(0x64, .leftAlt),

@@ -7,11 +7,11 @@ Selección confirmada el 20 de octubre de 2026. Marca: **TONAMOX**, sin sufijos 
 | [tonamox-icon.png](tonamox-icon.png) | Referencia del icono sin textos, PNG de 1254 × 1254 píxeles. |
 | [tonamox-brand.png](tonamox-brand.png) | Presentación con TONAMOX y muestra monocroma, sin subtítulo, PNG de 1030 × 1526 píxeles. |
 
-Estos recursos se guardan como documentación de la selección. No están integrados en Assets.xcassets, en la web ni en el empaquetado. Las exportaciones para producción y su validación quedan pendientes hasta que Claude termine, conforme al [plan de renombrado](../../../RENAMING-PLAN.md).
+Estos recursos se guardan como documentación de la selección. No están integrados en Assets.xcassets, en la web ni en el empaquetado. Las exportaciones para producción y su validación quedan pendientes.
 
 ## Procedencia y edición
 
-Se utilizó la herramienta integrada imagegen sobre la presentación seleccionada por el usuario, sin cambiar de dirección visual. La imagen de origen de la conversación es `exec-f46923d7-ecb6-489c-9f18-103b3157fb31.png`; los resultados se copiaron al repositorio conservando los originales generados. Son imágenes rasterizadas derivadas de la selección, no una fuente vectorial ni una extracción con identidad de píxeles garantizada.
+Se utilizó la herramienta integrada imagegen sobre la presentación seleccionada, sin cambiar de dirección visual. Los resultados se copiaron al repositorio conservando los originales generados. Son imágenes rasterizadas derivadas de la selección, no una fuente vectorial ni una extracción con identidad de píxeles garantizada.
 
 ## Prompts utilizados
 

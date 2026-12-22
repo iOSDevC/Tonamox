@@ -84,7 +84,7 @@ public struct ReasoningCapability: Sendable, Equatable, Codable {
     public var offRequiresEffortAtMost: String?
     /// false: the effort only matters with thinking on, so it is not sent when off (DeepSeek).
     public var effortAppliesWhenOff: Bool
-    /// The app's default when the user chose nothing, when it differs from the model's (DeepSeek off, owner Q6).
+    /// The app's default when the user chose nothing, when it differs from the model's (DeepSeek off).
     public var preferredDefaultOn: Bool?
     /// The provider may keep a minimal reasoning even when asked for none (Venice, per its docs).
     public var offMayKeepMinimalReasoning: Bool

@@ -114,7 +114,7 @@ struct LabelledClassificationComparisonTests {
 
     // MARK: - side names
 
-    @Test(arguments: ["blue-spark", "blue_apple.2", "B1"])
+    @Test(arguments: ["iphone-spark", "iphone_apple.2", "B1"])
     func usableSideNames(_ name: String) {
         #expect(ClassificationSideName.problem(name) == nil)
         #expect(ClassificationSideName.usable(name) == name)

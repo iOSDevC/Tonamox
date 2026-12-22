@@ -98,9 +98,9 @@ public enum AISessionError: LocalizedError, Equatable {
 // Wraps LanguageModelSession with a clean API aligned with Tonamox conventions.
 // Requires iOS 27 / macOS 27 / visionOS 27 with Apple Intelligence enabled.
 //
-// §Fix #20: Validates availability before creating session.
-// §Fix #21: Maps the OS 27 FoundationModels errors to typed AISessionError.
-// §Fix #22: Stream emits deltas instead of accumulated content.
+// Validates availability before creating session.
+// Maps the OS 27 FoundationModels errors to typed AISessionError.
+// Stream emits deltas instead of accumulated content.
 
 @available(iOS 27, macOS 27, visionOS 27, *)
 public final class AISession: @unchecked Sendable {
@@ -121,14 +121,14 @@ public final class AISession: @unchecked Sendable {
 
     /// Create a session with optional system instructions and tools.
     ///
-    /// §Fix #20: Checks `SystemLanguageModel.default.availability` before creating
+    /// Checks `SystemLanguageModel.default.availability` before creating
     /// the session. Throws `AISessionError.modelUnavailable` if not available.
     public init(
         instructions: String? = nil,
         tools: [any Tool] = [],
         useCase: SystemLanguageModel.UseCase? = nil
     ) throws {
-        // §Fix #20: Always verify availability before session creation
+        // Always verify availability before session creation
         let availability = SystemLanguageModel.default.availability
         guard case .available = availability else {
             let reason: String
@@ -171,7 +171,7 @@ public final class AISession: @unchecked Sendable {
     // MARK: - Plain text
 
     /// Send a prompt and await the full response.
-    /// §Fix #21: Wraps FoundationModels errors into typed AISessionError.
+    /// Wraps FoundationModels errors into typed AISessionError.
     public func respond(
         to prompt: String,
         options: GenerationOptions = GenerationOptions()
@@ -185,7 +185,7 @@ public final class AISession: @unchecked Sendable {
     }
 
     /// Stream a plain-text response, yielding incremental **deltas** (not accumulated).
-    /// §Fix #22: Computes deltas by tracking previous content length.
+    /// Computes deltas by tracking previous content length.
     public func stream(
         _ prompt: String,
         options: GenerationOptions = GenerationOptions()
@@ -324,7 +324,7 @@ public struct AIAgent {
 
     private let session: AISession
 
-    /// §Fix #20: init is now throwing because AISession verifies availability.
+    /// init is now throwing because AISession verifies availability.
     public init(
         role:         String,
         instructions: String,

@@ -20,7 +20,7 @@ struct ReplyTurn {
     var systemPrompt: String?
     /// One image per turn, already scaled and stripped of metadata. Engines that cannot take it refuse the turn.
     var image: PreparedChatImage?
-    /// A temporary chat's remote reply is not kept in the in-session response cache (G5).
+    /// A temporary chat's remote reply is not kept in the in-session response cache.
     var bypassesResponseCache = false
 
     /// Read once per turn, so the budget and the decode agree even if the setting changes meanwhile.
@@ -101,7 +101,7 @@ enum ReplyEngines {
 
     /// `turnstile` is the one the web server shares, so the chat and a served request never decode at once.
     /// `reasoning` is the global «Límite de razonamiento», resolved with the model's stored «Pensamiento» and
-    /// «Esfuerzo» (the battery uses them too, owner Q3); `topP` applies to on-disk models only; `length` and
+    /// «Esfuerzo» (the battery uses them too); `topP` applies to on-disk models only; `length` and
     /// `temperature` to every engine. The chat passes ``chatSampling(for:)``, the battery its own temperature; the web
     /// server keeps the default. `resolved` replaces that resolution: the battery keeps the one its report is labelled
     /// with for the whole run.
@@ -478,7 +478,7 @@ final class RemoteReplyEngine: ReplyEngine {
     private let temperature: Float
     /// nil sends no reasoning field: the provider's default.
     private let reasoning: RemoteReasoning?
-    /// Output tokens for the model's thinking, so it does not eat the answer (owner Q5).
+    /// Output tokens for the model's thinking, so it does not eat the answer.
     private let reasoningAllowance: Int
     private var accountingSlot = LatestReplySlot<RemoteReplyAccounting>()
     private var producer: Task<Void, Never>?

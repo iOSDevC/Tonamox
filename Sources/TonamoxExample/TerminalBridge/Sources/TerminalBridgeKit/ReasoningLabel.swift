@@ -128,7 +128,7 @@ public struct ReasoningLabel: Sendable, Hashable {
 
 // MARK: - Battery
 
-/// The reasoning a battery run uses: the chat's per-model choice, resolved (owner Q3), and the label its report
+/// The reasoning a battery run uses: the chat's per-model choice, resolved, and the label its report
 /// records.
 public struct BatteryReasoning: Sendable, Equatable {
     public let resolved: ResolvedReasoning

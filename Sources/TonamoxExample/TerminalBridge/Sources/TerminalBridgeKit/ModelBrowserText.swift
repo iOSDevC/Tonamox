@@ -48,12 +48,12 @@ public enum ModelBrowserText {
     public static var recommendedSection: String {
         AppLanguage.current.pick(es: "Recomendados para este iPhone", en: "Recommended for This iPhone")
     }
-    /// Off by default (owner decision 2026-12-01): models under 20 % memory headroom stay hidden until asked for.
+    /// Off by default: models under 20 % memory headroom stay hidden until asked for.
     public static var includeTightToggle: String {
         AppLanguage.current.pick(es: "Mostrar también los que van justos", en: "Also Show Tight Fits")
     }
     public static let includeTightKey = "modelBrowser.includeTight"
-    /// Off by default (owner decision 2026-12-21): catalogue models without safety filters stay hidden until asked for.
+    /// Off by default: catalogue models without safety filters stay hidden until asked for.
     public static var includeUncensoredToggle: String {
         AppLanguage.current.pick(es: "Mostrar también los modelos sin filtros", en: "Also Show Models with No Filters")
     }

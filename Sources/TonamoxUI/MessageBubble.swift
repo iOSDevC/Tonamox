@@ -3,7 +3,7 @@ import TonamoxCore
 
 // MARK: - MessageBubble
 //
-// §7.1: Minimum touch target respected via padding.
+// Minimum touch target respected via padding.
 // Added .accessibilityLabel for screen readers.
 
 public struct MessageBubble: View {

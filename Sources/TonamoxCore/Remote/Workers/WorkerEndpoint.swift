@@ -11,15 +11,15 @@ public struct WorkerEndpoint: Codable, Sendable, Equatable, Identifiable {
     public let udid: String
     public let port: UInt16
     public let keychainAccount: String
-    /// The key's id and label on the phone, so the owner can find it in the phone's key list to revoke it.
+    /// The key's id and label on the phone, so the user can find it in the phone's key list to revoke it.
     public var keyID: UUID?
     public var keyLabel: String?
     /// The model id the last authenticated check saw; a different one later means the phone switched models.
     public var servedModelID: String?
-    /// Free text for comparisons (for example `blue-spark`).
+    /// Free text for comparisons (for example `iphone-spark`).
     public var sideTag: String?
     /// Keys the phone issued to this Mac that it no longer uses (replaced by a new link, or never stored): they work
-    /// on the phone until the owner revokes them there. Optional so endpoints saved before it still decode.
+    /// on the phone until the user revokes them there. Optional so endpoints saved before it still decode.
     public private(set) var strayKeyIDs: [UUID]?
 
     public init(name: String, udid: String, port: UInt16 = Self.defaultPort) {
@@ -47,7 +47,7 @@ public struct WorkerEndpoint: Codable, Sendable, Equatable, Identifiable {
         KeychainStore.delete(for: keychainAccount)
     }
 
-    /// A new key from enrollment. The one it replaces stays listed until the owner forgets this iPhone, and the
+    /// A new key from enrollment. The one it replaces stays listed until the user forgets this iPhone, and the
     /// served model is checked again.
     public mutating func recordLink(keyID newID: UUID, label: String) {
         let replaced = keyID

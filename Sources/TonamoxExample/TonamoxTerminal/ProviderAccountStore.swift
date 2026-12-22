@@ -27,7 +27,7 @@ final class ProviderAccountStore {
     static let shared = ProviderAccountStore()
     /// A snapshot from an earlier launch is shown as history, never as the current balance.
     static let launchID = UUID().uuidString
-    /// Claude and Venice only; the other presets keep their existing chat (owner scope, 2026-12-01).
+    /// Claude and Venice only; the other presets keep their existing chat.
     static let accountPresets: Set<ProviderPresetID> = [.anthropic, .venice]
 
     private let defaults: UserDefaults

@@ -28,7 +28,7 @@ struct TonamoxExampleApp: App {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:
-                // §2.4 / Common Mistake #10: Release GPU resources when backgrounded
+                // Release GPU resources when backgrounded
                 Task { @MainActor in
                     ModelManager.shared.evictAll()
                 }

@@ -4,7 +4,7 @@ import TonamoxUI
 
 // MARK: - AppCommands
 //
-// §5.1: Global Menu Bar commands for macOS.
+// Global Menu Bar commands for macOS.
 // FocusedValue keys are defined in TonamoxUI/FocusedActions.swift
 // so that both TonamoxUI views and this host app can share them.
 // Uses @FocusedValue to dispatch to the active window's view.

@@ -1,9 +1,9 @@
 # PLACEHOLDER — NOT PINNED YET. setup.sh refuses to run until this file has `name==version` lines.
 #
-# Owner: replace this file with the exact versions of the venv that produced the Cisco conversion, e.g.
+# Replace this file with the exact versions of a venv that converts correctly, e.g.
 #   tools/convert/venv/bin/python -m pip freeze > scripts/convert/requirements.txt
 # (keep this header out; one `name==version` per line). llama.cpp's own converter requirements are installed from
 # the pinned checkout by setup.sh and do not belong here.
 #
-# Packages the converter needs (unpinned list from the old tools/convert/setup.sh):
+# Packages the converter needs (unpinned):
 #   torch transformers peft accelerate safetensors sentencepiece protobuf huggingface_hub mlx-lm

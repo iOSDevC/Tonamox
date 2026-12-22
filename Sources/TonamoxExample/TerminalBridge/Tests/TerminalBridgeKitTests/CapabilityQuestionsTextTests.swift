@@ -22,7 +22,7 @@ import Testing
         let text = CapabilityQuestionsText.text(levels: choice.levels)
         let runOrder = choice.levels.flatMap { CapabilityRunPlan().order(of: $0) }.map(\.id)
         #expect(Self.listedIDs(text) == runOrder)
-        // Sampled levels list their whole pool (owner decision 7), so the copy counts more than one run asks.
+        // Sampled levels list their whole pool, so the copy counts more than one run asks.
         let pool = choice.levels.map(\.probes.count).reduce(0, +)
         #expect(runOrder.count == pool)
         #expect(CapabilityQuestionsText.questionCount(levels: choice.levels) == pool)

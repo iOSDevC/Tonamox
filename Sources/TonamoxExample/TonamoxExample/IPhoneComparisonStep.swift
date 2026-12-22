@@ -15,7 +15,7 @@ enum ComparisonStatus: Equatable {
     case failed(String)
 }
 
-/// Step 5b: the labelled-classification run (plan phase D). The phone side goes over the usbmux tunnel with the key
+/// Step 5b: the labelled-classification run. The phone side goes over the usbmux tunnel with the key
 /// from the keychain; the optional Mac side uses the owner's `tonamox serve`, as step 6b finds it, checked before
 /// the phone starts. One request at a time, the phone first.
 extension IPhoneAssistant {
@@ -111,8 +111,9 @@ struct IPhoneComparisonSection: View {
 
     var body: some View {
         Section("5b. Comparación (clasificación etiquetada)") {
-            Text("Repite G1 desde aquí: calentamiento y \(String(runs)) vueltas del conjunto, una petición cada vez, "
-                + "con las reglas de g1.py. El conjunto no se copia: se lee del archivo que elijas.")
+            Text("Repite la clasificación de referencia desde aquí: calentamiento y \(String(runs)) vueltas "
+                + "del conjunto, una petición cada vez, con las reglas de g1.py. El conjunto no se copia: se lee del "
+                + "archivo que elijas.")
                 .foregroundStyle(.secondary)
             HStack {
                 Button("Elegir conjunto…") { pickSet() }
@@ -193,7 +194,9 @@ struct IPhoneComparisonSection: View {
         do {
             let set = try ClassificationSet.load(from: url)
             setInfo = "\(set.items.count) elementos, sha \(set.sha)"
-                + (set.isRegisteredG1 ? " (el registrado para G1)" : " (no es el de G1: solo comprobación rápida)")
+                + (set.isRegisteredG1
+                    ? " (el registrado para la clasificación de referencia)"
+                    : " (no es el de la clasificación de referencia: solo comprobación rápida)")
             if !set.isRegisteredG1 { label = .quickCheck }
         } catch {
             setInfo = (error as? ClassificationSetError)?.message ?? error.localizedDescription
@@ -216,7 +219,7 @@ struct IPhoneComparisonSection: View {
     }
 }
 
-/// Per side: median job time, accuracy with its Wilson interval, failed and invalid; with a Mac side, the G1 gate.
+/// Per side: median job time, accuracy with its Wilson interval, failed and invalid; with a Mac side, the pass gate.
 struct ComparisonResultCard: View {
     let outcome: ClassificationOutcome
 

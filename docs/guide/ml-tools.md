@@ -578,7 +578,7 @@ print(fromCSV.validationAccuracy ?? 0)
 `.bertEmbedding` uses the OS's contextual-embedding assets for the text's script. If they are not
 on the device yet, `train` throws `embeddingAssetsUnavailable`; the OS downloads them on demand
 (`NLContextualEmbedding(language:)?.requestAssets()` asks for them), so that first training needs
-a network connection. On this Mac, Latin, Cyrillic and CJK assets were present; Arabic, Devanagari
+a network connection. On the Mac tested, Latin, Cyrillic and CJK assets were present; Arabic, Devanagari
 and Thai were not.
 
 Choosing an algorithm matters more than the amount of code. Each algorithm was trained on all 30

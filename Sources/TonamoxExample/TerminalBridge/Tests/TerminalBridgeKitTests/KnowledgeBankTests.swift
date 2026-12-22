@@ -240,7 +240,7 @@ import Testing
         #expect(!CapabilityGrader.containsPhrase("Fe", in: CapabilityGrader.knowledgeNormalized("fermio")))
     }
 
-    /// Owner decision 5: a rejected variant echoed from the prompt fails only when no right answer is given.
+    /// A rejected variant echoed from the prompt fails only when no right answer is given.
     @Test func inPromptRejectedVariantsAreOnlyAnEcho() throws {
         for id in Self.inPromptRejected.sorted() {
             let probe = try Self.probe(id)

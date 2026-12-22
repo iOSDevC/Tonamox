@@ -2,7 +2,7 @@ import Foundation
 import TonamoxCore
 import ReceiptSpike
 
-/// `tonamox receipt` — the Recibo spike harness. The rule-based baseline always runs; with `--model` a local model
+/// `tonamox receipt` — the receipt spike harness. The rule-based baseline always runs; with `--model` a local model
 /// at temperature 0 fills the same fields from the same OCR text, so both are scored side by side.
 extension TonamoxCLI {
 

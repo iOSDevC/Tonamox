@@ -1,6 +1,6 @@
 import Foundation
 
-/// Manual escalation engine (Phase 1 MVP): sends a request to a more powerful
+/// Manual escalation engine: sends a request to a more powerful
 /// remote model — the user's own `llama-server`/Ollama box — after compressing
 /// the context to save tokens. Local-first and fail-closed: callers keep the
 /// local answer if this throws.
@@ -223,7 +223,7 @@ public final class HybridEscalator {
         return entry
     }
 
-    // MARK: - Cloud targets (Phase 2)
+    // MARK: - Cloud targets
 
     /// Build cloud escalation targets from Keychain-stored API keys (BYOK):
     /// `cloud.anthropic`, then `cloud.openai`, then `cloud.gemini`. Gemini is unpriced, so the router offers it with
@@ -282,7 +282,7 @@ public final class HybridEscalator {
         return targets
     }
 
-    // MARK: - Policy-driven escalation (Phase 2)
+    // MARK: - Policy-driven escalation
 
     /// Consult the router and (if needed) the consent gate, then escalate.
     /// Returns `nil` when the policy/router keeps the request local. Throws

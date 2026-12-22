@@ -38,7 +38,7 @@ public enum ChatContinuationText {
         AppLanguage.current.pick(es: "Pide al modelo que siga la respuesta interrumpida desde donde se cortó.",
                                  en: "Asks the model to carry on with the interrupted reply from where it stopped.")
     }
-    /// The user bubble of the continuation turn; persisted with the conversation, so it stays Spanish (feat-078).
+    /// The user bubble of the continuation turn; persisted with the conversation, so it stays Spanish.
     public static let userLine = "Continuar la respuesta interrumpida"
 
     public static func identifier(replyOrdinal: Int) -> String {

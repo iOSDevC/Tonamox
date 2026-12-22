@@ -9,9 +9,9 @@ import TonamoxAgents
 
 // MARK: - ContentView
 //
-// §3.2 sidebarAdaptable: Single TabView that adapts to sidebar (macOS/iPad),
+// sidebarAdaptable: Single TabView that adapts to sidebar (macOS/iPad),
 // bottom tab bar (iPhone), or ornament (visionOS).
-// §3.2.1 TabSection: Groups tabs logically for density-adaptive display.
+// TabSection: Groups tabs logically for density-adaptive display.
 // Each section finds and downloads its own models; Models only manages what is on disk.
 
 struct ContentView: View {
@@ -125,7 +125,7 @@ enum AppTab: String {
 
 // MARK: - AgentCrew Inline View
 //
-// §Fix #5: Flattened from nested TabView into inline NavigationStack sub-views.
+// Flattened from nested TabView into inline NavigationStack sub-views.
 // Previously AgentCrewMainView had its own TabView creating a confusing
 // tab-within-tab hierarchy.
 

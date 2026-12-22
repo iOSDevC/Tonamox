@@ -12,7 +12,7 @@ public enum ProviderReasoningDialect: String, Sendable, Equatable {
 }
 
 extension ProviderPreset {
-    /// Venice and DeepSeek (owner Q8), and the always-reasoning presets (2026-12-03). Anthropic encodes reasoning in
+    /// Venice and DeepSeek, and the always-reasoning presets. Anthropic encodes reasoning in
     /// its own provider; the rest send nothing.
     public var reasoningDialect: ProviderReasoningDialect {
         switch id {
@@ -33,7 +33,7 @@ extension ProviderPreset {
         return RemoteReasoningFields(effort: effort)
     }
 
-    /// DeepSeek thinks unless told not to (owner Q6). A model id the reasoning table does not list gets nothing.
+    /// DeepSeek thinks unless told not to. A model id the reasoning table does not list gets nothing.
     public func sendsThinkingOffByDefault(model: String) -> Bool {
         id == .deepSeek && RemoteReasoningTable.capability(preset: id, model: model).origin != .unknown
     }
@@ -73,7 +73,7 @@ extension ReasoningCapability {
     /// Effort values that turn reasoning off when a template lists them (Inkling `none`, Hy3 `no_think`, Qwen4 `off`).
     static let effortOffValues = ["none", "no_think", "off"]
 
-    /// A GGUF or MLX model's capability from its template (plan Design §2). nil `facts`: no template on disk, so
+    /// A GGUF or MLX model's capability from its template. nil `facts`: no template on disk, so
     /// only the catalogue's `thinkingByDefault` can say anything.
     public static func local(
         template facts: TemplateReasoningFacts?, catalogueThinkingByDefault: Bool?, engine: ReasoningEngineKind
@@ -356,7 +356,7 @@ extension ReasoningControlText {
         return [EffortOption(value: nil, title: modelDefaultEffort)] + listed
     }
 
-    /// The consent sheet's line when reasoning tokens were added to the maximum output (owner Q5).
+    /// The consent sheet's line when reasoning tokens were added to the maximum output.
     public static func consentAllowanceLine(tokens: Int) -> String {
         switch AppLanguage.current {
         case .es: "La salida máxima incluye \(tokens) tokens de margen para el razonamiento del modelo."

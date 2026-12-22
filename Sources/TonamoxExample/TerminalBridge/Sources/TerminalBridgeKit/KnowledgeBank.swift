@@ -80,7 +80,7 @@ public enum KnowledgeBank {
     /// How a bank writes its prompts and short answers; the first bank keeps the rules it shipped with.
     enum BankStyle {
         /// Niveles 10 and 11: options inline, the question as title, rejected variants echoed from the prompt
-        /// allowed beside a right answer (owner decision 5).
+        /// allowed beside a right answer.
         case knowledge
         /// Niveles 12 and 13: options one per line, titles from the first sentence, strict short answers.
         case languageReasoning
@@ -209,7 +209,7 @@ public enum KnowledgeBank {
 
     static let letterInstruction = "Responde solo con la letra."
 
-    /// The 12 Psicología choice items of the approved bank ask for a letter without listing the options; they are
+    /// The 12 Psicología choice items of the bank ask for a letter without listing the options; they are
     /// written in, as the other areas do, so the bank itself stays byte for byte.
     static func promptWithOptions(_ prompt: String, options: [String]) -> String {
         guard !options.isEmpty, !options.contains(where: prompt.contains) else { return prompt }

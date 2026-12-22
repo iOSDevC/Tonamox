@@ -1115,7 +1115,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
   is not reachable without changing the fork. A GGUF loaded with tools whose calls are not `<tool_call>` JSON decodes
   through LocalLLMClient's `LlamaClient`, which cannot be interrupted mid-reply: there the budget is ignored, the
   whole reply is capped at `maxTokens` and reasoning is only counted (`enforcesBudget == false`). The forced decode
-  does not wait for LocalLLMClient's background pause, which the fork keeps internal (TD-068).
+  does not wait for LocalLLMClient's background pause, which the fork keeps internal.
 - `promptOpenedReasoningTag` follows `reasoning`; pass the call's options to `promptOpenedReasoningTag(for:)`
   before feeding a `ReasoningSplitter`: a template rendered without thinking usually closes the block itself
   (LFM3 ends the prompt with `<think></think>`).
@@ -1133,7 +1133,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
   `true` and `lastReasoningTurn` reports the turn (tool rounds share one budget). At load the generation prompt is
   rendered with the tokenizer's own template for every switch and effort the probe allows, with and without a tool,
   and `promptOpenedReasoningTag(for:)` reports the tag it ends with. A vision model (`.vision`,
-  `.visionSpecialized`) closes no block (TD-104): `enforcesBudget` is `false` and `budget` is added to the reply's
+  `.visionSpecialized`) closes no block: `enforcesBudget` is `false` and `budget` is added to the reply's
   limit (`maxTokens + budget + 1`) instead, only when the template can reason and the turn does not render thinking
   off (`.disabled`, or `.automatic` on an off-by-default template with no effort).
 - **Source compatibility.** `ThinkingMode.enabled` is a new case on a public, non-frozen enum: an exhaustive
@@ -2239,7 +2239,7 @@ One `WebSearchSession` per task:
   `logSink`.
 
 `WebSearchLimits.agentDefault`: 5 searches per approval, 2 pages, 10 results per page, 8 rendered, 1,600 scalars of
-output, 256-scalar queries. These are a proposal pending the owner's review. `WebSearchLimits.chatTurn`: 1 search
+output, 256-scalar queries. These values are provisional and not yet reviewed. `WebSearchLimits.chatTurn`: 1 search
 per approval, 2 pages, 10 results per page, 6 rendered, 1,600 scalars, 256-scalar queries.
 
 `WebSearchTurn.run(enabled:query:title:configuration:)` is the chat's per-turn entry point. With `enabled` false or a
@@ -2939,7 +2939,7 @@ Also available: `ContextCompressor` (token-saving compression), `PIIRedactor`,
 
 ## Orchestration (preview)
 
-Phase 1 of feat-036, in `Sources/TonamoxCore/Orchestration/`. No app calls these types yet and they have run only
+The first phase, in `Sources/TonamoxCore/Orchestration/`. No app calls these types yet and they have run only
 against fakes; the guide is [Orchestration (preview)]({{ '/guide/hybrid' | relative_url }}#orchestration-preview).
 
 ### Task context and labels
@@ -3278,7 +3278,7 @@ a reboot.
 ### LocalServe
 
 ```swift
-public enum LocalServe {                               // a `tonamox serve` the owner started by hand
+public enum LocalServe {                               // a `tonamox serve` you started by hand
     static let command: String                         // "tonamox"
     static func parseListeners(_ output: String) -> [LocalServeListener]  // `lsof -F pcn`
     static func port(in listeners: [LocalServeListener]) -> Result<UInt16, LocalServeError>

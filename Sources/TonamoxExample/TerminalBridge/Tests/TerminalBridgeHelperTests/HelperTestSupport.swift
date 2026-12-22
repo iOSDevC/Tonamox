@@ -5,7 +5,7 @@ import Synchronization
 @testable import TerminalBridgeHelper
 import TerminalBridgeKit
 
-/// Real `/usr/bin/screen` 4.00.03 and `ps` outputs captured on this Mac (2026-11-05) in a
+/// Real `/usr/bin/screen` 4.00.03 and `ps` outputs captured on macOS in a
 /// private SCREENDIR; only the SCREENDIR path is shortened.
 enum ScreenFixtures {
     static let socketDir = "/private/tmp/tnx-fixture/screendir"

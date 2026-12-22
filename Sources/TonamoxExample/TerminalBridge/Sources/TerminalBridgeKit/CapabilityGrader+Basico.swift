@@ -221,7 +221,7 @@ extension CapabilityGrader {
 
     // MARK: Language
 
-    /// One word: amarillo or amarilla, or yellow (the question is in English, owner 2026-11-26), not both.
+    /// One word: amarillo or amarilla, or yellow (the question is in English), not both.
     static func gradeSpanishWord(_ reply: GradedReply) -> ProbeVerdict {
         let prose = reply.foldedProse
         let spanish = hasMatch(#"\bamarill[oa]\b"#, in: prose)

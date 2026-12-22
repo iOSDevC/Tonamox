@@ -423,7 +423,7 @@ struct TerminalChatView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        // The intro lives only in «Añadir al chat» (owner, 2026-11-26).
+        // The intro lives only in «Añadir al chat».
         VStack(alignment: .leading, spacing: 8) {
             if !chat.catalog.hasModels {
                 Text(verbatim: ChatComposerText.noModels)

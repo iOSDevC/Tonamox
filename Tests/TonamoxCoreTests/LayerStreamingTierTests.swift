@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TonamoxCore
 
-/// TD-074: a GGUF that only layer streaming would run is not runnable on iPhone or iPad; a Mac keeps the caveat.
+/// A GGUF that only layer streaming would run is not runnable on iPhone or iPad; a Mac keeps the caveat.
 @Suite struct LayerStreamingTierTests {
     private static let mebibyte: Int64 = 1_048_576
 

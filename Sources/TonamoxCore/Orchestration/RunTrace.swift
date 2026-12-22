@@ -1,12 +1,12 @@
 import Foundation
 
-/// The record of one task run, kept in memory with the task and written to disk only by ``RunTraceExporter``
-/// (owner decision 10). Its lines become `steps.jsonl`, its verdicts `review.json`.
+/// The record of one task run, kept in memory with the task and written to disk only by ``RunTraceExporter``.
+/// Its lines become `steps.jsonl`, its verdicts `review.json`.
 public struct RunTrace: Sendable, Equatable, Codable {
     public let taskID: UUID
     /// Every event in recording order; `n` counts from 1.
     public private(set) var lines: [RunTraceLine]
-    /// The owner's latest verdict per step, in the order steps were first reviewed.
+    /// The user's latest verdict per step, in the order steps were first reviewed.
     public private(set) var verdicts: [StepVerdict]
 
     public init(taskID: UUID = UUID()) {
@@ -33,7 +33,7 @@ public struct RunTrace: Sendable, Equatable, Codable {
     }
 
     /// Records one engine call and returns its new call id. A cache hit gets an id too, but never a ledger id or
-    /// usage: nothing was billed (feat-057 records no `CostLedger.Record` for a hit).
+    /// usage: nothing was billed, and no `CostLedger.Record` is kept for a hit.
     @discardableResult
     public mutating func recordLLMCall(
         stepID: TaskStepID?, engine: String, systemPrompt: String?, source: LLMCallSource, at date: Date = Date()
@@ -62,7 +62,7 @@ public struct RunTrace: Sendable, Equatable, Codable {
         append(.egress(event), at: date)
     }
 
-    /// Records the owner's verdict on a step; a later verdict on the same step replaces it in ``verdicts``.
+    /// Records the user's verdict on a step; a later verdict on the same step replaces it in ``verdicts``.
     public mutating func recordVerdict(
         stepID: TaskStepID, rating: StepVerdict.Rating, note: String? = nil, at date: Date = Date()
     ) {
@@ -291,7 +291,7 @@ public struct TraceManifestEntry: Sendable, Equatable, Codable {
     }
 }
 
-/// The owner's verdict on one step: a `verdict` line and an entry of `review.json`.
+/// The user's verdict on one step: a `verdict` line and an entry of `review.json`.
 public struct StepVerdict: Sendable, Equatable, Codable {
     public enum Rating: String, Sendable, Equatable, Codable {
         case good, partial, bad

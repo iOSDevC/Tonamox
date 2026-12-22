@@ -1,8 +1,8 @@
 import Foundation
 
-// Pure parts of feat-057: reading the allow-listed response headers of Venice and Anthropic, the balance a turn
-// leaves, the Spanish usage line under a remote reply and the provider card summary. The app passes headers as
-// lower-cased name → value, already filtered by TonamoxCore's allow-list; nothing here touches the network.
+// Pure parts of the provider usage display: reading the allow-listed response headers of Venice and Anthropic, the
+// balance a turn leaves, the Spanish usage line under a remote reply and the provider card summary. The app passes
+// headers as lower-cased name → value, already filtered by TonamoxCore's allow-list; nothing here touches the network.
 
 /// One rate limit the provider reported.
 public struct ProviderRateLimit: Codable, Hashable, Sendable {
@@ -365,7 +365,7 @@ public enum RemoteUsageLine {
 }
 
 /// The low-balance notice: once per cost session, when the Venice USD balance after a turn falls below the
-/// threshold set on the card. DIEM is not watched (owner, 2026-12-01).
+/// threshold set on the card. DIEM is not watched.
 public enum LowBalanceRule {
     public static let defaultThresholdUSD: Decimal = 1
     public static let thresholdDefaultsKeySuffix = ".lowBalanceThreshold"

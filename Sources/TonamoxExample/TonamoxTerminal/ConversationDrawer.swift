@@ -351,7 +351,7 @@ struct ConversationDrawerPanel: View {
     }
 }
 
-/// Shown above the transcript while a temporary conversation is open (G9).
+/// Shown above the transcript while a temporary conversation is open.
 struct TemporaryChatBanner: View {
     /// Height of the scrolling notice at accessibility sizes, about four lines there.
     private static let accessibilityMaxHeight: CGFloat = 160
@@ -383,7 +383,7 @@ struct TemporaryChatBanner: View {
 }
 
 /// Hides a temporary conversation whenever the scene is not active, so the app-switcher snapshot shows only the
-/// cover (G2). Applied to the root and to the sheet, which the root overlay does not reach.
+/// cover. Applied to the root and to the sheet, which the root overlay does not reach.
 struct TemporaryPrivacyCover: ViewModifier {
     let isTemporary: Bool
     @Environment(\.scenePhase) private var phase

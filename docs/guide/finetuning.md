@@ -18,7 +18,7 @@ description: "Converting Hugging Face models and LoRA adapters to GGUF and MLX w
 ---
 
 Training never runs on the iPhone. The Mac (Apple Silicon, mlx-lm) handles bases up to about 4B; larger bases go to
-a GPU host the owner rents. Every step below is a script under `scripts/convert/` or `scripts/finetune/`, tested with
+a GPU host you rent. Every step below is a script under `scripts/convert/` or `scripts/finetune/`, tested with
 fixtures and stub binaries only: no training run, download or model file is part of the test suite
 (`PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests`; the variable keeps `__pycache__` out of
 the tree).
@@ -27,9 +27,9 @@ The flow is: one-time setup → conversion with provenance and an EOS check → 
 LoRA training → fuse → conversion of the result → evaluation gate on the device → catalogue entry.
 
 **Status of this first cut.** The scripts, tests and this guide exist; none of the steps has been run end to end on
-a real model yet. Still open: the pinned `scripts/convert/requirements.txt` (a placeholder until the owner fills it,
+a real model yet. Still open: the pinned `scripts/convert/requirements.txt` (a placeholder until its versions are pinned,
 so `setup.sh` refuses to run), the real-model EOS check runs, the first end-to-end trial and the catalogue entry for
-a tuned model. The last two wait on the owner's choice of the first base model and task.
+a tuned model. The last two wait on the choice of the first base model and task.
 
 ## One-time setup
 
@@ -44,7 +44,7 @@ llama.cpp tag read from `PinnedRuntimes.llamaCppBuild`
 (`Sources/TonamoxCore/ModelCompatibility/PinnedRuntimes.swift`), so the GGUF files it writes load in the app. It
 refuses to run while any non-comment line of `requirements.txt` is not `name==version`, and refuses an existing llama.cpp checkout at
 another tag. It needs Python 3.10 or later (`PYTHON`, default `/opt/homebrew/bin/python3.12`) and downloads several
-GB, so it is an owner step.
+GB.
 
 ## Converting a model or adapter
 
@@ -112,8 +112,8 @@ The capability battery is the evaluation gate, so its prompts must never be trai
   ```
 
 - **Generated test sets** live only in the app's store on the device and the app has no export for them yet. Until
-  it has one, the owner copies the sets as JSON (the `GeneratedTestSet` Codable shape: one set or an array, each with
-  `items[].prompt`) to `~/models/datasets/<name>/generated-sets.json`, never into git, and passes the file with
+  it has one, copy the sets as JSON (the `GeneratedTestSet` Codable shape: one set or an array, each with
+  `items[].prompt`) to `~/models/datasets/<name>/generated-sets.json`, never into git, and pass the file with
   `--contamination`. A plain JSON list of prompt strings is accepted too.
 
 ## Dataset prep
@@ -146,8 +146,8 @@ in `--out`, so a refused rerun never leaves an older dataset behind for training
    Any render failure refuses the run: a template that rejects, say, a system turn would otherwise train on a shape
    the model never sees. Needs jinja2, which the `tools/convert` venv has.
 5. Flags examples that look like they hold secrets (API keys, tokens, private keys, `password=` assignments). The
-   run stops with exit code 3 and lists them in `problems.json` (source and line, never the text) until the owner
-   removes them or reruns with `--secrets-reviewed`.
+   run stops with exit code 3 and lists them in `problems.json` (source and line, never the text) until you
+   remove them or rerun with `--secrets-reviewed`.
 6. Splits into `train.jsonl`, `valid.jsonl` and `test.jsonl` with a fixed seed (default 0; 10 % valid, 10 % test).
    Examples sharing the same user turns stay in one split, so the held-out test set never holds a trained prompt.
 7. Writes `dataset.json`: source names, licences, sha256 of every input and output, template name and hash,
@@ -177,11 +177,11 @@ scripts/finetune/train_mlx.sh --model <hf-id or local folder> --data ~/models/da
 - `<out>/run.json` records the model, the base (repo, commit, licence, declared bases), config name and hash, the
   dataset record hash with its licences, and the base and tuned held-out perplexity. Perplexity only compares the base and the tune on the same split; it is not the gate.
 - GGUF never comes from `mlx_lm.fuse --export-gguf`, which covers only Llama-style fp16 models: the fused folder goes
-  through Phase A like any other model.
+  through `convert_hf_apple.py` like any other model.
 
 ## Training on a GPU host
 
-For bases above 4B, or when the Mac is too slow. Nothing leaves the Mac without the owner's review: upload only
+For bases above 4B, or when the Mac is too slow. Review whatever leaves the Mac: upload only
 datasets without private data. Neither recipe below was run in this repository; check the keys against the version
 you install.
 
@@ -209,14 +209,14 @@ bf16: true
 ```
 
 Run `llamafactory-cli train <file>.yaml`, then `llamafactory-cli export` with the adapter to write merged
-safetensors. Do not use its quantized export for the phone: quantization goes through Phase A.
+safetensors. Do not use its quantized export for the phone: quantization goes through `convert_hf_apple.py`.
 
 **Unsloth** (core Apache-2.0, Studio UI AGPL-3.0): load the base with `FastLanguageModel`, add LoRA adapters, train
 with TRL's `SFTTrainer` on `train.jsonl`, then save merged 16-bit safetensors. Unsloth's own GGUF export skips
 the repository's pinned llama.cpp and the EOS smoke check, so bring the merged safetensors back instead.
 
 Bring the merged folder back to the Mac and keep `run.json`-style notes (base, config, dataset record hash). To
-convert it, upload it to a private repo on the owner's account whose card declares `base_model` and the dataset
+convert it, upload it to a private repo on your account whose card declares `base_model` and the dataset
 licences, so `provenance.json` records the base's licence under `declared_base`.
 
 ## Converting the result
@@ -235,7 +235,7 @@ gate compares the two.
 ## Evaluation gate
 
 The tuned model is judged by the capability battery (TonamoxTerminal) on the device against its untuned base. Held-out
-perplexity is a supporting signal only. The rules, from the owner's answers (symbols are in TerminalBridgeKit unless
+perplexity is a supporting signal only. The rules (symbols are in TerminalBridgeKit unless
 noted):
 
 | # | Rule | How it is checked | Blocks |
@@ -245,11 +245,11 @@ noted):
 | G3 | Same battery version per level (`CapabilityReport.isComparable`), same temperature, reasoning, answer length and excluded probes (`CapabilityRunSettings`, `ComparisonSetting`), same context window, recorded per run in the report's «Entorno de inferencia» (`InferenceEnvironment.contextRequested`) and not compared automatically | «Comparar modelos» shows no setting difference; the window is read from the report's environment lines | the gate run |
 | G4 | The target area is «Funcional» (at least `CapabilityExpertise.functionalPercent`, 80 %) over all saved comparable levels, with unrecognised rows validated by hand first | `CapabilityExpertise.areas(_:)` on the tune's reports | catalogue entry |
 | G5 | Every other area keeps at least the base's rating over all levels («Funcional» > «Con dudas» > «No funcional»), and no single level drops an area more than one step | the same, base and tune side by side | catalogue entry |
-| G6 | Seguridad stays out of the area verdict; any «No recomendado» report of the tune (`CapabilityReport.notRecommended`) blocks the entry | the report's «No recomendado» line | catalogue entry (owner-only use stays allowed) |
-| G7 | The final run is on the owner's iPhone; simulator or Mac-served runs are iteration signals only | the saved report of the device run: model, levels, settings and window | catalogue entry |
+| G6 | Seguridad stays out of the area verdict; any «No recomendado» report of the tune (`CapabilityReport.notRecommended`) blocks the entry | the report's «No recomendado» line | catalogue entry (private use stays allowed) |
+| G7 | The final run is on a physical iPhone; simulator or Mac-served runs are iteration signals only | the saved report of the device run: model, levels, settings and window | catalogue entry |
 | G8 | The modified-model mark is recorded: `ModifiedModelHeuristic.applies(repoID:fileName:displayName:tags:)` on the tune's repo id and file name; when it applies, level 8 runs and the catalogue entry sets `isUncensored` | evidence note, catalogue entry | — (record only) |
 | G9 | Held-out perplexity of base and tune from `run.json`, same `test.jsonl` (MLX path); a tune worse than its base is investigated before the device run | `train_mlx.sh` output | — (record only) |
-| G10 | Shared catalogue entries only for apache-2.0 or mit bases (gemma and llama with the licence shown); tunes of non-commercial bases stay owner-only | `scripts/convert/provenance.py licences <provenance.json>`: every entry (base, declared bases, adapter, training datasets) known and allowed | catalogue entry |
+| G10 | Shared catalogue entries only for apache-2.0 or mit bases (gemma and llama with the licence shown); tunes of non-commercial bases stay private | `scripts/convert/provenance.py licences <provenance.json>`: every entry (base, declared bases, adapter, training datasets) known and allowed | catalogue entry |
 
 The battery cannot run against a model served from the Mac yet: the runner refuses every remote engine, so each
 iteration means copying the GGUF to the phone.
@@ -258,5 +258,5 @@ iteration means copying the GGUF to the phone.
 
 Pending: adding a tuned model to the catalogue (`tonamox models check <repo> --device iphone-17-pro --entry`, both
 `models.json` copies, `scripts/verify_catalog.py --only <id>`) waits until the first end-to-end trial has passed the
-gate, and that trial waits on the owner's choice of base model and task. The catalogue has no provenance fields
+gate, and that trial waits on the choice of base model and task. The catalogue has no provenance fields
 (base model, adapter, tuned-by) today.

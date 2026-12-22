@@ -332,7 +332,7 @@ struct IPhoneLinkSections: View {
                 Label(reason, systemImage: "xmark.octagon").foregroundStyle(.red)
             }
             if assistant.selectedEndpoint != nil {
-                TextField("Etiqueta del lado (por ejemplo blue-spark)", text: $sideTag)
+                TextField("Etiqueta del lado (por ejemplo iphone-spark)", text: $sideTag)
                     .onSubmit { sideTagProblem = assistant.setSideTag(sideTag) }
                     .onAppear { sideTag = assistant.selectedEndpoint?.sideTag ?? "" }
                 if let sideTagProblem {

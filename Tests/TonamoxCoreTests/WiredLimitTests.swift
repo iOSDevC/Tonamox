@@ -71,7 +71,7 @@ struct WiredLimitTests {
 
     @Test func aRebootEndsAChangeWhoseCommandNeverRan() throws {
         var change = try #require(WiredLimitChange(before: 27648, target: 24576, bootSession: "boot-a"))
-        // The boot LaunchDaemon sets 20480: a value other than `before` that is not the owner's change.
+        // The boot value is 20480: a value other than `before` that is not the user's change.
         #expect(change.observe(20480, bootSession: "boot-b") == .rebooted)
         #expect(!change.needsRestore)
     }

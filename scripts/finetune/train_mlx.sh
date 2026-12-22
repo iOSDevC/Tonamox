@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# LoRA fine-tune on the Mac with mlx-lm, then fuse to safetensors for the Phase A converter.
+# LoRA fine-tune on the Mac with mlx-lm, then fuse to safetensors for scripts/convert/convert_hf_apple.py.
 #
 #   scripts/finetune/train_mlx.sh --model <hf-id|dir> --data <dataset dir> --size <le-1b|1-2b|3-4b> --out <run dir>
 #                                 [--iters N] [--dequantize] [--skip-base-test] [--dry-run]
@@ -7,7 +7,7 @@
 # --data is a prepare_dataset.py output (train/valid/test.jsonl + dataset.json). Needs mlx_lm.lora and
 # mlx_lm.fuse on PATH (the tools/convert venv). A Hugging Face base is pinned to the commit resolve_base.py reports,
 # and run.json records its licence chain for the converter's provenance.json. GGUF never comes from mlx_lm.fuse --export-gguf: it covers only
-# Llama-style fp16, so the fused folder goes through the Phase A converter (docs/guide/finetuning.md).
+# Llama-style fp16, so the fused folder goes through convert_hf_apple.py (docs/guide/finetuning.md).
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

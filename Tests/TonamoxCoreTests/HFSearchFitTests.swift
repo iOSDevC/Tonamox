@@ -16,8 +16,8 @@ final class HFSearchFitTests: XCTestCase {
     // MARK: - the headline: kind changes the verdict for the SAME size
 
     func testDiffusionModelIsNotJudgedByLLMMath() {
-        let fluxBytes = bytes(6.8)             // a Q4 FLUX file, like the LM Studio screenshot's 6.81 GB
-        let tight = profile(availGB: 13)       // this session's measured dev-Mac headroom
+        let fluxBytes = bytes(6.8)             // a Q4 FLUX file, which LM Studio lists as 6.81 GB
+        let tight = profile(availGB: 13)       // headroom measured on a development Mac
 
         let asDiffusion = HardwareAnalyzer.fitLevel(forWeightsBytes: fluxBytes, kind: .diffusion, profile: tight)
         let asLLM       = HardwareAnalyzer.fitLevel(forWeightsBytes: fluxBytes, kind: .llm, profile: tight)

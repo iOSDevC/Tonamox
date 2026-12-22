@@ -386,9 +386,9 @@ public enum CapabilityComparison {
         }
     }
 
-    /// "Ganancia sobre la base (A): +3 de 14 pruebas (B 11, A 8). …" for Nivel 9 only, model A being the base (owner
-    /// decision 8): exactly two models, both comparable, every probe of the level graded in both. A report keeps no
-    /// row for an excluded probe, so this also means the common set is the whole level. Unvalidated unrecognised rows
+    /// "Ganancia sobre la base (A): +3 de 14 pruebas (B 11, A 8). …" for Nivel 9 only, model A being the base:
+    /// exactly two models, both comparable, every probe of the level graded in both. A report keeps no row for an
+    /// excluded probe, so this also means the common set is the whole level. Unvalidated unrecognised rows
     /// count as not passed.
     public static func baseGain(_ models: [ComparedModel], level: CapabilityLevel) -> String? {
         guard models.count == 2, level == .ciberseguridad else { return nil }

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TerminalBridgeKit
 
-/// feat-057: header parsing, the usage line, the card texts and the limit errors, from doc-derived fixtures.
+/// Header parsing, the usage line, the card texts and the limit errors, from doc-derived fixtures.
 @Suite struct ProviderUsageTests {
     /// 2025-12-01 01:00:00 UTC, 40 s before the Venice fixture's request reset.
     let veniceNow = Date(timeIntervalSince1970: 1_764_550_800)

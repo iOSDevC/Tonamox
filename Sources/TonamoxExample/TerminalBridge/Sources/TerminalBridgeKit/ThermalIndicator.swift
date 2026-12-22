@@ -8,7 +8,7 @@ public enum ThermalIndicator {
                                  en: "iOS reports only four levels, not degrees.")
     }
 
-    /// The colour a view picks: green, yellow or red (owner, 2026-12-04); grey only for an unknown state. The symbol
+    /// The colour a view picks: green, yellow or red; grey only for an unknown state. The symbol
     /// still differs per level, so serious and critical are told apart without colour.
     public enum Tint: Sendable, Equatable {
         case unknown, green, yellow, red
