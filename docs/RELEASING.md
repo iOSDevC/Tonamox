@@ -21,9 +21,9 @@ in [HOMEBREW.md](HOMEBREW.md); this page is the order of operations for a releas
 
 1. Merge every branch that belongs in the release into `main`, and add each one's entries to the `[Unreleased]`
    section of `CHANGELOG.md`.
-2. CI is green on `main`: the `test` and `ios` jobs in `.github/workflows/ci.yml`.
-3. Run the workflow by hand (**Actions › CI › Run workflow**) and read the canary jobs' summary: they resolve
-   without `Package.resolved`, as an integrator does, and build and test what that resolve returns.
+2. There is no CI: run `swift build`, `swift test` and `swift test --package-path
+   Sources/TonamoxExample/TerminalBridge` on a Mac, and build the example apps.
+3. Resolve the package from a separate project without `Package.resolved`, as an integrator does, and build it.
 4. Test on a physical iPhone, on iOS 27 if you have one: launch TonamoxExample (a launch that never reaches `main()`
    is mlx-swift #485), load a GGUF and an MLX model, and generate an image.
 5. Check that `THIRD_PARTY_NOTICES.md` lists the versions in `Package.resolved`.

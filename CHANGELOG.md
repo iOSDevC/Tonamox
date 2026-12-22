@@ -1094,7 +1094,6 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `scripts/verify_catalog.py`, and `tonamox models check --entry` fills it in. 46 of the 53 entries record one; the
   other seven model cards declare none. `Model.listedModels` is the catalog
   without its uncensored entries.
-- Continuous integration (`.github/workflows/ci.yml`) and a weekly canary that resolves without the lockfile.
 - `ModelDownloadPlaceholder` (AuraCore, SwiftUI): stands in for a feature whose models are not on disk, with each
   model's purpose and size, the free space and a warning when it may not fit, **Download**, progress, Cancel and
   Retry, and an `onReady` callback once the files are there. `RequiredModel`, `[RequiredModel].notDownloaded`,

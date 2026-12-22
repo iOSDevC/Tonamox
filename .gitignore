@@ -1,6 +1,5 @@
 .*
 !.gitignore
-!.github/
 .build/
 .swiftpm/
 .claude/

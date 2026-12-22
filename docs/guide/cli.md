@@ -365,9 +365,8 @@ personal Homebrew tap.
 
 {: .warning }
 > The Homebrew tap is not published yet (`github.com/iOSDevC/homebrew-tonamox` does not resolve),
-> and the only released tarball (v0.1.0) predates `tonamox ml`, `tonamox models` and `tonamox imagegen`, and
-> its `tonamox ask` still calls the retired GitHub Models. Build from source (above) to get the commands
-> on this page. Once the tap is live:
+> and there is no released tarball: v0.1.0 was withdrawn. Build from source (above) to get the commands
+> on this page. Once a release and the tap are live:
 
 ```sh
 brew tap iOSDevC/tonamox

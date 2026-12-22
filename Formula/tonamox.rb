@@ -7,7 +7,7 @@ class Tonamox < Formula
   desc "TONAMOX integration CLI — hybrid on-device + remote LLM features"
   homepage "https://github.com/iOSDevC/Tonamox"
   version "0.1.0"
-  # v0.1.0 was published before the rename: its tarball and binary are still called `aura`.
+  # The v0.1.0 tarball was withdrawn, so this url fails until the next release replaces it.
   url "https://github.com/iOSDevC/Tonamox/releases/download/v0.1.0/aura-v0.1.0-macos-arm64.tar.gz"
   # sha256 of the tarball printed by `./scripts/package-cli.sh 0.1.0`.
   # Recompute (shasum -a 256) if you rebuild the tarball, then update this.

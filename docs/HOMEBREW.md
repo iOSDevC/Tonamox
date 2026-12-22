@@ -18,16 +18,13 @@ SwiftPM dependency fetch.
 
 ## Status
 
-- **v0.1.0 is released**: GitHub release `v0.1.0` (2026-07-10) with the asset
-  `tonamox-v0.1.0-macos-arm64.tar.gz`, whose sha256 is the one in `Formula/tonamox.rb`.
+- **v0.1.0 was withdrawn**: the tag exists, but there is no GitHub release or tarball.
 - **The tap is not published**: `github.com/iOSDevC/homebrew-tonamox` does not exist, so
   `brew tap iOSDevC/tonamox` fails until the steps under [Publish the tap](#publish-the-tap) are done.
-- **`Formula/tonamox.rb` installs v0.1.0**, which predates `tonamox imagegen`, `tonamox ml` and
-  `tonamox models`: that binary has only `providers`, `tools`, `ask` and `ocr`. The newer
-  commands need a new release or a source build (`swift build -c release --product tonamox`).
-- **`tonamox ask` in v0.1.0 is broken**: that binary only targets GitHub Models, which GitHub retired
-  on 2026-07-30. From source (and the next release), `ask` uses a local llama-server/Ollama by
-  default, or OpenAI/Anthropic/an OpenAI-compatible `--base-url` when named.
+- **`Formula/tonamox.rb` does not install yet**: it still points at the withdrawn v0.1.0 tarball. Update its `version`,
+  `url` and `sha256` with the next release.
+- **Before publishing a tarball**, check that the binary holds no local paths:
+  `strings tonamox | grep /Users/` (the withdrawn one did).
 
 ## What's in the repo
 
