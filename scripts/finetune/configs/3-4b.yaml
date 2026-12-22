@@ -1,0 +1,22 @@
+# Starting LoRA config for 3B to 4B bases (mlx_lm.lora -c). Unmeasured defaults: tune per run and record what changed.
+# train_mlx.sh passes model, data, adapter_path, train and test on the command line.
+# mlx-lm scales the LoRA update by `scale`; the PEFT alpha equivalent is scale * rank.
+fine_tune_type: lora
+mask_prompt: true
+seed: 0
+num_layers: 16
+batch_size: 2
+grad_accumulation_steps: 2
+iters: 800
+learning_rate: 1.0e-4
+val_batches: 25
+steps_per_report: 10
+steps_per_eval: 100
+save_every: 100
+test_batches: -1
+max_seq_length: 2048
+grad_checkpoint: true
+lora_parameters:
+  rank: 8
+  scale: 2.0
+  dropout: 0.05

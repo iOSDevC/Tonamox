@@ -80,6 +80,18 @@ once, redacted per `EscalationPolicy.piiRedaction` (cloud targets by default) an
 [`tonamox ask`]({{ '/guide/cli' | relative_url }}#ask-a-bigger-model-tonamox-ask) uses a local server unless you name a
 cloud provider or pass a `--base-url` (a public host there counts as cloud).
 
+## Search the web
+
+[Web Search (Brave)]({{ '/guide/web-search' | relative_url }}) covers `BraveWebSearchSource`, a `WebSearchSource` on
+the Brave Search API with your own key: what each request sends, two pages per search, error mapping, Brave's terms
+on storing results, and what is not verified.
+
+## Tools for coding agents (MCP)
+
+[MCP server]({{ '/guide/mcp' | relative_url }}) covers `tonamox-mcp`, a stdio server that gives Claude Code, Codex
+and OpenCode on-device OCR, document reading, text similarity and an offline GGUF check over one `--root` folder on
+a Mac. Processing happens on the Mac; the text the tools return goes to the agent's model, usually a cloud service.
+
 ## Research: distributed inference over USB
 
 [Distributed Inference over USB (research)]({{ '/guide/distributed' | relative_url }}) records an evaluation of

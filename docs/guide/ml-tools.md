@@ -259,6 +259,12 @@ if #available(iOS 26, macOS 26, *) {
 }
 ```
 
+`VisionOCRTool` and `VisionDocumentTool` retry a read once, after 0.5 s and with a fresh request, when Vision throws
+its Neural Engine error (`e5rtError(...)`, domain `TextRecognition.CRImageReaderError`). Any other error is thrown at
+once, a second failure is thrown as is, and a cancelled task does not retry. On a Mac where that error follows the
+first, slow model compile of a process, every later accurate read in the same process failed for at least 40 s, so
+the retry does not recover that case; a new process does.
+
 `tonamox ml document <image> [--lang es-ES]...` prints the title, then one line with its box for each paragraph,
 table and detected value. A table's rows follow it as cell text, without boxes.
 

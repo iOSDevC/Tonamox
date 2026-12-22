@@ -1,0 +1,5 @@
+{
+  "bos_token": "<s>",
+  "eos_token": {"content": "</s>"},
+  "chat_template": [{"name": "default", "template": "{{ bos_token }}{% for m in messages %}[{{ m['role'] }}] {{ m['content'] }}{{ eos_token }}{% endfor %}"}]
+}

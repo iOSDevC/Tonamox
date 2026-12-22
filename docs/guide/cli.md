@@ -69,7 +69,7 @@ tonamox ask "<prompt>" [--provider auto|local|openai|anthropic|gemini] [--model 
 |---|---|---|
 | `auto` (default), `local` | A running `llama-server` (`127.0.0.1:8080/v1`), else Ollama (`localhost:11434`), else Magnitude (`127.0.0.1:10100/inference/v1`); the model with the largest trained context (Ollama: its first listed model) | none |
 | `openai` | `https://api.openai.com/v1`, default model `gpt-4o` | `OPENAI_API_KEY`, else Keychain account `cloud.openai` |
-| `anthropic` | Anthropic Messages API, default model `claude-sonnet-4-5` | `ANTHROPIC_API_KEY`, else Keychain account `cloud.anthropic` |
+| `anthropic` | Anthropic Messages API, default model `claude-sonnet-5-5` | `ANTHROPIC_API_KEY`, else Keychain account `cloud.anthropic` |
 | `gemini` | Google's OpenAI-compatible Gemini endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/`, beta), default model `gemini-3.5-flash-lite` | `GOOGLE_API_KEY`, else `GEMINI_API_KEY`, else Keychain account `cloud.gemini` |
 
 - **`auto` never picks a cloud API.** It also skips Ollama cloud models (`name:cloud`, which Ollama
@@ -247,7 +247,8 @@ Runs the same prompts through each engine you name and reports which is fastest 
 ```
 tonamox bench [--gguf <path | catalog id | URL>]... [--mlx <catalog id | repo id>]...
               [--server ollama|llama-server|magnitude[:<model>]]... [--all-servers]
-              [--workload chat|code|long|all] [--runs N] [--temperature T] [--max-tokens N] [--json]
+              [--workload chat|code|long|conversation|all] [--runs N] [--temperature T]
+              [--max-tokens N] [--json]
 ```
 
 ```sh
@@ -263,15 +264,17 @@ tonamox bench --mlx qwen35_4b --all-servers --workload long --json > bench.json
   not running, or does not list the model, is skipped with a note on stderr.
 - **Workloads.** `chat` (128 tokens), `code` (256) and `long`: a summary of a generated document of about 3,200
   tokens (UTF-8 bytes ÷ 4) with no repeated sentences, which the model is asked to put in its own words.
-  `--max-tokens` replaces each workload's budget.
+  `conversation` (not part of `all`) sends three turns per run, each with the conversation so far, to show
+  prompt-cache reuse. `--max-tokens` replaces each workload's budget (per turn for `conversation`).
 - **Runs.** Engines run one after another, never at the same time. An in-process model is loaded for its own turn
   and released before the next engine starts. Each workload gets one warm-up run, left out of the table's figures
   (`--json` keeps it), then `--runs` measured runs (default 3), at `--temperature` (default 0) for every engine.
   Every run's system prompt starts with a run marker, so a prompt cache shares at most the chat template's opening
   with an earlier run.
 - **Table.** One per workload: median time to first token and decode tok/s (with the min–max range when runs
-  differ), median prefill tok/s, generated tokens, provenance, peak memory (`FOOTPRINT`, `RESIDENT`) and output
-  match. Then the fastest decode and time to first token, and a note when the engines ran different models or
+  differ), median prefill tok/s, median cached prompt tokens (`CACHED`), generated tokens, provenance, peak memory
+  (`FOOTPRINT`, `RESIDENT`) and output match. `conversation` adds a per-turn table (`TURN`, time to first token,
+  prefill tok/s, `CACHED`); its main row is the opening turn. Then the fastest decode and time to first token, and a note when the engines ran different models or
   quantizations, or Tonamox cannot confirm they match. After the tables, each engine's cold start and a legend.
   - **Server timings** are taken by `tonamox`: from the request to the first non-empty delta, then to the last,
     counting reasoning deltas (`reasoning_content` or `reasoning`) like answer deltas. Token counts come from the
@@ -280,7 +283,12 @@ tonamox bench --mlx qwen35_4b --all-servers --workload long --json > bench.json
   - **Time to first token** is the figure to compare across engines. Prefill tok/s is prompt tokens over prefill
     time, and only MLX times prefill itself; `≈` marks the others, whose prefill is prompt tokens over the time to
     first token: llama.cpp in process (with an estimated prompt count) and servers (timed by `tonamox`, HTTP
-    included). Nothing is ranked by prefill.
+    included). Tokens taken from a prompt cache never count toward prefill tok/s. Nothing is ranked by prefill.
+  - **Cached** is the median of prompt tokens the engine took from its KV cache: exact for MLX; for servers only
+    when they send `prompt_tokens_details.cached_tokens`. llama.cpp in process cannot count its reused tokens
+    without a LocalLLMClient change: it shows `0` after a full prefill and `— (N B)`, the median reused prompt bytes, when
+    the median run reused part of the prompt. `—` alone means unknown. Single-turn workloads reuse at most the chat template's
+    opening, because every run starts with its own marker.
   - **Memory** of an in-process engine is the `tonamox` process's peak `phys_footprint` (`FOOTPRINT`) and
     `resident_size` (`RESIDENT`) during that workload's measured runs, each with its growth over the process before
     the model loaded, e.g. `3.21 GB (+2.60)`. Neither includes all of the weights: on an M1 Pro a 15.2 GB GGUF grew
@@ -303,7 +311,10 @@ tonamox bench --mlx qwen35_4b --all-servers --workload long --json > bench.json
   measured `runs` with their outputs, the summaries of the measured runs, and `agreement`, e.g.
   `{"kind": "partial", "commonPrefixRatio": 0.82}` (`kind` is `reference`, `exact`, `partial`, `notApplicable` or
   `unavailable`). Each run carries `decodeTokensPerSecond`, (`generatedTokens` − 1) ÷ `decodeTime`, and
-  `prefillTokensPerSecond`, `promptTokens` ÷ `promptTime`, when they exist.
+  `prefillTokensPerSecond`, (`promptTokens` − `cachedPromptTokens`) ÷ `promptTime`, when they exist, plus
+  `cachedPromptTokens` and `cachedPromptBytes` when known and `followUps` (the later turns of `conversation`).
+  Workload summaries add `cachedPromptTokens`, `cachedPromptBytes` and `followUpTurns`. The report's
+  `formatVersion` is `2`; a report without it is version 1, written before the cache figures existed.
 - **Exit status.** Progress goes to stderr. `0` when at least one engine produced a measured run; `1` when none did
   (every engine failed to load, or every workload failed), with the failures reported below the table; `2` for
   usage errors, among them a `--gguf` path with no file and a run with no engine left to benchmark; `130` after
@@ -331,10 +342,21 @@ Serves one model through the OpenAI-compatible API of [TonamoxServer]({{ '/guide
 
 - **`--scripted`** serves a fixed five-piece reply as model `scripted`, with no model at all, for smoke tests, and
   a slower reply that opens with a `<think>` block as model `scripted-reasoning`, to see reasoning served apart.
+  Six more replies exercise the chat page: `scripted-channel` (Inkling markers), `scripted-harmony` (gpt-oss
+  Harmony) and `scripted-gemma` (Gemma channel), which the server splits; `scripted-lone-close` (a closing tag
+  after the answer started, which a stream cannot retract) and `scripted-raw-think` (`<think>` tags the server does
+  not split), which the page splits itself; and `scripted-code`, a Markdown reply with a list and a code block.
+  These report usage, so the page shows its stats line.
 - **`--browser`** also serves the chat page at `http://127.0.0.1:<port>/` and opens a 120 s pairing window at start.
   The terminal plays the phone's part: each pairing request prints the requester's address, its untrusted name and the
   code to type into the page. Press Enter to open another window (one browser per window).
 - Exit status: `0` after Ctrl-C or SIGTERM, `1` when the port is taken or the model is unknown, not on disk or fails to load, `2` for flag errors.
+
+## MCP server (`tonamox-mcp`)
+
+A separate executable, not a `tonamox` subcommand: `swift build -c release --product tonamox-mcp`, then
+`tonamox-mcp --root <directory>`. It serves four on-device tools to coding agents over stdio; see
+[MCP server]({{ '/guide/mcp' | relative_url }}).
 
 ## Homebrew
 

@@ -33,6 +33,9 @@ model isn't enough.
 > `HybridEscalator` and an internal remote `InferenceBackend`, which shares the *same
 > streaming contract* — so the pipeline is *mixed*, not cloud.
 
+An iPhone on the Mac's USB cable can also act as a whole-request worker; the Mac example app's step-by-step
+assistant for it is described in [Distributed Inference]({{ '/guide/distributed' | relative_url }}#iphone-workers-the-mac-assistant-example-app).
+
 The design goal is to **cut the tokens sent to the remote**: stay local by default, and
 when you do escalate, compress the context, optionally redact obvious secrets, and cache repeats.
 
@@ -230,7 +233,7 @@ the consent sheet and the send in `RemoteEscalation` (`Sources/TonamoxExample/Co
 
 `HybridEscalator.cloudTargets(allowCloud:)` builds cloud targets from Keychain keys:
 `cloud.anthropic` (`AnthropicProvider`, default model `RemoteTarget.defaultAnthropicModel`,
-`claude-sonnet-4-5`), `cloud.openai` (OpenAI, `RemoteTarget.defaultOpenAIModel`, `gpt-4o`) and `cloud.gemini`
+`claude-sonnet-5-5`), `cloud.openai` (OpenAI, `RemoteTarget.defaultOpenAIModel`, `gpt-4o`) and `cloud.gemini`
 (`RemoteTarget.gemini(apiKey:model:)`, `RemoteTarget.defaultGeminiModel`, `gemini-3.5-flash-lite`; pass
 `geminiModel:` for another), in that order, each only when its key is stored.
 Keys are stored in the Keychain, never in source, files, or logs. Save a key once (e.g. from a
@@ -332,6 +335,104 @@ all of them show, and anything still longer is cut in the middle. The content is
 invisible characters and variation selectors removed, random boundary lines). Each crew step gets a fixed tool set
 (`CrewToolbox`).
 
+Web search is off unless the host passes `run(..., webSearch: WebSearchConfiguration(source:approver:))`. The
+Extractor and Reviewer then also get `searchWeb`, which takes only a query. The run builds one `WebSearchSession`, so
+the host's `WebSearchApprover` is asked once, on the first search, and again only when the allowance is spent; a
+denial holds for the run. Each search fetches at least two result pages, counted as one search, and returns framed
+untrusted text. Every search is written to the run's memory as `WebSearchLog` and published in `crew.webSearchLog`.
+Tonamox ships no real provider yet, only `ScriptedWebSearchSource` for tests; see
+[Web search](../api/core.md#web-search).
+
+The Tonamox Remote example app (TonamoxTerminal) has a «Búsqueda web» toggle in **Añadir al chat** ›
+**Configuración**, off by default. It is shown only when the app has a web search source, decided at each read: with
+a Brave Search API key saved in **Proveedores**, `BraveWebSearchSource` ([Web Search (Brave)](web-search.md)); without
+one, release builds have none and DEBUG builds use a `ScriptedWebSearchSource` named «Simulada (DEBUG)» that
+generates example results on the device. With the toggle on, each typed message first opens «¿Buscar en la web?»,
+which shows the source, the exact query that would leave the device (`WebSearchApprovalRequest.query`), the pages per
+search, how many searches the approval covers and the source's egress note. On «Buscar» the turn runs `WebSearchTurn.run` with `WebSearchLimits.chatTurn`
+(one search, two result pages); the rendered untrusted results go into the user message before the question, never
+into the system prompt, and the transcript shows what was sent, to which source, how many pages were fetched and how
+many results and which hosts the model was given (`WebSearchDigest.shownResults`, at most six, as «6 de 20
+resultados» when the source returned more). A turn stopped after the search says the results were not used.
+«No buscar», a failure or an empty query answer without web results and say so. With the toggle off, nothing is
+asked and the source is never called. Test Mode questions, «Pegar salida» turns, image turns and the capability battery
+never search.
+
+Web results can carry instructions aimed at the model, so the chat adds deterministic guards (feat-028 P0):
+
+- **Web mark.** A reply whose prompt held results stores a `WebTurnMark` on its `TerminalEntry` (`webOrigin`), set
+  from `WebSearchTurnResult.searched(.results, _)`, never from the reply's text. A «Pegar salida» turn traced by its
+  network ticket takes that line's mark; any other paste fails closed (`PasteWebInheritance.webOrigin(command:replies:)`):
+  the newest marked reply that proposed the named command, else the newest marked reply of the session, because a
+  clipboard paste or a stale capture proves nothing about where the output came from. Its reply is marked too, so
+  the mark chains. App-made capture lines are never marked. A marked reply shows «Respuesta con resultados web» and
+  its prose and reasoning are not selectable.
+- **Confirmation on every send.** Each line of a marked reply shows «De resultados web» and asks on every tap of
+  «Escribir», the Bluetooth keyboard and «Copiar», the first included. `WebTurnMark.matches(command:)` only adds
+  «Coincide con el resultado [n] (host)» when a host, URL or package of the line appears in a result and not in the
+  question. Lines that upload data, copy to another host, open `nc`/`ncat`/`socat`, run `ssh host command`, install
+  packages (pip, uv, pipx, uvx, npm, npx, yarn, pnpm, brew, gem, cargo, go), read the keychain or remove the
+  quarantine flag (`RiskyCommandRules.egress(_:)`, `EgressRule`) ask the same way in every turn. Both are a
+  `LineCaution` on `OutgoingLine`, computed from the original line only, so the app's own `| curl --data-binary @-`
+  suffix never triggers it. They are not `RiskyRule` wire ids: the Mac helper never sees them, so the phone
+  re-checks before sending and `KeyboardTypingPlan.make` and `ClipboardCopyPlan.make` refuse a line whose caution
+  was not confirmed in its dialog. Command lines are not selectable, so the edit menu's Copy and Share cannot skip
+  the dialog or the clipboard expiry.
+- **Offline Markdown.** Every reply is drawn by `OfflineStructuredText`, whose Textual image and emoji loaders never
+  touch the network or the disk: `![x](https://…)` shows «[Imagen no cargada: x]» and fetches nothing. Links stay
+  discarded. A Kit test (`StructuredTextWrapperLintTests`) fails if any view uses `StructuredText` directly.
+- **Models without safety filters.** With a choice flagged «Modificado: sin filtros de seguridad» (or a remote model
+  id `ModifiedModelHeuristic` flags) the turn never searches; the stored toggle is kept and the row says why.
+  Results only go to the model the search started with (`WebSearchChatPolicy.mayAnswerWithResults`): switching
+  models while it runs drops the turn with a notice.
+
+Known limits: prose of unmarked replies stays selectable; commands outside a fenced shell block are not lines (in a
+marked reply they only get the banner); pasting an answer into another Markdown app can load images there; «Pegar salida» content
+gets control-token escaping only on GGUF; natural-language persuasion is not stopped by anything deterministic.
+
+## Orchestration (preview)
+
+TonamoxCore has the building blocks for one task whose steps run on a local engine and, when needed, hand off to a
+remote one. No app uses them yet and they have run only against fakes.
+
+- **`TaskContextStore`** (actor) holds the task's `TaskEntry` values. Each has a `Provenance` (`.user`, `.local`,
+  `.remote`, `.tool`, `.web`) and `EntryLabels` (`Trust`, `Sensitivity`). A `.web` entry, or one from a tool that is
+  not a `ToolClass`, is untrusted whatever the caller passes; `.documents` and `.recall` are private. A step's output
+  (`addOutput`) carries the join of everything it read: labels only rise, a summary of a private entry stays private.
+- **`TrifectaGuard`** refuses a step that reads untrusted and private entries and has an `EgressChannel` (remote
+  engine, web search, write channel). It runs at plan time (`OrchestrationPlan.validate(sources:)`, labels carried
+  through the steps) and again before every step. It takes no override: a consent sheet is not counted as a boundary.
+- **`EgressPlanBuilder.build`** turns the entries a step sends into an `EgressPlan`: it refuses untrusted with
+  private entries, redacts before sizing, shares the `EngineBudget` (`contextWindow × keepRatio − answerTokens`, at
+  least 256 tokens) among the entries, shortens trusted ones and fits and frames each untrusted one on its own, so
+  compression never drops a boundary line. `payload` is the exact request; `manifest` says per entry whether it went
+  whole, shortened or omitted, framed or not, and how many redactions it had.
+- **`CircuitBreakerRegistry`** keeps one `CircuitBreaker` per provider and model, in memory: 3 network failures
+  (offline, timeout, unreachable host, 429, 5xx) within 60 s open it for 120 s, a failed probe doubles that up to
+  600 s. Cancellation, a declined consent and 401/402/403 are not counted. The thresholds come from another
+  project and are not measured here.
+- **`TaskOrchestrator`** runs an `OrchestrationPlan` (`PlanStep`: role, `EngineChoice`, `InputSelector`s, allowed
+  `ToolClass`es, `allowsEgress`). Local steps go through your `StepExecutor`; `RoutingRuleTable.standard` (first match
+  wins) keeps image and `.local` steps local, only offers a tainted step whose trigger fired or an oversized one,
+  and hands a weak local draft to
+  `routeAndEscalate` with the `EgressPlan` context, never the whole history. `TaskTally` lists the task's remote
+  calls, a cache hit at zero cost.
+- **`RunTrace`** records the goal, steps, engine calls (call id, system prompt, usage only when reported), egress
+  manifests and the owner's verdicts in memory; `RunTraceExporter.export(_:to:)` writes `steps.jsonl` and
+  `review.json`, masked best-effort (escapes and invisible characters, `PIIRedactor` patterns, IPv4). Paths,
+  usernames, hostnames and unprefixed tokens are not masked.
+
+A tainted request is never sent without asking: `routeAndEscalate(tainted: true)` and `RoutingInput.isTainted` turn
+the LAN `.escalate` of `.autoWithConsentMemory` into `.offer` and its `.send` into `.ask`. Both default to `false`.
+
+Defaults follow the owner decisions of 2026-12-01: task egress redacts for every target, the LAN box included
+(`EscalationPolicy.forTaskEgress`); web-derived entries reach a remote engine only in a step with no private entry,
+and never automatically; the trace stays in memory and is written only on export; task state is memory only.
+
+Not built yet: the «Tarea» mode in Tonamox Remote with its consent sheet and provenance chips, the per-task consent
+allowance, AgentCrew's framed and fitted `reviewerNotes` (C7), code-driven escalation triggers (2b), the terminal
+command gate (2c), the remote planner, and the 25 % cap on context handed to a local engine (decision 5).
+
 ## Privacy & cost
 
 - **BYOK keys** live only in the Keychain (`WhenUnlockedThisDeviceOnly`), never synced to iCloud. With an App
@@ -353,8 +454,11 @@ invisible characters and variation selectors removed, random boundary lines). Ea
   `routeAndEscalate` runs it per `policy.piiRedaction`, `escalate(to:)` with `redactPII: true`.
   The system prompt is never redacted.
 - **`CostLedger`** records per-escalation token usage and cost. Local-network targets cost exactly
-  $0. Built-in prices cover only the default cloud models, `claude-sonnet-4-5` on `cloud.anthropic`
-  ($3 in / $15 out per 1M tokens) and `gpt-4o` on `cloud.openai` ($2.50 / $10), as approximate list
+  $0. A cost the provider reports in the response (Venice's `cost {usd, diem}`, read into
+  `TokenUsage.providerCost`; a negative part discards it) becomes the record's `costUSD` and wins over the
+  table; `Record.costOrigin` says which one a record holds (`.reported`, `.priceTable`, `.estimate`, `.localNetwork`, `.unknown`). Built-in prices cover
+  only the default cloud models, `claude-sonnet-5-5` on `cloud.anthropic`
+  ($2 in / $10 out per 1M tokens) and `gpt-4o` on `cloud.openai` ($2.50 / $10), as approximate list
   prices. Every other cloud model (another Anthropic or OpenAI model, every Gemini model, any custom
   `OpenAICompatibleProvider`, a public `AskTargetResolver` base URL, whose provider id is
   `custom.<host>` or `custom.<host>:<port>`) is unpriced: its record has `costUSD == nil`, as does
@@ -371,10 +475,13 @@ invisible characters and variation selectors removed, random boundary lines). Ea
   the provider's `cacheIdentity` (for `OpenAICompatibleProvider` and `AnthropicProvider`, the id plus
   the base URL's scheme, host, port and path, never the key; plus an `OpenAICompatibleProvider`'s
   `extraBodyFields` when it has any), model id, the whole payload: the system
-  prompt, the user message (context + question) and `maxTokens`, and a non-default `temperature`.
-  Pass `temperature:` to `escalate` or `routeAndEscalate` to sample at other than 0.7. It is held in memory (64 entries, FIFO, cleared on relaunch). An empty
+  prompt, the user message (context + question) and `maxTokens`, a non-default `temperature`, and the
+  `reasoning` when the provider sends a field for it. Pass `temperature:` to `escalate` or
+  `routeAndEscalate` to sample at other than 0.7, and `reasoning:` (`RemoteReasoning`) to turn thinking
+  on or off or set an effort; add its `outputAllowance` to `maxTokens` first so the cost cap prices it. It is held in memory (64 entries, FIFO, cleared on relaunch). An empty
   or whitespace-only answer, such as a reasoning model's that spent `maxTokens` thinking, is not
-  cached, so the same request is sent again.
+  cached, so the same request is sent again. `escalate(_:to:…usesResponseCache: false…)` neither reads
+  nor stores the cache, for a conversation that must leave no copy (Tonamox Remote's temporary chat).
 
 Set prices on the ledger your `HybridEscalator` uses (`HybridEscalator(ledger:)`, `.shared` by
 default), in USD per 1M tokens. A model-specific price wins over a provider-wide one:
@@ -403,6 +510,7 @@ let escalator = HybridEscalator(ledger: ledger)
 | Routing | `EscalationRouter` (R1–R7), `EscalationPolicy`, `RoutingDecision`, `HybridEscalator`, `AskTargetResolver` |
 | Compression | `ContextCompressor` + pluggable `SelfInfoScorer` |
 | Privacy & cost | `ConsentGate`, `KeychainStore`, `PIIRedactor`, `CostLedger`, `ResponseCache`, `NetworkMonitor` |
+| Orchestration (preview) | `TaskContextStore`, `TrifectaGuard`, `EgressPlanBuilder`, `CircuitBreakerRegistry`, `OrchestrationPlan`, `RoutingRuleTable`, `TaskOrchestrator`, `RunTrace` |
 
 See also the [CLI]({{ '/guide/cli' | relative_url }}): `tonamox ask` resolves its target with
 `AskTargetResolver` and sends it through `HybridEscalator.escalate(to:)`.

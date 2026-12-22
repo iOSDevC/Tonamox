@@ -161,8 +161,28 @@ lower, or stream it, while other apps hold memory. `DevicePreset.thisDevice()` (
 differ. On iOS both use the app's memory limit.
 
 The context window is derived per model by `HardwareAnalyzer.recommendedContextWindow(for:)` from its
-KV cost and the memory left after the weights (1024–32768 tokens on macOS). It reaches the 32768 ceiling when
-enough memory is left and falls to the 1024 floor when little is left after the weights.
+KV cost and the memory left after the weights (1024–32768 tokens on macOS, up to 8192 on iOS). It reaches the
+ceiling when enough memory is left and falls to the 1024 floor when little is left after the weights. A GGUF
+whose entry has no KV metadata (a `.localFile` or other user-supplied model) gets it from its header when the
+llama.cpp backend is built: `Model.withLocalHeaderMetadata()` reads the 8 MB header probe (plus the tensor table of
+a mixture of experts) for the file size, layer count, KV shape and `context_length`, without loading weights. An
+entry that already carries KV metadata, size and a ceiling is not read; one that still lacks KV metadata after the
+read, or whose header does not parse, gets the fallback tier. `Model.loadedInPlace(from:)` gives an in-place file
+its catalogue entry's figures instead, keeping the file's id; `HardwareAnalyzer.automaticContextWindow(for:)`
+returns, without reading any file, the window the llama.cpp backend would pick (the expert-offload window when the
+model runs with its experts on the CPU).
+
+A GGUF can also load with a window the caller chooses: `model.withContextWindow(4096)` sets
+`Model.contextWindowOverride`, which the llama.cpp backend uses instead of the computed window, clamped by
+`HardwareAnalyzer.chosenContextWindow(_:for:)` to at least 512 tokens and at most `contextWindowCeiling(for:)`
+(8192 on iOS, 32768 on macOS, never past `maxContextLength`). The backend does not check memory, but `ModelManager`
+does: its admission counts the chosen window's cache (`estimatedRuntimeMemoryGB`, and the expert-offload plan's
+`residentGB`), sizes a user-supplied file from its header, and throws `TonamoxError.modelTooLarge` when the window is
+what makes the model not fit (`HardwareAnalyzer.chosenContextWindowFits(_:profile:)`). The compute buffers are a
+guess, so a window near the limit can still end the app. `ModelManager` caches each chosen window apart from the
+automatic one and, before a plain load with a new window, evicts the cached instances of the same model with another
+window and cancels a load of one still in flight, so one file is never loaded twice. MLX ignores the override. Expert offload's own automatic window stays 1024–2048 tokens; only an explicit
+choice goes past it.
 
 ### MLX KV window
 

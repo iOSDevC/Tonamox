@@ -183,5 +183,15 @@ if let stats = llm.lastGenerationStats {
 `lastGenerationStats` reports MLX's exact token counts, and times prefill and decode (from the first token to the
 last) on every backend; on llama.cpp, prompt tokens are estimated, and with tools registered the generated count is
 estimated from text length too (`source == .estimated`). A second prompt on the same MLX text model reuses the KV
-cache of the first and prefills only what it does not share, so time a full prefill on a newly loaded model. See
+cache of the first and prefills only what it does not share, so time a full prefill on a newly loaded model;
+`cachedPromptTokens` says how many tokens were reused, and `prefillTokensPerSecond` counts only the rest. For a
+timed stream (`.runtime` or `.measured`), `decodeIntervals` adds the inter-token interval p50/p95 and the best 1 s
+window's tokens (peak) against the whole decode's rate (sustained); it is `nil` for `.estimated`. See
 [Generation Stats]({{ '/api/core' | relative_url }}#generation-stats).
+
+To see reuse across turns with `tonamox bench`, run the opt-in conversation workload; llama.cpp reports reused
+prompt bytes, not tokens (`CACHED` reads `— (N B)`):
+
+```sh
+tonamox bench --gguf ~/models/Qwen3-4B-Q4_K_M.gguf --workload conversation --runs 1 --max-tokens 64
+```

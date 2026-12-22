@@ -18,7 +18,7 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 - **Dual-backend inference** — MLX for GPU inference (≤4B on most iPhones, 8B at the iPhone 17 Pro budget, up to 35B on a Mac); llama.cpp/GGUF for 1B–70B, with full Metal acceleration or layer-streaming when a model doesn't fit.
 - **Layer-streaming mode** — Run 7B–14B models on entitled 6–8 GB iPhones at ~2–6 tok/s. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free. Without both memory entitlements an 8B is refused outright.
 - **`InferenceBackend` protocol** — Clean abstraction over all backends; `BackendRouter` selects the optimal engine automatically based on model format and device RAM.
-- **GGUF model catalog** — 9 single-file GGUF entries of 1.0–3.3 GB (Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B and LFM3-VL 2B, two security models, two uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
+- **GGUF model catalog** — 19 single-file GGUF entries of 0.2–7.4 GB (among them Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B and LFM3-VL 2B, two security models and three uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
 - **GQA-aware memory estimates** — KV cache calculations account for Grouped-Query Attention (Llama 3.1 8B: 256 MB at FP16/2048 ctx vs ~1 GB with naive full-attention assumption). Entries can also declare `kvLayers` (sliding-window and recurrent layers, sized as mlx-swift-lm allocates them) and `experts`: a mixture of experts' decode speed is estimated from the bytes a token reads, an uncalibrated range, while fit still uses the whole download. See [KV cache per layer type](docs/guide/models.md#kv-cache-per-layer-type-and-mixtures-of-experts).
 - **Unified model management** — `ModelManager.shared.load()` provides LRU caching, in-flight deduplication, automatic memory-pressure eviction, and backend-aware GGUF downloading.
 - **Swift 6 concurrency** — All public APIs are `@MainActor`-isolated or `Sendable`, with `actor`-based stores for data-race safety.
@@ -294,8 +294,8 @@ ledger.startNewSession()   // the cap and sessionCostUSD restart; records keeps 
 > **Limitations.**
 > - Redaction is pattern-based (emails and common key and token formats) and skips the system
 >   prompt, which is always sent verbatim.
-> - Built-in prices cover only the two default cloud models: `claude-sonnet-4-5` on `cloud.anthropic`
->   ($3 in / $15 out per 1M tokens) and `gpt-4o` on `cloud.openai` ($2.50 / $10), approximate list
+> - Built-in prices cover only the two default cloud models: `claude-sonnet-5-5` on `cloud.anthropic`
+>   ($2 in / $10 out per 1M tokens) and `gpt-4o` on `cloud.openai` ($2.50 / $10), approximate list
 >   prices. Any other cloud model, including a custom `OpenAICompatibleProvider`, is unpriced until
 >   you call `setPrice(_:provider:model:)`: its calls record `costUSD == nil`, not $0, and the router
 >   offers such an escalation with the reason `.costUnknown` instead of checking it against the cap.
@@ -489,6 +489,11 @@ Keychain accounts `cloud.openai` / `cloud.anthropic`); `--provider gemini` uses 
 other OpenAI-compatible server, with an optional `AURA_API_KEY`. All flags:
 [CLI guide](docs/guide/cli.md).
 
+`tonamox-mcp --root <folder>` (build with `swift build -c release --product tonamox-mcp`) is a stdio MCP server
+that gives Claude Code, Codex and OpenCode on-device OCR, document reading, text similarity and an offline GGUF
+check over the files in one folder. The text it returns goes to the agent's model, usually a cloud service; see the
+[MCP server guide](docs/guide/mcp.md).
+
 ### Demo app (`.dmg`)
 
 `scripts/build-app.sh` builds `TonamoxExample.app` and packages it into
@@ -517,7 +522,7 @@ apps built from the Example's feature folders. Each app has its own shared schem
 | `TonamoxChat` | `io.iosdevc.TonamoxChat` | iOS, macOS | Chat and Voice (+ Settings on iOS) |
 | `TonamoxImage` | `io.iosdevc.TonamoxImage` | iOS, macOS | Image (+ Settings on iOS) |
 | `TonamoxLibrary` | `io.iosdevc.TonamoxLibrary` | iOS, macOS | Library, `DocsTab` (+ Settings on iOS) |
-| `TonamoxTerminal` | `io.iosdevc.Tonamox.Remote` | iOS only | terminal assistant: a model on disk (or Apple Intelligence, or — only when you pick it and approve each turn — Claude, OpenAI or your own OpenAI-compatible server) proposes shell commands — the **Modelo** sheet also opens the Hugging Face search (downloads only on a tap) and the shared API-key settings — and a paired Mac helper types them into a GNU `screen` session without pressing Enter; or, per command, the iPhone types it as a Bluetooth keyboard into whichever window has focus, also without Enter (verified on hardware only for one probe line on macOS Español - ISO and one test line on macOS U.S.); or copies it for Universal Clipboard to paste on the Mac yourself, optionally wrapped to save its output to a private file (and, on macOS, copy it back), and **Pegar salida** brings pasted output to the model as sanitised, capped, delimited data (clipboard and capture unverified on hardware; see [limits](docs/guide/models.md#the-example-apps)); **Servidor web** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on 127.0.0.1 or, chosen at each start, one Wi-Fi, hotspot or cable network without encryption, with browser pairing, API keys and opt-in output ingest (unverified on a device) |
+| `TonamoxTerminal` | `io.iosdevc.Tonamox.Remote` | iOS only | terminal assistant: a model on disk (or Apple Intelligence, or — only when you pick it and approve each turn — Claude, OpenAI or your own OpenAI-compatible server) proposes shell commands — the **Modelo** sheet also opens the Hugging Face search (downloads only on a tap) and the shared API-key settings — and a paired Mac helper types them into a GNU `screen` session without pressing Enter; or, per command, the iPhone types it as a Bluetooth keyboard into whichever window has focus, also without Enter (verified on hardware only for one probe line on macOS Español - ISO and one test line on macOS U.S.); or copies it for Universal Clipboard to paste on the Mac yourself, optionally wrapped to save its output to a private file (and, on macOS, copy it back), and **Pegar salida** brings pasted output to the model as sanitised, capped, delimited data (clipboard and capture unverified on hardware; see [limits](docs/guide/models.md#the-example-apps)); a side menu holds the settings and the chats saved on the iPhone (text only, in the app's own container, excluded from backup), plus a **Conversación temporal** that the app never writes; **Servidor web** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on 127.0.0.1 or, chosen at each start, one Wi-Fi, hotspot or cable network without encryption, with browser pairing, API keys and opt-in output ingest (unverified on a device) |
 
 Each app calls `TonamoxSharedStorage.configure(appGroup: "group.io.iosdevc.tonamox")` first. Their iOS builds
 carry that App Group, so on one iPhone they share models, records, conversations, the document library and the
@@ -638,6 +643,8 @@ empty KV cache; see [Multi-turn conversations (GGUF)](docs/guide/backends.md#mul
 | `.qwen35_4b_coder_mlx` | ~2.9 GB | Code and reasoning (domain `.code`) |
 | `.heretic_qwen35_4b_mlx` | ~2.3 GB | Uncensored Qwen3.5 4B (MXFP4) |
 | `.gemma4_e2b_ud` | ~4.3 GB | Google Gemma 4 E2B |
+| `.nemotron3_nano_4b` | ~2.1 GB | NVIDIA Nemotron 3 Nano 4B (hybrid Mamba) |
+| `.qwen35_0_8b` | ~0.6 GB | Qwen3.5 0.8B with image input (vision) |
 
 ### Text Models — GGUF (llama.cpp)
 
@@ -652,8 +659,15 @@ empty KV cache; see [Multi-turn conversations (GGUF)](docs/guide/backends.md#mul
 | `.security_gemma_e2b_gguf` | ~3.3 GB | Mobile security (domain `.security`) |
 | `.gemma4_e4b_netops_gguf` | ~5.3 GB | OSPF/BGP troubleshooting (domain `.networking`) |
 | `.prem_1b_sql_gguf` | ~1.3 GB | Text-to-SQL (domain `.sql`) |
+| `.qwen35_9b_gguf` | ~4.5 GB | Qwen3.5 9B, Q3_K_M; 12 GB iPhones |
+| `.gemma4_e4b_gguf` | ~4.7 GB | Google Gemma 4 E4B; 12 GB iPhones |
+| `.granite4_2_8b_gguf` | ~4.7 GB | IBM Granite 4.2 8B, IQ4_XS; 12 GB iPhones |
+| `.ministral3_3b_gguf` | ~2.4 GB | Mistral Ministral 3 3B, Q5_K_M |
+| `.lfm2_5_350m_gguf` | ~0.4 GB | Liquid LFM2.5 350M, ultra-light |
+| `.lfm2_5_230m_gguf` | ~0.2 GB | Extraction and tool calls (domain `.agents`) |
 | `.abliterated_qwen35_4b_gguf` | ~2.6 GB | Uncensored Qwen3.5 4B |
 | `.heretic_gemma4_e2b_gguf` | ~3.3 GB | Uncensored Gemma 4 E2B |
+| `.muse_glimmer_1_5_30b_gguf` | ~7.4 GB | Uncensored Muse Glimmer 1.5 30B, IQ2_XXS; Macs only by the checker |
 
 `.lfm3_vl_2b_gguf` (~1.0 GB) is a vision model, but llama.cpp here loads no projector, so it is listed as text and
 ignores images. Whether a model runs on a device is `HardwareAnalyzer.assess`'s call; see [Large Models — GGUF](docs/guide/models.md#large-models--gguf).

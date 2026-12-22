@@ -112,15 +112,17 @@ Members are listed without the `public` keyword.
 | `struct ServedMessage` | `role: ServedRole` (`.system`, `.user`, `.assistant`), `content` |
 | `enum ServedChatEvent` | `.text(String)`, `.reasoning(String)`, `.reasoningCut(tokens: Int)` (the budget closed the block after `tokens` reasoning tokens; sent before `.finished`), `.finished(FinishReason, ServedUsage?)` |
 | `enum FinishReason` | `.stop`, `.length`, `.contentFilter` (`"content_filter"`: the model's safety rules stopped the answer; the text before it is kept and the reply is still a 200) |
-| `struct ServedUsage` | `promptTokens`, `completionTokens` |
+| `struct ServedUsage` | `promptTokens`, `completionTokens`, `cachedPromptTokens: Int?` (init parameter defaulted to `nil`; written as `usage.prompt_tokens_details.cached_tokens` only when known, in the response and in the streamed usage chunk) |
 | `enum ServedModelError: Error` | `.busy`, `.notLoaded`, `.interrupted(partial:)`, `.unsupported(String)`, `.toolsNotAllowed`, `.contextLengthExceeded(limit:)`, `.unsupportedLanguage` (400 `unsupported_language`) |
 | `struct ClientIdentity` | `clientID`, `label`, `peer` |
 
 ### Reasoning
 
 `LocalServedModel` passes the model's text through `ReasoningSplitter` (TonamoxCore, see
-[Reasoning and answer]({{ '/api/core' | relative_url }}#reasoning-and-answer)): a leading `<think>`/`<thought>` block becomes
-`.reasoning`, the rest `.text`. On `/v1/chat/completions`:
+[Reasoning and answer]({{ '/api/core' | relative_url }}#reasoning-and-answer)): a leading `<think>`/`<thought>` block, an
+Inkling `<|content_thinking|>` part, a Harmony (gpt-oss) non-final channel, a Muse `to=self` message or a Gemma
+`<|channel>` block becomes
+`.reasoning`, the rest `.text` without its markers. On `/v1/chat/completions`:
 
 - **Stream:** reasoning goes in `choices[0].delta.reasoning_content`, the answer in `delta.content`, never both in one
   chunk. A client that ignores unknown fields sees only the answer.
@@ -129,7 +131,8 @@ Members are listed without the `public` keyword.
 - `usage` and `finish_reason` are unchanged. A reply cut by the token limit inside the reasoning has
   `finish_reason: "length"` and empty `content`.
 - When the GGUF's chat template ends the prompt with the opening tag (`Tonamox.promptOpenedReasoningTag`), the server
-  feeds that tag first, so the output is reasoning from its first token. MLX templates are not inspected.
+  feeds that tag first, so the output is reasoning from its first token. MLX templates are checked the same way at
+  load, rendered by the tokenizer's own template.
 - Otherwise a lone closing tag (a block the template opened) is handled per mode. Without streaming the whole output is
   split once, so the text before the tag is `reasoning_content`. A stream cannot take back `content` already sent: from
   there the raw output goes on as `content`, closing tag and whitespace included, so a client can still split it.
@@ -161,13 +164,16 @@ Members are listed without the `public` keyword.
   to the user's message.
 - When the budget closed the block, the non-stream body and the last stream chunk (the one with `finish_reason`)
   carry `"tonamox": {"reasoning": {"cut": true, "tokens": N}}`, `N` the reasoning tokens before the close. The
-  member is absent otherwise, so other replies keep their bytes. The model is fed a sentence before the closing tag;
+  member is absent otherwise, so other replies keep their bytes. Separately, the first stream chunk after the server
+  saw a reasoning format (a block, Harmony or Inkling markers) carries `"tonamox": {"reasoning": {"split": true}}`:
+  its content and the rest are already split, so a client must not look for reasoning tags in them again (an empty
+  `<think></think>` sends no `reasoning_content`). The model is fed a sentence before the closing tag;
   `reasoning_content` does not carry it, only the line break before the tag.
 - Refused with 400: a `reasoning_effort` that is not one of the five values (`invalid_reasoning_effort`), a
   `chat_template_kwargs` that is not an object or an `enable_thinking` that is not a boolean (`invalid_json`, with
   `param`), and `reasoning_effort: "none"` together with `enable_thinking: true` (`conflicting_reasoning`). Other
   `chat_template_kwargs` keys are ignored and listed in `X-Tonamox-Ignored-Params` as `chat_template_kwargs.<key>`.
-- Applies to GGUF models. MLX models ignore it (TD-067). When the model has a context length, a budget that does not
+- Applies to GGUF and MLX text models; an MLX vision model adds the budget to its reply limit instead (TD-104). When the model has a context length, a budget that does not
   fit next to the prompt estimate and `max_tokens` (less 48 tokens for the forced close) is lowered to what fits,
   down to 0; only a prompt plus `max_tokens` over the window is refused (`context_length_exceeded`).
 

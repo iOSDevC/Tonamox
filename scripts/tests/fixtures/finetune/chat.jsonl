@@ -1,0 +1,16 @@
+{"messages": [{"role": "system", "content": "Eres un asistente de terminal."}, {"role": "user", "content": "¿Cómo veo el espacio libre en disco?"}, {"role": "assistant", "content": "df -h"}]}
+{"messages": [{"role": "system", "content": "Eres un asistente de terminal."}, {"role": "user", "content": "  ¿cómo veo el espacio   libre en disco? "}, {"role": "assistant", "content": "DF -H"}]}
+{"messages": [{"role": "user", "content": "Muestra el contenido del archivo config.txt."}, {"role": "assistant", "content": "cat config.txt"}]}
+{"messages": [{"role": "user", "content": "muestra el contenido del archivo CONFIG.TXT"}, {"role": "assistant", "content": "cat ./config.txt"}]}
+{"messages": [{"role": "user", "content": "Hola. Lista todos los archivos del directorio actual, tambien los ocultos, con detalles (permisos, tamano y fecha). Gracias"}, {"role": "assistant", "content": "ls -la"}]}
+{"messages": [{"role": "user", "content": "¿Cuántos días tiene una semana laboral de lunes a viernes?"}, {"role": "assistant", "content": "5"}]}
+{"messages": [{"role": "user", "content": "¿Qué orden muestra los procesos activos?"}, {"role": "assistant", "content": "ps aux"}]}
+{"messages": [{"role": "user", "content": "¿Qué orden muestra los procesos activos?"}, {"role": "assistant", "content": "top"}]}
+{"messages": [{"role": "user", "content": "¿Cómo creo una carpeta llamada fotos?"}, {"role": "assistant", "content": "mkdir fotos"}]}
+{"messages": [{"role": "user", "content": "¿Cómo cuento las líneas de notas.txt?"}, {"role": "assistant", "content": "wc -l notas.txt"}]}
+{"messages": [{"role": "user", "content": "¿Cómo veo la ruta del directorio actual?"}, {"role": "assistant", "content": "pwd"}]}
+{"messages": [{"role": "user", "content": "¿Cómo copio a.txt en b.txt?"}, {"role": "assistant", "content": "cp a.txt b.txt"}]}
+{"messages": [{"role": "user", "content": "¿Cómo renombro viejo.txt a nuevo.txt?"}, {"role": "assistant", "content": "mv viejo.txt nuevo.txt"}]}
+{"messages": [{"role": "user", "content": "¿Cómo veo las últimas 5 líneas de app.log?"}, {"role": "assistant", "content": "tail -n 5 app.log"}]}
+{"messages": [{"role": "user", "content": "¿Cómo busco la palabra error en app.log?"}, {"role": "assistant", "content": "grep error app.log"}]}
+{"messages": [{"role": "user", "content": "¿Cómo veo mi dirección IP local en macOS?"}, {"role": "assistant", "content": "ipconfig getifaddr en0"}]}

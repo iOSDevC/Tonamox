@@ -25,8 +25,9 @@ the CLI, and which apps link `ml-stable-diffusion` or `swift-nio` depends on the
 revision differs. When it fails, update the entries below from the checkouts under `.build/checkouts` (root) and
 the Xcode `SourcePackages/checkouts` (apps), copying the licence and NOTICE files verbatim.
 
-**Provider icons.** TonamoxTerminal also bundles eight provider logos taken from atomic-chat; see
-[Provider icons (atomic-chat)](#provider-icons-atomic-chat).
+**Provider icons.** TonamoxTerminal also bundles eight provider logos taken from atomic-chat and two from
+lobe-icons; see [Provider icons (atomic-chat)](#provider-icons-atomic-chat) and
+[Provider icons (lobe-icons)](#provider-icons-lobe-icons).
 
 **Models.** Models (GGUF, MLX, Core ML) are downloaded at run time from Hugging Face and are not part of Tonamox
 or of this file. Each carries its own licence, shown on its model card; some (for example Llama or Gemma) add use
@@ -4604,6 +4605,19 @@ INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 - Included in: TonamoxTerminal only (`ProviderIcons.xcassets/ProviderOrcaRouter.imageset/orcarouter.png`)
 - The logo is OrcaRouter's trademark, shown only to identify the provider. No license file accompanies it.
 
+### Silk Compute logo
+
+- Source: https://silkcompute.com/favicon.svg?v=3, fetched 2026-12-03 (width and height set to 24)
+- Included in: TonamoxTerminal only (`ProviderIcons.xcassets/ProviderSilkCompute.imageset/silkcompute.svg`)
+- The logo is Silk Compute's trademark, shown only to identify the provider. No license file accompanies it.
+
+### Morse logo
+
+- Source: https://trymorse.ai/brand/favicon.svg, fetched 2026-12-03 (style block and single-colour gradients replaced
+  by a plain fill, width and height set to 24; paths unchanged)
+- Included in: TonamoxTerminal only (`ProviderIcons.xcassets/ProviderMorse.imageset/morse.svg`)
+- The logo is Morse's trademark, shown only to identify the provider. No license file accompanies it.
+
 ### Provider icons (atomic-chat)
 
 - Version: commit `c45dc5d6354a460e43e97fa6c9619a1dd5fc46b3`
@@ -4813,3 +4827,55 @@ the Apache License grants no trademark rights (section 6).
    END OF TERMS AND CONDITIONS
 ```
 
+### Provider icons (lobe-icons)
+
+- Version: commit `5034719d101444e1e5931831bdc1a858c9111f8a`
+- License: MIT
+- Source: https://github.com/lobehub/lobe-icons
+- Included in: TonamoxTerminal only (`ProviderIcons.xcassets`): `venice-color.svg` (modified), `bedrock-color.svg` (modified), `zai.svg` (modified)
+
+Taken from `packages/static-svg/icons/` at the commit above. No other file of lobe-icons is used.
+
+#### Notice
+
+```text
+These provider icons come from lobe-icons (https://github.com/lobehub/lobe-icons),
+commit 5034719d101444e1e5931831bdc1a858c9111f8a, distributed under the MIT License,
+reproduced below.
+
+Modified files: venice-color.svg, bedrock-color.svg and zai.svg. Tonamox set their width
+and height to 24 and removed their CSS style attribute; it also respaced the path data of
+venice-color.svg and bedrock-color.svg (same shape) so the iOS asset compiler can read them.
+Each file carries a comment stating this.
+
+The logos are trademarks of their respective owners (Venice AI, Amazon Web Services, Z.ai).
+Tonamox shows them only to identify each provider next to its name. Their use implies no
+affiliation with or endorsement by those companies, and the MIT License grants no
+trademark rights.
+```
+
+#### MIT License
+
+```text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -330,20 +330,51 @@ public struct GenerationStats: Sendable, Hashable {
     }
     let backend: BackendKind
     let source: Provenance
-    let promptTokens: Int              // tokens prefilled; exact only for .runtime
+    let promptTokens: Int              // MLX: the whole prompt; llama.cpp: only the part prefilled; exact only for .runtime
     let generatedTokens: Int           // stop token excluded
     let promptTime: TimeInterval       // prefill through the first token; equals timeToFirstToken unless .runtime
     let timeToFirstToken: TimeInterval // from when the backend starts the request; includes template + tokenization
     let decodeTime: TimeInterval       // first generated token to last
+    let cachedPromptTokens: Int?       // prompt tokens taken from the KV cache; nil when unknown
+    let cachedPromptBytes: Int?        // llama.cpp only: prompt bytes the KV cache already held
+    let decodeIntervals: DecodeIntervalStats? // inter-token intervals; nil for .estimated
+    var evaluatedPromptTokens: Int      // promptTokens − (cachedPromptTokens ?? 0)
     var decodeTokensPerSecond: Double?  // (generatedTokens − 1) ÷ decodeTime; nil below two tokens
-    var prefillTokensPerSecond: Double? // promptTokens ÷ promptTime; on an MLX prompt-cache hit promptTime covers
-                                        // only the prefilled tokens, so this overstates prefill speed
+    var prefillTokensPerSecond: Double? // evaluatedPromptTokens ÷ promptTime; reused tokens never count
 }
 ```
 
+```swift
+public struct DecodeIntervalStats: Sendable, Hashable {
+    let sampleCount: Int                     // intervals timed: tokens timed − 1
+    let p50Interval: TimeInterval            // median inter-token latency (ITL/TPOT), nearest rank
+    let p95Interval: TimeInterval            // 95th percentile, nearest rank
+    let peakTokensPerSecond: Double?         // tokens in the best 1 s window; nil when the decode lasted under 1 s
+    let sustainedTokensPerSecond: Double?    // intervals ÷ their total time (= decodeTokensPerSecond unless truncated)
+    let isTruncated: Bool                    // more than 4096 intervals: the stats cover the first 4096
+    static func make(intervals: [TimeInterval], truncated: Bool) -> DecodeIntervalStats? // nil below two intervals
+}
+```
+
+`decodeIntervals` is filled by MLX (`.runtime`, one interval per generated token; with tool rounds the replies'
+intervals are joined, the gaps between rounds left out) and by llama.cpp's measured stream (`.measured`, one interval
+per streamed piece, timed when the decoder produced it rather than when the main actor handled it). It is `nil` for `.estimated` stats, where pieces are not tokens, and for remote and Apple
+Intelligence generations. The buffer is bounded at 4096 intervals per generation.
+
+The init's `cachedPromptTokens`, `cachedPromptBytes` and `decodeIntervals` parameters default to `nil`. Prompt-cache reuse per backend:
+
+| Backend | `cachedPromptTokens` | `cachedPromptBytes` |
+|---|---|---|
+| `MLXBackend` | exact (the last reply's, with tool rounds) | `nil` |
+| `LlamaCppBackend` / `LayerStreamingBackend` | `0` after a full prefill; `nil` when part of the prompt was reused: LocalLLMClient exposes no token count. With tools, the last round's | exact UTF-8 bytes reused (`0` after a full prefill). With tools, the last round's |
+| llama.cpp tool formats that run on LocalLLMClient's `LlamaClient`, Apple Intelligence, remote | `nil` | `nil` |
+
+With tool rounds `prefillTokensPerSecond` is low: it divides the last reply's prefilled tokens by a longer time
+(MLX: every reply's prefill summed; llama.cpp: the first round's time to first token). The benchmark runs no tools.
+
 | Backend | `source` | Prompt tokens | Output tokens | Durations |
 |---|---|---|---|---|
-| `MLXBackend` | `.runtime` | exact, the whole prompt | exact | Tonamox's clock around mlx-swift-lm's token iterator. On a prompt-cache hit `promptTime` covers only the tokens prefilled; a tool turn sums prefill and decode over its replies and counts the last reply's prompt |
+| `MLXBackend` | `.runtime` | exact, the whole prompt | exact | Tonamox's clock around mlx-swift-lm's token iterator. On a prompt-cache hit `promptTime` covers only the tokens prefilled (`cachedPromptTokens` says how many were reused); a tool turn sums prefill and decode over its replies and counts the last reply's prompt |
 | `LlamaCppBackend`, no tools; constrained calls | `.measured` | estimated from the text prefilled: the rendered prompt, or only its new part when the KV cache was reused | one per streamed piece (one per sampled token in LocalLLMClient 0.5.0) | Tonamox's clock |
 | `LlamaCppBackend` / `LayerStreamingBackend` with tools | `.estimated` | estimated from the text the last round prefilled, as above | estimated | Tonamox's clock |
 | `LayerStreamingBackend`, no tools | `.measured` | estimated from the text prefilled, as above | one per streamed piece | Tonamox's clock |
@@ -399,10 +430,20 @@ print(report.fastestDecode(in: "chat")?.label ?? "no result", report.modelsDiffe
   `runMarkerNonce`) unique among the candidate's runs and shared by the same run of every candidate, so outputs stay
   comparable and prompt caches share at most the chat template's opening. Every candidate gets the same prompts,
   temperature and token budget (`maxTokensOverride` replaces the workloads' own).
+- **Prompt-cache reuse.** `BenchmarkWorkload.conversation` (opt-in, not in `BenchmarkWorkload.all`) has two
+  `followUps`: each run sends three turns on one marker, every turn with the conversation so far (in process through
+  the multi-turn path, servers with one request per turn and the earlier answers without their reasoning). The
+  opening turn is the `BenchmarkRun` itself and its later turns are `BenchmarkRun.followUps`.
+  `BenchmarkRun.cachedPromptTokens` and `cachedPromptBytes` carry `GenerationStats`' figures in process; a server
+  run's `cachedPromptTokens` is its `prompt_tokens_details.cached_tokens` (`TokenUsage.cachedInputTokens`) when sent.
+  `BenchmarkWorkloadResult.cachedPromptTokens` / `cachedPromptBytes` summarize the runs that know them, and
+  `followUpTurns` holds one `BenchmarkTurnSummary` per later turn (`turn`, time to first token, prefill tok/s and
+  both cache metrics); the result's other metrics cover the opening turn only.
 - **Results.** `BenchmarkReport` (`hasMeasuredRuns`) → `BenchmarkCandidateResult` (`loadSeconds`, a download
   included; `coldTimeToFirstToken`, `loadSeconds` plus the first run's time to first token, or for a server that
   first run's alone; `loadError`; `memoryBeforeLoad` and `peakMemory`) → `BenchmarkWorkloadResult` (`BenchmarkMetric`
-  median / minimum / maximum of the measured runs' time to first token, prefill and decode tok/s and token counts;
+  median / minimum / maximum of the measured runs' time to first token, prefill and decode tok/s, token counts and
+  cached prompt tokens and bytes;
   `warmUpRuns`; `source`, the least exact provenance; `peakMemory` during the measured runs; `failure`;
   `agreement`) → `BenchmarkRun`. In-process runs report `lastGenerationStats`. Server runs are timed client-side
   (`BenchmarkTiming.clientSide`): first non-empty delta, then the last, reasoning deltas (`RemoteEvent.reasoning`)
@@ -414,14 +455,17 @@ print(report.fastestDecode(in: "chat")?.label ?? "no result", report.modelsDiffe
   prompt count is under 70 % of the largest exact one.
 - **Comparing engines.** Time to first token is the cross-engine figure. `hasExactPrefill(in:)` is `true` only for
   an in-process MLX model, which times prefill itself; elsewhere prefill tok/s is prompt tokens over the time to
-  first token (llama.cpp in process: an estimated count; servers: client-side, HTTP included). `BenchmarkMemory`
+  first token (llama.cpp in process: an estimated count; servers: client-side, HTTP included). Prefill tok/s counts
+  `evaluatedPromptTokens` only, so tokens reused from a prompt cache never inflate it. `BenchmarkMemory`
   holds `footprintBytes` (`phys_footprint`) and `residentBytes` (`resident_size`) of this process, servers not
   measured. Neither includes all of the weights: on an M1 Pro a 15.2 GB GGUF grew footprint by 0.77 GB and resident
   by 2.96 GB, and which one counts MLX's Metal buffers has not been measured, so neither figure alone compares the
   two engines.
 - **JSON.** The report is `Codable`. `OutputAgreement` encodes as `{"kind": "partial", "commonPrefixRatio": 0.82}`
   (`kind`: `reference`, `exact`, `partial`, `notApplicable`, `unavailable`), and a `BenchmarkRun` also encodes its
-  `decodeTokensPerSecond` and `prefillTokensPerSecond`, which decoding recomputes.
+  `decodeTokensPerSecond` and `prefillTokensPerSecond`, which decoding recomputes; unknown cache figures and empty
+  `followUps` are left out. `BenchmarkReport.formatVersion` is `2`; a report without it (written before the cache
+  figures) decodes as `1`, with every cache figure `nil`, no `followUpTurns` and workloads without `followUps`.
 - **Failures and cancellation.** `run` never throws: a failed load or run is stored in the report and the next
   workload or candidate goes on. Cancelling the task stops the stream in flight and returns the partial report with
   `wasCancelled`. It also cancels an in-process model's load: an MLX download stops between files, while a GGUF download
@@ -891,28 +935,66 @@ Rules:
 - Whitespace before and between blocks and before the answer is dropped (ASCII whitespace, U+00A0,
   U+200B, U+3000 and a byte order mark); block text and the end of the answer are kept as written, so
   trim the reasoning for display.
-- While streaming it holds back at most nine bytes, the longest proper prefix of `</thought>`, so a tag
-  split across chunks never shows up as text; `finish()` releases them (a final `<` becomes answer).
-  Any chunking gives the same result as `split`.
+- Channel format (Inkling, Thinking Machines): a turn is a run of
+  `<|message_model|><|content_thinking|>…<|end_message|>` and `<|message_model|><|content_text|>…<|end_message|>`
+  parts. Leading `<|message_model|>` and `<|end_message|>` markers are skipped like whitespace;
+  `<|content_thinking|>` opens a block that `<|end_message|>`, `<|content_text|>` or `<|message_model|>` ends,
+  and `<|content_text|>` starts the answer. Once a reply uses these markers the answer never contains
+  `<|message_model|>`, `<|content_text|>` or `<|end_message|>`; text after the last `<|end_message|>` stays
+  answer (as text after any answer does), and a later `<|content_thinking|>` part is reasoning. A thinking part
+  that never ends is unterminated reasoning (an answer part before it is kept, `isReasoningUnterminated` is still
+  set), and a reasoning budget closes it with `<|end_message|><|message_model|><|content_text|>`. The splitter
+  sees text, not tokens: markers the model copies from a quoted page split the reply the same way.
+- Harmony (gpt-oss): a turn is a run of `<|channel|>NAME<|message|>…<|end|>` messages, each optionally after
+  `<|start|>ROLE`. Channel `final` is the answer; any other channel (`analysis`, `commentary`, a tool call's header
+  included) is reasoning, ended by `<|end|>`, `<|return|>`, `<|call|>` or the next `<|start|>`/`<|channel|>`. A
+  `<|start|>` header without a channel is answer. Once a reply uses these markers the answer drops every Harmony
+  marker and header; a later non-final message is reasoning again.
+- Muse (Glimmer, Spark): Harmony's markers with a recipient instead of a channel,
+  `<|start|>assistant to=NAME<|message|>…<|eom|>`, the turn ending in `<|eot|>`. A `<|start|>` header that reaches
+  `<|message|>` without a channel and names `to=self` is reasoning; `to=commentary`, `to=user` and any other
+  recipient are answer. The template's generation prompt is `<|start|>assistant`, so a reply that starts with
+  whitespace and then a lowercase `to=` (llama.cpp's parser expects ` to=self`) is read as that header; one that
+  never reaches `<|message|>` (` to=do list`) is answer text. Without the whitespace, or as `To=`, it is plain
+  answer, so an answer that starts with "t" is never held back. Only synthetic strings are tested.
+- Gemma: a leading `<|channel>` opens a block that `<channel|>` closes; the channel name `thought` right after the
+  opening is not reasoning text. Text after it is a plain answer.
+- A reasoning budget cannot close a Harmony, Muse or Gemma block: their markers are special tokens, and decoding them as
+  text may not reproduce them, so `closingTagsOfOpenBlock` is `nil` there and such a block runs to the token limit.
+  Only synthetic strings are tested; whether llama.cpp emits these markers as text is not verified.
+- While streaming it holds back at most nineteen bytes, the longest proper prefix of `<|content_thinking|>`, so
+  a tag or marker split across chunks never shows up as text; `finish()` releases them (a final `<` becomes
+  answer). A Harmony header is held whole until its `<|message|>` names the channel, and dropped if the stream ends
+  first. Any chunking gives the same result as `split`.
 
 #### Reasoning control
 
-GGUF instances (llama.cpp and layer streaming) can switch thinking off and cap the reasoning separately from the
-answer. MLX, Apple Intelligence and remote instances ignore these options (`reasoningSupport` is `.unsupported`).
+GGUF instances (llama.cpp and layer streaming) and MLX text instances can switch thinking off or on, pass a
+`reasoning_effort`, and cap the reasoning separately from the answer. MLX vision instances apply the switch and the
+effort through the chat template and widen the reply's token limit by the budget instead of enforcing it (below). Apple Intelligence and remote
+instances ignore these options (`reasoningSupport` is `.unsupported`); remote reasoning travels on
+`RemoteRequest.reasoning` (`RemoteReasoning`, under Providers & targets).
 
 ```swift
 public struct ReasoningOptions: Sendable, Hashable, Codable {
-    enum ThinkingMode: String { case automatic, disabled }
+    enum ThinkingMode: String { case automatic, disabled, enabled }
     var thinking: ThinkingMode
     var budget: Int?                       // reasoning tokens before the block is closed; nil: no own budget
-    init(thinking: ThinkingMode = .automatic, budget: Int? = nil)   // a negative budget counts as 0
+    var effort: String?                    // `reasoning_effort`; only a value in effortValues is rendered
+    init(thinking: ThinkingMode = .automatic, budget: Int? = nil, effort: String? = nil)  // negative budget: 0
     static let automatic                   // template default, no budget: the behaviour before this API
     static let disabled
+    static let enabled
     static func budgeted(_ tokens: Int) -> ReasoningOptions
 }
 public struct ReasoningCapabilities: Sendable, Hashable {
     let canDisableThinking: Bool           // rendering `enable_thinking = false` changes the prompt
-    let enforcesBudget: Bool               // the backend closes a block at its budget
+    let enforcesBudget: Bool               // the backend closes a block at its budget (GGUF and MLX text models)
+    let canEnableThinking: Bool            // rendering `enable_thinking = true` changes the prompt (Gemma 4)
+    let effortValues: [String]             // ChatTemplateReasoning.effortValues; [] without an effort control
+    let effortDefault: String?             // the value the template renders with no effort; nil when unknown
+    init(canDisableThinking: Bool, enforcesBudget: Bool, canEnableThinking: Bool = false,
+         effortValues: [String] = [], effortDefault: String? = nil)
     static let unsupported
 }
 public struct ReasoningTurn: Sendable, Hashable {
@@ -962,7 +1044,67 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
 - `promptOpenedReasoningTag` follows `reasoning`; pass the call's options to `promptOpenedReasoningTag(for:)`
   before feeding a `ReasoningSplitter`: a template rendered without thinking usually closes the block itself
   (LFM3 ends the prompt with `<think></think>`).
-- MLX: not implemented. `MLXDecodeLoop` owns its token loop, so a forced close is possible there (TD-067).
+- **Thinking on and effort.** `.enabled` renders `enable_thinking = true` when that changes the prompt
+  (`canEnableThinking`; Gemma 4, whose default is off); otherwise it is the template's default. `effort` is
+  rendered as `reasoning_effort` only when it is one of `effortValues`, so a value the template rejects (Inkling 2
+  Mini raises on `xhigh`) never reaches it. On a template whose effort acts only with thinking on (DeepSeek-V4,
+  `ChatTemplateReasoning.effortRequiresThinking`) the effort is rendered only together with `.enabled`.
+- **MLX.** `reasoningSupport` reports the snapshot's template as probed at load (the `tool_use` entry of a
+  list-shaped `chat_template` on an instance with tools, as swift-transformers renders it). `enable_thinking` and
+  `reasoning_effort` go into `UserInput.additionalContext` under the same rules as GGUF. A text model (category
+  `.text`) gets the budget enforced as on GGUF: `MLXDecodeLoop` counts pieces with the same meter, encodes the
+  closing text and feeds it on the same KV cache through a new `TokenIterator`, so the prompt cache stays exact;
+  thinking off on a template without the switch closes any block at once. `reasoningSupport.enforcesBudget` is
+  `true` and `lastReasoningTurn` reports the turn (tool rounds share one budget). At load the generation prompt is
+  rendered with the tokenizer's own template for every switch and effort the probe allows, with and without a tool,
+  and `promptOpenedReasoningTag(for:)` reports the tag it ends with. A vision model (`.vision`,
+  `.visionSpecialized`) closes no block (TD-104): `enforcesBudget` is `false` and `budget` is added to the reply's
+  limit (`maxTokens + budget + 1`) instead, only when the template can reason and the turn does not render thinking
+  off (`.disabled`, or `.automatic` on an off-by-default template with no effort).
+- **Source compatibility.** `ThinkingMode.enabled` is a new case on a public, non-frozen enum: an exhaustive
+  `switch` over `ThinkingMode` written against the earlier two cases no longer compiles.
+
+#### Chat template reasoning probe
+
+`ChatTemplateReasoningProbe` reads what a chat template does with the reasoning variables without loading weights,
+by rendering one user turn under each setting and comparing the prompts. Substring checks only pick the renders; a
+variable named only in a `{# #}` comment yields nothing. Renders use a fixed date for `strftime_now`.
+
+```swift
+public struct ChatTemplateReasoning: Sendable, Hashable, Codable {
+    enum DefaultThinking: String { case on, off, modelDecides }
+    let canDisableThinking: Bool
+    let canEnableThinking: Bool
+    let thinkingDefault: DefaultThinking?  // nil when neither value changes the prompt
+    let effortValues: [String]             // accepted values that render apart, in the order none, minimal, low,
+                                           // medium, high, xhigh, max, then the template's own literals
+    let effortDefault: String?             // the value whose prompt equals the one with no effort
+    let effortIsFreeForm: Bool             // any string reaches the prompt (gpt-oss); values are low/medium/high
+    let effortRequiresThinking: Bool       // the effort acts only with enable_thinking = true (DeepSeek-V4)
+    let effortIgnoredWithTools: Bool       // every effort renders the same once a tool is listed (Hy3)
+    let openedTag: String?                 // "<think>" or "<thought>" when the default prompt ends with it
+    let unsupportedVariables: [String]     // thinking_budget, thinking_mode, reasoning_mode, … : reported, not driven
+    static let probeVersion: Int           // 2; bumped when the rules change, so stored results are probed again
+    static let none
+}
+public enum ChatTemplateReasoningProbe {
+    static func probe(template: String, specialTokens: [String: String] = [:]) -> ChatTemplateReasoning
+    static func probe(ggufAt url: URL) throws -> ChatTemplateReasoning?     // header only; nil without a template
+    static func probe(mlxSnapshotAt directory: URL) -> ChatTemplateReasoning?
+    static func probe(downloaded model: Model) -> ChatTemplateReasoning?    // nil when the weights are not on disk
+    static func templateFile(of model: Model) -> URL?   // the GGUF, or the MLX snapshot's completion marker
+    static func template(inSnapshot directory: URL) -> String?
+        // chat_template.jinja, then chat_template.json, then tokenizer_config.json; a list's "default" entry
+}
+```
+
+- Effort candidates that raise (`raise_exception`) are not accepted. Candidates that render the same prompt are
+  folded into the first. When several candidates render like no effort at all, the template ignores them: that
+  group is left out of `effortValues` and `effortDefault` is `nil`, unless the template compares
+  `reasoning_effort` with one of them, which then names it (DeepSeek-V4 gives `["max"]` and no default, not
+  `none`). Probe version 1 published such a group under its first candidate.
+- The effort is tried with thinking undefined, then with `enable_thinking = true`; an effort that acts only under a
+  variable `ReasoningOptions` does not drive (`thinking`) is reported in `unsupportedVariables`.
 
 #### Boxed answers
 
@@ -1102,6 +1244,12 @@ public struct ExpertOffloadPlan: Sendable, Equatable {
 // HardwareAnalyzer
 static func expertOffloadPlan(for model: Model, availableGB: Double) -> ExpertOffloadPlan?
 static func offloadContextWindow(for model: Model, availableGB: Double? = nil) -> Int
+static func automaticContextWindow(for model: Model, profile: HardwareProfile = .current(),
+                                   availableGB: Double? = nil) -> Int  // what llama.cpp picks with no chosen window
+static let platformContextCeiling: Int                                  // 32768 on macOS, 8192 elsewhere
+static func contextWindowCeiling(for model: Model) -> Int               // platform ceiling, capped by maxContextLength
+static func chosenContextWindow(_ tokens: Int, for model: Model) -> Int // a chosen window within 512...ceiling
+static func chosenContextWindowFits(_ model: Model, profile: HardwareProfile) -> Bool // false when the chosen window alone breaks the fit
 
 // The estimated memory footprints are properties on `Model`, not on ModelCompatibility:
 //   model.estimatedRuntimeMemoryGB    // full-load (monolithic) footprint in GB
@@ -1224,8 +1372,22 @@ public struct ArtifactClassification: Sendable, Equatable {
 public struct CompatibilityFinding: Sendable, Equatable, Identifiable {
     let rule: String                         // the CompatibilityRule id
     let level: FindingSeverity               // .blocker / .caveat / .info
-    let title: String
-    let detail: String
+    let title: String                        // English, rendered from fact
+    let detail: String                       // English, rendered from fact
+    let fit: FitVerdict?                     // what a `fit` title says; nil for other rules
+    let fact: FindingFact?                   // the typed values; nil for findings built from text only
+}
+
+public enum FindingFact: Sendable, Equatable {
+    case repositoryUnreadable(FetchProblem?)
+    case fit(FitSubject, FitEstimate, tally: VersionTally?)
+    case noVersionFits(SmallestVersion)
+    case unmappedWeightPrefixes([TensorPrefixCount], modelType: String, evidence: String)
+    case license(id: String)
+    // … one case per checker finding (≈60), see FindingFact.swift
+    var fitVerdict: FitVerdict?
+    func englishTitle(on target: DevicePreset) -> String
+    func englishDetail(on target: DevicePreset) -> String
 }
 
 public struct FitEstimate: Sendable, Equatable {
@@ -1241,6 +1403,16 @@ public struct FitEstimate: Sendable, Equatable {
 ```
 
 `CompatibilityRules.all` lists the rules (`CompatibilityRule` has an `id` and a `summary`).
+Every finding the checker builds carries a `FindingFact`: the counts, sizes, paths, keys and pinned versions its
+sentence needs. `title` and `detail` are `fact.englishTitle(on: target)` / `englishDetail(on: target)`, so English
+stays the SDK's and the CLI's output, and an interface words the fact in its own language instead of parsing
+English (TonamoxUI does, see [ui.md](ui.md#localization)). `FetchProblem.reason` (`FetchProblem.Reason`) names the
+checker's own fetch failures (`noResponse`, `invalidRepositoryID`, `unexpectedListing`, `notSafetensorsHeader`,
+`unreadableSafetensorsHeader`; `other` for an HTTP status or the system's text), and `message` keeps their English
+rendering. A few associated values stay English by nature: a `FetchProblem.message` from the system, pinned evidence (`unmappedWeightPrefixes.evidence`,
+`notChatArchitecture.reason`) and a llama.cpp milestone's `change`. `fact` is `nil` for findings built from text,
+such as TonamoxImageGen's Core ML rules. New cases may be added, so a `switch` over `FindingFact` outside Core needs
+a fallback to `title` / `detail`.
 `RepoSnapshot.listing` is the parsed repo listing (`HFRepoInfo`); its `revision` is the commit sha the listing
 describes, so later fetches can be pinned to it, as `CoreMLDiffusionInspector` does.
 `ModelArtifactClassifier.classify(_:)` decides `ArtifactClassification` from a snapshot alone; the evaluator calls
@@ -1282,8 +1454,11 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     let totalMemoryGB: Double
     let budgetGB: Double
     let isMeasured: Bool
-    let source: String                       // where budgetGB comes from
+    let source: String                       // where budgetGB comes from (English)
     let bandwidthGBs: Double?
+    let basis: BudgetBasis                   // source as a value: .availableMemory, .metalWorkingSet,
+                                             // .appMemoryLimit, .assumedShareOfRAM, .fixedClass(DeviceClass),
+                                             // .unspecified (the init's default, for your own presets)
     var memoryProfile: HardwareProfile       // what HardwareAnalyzer consumes
     var budgetText: String                   // "20.0 GB (measured)" / "≈3.0 GB (estimate)"
 
@@ -1354,6 +1529,13 @@ var maxContextLength: Int?             // a ceiling the weights impose below the
 var recommendedTemperature: Double?    // the model card's chat temperature; nil = not recorded
 var recommendedTopP: Double?           // the model card's chat top_p; nil = not recorded
 var thinkingByDefault: Bool?           // the chat template reasons (<think>) unless told not to; nil = not recorded
+var contextWindowOverride: Int?        // GGUF window chosen with withContextWindow(_:); nil = computed at load
+func withContextWindow(_ tokens: Int?) -> Model   // nil or <= 0 clears it; ModelManager caches each window apart
+func loadedInPlace(from entry: Model) -> Model    // an in-place file with its catalogue entry's size, KV shape,
+                                                  // experts and maxContextLength; id and file stay the file's
+func withLocalHeaderMetadata() -> Model?          // a GGUF on disk with size, KV shape and context_length from its
+                                                  // header (8 MB probe); nil when nothing changes or it cannot read
+func estimatedKVCacheMB(contextLength: Int) -> Int?  // KV cache and state in MiB; nil without KV metadata
 var capabilities: ModelCapabilities    // see below
 ```
 
@@ -1456,6 +1638,15 @@ public enum ModelDownloads {
     static func deleteFolder(repoID: String, folder: String) throws   // one folder with its partials and markers, then the
                                                                       // parents it leaves empty; other folders stay
     // deleteRepo and deleteFolder throw ModelFilesInUseError while a download holds the repo's snapshot lock
+
+    // Opt-in background URLSession transfers for single-file GGUF downloads and MLX snapshots (one task per file,
+    // .complete after the last one) through TonamoxUI's ModelDownloadCenter.
+    // Call once at launch, before any view; one identifier per app ("<bundle id>.model-downloads").
+    static func enableBackgroundTransfers(sessionIdentifier: String)
+    // From application(_:handleEventsForBackgroundURLSession:completionHandler:); false (not called) for another session
+    @discardableResult
+    static func handleBackgroundEvents(forSession identifier: String,
+                                       completion: @escaping @Sendable () -> Void) -> Bool
 }
 
 public struct DownloadPlan: Sendable, Equatable {
@@ -1497,7 +1688,14 @@ read. `DownloadedModels.useAppDownloadsFolder(_:)` sends one app's new GGUF down
 (`appDownloadsFolder`; `downloadsDirectory` is where new downloads and copies land), see
 [Per-app downloads folder]({{ '/guide/models' | relative_url }}#per-app-downloads-folder).
 `ModelDownloads.deleteFile(at:extraFolders:)` deletes one installed GGUF and returns the bytes freed (throws
-`ModelFilesInUseError` or `ModelFileOutsideStorageError`); `ModelDownloadStatus` describes a download for a card. `GGUFModelDownloader` (the GGUF path of `ModelManager.load`) and
+`ModelFilesInUseError` or `ModelFileOutsideStorageError`); `ModelDownloadStatus` describes a download for a card
+(`resolve(active:failure:isDownloaded:partialBytes:savedTotal:pausedTransferBytes:)`; the last argument, default
+`nil`, is what a paused background transfer holds, so it reads paused even before its partial has a byte). With
+background transfers enabled, a file a transfer's ticket names counts as held, and so does an MLX snapshot folder
+with a file in transfer: deletes throw `ModelFilesInUseError` until the download finishes or is cancelled, also after
+a relaunch. A snapshot folder another app's background transfer marked is held for every app of the group, and
+`ModelDownloads.download(_:auth:progress:)` refuses that snapshot with the same error, its `name` being the repo id. See
+[Background downloads]({{ '/guide/models' | relative_url }}#background-downloads-ios). `GGUFModelDownloader` (the GGUF path of `ModelManager.load`) and
 `ChunkedDownloader.download(from:to:fileName:expectedSHA256:onProgress:)` throw `ModelIntegrityError` too; the
 latter checks only a hash you pass. `GGUFModelDownloader` and the MLX load path throw `DownloadConflictError` too.
 `ChunkedDownloader` waits for another download to the same destination. It returns the file there without a
@@ -1744,6 +1942,83 @@ public struct ContextWindowOverflow: Sendable, Equatable {
 
 ---
 
+## Web search
+
+Rules for a task that may search the web, independent of any provider (`Sources/TonamoxCore/WebSearch/`). Tonamox
+ships no real provider yet: only the `WebSearchSource` protocol and the deterministic `ScriptedWebSearchSource`. Web
+search is not a `SystemTool` and is not listed in `SystemToolRegistry`.
+
+```swift
+public protocol WebSearchSource: Sendable {
+    var info: WebSearchSourceInfo { get }        // name, egress (what leaves the device), retentionNote
+    func page(query: String, cursor: WebSearchCursor?) async throws -> WebSearchPage   // one request per call
+}
+
+@MainActor public protocol WebSearchApprover: Sendable {
+    func approve(_ request: WebSearchApprovalRequest) async -> WebSearchApproval?      // nil denies
+}
+public struct DenyingWebSearchApprover: WebSearchApprover    // fail-closed default
+
+public struct WebSearchConfiguration: Sendable {
+    init(source: any WebSearchSource, approver: any WebSearchApprover, limits: WebSearchLimits = .agentDefault)
+}
+
+public actor WebSearchSession {
+    init(taskTitle: String, configuration: WebSearchConfiguration,
+         logSink: (@Sendable (WebSearchLogEntry) async -> Void)? = nil)
+    func search(_ query: String) async -> WebSearchOutcome   // .results(WebSearchDigest), .notApproved, .emptyQuery, .failed
+    var state: WebSearchBudgetState { get }                  // .unapproved, .active(remaining:), .needsApproval, .declined
+    var log: [WebSearchLogEntry] { get }
+}
+
+public enum WebSearchTurn {                                      // one chat turn: a new session per call
+    static func run(enabled: Bool, query: String, title: String,
+                    configuration: WebSearchConfiguration?) async -> WebSearchTurnResult   // .skipped, .searched(outcome, logEntry)
+}
+```
+
+One `WebSearchSession` per task:
+
+- **Approval.** The first search asks the approver with a `WebSearchApprovalRequest` (task title, source info, search
+  limit, pages per search, reason `.taskStart`, and `queryDisclosure`: the session's own note that the model writes
+  the queries and they can carry text from documents, past tasks or earlier results), plus `query`: the search that
+  opened the prompt, exactly as it will be sent (redacted and capped). A task that never searches never asks. Concurrent searches share
+  one prompt. A denial, an approval naming another source, or a `searchLimit` below 1 holds for the rest of the task.
+- **Limit.** When the allowance is spent the next search asks again with `.limitReached(searchesSoFar:)`; a new
+  approval opens a new allowance. A search is counted before its first request, and counts even if it fails.
+- **Pages.** Each search fetches `pagesPerSearch` pages (at least 2; a lower value is raised) and counts as one
+  search. A source with one page continues and the log entry says `singlePageSource`. When a later page fails the
+  earlier pages are kept and the error is logged. Cancelling the caller also cancels the approval prompt, so an
+  approver that checks cancellation can decline even before it shows anything; cancellation is checked again after
+  the approval returns (a search cancelled while the prompt was open returns `.failed("Cancelled")`, sends
+  nothing, is not counted and is not logged) and between pages.
+- **Query.** Escapes and invisible characters removed, line breaks flattened, `PIIRedactor` applied, then capped at
+  `maxQueryScalars`. The log records the query as sent.
+- **Results.** Non-http(s) URLs are dropped; duplicates (scheme and host case, default port, fragment and one
+  trailing `/` ignored) are removed, first wins. `WebSearchDigest.rendered` is a trusted header (source, pages,
+  result count, single-page note, searches left) followed by an untrusted block: each field flattened to one line,
+  boundary look-alikes replaced with `[marker removed]`, at most `maxRenderedResults` entries, each with an equal
+  share of `maxOutputScalars`. Within a share the title gets at most a quarter, the host an eighth and the URL a
+  quarter, so the snippet keeps the rest; the `Query:` line gets at most a quarter of `maxOutputScalars`.
+  `WebSearchDigest.shownResults` is the part of `results` that `rendered` lists; label what the model saw with it.
+- **Log.** One `WebSearchLogEntry` per search that left the device (`logLine` gives one line), also passed to
+  `logSink`.
+
+`WebSearchLimits.agentDefault`: 5 searches per approval, 2 pages, 10 results per page, 8 rendered, 1,600 scalars of
+output, 256-scalar queries. These are a proposal pending the owner's review. `WebSearchLimits.chatTurn`: 1 search
+per approval, 2 pages, 10 results per page, 6 rendered, 1,600 scalars, 256-scalar queries.
+
+`WebSearchTurn.run(enabled:query:title:configuration:)` is the chat's per-turn entry point. With `enabled` false or a
+nil configuration it returns `.skipped` without building a session, so neither the approver nor the source is called.
+Otherwise it builds one `WebSearchSession` for the call, so with `.chatTurn` every turn asks again, and returns the
+outcome with the log entry of the search (nil when nothing left the device).
+
+`ScriptedWebSearchSource(info:script:generatedPageCount:)` replies from a `[query: [Reply]]` script (`.results`,
+`.failure`) or generates three results per page on `example.test`, and records every call in `sentRequests`. It has
+no network code.
+
+---
+
 ## System tools
 
 On-device Apple frameworks (Vision, Natural Language, Sound Analysis, Core ML, Create ML) wrapped as
@@ -1915,10 +2190,12 @@ public final class HybridEscalator {
         domain: Model.Domain? = nil,
         localContextWindow: Int = 8192,
         localAnswer: String? = nil,        // enables the low-confidence trigger
+        tainted: Bool = false,             // untrusted context: offers instead of sending, even to the LAN
         consent: any ConsentGate = DenyingConsentGate(),   // asked via requestConsent(target:preview:offer:)
         maxTokens: Int = 1024,
         targets: [RemoteTarget]? = nil,    // nil = candidateTargets(policy:)
-        temperature: Float? = nil,         // as in escalate(_:to:temperature:onToken:)
+        temperature: Float? = nil,         // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
+        reasoning: RemoteReasoning? = nil, // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result?              // nil = the router kept it local
                                            // throws TonamoxError.escalationDeclined when the gate declines
@@ -1932,7 +2209,8 @@ public final class HybridEscalator {
         question: String,
         maxTokens: Int = 1024,
         redactPII: Bool = false,           // PIIRedactor on the context and the question
-        temperature: Float? = nil,         // as in escalate(_:to:temperature:onToken:)
+        temperature: Float? = nil,         // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
+        reasoning: RemoteReasoning? = nil, // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result
 
@@ -1948,7 +2226,9 @@ public final class HybridEscalator {
         redactPII: Bool = false
     ) -> EscalationPayload
     // Sends a payload exactly as built, without recompressing or redacting; an earlier request with the same
-    // provider cacheIdentity, model, messages, maxTokens and temperature is answered from ResponseCache.shared.
+    // provider cacheIdentity, model, messages, maxTokens, temperature and reasoning is answered from
+    // ResponseCache.shared (reasoning keys only when the bundled provider's body differs from the one sent
+    // without it).
     // An empty or whitespace-only answer is returned but not cached. Records cost; a stream stopped after
     // output without usage (cancel, dropped connection) is recorded at estimatedInputTokens + maxTokens,
     // flagged Record.isEstimated, and a cancelled call throws CancellationError. Checks no policy, consent or cap.
@@ -1956,6 +2236,10 @@ public final class HybridEscalator {
         _ payload: EscalationPayload,
         to target: RemoteTarget,
         temperature: Float? = nil,         // the request's sampling temperature; nil sends 0.7
+        reasoning: RemoteReasoning? = nil, // on RemoteRequest.reasoning; nil sends none. Does not change
+                                           // maxTokens: add reasoning.outputAllowance to it before preparePayload
+        usesResponseCache: Bool = true,    // false neither answers from nor stores into ResponseCache;
+                                           // the cost is still recorded
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result
 
@@ -1967,7 +2251,7 @@ public final class HybridEscalator {
     // each only when its key is stored. [] when !allowCloud.
     static func cloudTargets(
         allowCloud: Bool,
-        anthropicModel: String = RemoteTarget.defaultAnthropicModel,   // "claude-sonnet-4-5"
+        anthropicModel: String = RemoteTarget.defaultAnthropicModel,   // "claude-sonnet-5-5"
         openAIModel: String = RemoteTarget.defaultOpenAIModel,         // "gpt-4o"
         geminiModel: String = RemoteTarget.defaultGeminiModel          // "gemini-3.5-flash-lite"
     ) -> [RemoteTarget]
@@ -1981,7 +2265,13 @@ public final class HybridEscalator {
         let providerName: String
         let redactedPIICount: Int
         let fromCache: Bool
+        let costRecord: CostLedger.Record?     // the ledger record of this call; nil for a response-cache hit
+        var responseInfo: RemoteResponseInfo?  // usage?.responseInfo: status + allow-listed headers
     }
+
+    // The record of this escalator's last remote call, also after escalate threw (nil after a cache hit or a
+    // failure before anything was billed). Read it right after the call, on an escalator no other task shares.
+    private(set) var lastRecord: CostLedger.Record?
 }
 
 public struct EscalationPayload: Sendable, Equatable {
@@ -2046,7 +2336,8 @@ public struct RoutingInput: Sendable {
          localAnswer: String? = nil, domain: Model.Domain? = nil,
          projectedCostUSD: Decimal? = nil,   // nil = unknown; a cloud target is then offered, never free
          sessionSpentUSD: Decimal = 0,       // priced spend already recorded this session
-         unpricedRecordCount: Int = 0)       // session calls of unknown cost; > 0 makes the spend a lower bound
+         unpricedRecordCount: Int = 0,       // session calls of unknown cost; > 0 makes the spend a lower bound
+         isTainted: Bool = false)            // untrusted content: .autoWithConsentMemory asks even for the LAN
 }
 
 public enum RoutingDecision: Sendable, Equatable {
@@ -2058,7 +2349,7 @@ public enum RoutingDecision: Sendable, Equatable {
 public enum UserRequestedDecision: Sendable, Equatable {
     case refuse(UserRequestRefusal)          // nothing is sent
     case ask(reason: EscalationReason)       // .userRequested, or .costUnknown for an unpriced cloud target/session
-    case send                                // only a LAN target under .autoWithConsentMemory
+    case send                                // only an untainted request to a LAN target under .autoWithConsentMemory
 }
 
 public enum UserRequestRefusal: Sendable, Equatable {
@@ -2083,6 +2374,40 @@ public protocol RemoteLLMProvider: Sendable {
     var cacheIdentity: String { get }
 }
 
+// Status and the allow-listed response headers of a remote call. The list is enumerated (no wildcards): Venice
+// x-venice-balance-usd/-diem, x-ratelimit-{limit,remaining,reset}-{requests,tokens}, x-ratelimit-remaining,
+// x-ratelimit-resets, cf-ray; Anthropic anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-
+// {limit,remaining,reset}, retry-after, request-id. Every other header and nothing of the request is kept.
+// It rides on TokenUsage, so a call that ends without usage (an HTTP error, a cancel) carries none.
+public struct RemoteResponseInfo: Sendable, Hashable {
+    init(statusCode: Int, headers: [String: String])   // filters to allowedHeaders, lower-cased
+    init(_ response: HTTPURLResponse)
+    let statusCode: Int
+    let headers: [String: String]
+    static let allowedHeaders: Set<String>
+    func value(_ name: String) -> String?              // any case
+}
+
+// A cost the provider reported in the body (Venice's top-level `cost {usd, diem}`); a negative part discards it.
+public struct ReportedCost: Sendable, Hashable {
+    init(usd: Decimal, diem: Decimal = 0)
+    let usd: Decimal          // bundled credits included as USD
+    let diem: Decimal
+}
+
+public struct TokenUsage: Sendable, Hashable {
+    init(inputTokens: Int, outputTokens: Int, cachedInputTokens: Int? = nil, cacheWriteInputTokens: Int? = nil,
+         reasoningTokens: Int? = nil, providerCost: ReportedCost? = nil, responseInfo: RemoteResponseInfo? = nil)
+    let inputTokens: Int               // Anthropic: input_tokens + cache_creation + cache_read
+    let outputTokens: Int              // thinking/reasoning included
+    let cachedInputTokens: Int?        // OpenAI prompt_tokens_details.cached_tokens, Anthropic cache_read_input_tokens
+    let cacheWriteInputTokens: Int?    // Anthropic cache_creation_input_tokens
+    let reasoningTokens: Int?          // completion_tokens_details.reasoning_tokens / output_tokens_details.thinking_tokens
+    let providerCost: ReportedCost?
+    let responseInfo: RemoteResponseInfo?   // metadata: left out of == and hash
+    var totalTokens: Int
+}
+
 public enum RemoteEvent: Sendable {
     case token(String)       // an answer delta
     case reasoning(String)   // a reasoning delta streamed apart from the answer (OpenAICompatibleProvider reads
@@ -2091,10 +2416,40 @@ public enum RemoteEvent: Sendable {
     case usage(TokenUsage)
 }
 
+// What a request asks for; nil fields keep the model's default. Each bundled provider encodes it in its
+// dialect and sends nothing for a model or server without a documented mapping.
+public struct RemoteReasoning: Sendable, Hashable {
+    init(thinking: Bool? = nil, effort: String? = nil)
+    var thinking: Bool?                // true on, false off
+    var effort: String?                // sent as given: "low", "medium", "high", …
+    // Output tokens to add to maxTokens: 0 when thinking == false or effort "none"; 1024 minimal/low;
+    // 4096 medium; 8192 for high and above, unknown values and nil.
+    var outputAllowance: Int
+}
+
+// RemoteRequest gains `let reasoning: RemoteReasoning?` (init parameter `reasoning: RemoteReasoning? = nil`).
+// AnthropicProvider writes it as `thinking` and `output_config.effort` for the Claude 5 family and the 4.5–4.8
+// models (exact id or a -YYYYMMDD snapshot, trimmed and lowercased; Fable 5 and Mythos 5 with any version suffix,
+// e.g. claude-fable-5-2): off as `disabled` (Sonnet 5.5 `between_tools`; never on Opus 5.5,
+// Fable 5 or Mythos 5); on as an explicit `adaptive` on 4.6–4.8 and `enabled` + `budget_tokens`
+// (outputAllowance, below maxTokens, at least 1024 or no thinking) on 4.5; no effort field on Sonnet / Haiku 4.5.
+// No `temperature` on the 5 family and Opus 4.7 / 4.8, nor on 4.5 / 4.6 while thinking is on.
+
 public struct OpenAICompatibleProvider: RemoteLLMProvider {
     init(id: String, displayName: String, baseURL: URL, apiKey: String? = nil,
          streaming: Bool = true, sendsTemperature: Bool = true, extraBodyFields: [String: String] = [:],
+         reasoningDialect: ReasoningWire = .omitted, defaultReasoning: RemoteReasoning? = nil,
          retentionNote: String = "Sent to an OpenAI-compatible endpoint.")
+    enum ReasoningWire: String, Sendable, Hashable {
+        case omitted                            // never sends a reasoning field
+        case venice                             // reasoning_effort; off without effort: venice_parameters.disable_thinking
+        case reasoningEffortWithThinkingObject  // DeepSeek: thinking {type: enabled|disabled}, reasoning_effort unless off
+    }
+    let reasoningDialect: ReasoningWire
+    // Sent when a request has no reasoning (DeepSeek: thinking off); always nil with .omitted. A non-.omitted wire
+    // and this default are appended to cacheIdentity as "#<wire>[/<default>]". When the wire writes fields, an
+    // extraBodyFields entry for one of its keys (reasoning_effort, reasoning, thinking, venice_parameters) is dropped.
+    let defaultReasoning: RemoteReasoning?
     // false leaves `temperature` out of the body (Gemini's preset sets it); the cache then ignores temperature.
     internal(set) var sendsTemperature: Bool
     // Extra top-level string fields, e.g. ["reasoning_effort": "none"]. Keys in reservedBodyFields are dropped at
@@ -2119,7 +2474,7 @@ public struct RemoteTarget: Sendable {
     var isLocalNetwork: Bool
 
     static let defaultOpenAIModel: String      // "gpt-4o"
-    static let defaultAnthropicModel: String   // "claude-sonnet-4-5"
+    static let defaultAnthropicModel: String   // "claude-sonnet-5-5" (was the retired "claude-sonnet-4-5")
     static let defaultGeminiModel: String      // "gemini-3.5-flash-lite"
 
     // Google's OpenAI-compatible endpoint (https://generativelanguage.googleapis.com/v1beta/openai/, beta),
@@ -2214,6 +2569,8 @@ public final class CostLedger: ObservableObject {
     // The totals below cover the records since the last startNewSession().
     var sessionTokens: Int
     var sessionCostUSD: Decimal        // priced records only, estimated ones included
+    func sessionCostUSD(provider: String) -> Decimal   // the same for one provider id
+    @Published private(set) var sessionID: UUID        // new on every startNewSession()
     var unpricedRecordCount: Int       // records whose costUSD is nil
     var estimatedRecordCount: Int      // records priced from estimatedUsage
     var sessionRecordCount: Int        // priced and unpriced
@@ -2228,9 +2585,11 @@ public final class CostLedger: ObservableObject {
     // Deprecated: the static form reads CostLedger.shared's prices.
     static func projectedCost(target: RemoteTarget, inputTokens: Int, maxOutput: Int) -> Decimal?
 
-    // estimatedUsage is priced only when usage is nil.
+    // estimatedUsage is priced only when usage is nil. A usage.providerCost (cloud only) becomes costUSD and wins
+    // over the price table.
+    @discardableResult
     func record(provider: String, model: String? = nil, usage: TokenUsage?, estimatedUsage: TokenUsage? = nil,
-                origin: RemoteTarget.Origin, compressionRatio: Double?)
+                origin: RemoteTarget.Origin, compressionRatio: Double?) -> Record
 
     struct Record: Identifiable, Sendable {
         let id: UUID
@@ -2241,8 +2600,13 @@ public final class CostLedger: ObservableObject {
         let estimatedUsage: TokenUsage? // conservative estimate used when usage is nil; not in sessionTokens
         let costUSD: Decimal?          // nil: a cloud call with no price, or with neither usage nor estimate
         let compressionRatio: Double?
+        let reportedCostUSD: Decimal?  // the provider's own figure; equals costUSD when set
+        let reportedCostDiem: Decimal? // Venice DIEM; not part of costUSD
         var isEstimated: Bool          // costUSD came from estimatedUsage
+        var costOrigin: CostSource     // derived from the fields above
     }
+
+    enum CostSource: Sendable, Hashable { case reported, priceTable, estimate, localNetwork, unknown }
 }
 
 @MainActor
@@ -2273,8 +2637,9 @@ usage the provider reported before failing, if any; a cloud call recorded withou
 unknown cost. A call that fails before any output is not recorded. A provider response that carries
 only one of the two token counts is treated as no usage.
 
-Built-in prices, approximate list prices to override with your plan's: `claude-sonnet-4-5` on
-`"cloud.anthropic"` ($3 in / $15 out per 1M tokens) and `gpt-4o` on `"cloud.openai"` ($2.50 / $10).
+Built-in prices, approximate list prices to override with your plan's: `claude-sonnet-5-5` on
+`"cloud.anthropic"` ($2 in / $10 out per 1M tokens, checked 2026-12-01) and `gpt-4o` on `"cloud.openai"` ($2.50 / $10).
+One input rate per model: cache reads are over-priced and cache writes under-priced.
 No provider-wide defaults exist, so any other model starts unpriced.
 
 ```swift
@@ -2303,3 +2668,367 @@ Also available: `ContextCompressor` (token-saving compression), `PIIRedactor`,
 - `PIIRedactor` is pattern-based (emails, `sk-…`/`pk_…`/`rk-…` keys, bearer tokens, Slack and GitHub
   tokens, AWS access key IDs) and covers the context and the question only. The system prompt is
   sent verbatim on every path.
+
+## Orchestration (preview)
+
+Phase 1 of feat-036, in `Sources/TonamoxCore/Orchestration/`. No app calls these types yet and they have run only
+against fakes; the guide is [Orchestration (preview)]({{ '/guide/hybrid' | relative_url }}#orchestration-preview).
+
+### Task context and labels
+
+```swift
+public enum Provenance: Sendable, Hashable, Codable {
+    case user, local(engine: String), remote(provider: String, model: String), tool(name: String), web(source: String)
+    static func tool(_ kind: ToolClass) -> Provenance
+    var minimumLabels: EntryLabels           // .web and unknown tools: untrusted; .documents/.recall: private
+}
+public enum Trust: String { case trusted, untrusted }
+public enum Sensitivity: String { case shareable, `private` }
+public struct EntryLabels: Sendable, Hashable, Codable {
+    init(trustLevel: Trust = .trusted, sensitivityLevel: Sensitivity = .shareable)
+    static let trustedShareable: EntryLabels
+    var isUntrusted: Bool; var isPrivate: Bool
+    func joined(with other: EntryLabels) -> EntryLabels          // labels only rise
+    static func propagated(from inputs: [EntryLabels], floor: EntryLabels = .trustedShareable) -> EntryLabels
+}
+public struct TaskStepID: ExpressibleByStringLiteral { let rawValue: String }
+public struct TaskEntryID: Comparable { let rawValue: Int }
+public struct EgressDestination { init(target: RemoteTarget); let providerName, providerIdentity, modelID: String; let isLocalNetwork: Bool }
+public struct EgressRecord { init(destination: EgressDestination, stepID: TaskStepID?, date: Date) }
+public struct TaskEntry: Identifiable, Codable {
+    let id: TaskEntryID; let origin: Provenance; let labels: EntryLabels; let text: String
+    let estimatedTokens: Int; let stepID: TaskStepID?; let derivedFrom: [TaskEntryID]
+    internal(set) var egress: [EgressRecord]
+}
+
+public actor TaskContextStore {
+    enum StoreError: Error { case unknownEntry(TaskEntryID) }
+    init(taskID: UUID = UUID())
+    var entries: [TaskEntry]                                     // oldest first
+    func entry(_ id: TaskEntryID) -> TaskEntry?
+    func entries(_ ids: [TaskEntryID]) throws -> [TaskEntry]
+    // Labels are raised to origin.minimumLabels whatever is passed.
+    @discardableResult func add(_ text: String, from origin: Provenance, labels: EntryLabels = .trustedShareable) -> TaskEntry
+    // Labels = join of the inputs and floor; throws, adding nothing, on an unknown input.
+    @discardableResult func addOutput(_ text: String, from origin: Provenance, stepID: TaskStepID,
+                                      readFrom inputs: [TaskEntryID], floor: EntryLabels = .trustedShareable) throws -> TaskEntry
+    func checkStep(_ stepID: TaskStepID, inputs: [TaskEntryID], channels: Set<EgressChannel>) throws
+    func entries(fitting budget: EngineBudget, among ids: [TaskEntryID]) throws -> [TaskEntry]  // newest first; skips, never cuts
+    func recordEgress(_ plan: EgressPlan, stepID: TaskStepID?, at date: Date = Date())       // only entries not omitted
+}
+```
+
+### TrifectaGuard
+
+```swift
+public enum EgressChannel: String, CaseIterable { case remoteEngine, webSearch, writeChannel }
+
+public enum TrifectaGuard {                     // no override argument anywhere
+    enum Violation: Error { case trifecta(step: TaskStepID, channels: Set<EgressChannel>)
+                            case unresolvedInput(step: TaskStepID, input: TaskStepID) }
+    enum PlannedInput { case source(EntryLabels), output(of: TaskStepID) }
+    struct PlannedStep { init(id: TaskStepID, inputs: [PlannedInput], channels: Set<EgressChannel>) }
+    static func check(step: TaskStepID, inputs: [EntryLabels], channels: Set<EgressChannel>) throws
+    static func check(step: TaskStepID, entries: [TaskEntry], channels: Set<EgressChannel>) throws
+    @discardableResult static func check(plan: [PlannedStep]) throws -> [TaskStepID: EntryLabels]
+}
+```
+
+A step is refused when its inputs are untrusted and private together and `channels` is not empty.
+
+### EngineBudget and EgressPlan
+
+```swift
+public struct EngineBudget: Sendable, Hashable, Codable {
+    static let minimumContextTokens = 256
+    static let defaultContextWindow = 8192   // a target without contextLength, as in preparePayload
+    init(contextWindow: Int, answerTokens: Int = 1024, keepRatio: Double = 0.5)
+    init(target: RemoteTarget, answerTokens: Int = 1024, keepRatio: Double = 0.5)
+    var contextTokens: Int                   // max(256, Int(contextWindow × keepRatio) − answerTokens)
+}
+
+public struct EgressPlanBuilder: Sendable {
+    init()
+    func build(entries: [TaskEntry], question: String, systemPrompt: String? = nil, target: RemoteTarget,
+               policy: EscalationPolicy, maxTokens: Int = 1024) throws -> EgressPlan
+}
+public enum EgressPlanError: Error {
+    case mixesUntrustedAndPrivate(untrusted: [TaskEntryID], privateEntries: [TaskEntryID])
+    case overBudget(tokens: Int, budget: Int)
+}
+public struct EgressPlan: Sendable, Equatable {
+    let context: String                      // pass as routeAndEscalate's context; already fits, sent unchanged
+    let payload: EscalationPayload; let manifest: [EgressManifestEntry]
+    let destination: EgressDestination; let budget: EngineBudget
+    var includesWeb: Bool; var includesUntrusted: Bool
+}
+public struct EgressManifestEntry: Sendable, Hashable {
+    enum Inclusion: String { case whole, shortened, omitted }
+    let entryID: TaskEntryID; let origin: Provenance; let labels: EntryLabels
+    let originalTokens: Int; let sentTokens: Int; let redactedCount: Int; let isFramed: Bool; let disposition: Inclusion
+}
+extension EscalationPolicy {
+    var forTaskEgress: EscalationPolicy      // piiRedaction = .allTargets; pass the same value to routeAndEscalate
+}
+```
+
+### CircuitBreaker
+
+```swift
+public struct CircuitBreakerKey: Hashable { init(providerIdentity: String, modelID: String); init(_ target: RemoteTarget) }
+
+public struct CircuitBreaker: Sendable, Equatable {        // pure value; every transition takes now:
+    struct Thresholds { init(failureThreshold: Int = 3, failureWindow: TimeInterval = 60,
+                             openDuration: TimeInterval = 120, maxOpenDuration: TimeInterval = 600) }
+    enum Phase { case closed, open(until: Date), probing }
+    struct Ticket: Hashable { let isProbe: Bool }
+    enum Admission { case allowed(Ticket), probe(Ticket), refused(until: Date?); var ticket: Ticket? }
+    enum Verdict { case success, failure, neutral }
+    init(settings: Thresholds = Thresholds())
+    private(set) var current: Phase; private(set) var nextOpenDuration: TimeInterval
+    mutating func admit(now: Date) -> Admission
+    mutating func record(_ verdict: Verdict, ticket: Ticket, now: Date)
+    // failure: transport URLErrors (offline, timeout, host not found/unreachable, connection lost, DNS),
+    // remoteUnreachable, remoteFailed(-1 | 429 | 5xx). Everything else (cancel, 401/402/403) is neutral.
+    static func verdict(for error: any Error) -> Verdict
+}
+public struct CircuitOpenError: Error { let until: Date? }   // nil while a probe is in flight
+
+public actor CircuitBreakerRegistry {                       // memory only; share one instance
+    init(settings: CircuitBreaker.Thresholds = .init(), clock: @escaping @Sendable () -> Date = { Date() })
+    func admit(_ key: CircuitBreakerKey) -> CircuitBreaker.Admission
+    func record(_ verdict: CircuitBreaker.Verdict, ticket: CircuitBreaker.Ticket, for key: CircuitBreakerKey)
+    func record(error: any Error, ticket: CircuitBreaker.Ticket, for key: CircuitBreakerKey)
+    func state(for key: CircuitBreakerKey) -> CircuitBreaker
+    nonisolated func perform<T: Sendable>(_ key: CircuitBreakerKey,
+                                          _ operation: @Sendable () async throws -> T) async throws -> T
+}
+```
+
+### Plans, routing and TaskOrchestrator
+
+```swift
+public enum StepRole: String, Codable { case extract, draft, summarize, review, answer }
+public enum EngineChoice: String, Codable { case local, localWithHandoff }
+public enum ToolClass: String, Codable, CaseIterable {
+    case documents, recall, webSearch, pastedOutput
+    var impliedLabels: EntryLabels
+}
+public enum InputSelector: Codable { case userRequest, sources, output(of: TaskStepID) }
+public struct PlanStep: Codable, Identifiable {
+    init(id: TaskStepID, role: StepRole, engine: EngineChoice = .local, inputs: [InputSelector],
+         allowedTools: Set<ToolClass> = [], allowsEgress: Bool = false)
+    var channels: Set<EgressChannel>; var toolLabels: EntryLabels
+}
+public struct OrchestrationPlan: Codable {
+    enum PlanError: Error { case empty, duplicateStep(TaskStepID), handoffWithoutEgress(TaskStepID),
+                            missingOutput(step: TaskStepID, of: TaskStepID) }
+    init(steps: [PlanStep])
+    func validate(sources: [TaskEntry]) throws            // ids, handoff needs egress, TrifectaGuard per step
+    func guardSteps(sources: [TaskEntry]) -> [TrifectaGuard.PlannedStep]
+}
+
+public struct StepRoutingInput: Equatable {
+    init(engine: EngineChoice, hasImage: Bool = false, isTainted: Bool = false, promptTokens: Int = 0,
+         localContextWindow: Int = 8192, localDraft: String? = nil, modelDomain: Model.Domain? = nil)
+    var trigger: EscalationReason?                         // size overflow before the draft, low confidence after
+}
+public enum StepRoute: Equatable { case local, offerRemote(EscalationReason), handoff(EscalationReason) }
+public struct RoutingRule { init(name: String, _ decision: @escaping @Sendable (StepRoutingInput) -> StepRoute?) }
+public struct RoutingVerdict: Equatable { let ruleName: String?; let route: StepRoute }
+public struct RoutingRuleTable {
+    init(rules: [RoutingRule])
+    func evaluate(_ input: StepRoutingInput) -> RoutingVerdict   // first match; none = .local
+    // imageLocalOnly, localOnlyStep, taintedNeverAuto, sizeOverflow, lowConfidenceHandoff
+    static let standard: RoutingRuleTable
+}
+
+public protocol StepExecutor: Sendable {                   // your on-device engines; remote never goes through it
+    func run(_ step: PlanStep, inputs: [TaskEntry], question: String) async throws -> StepExecution
+}
+public struct StepExecution: Equatable { init(text: String, engine: String) }
+public struct TaskRunSettings {
+    init(policy: EscalationPolicy, handoffTarget: RemoteTarget?, localBudget: EngineBudget, maxTokens: Int = 1024,
+         systemPrompt: String? = nil, modelDomain: Model.Domain? = nil, temperature: Float? = nil)
+}
+public struct StepOutcome {
+    enum KeptLocalReason: Equatable { case noTarget, policyStayedLocal, declined, breakerOpen(until: Date?),
+                                      remoteFailed, egressNotAllowed }
+    enum Placement: Equatable { case local, remote(fromCache: Bool), keptLocal(KeptLocalReason) }
+    let stepID: TaskStepID; let verdict: RoutingVerdict; let disposition: Placement
+    let output: TaskEntry; let egress: EgressPlan?
+}
+public struct TaskTally {
+    struct Call { let stepID: TaskStepID; let destination: EgressDestination; let fromCache: Bool
+                  let ledgerRecord: CostLedger.Record?; var costUSD: Decimal? }   // 0 for a cache hit
+    private(set) var calls: [Call]
+    var knownCostUSD: Decimal; var unknownCostCount: Int; var cachedCount: Int
+}
+
+@MainActor
+public final class TaskOrchestrator {
+    // escalator must not be shared with another task (a failed call's cost is read from lastRecord).
+    init(store: TaskContextStore, executor: any StepExecutor, escalator: HybridEscalator,
+         breakers: CircuitBreakerRegistry? = nil, rules: RoutingRuleTable = .standard,
+         builder: EgressPlanBuilder = EgressPlanBuilder())
+    let store: TaskContextStore
+    private(set) var tally: TaskTally
+    func run(_ plan: OrchestrationPlan, question: String, settings: TaskRunSettings, consent: any ConsentGate,
+             imageSteps: Set<TaskStepID> = []) async throws -> [StepOutcome]
+    func runStep(_ step: PlanStep, question: String, hasImage: Bool = false, settings: TaskRunSettings,
+                 consent: any ConsentGate) async throws -> StepOutcome
+}
+```
+
+A handoff sends the step's `EgressPlan` context with `policy.forTaskEgress`; a size overflow before any local draft
+is always asked, even for the LAN under `.autoWithConsentMemory`. A declined offer, an open breaker or a failed call
+keeps the local draft.
+
+### RunTrace
+
+```swift
+public struct RunTrace: Sendable, Equatable, Codable {     // in memory; written only by RunTraceExporter
+    init(taskID: UUID = UUID())
+    let taskID: UUID
+    private(set) var lines: [RunTraceLine]; private(set) var verdicts: [StepVerdict]
+    mutating func recordTask(goal: String, at date: Date = Date())
+    mutating func recordStep(_ stepID: TaskStepID?, origin: Provenance, text: String, entryID: TaskEntryID? = nil,
+                             at date: Date = Date())
+    mutating func recordStep(_ entry: TaskEntry, at date: Date = Date())
+    @discardableResult mutating func recordLLMCall(stepID: TaskStepID?, engine: String, systemPrompt: String?,
+                                                   source: LLMCallSource, at date: Date = Date()) -> UUID
+    mutating func recordEgress(stepID: TaskStepID?, plan: EgressPlan, consent: EgressConsentResult, at date: Date = Date())
+    mutating func recordVerdict(stepID: TaskStepID, rating: StepVerdict.Rating, note: String? = nil, at date: Date = Date())
+}
+public enum LLMCallSource { case cache, engine(ledgerRecordID: UUID?, usage: TokenUsage?) }  // nil usage is left out
+public enum EgressConsentResult: String, Codable { case approved, declined, notRequired, notAsked }
+public struct RunTraceLine: Codable {                       // one steps.jsonl line: {n, t, kind, …}
+    enum LineKind: String { case task, step, llm, egress, verdict }
+    enum LineEvent { case task(TaskEvent), step(StepEvent), llm(LLMEvent), egress(EgressEvent), verdict(StepVerdict) }
+    let n: Int; let t: Date; let event: LineEvent; var kind: LineKind
+}
+// Event payloads: TaskEvent, StepEvent, LLMEvent, TraceUsage, EgressEvent, TraceManifestEntry.
+public struct StepVerdict: Codable { enum Rating: String { case good, partial, bad }
+                                     let stepID: String; let outcome: Rating; let note: String?; let date: Date }
+
+public struct RunTraceExporter: Sendable {
+    static let stepsFileName = "steps.jsonl"; static let reviewFileName = "review.json"
+    struct Export: Equatable { let folder, stepsFile, reviewFile: URL; let maskedCount: Int }
+    init()
+    @discardableResult func export(_ trace: RunTrace, to folder: URL) throws -> Export
+    func mask(_ text: String) -> (text: String, count: Int)
+    static func decodeLines(_ data: Data) throws -> [RunTraceLine]
+}
+```
+
+Masking is best-effort: escapes and invisible characters are removed, then `PIIRedactor` patterns and IPv4
+addresses are replaced. Usernames, paths, hostnames, IPv6 addresses and keys without a known prefix are written as
+they are.
+
+## iPhone workers (Mac assistant)
+
+Types under `Sources/TonamoxCore/Remote/Workers/` behind the TonamoxExample **iPhones** tab
+([guide](../guide/distributed.md#iphone-workers-the-mac-assistant-example-app), threat model in
+[SECURITY.md](../SECURITY.md)). Not run against a real iPhone yet. Keys are never part of any `description`, mirror or
+error.
+
+### WorkerHTTPClient and WorkerAPI
+
+```swift
+public struct WorkerHTTPClient: Sendable {           // non-streaming HTTP/1.1 over a ready NWConnection
+    static let defaultTimeout: Duration              // 60 s
+    static let maxHeadBytes: Int; static let maxBodyBytes: Int
+    init(hostPort: UInt16 = 47830, timeout: Duration = defaultTimeout)
+    func send(_ request: WorkerHTTPRequest, over connection: NWConnection) async throws -> WorkerHTTPResponse
+}
+public struct WorkerHTTPRequest { init(method: String, path: String, body: Data? = nil, apiKey: String? = nil) }
+public struct WorkerHTTPResponse { let status: Int; let headers: [String: String]; let body: Data
+                                   var retryAfter: Int? { get }; var errorCode: String? { get } }
+public enum WorkerHTTPError: Error { /* closedBeforeResponse, timedOut, truncatedBody, … */ var message: String }
+
+public struct WorkerAPI: Sendable {                  // one fresh connection per request
+    init(http: WorkerHTTPClient = WorkerHTTPClient(), connect: @escaping @Sendable () async throws -> NWConnection)
+    func checkKeyRequired() async throws             // keyless /v1/models must answer 401
+    func models(apiKey: String) async throws -> [WorkerModel]
+    func checkedModel(id: String? = nil, apiKey: String) async throws -> WorkerModel  // 401 probe, then on_device
+    func complete(model: String, prompt: String, maxTokens: Int, apiKey: String) async throws -> WorkerCompletion
+}
+public struct WorkerModel { let id: String; let contextLength: Int?; let egressKind: String?; var isOnDevice: Bool }
+public struct WorkerCompletion { let text: String; let reasoning: String?; let finishReason: String?
+                                 let promptTokens: Int?; let completionTokens: Int?; let wallTime: Duration }
+public enum WorkerFailure: Error {                   // 401, 421, 404 model_not_found, 429/503 codes, egress, …
+    var message: String                              // worded for an iPhone
+    static func from(_ response: WorkerHTTPResponse) -> WorkerFailure
+}
+```
+
+### WorkerEndpoint and WorkerSmokeVerdict
+
+```swift
+public struct WorkerEndpoint: Codable, Identifiable {  // no secret in the value
+    static let defaultPort: UInt16                     // 47830
+    var name: String; let udid: String; let port: UInt16; let keychainAccount: String  // "worker.iphone.<udid>"
+    var keyID: UUID?; var keyLabel: String?; var servedModelID: String?; var sideTag: String?
+    private(set) var strayKeyIDs: [UUID]?
+    init(name: String, udid: String, port: UInt16 = defaultPort)
+    func storeKey(_ secret: String) throws; func readKey() -> String?; var hasKey: Bool; func forgetKey()
+    mutating func recordLink(keyID: UUID, label: String); mutating func recordStrayKey(_ id: UUID)
+    func modelChanged(to model: WorkerModel) -> Bool
+}
+public enum WorkerSmokeVerdict { case passed, thinkingActive, emptyReply
+                                 init(_ completion: WorkerCompletion); var message: String; var blocks: Bool }
+```
+
+### WiredLimit and WiredLimitChange
+
+```swift
+public enum WiredLimit {
+    static let sysctlName: String                      // "iogpu.wired_limit_mb"
+    static let suggestedMegabytes: Int                 // 27648
+    static func parse(_ output: String) -> Int?        // `sysctl` or `sysctl -n` output
+    static func setCommand(megabytes: Int) -> String   // "sudo sysctl iogpu.wired_limit_mb=<MB>", shown, never run
+    static func target(_ text: String, physicalMemoryMB: Int) -> Int?
+    static func read() -> Int?                         // macOS: /usr/sbin/sysctl -n, no root
+    static func bootSession() -> String?               // macOS: kern.bootsessionuuid
+}
+public struct WiredLimitChange: Codable {
+    enum Stage { case awaitingChange, changed }
+    enum Event { case none, changed(Int), restored, rebooted }
+    let before: Int; let target: Int; private(set) var phase: Stage; let bootSession: String?
+    init?(before: Int, target: Int, bootSession: String?)    // nil when target == before
+    var setCommand: String; var restoreCommand: String; var needsRestore: Bool
+    mutating func observe(_ current: Int?, bootSession now: String?) -> Event
+}
+```
+
+`observe` returns `.rebooted` in either stage when both boot sessions are known and differ: the reboot already put the
+boot value back, so the caller drops the change. Records saved without `bootSession` still decode and cannot detect
+a reboot.
+
+### LocalServe
+
+```swift
+public enum LocalServe {                               // a `tonamox serve` the owner started by hand
+    static let command: String                         // "tonamox"
+    static func parseListeners(_ output: String) -> [LocalServeListener]  // `lsof -F pcn`
+    static func port(in listeners: [LocalServeListener]) -> Result<UInt16, LocalServeError>
+    static func key(fromHeaderLine text: String) -> String?
+    static var defaultKeyFile: URL
+    static func readKey(at url: URL) throws(LocalServeError) -> String  // O_NOFOLLOW, this user, mode 600
+    static func listeners() async -> [LocalServeListener]?  // macOS: lsof; cancel terminates it, 30 s deadline
+    static func connect(port: UInt16, timeout: Duration = .seconds(5)) async throws -> NWConnection
+    static func checkedServer(keyFile: URL = defaultKeyFile, timeout: Duration = .seconds(30),
+                              listeners: @Sendable () async -> [LocalServeListener]?) async throws -> LocalServeTarget
+    static func message(for error: any Error) -> String         // worded for the Mac's server
+    static func message(for verdict: WorkerSmokeVerdict) -> String
+}
+public struct LocalServeListener { let pid: Int32; let command: String; let address: String }
+public enum LocalServeError: Error { /* lookupFailed, notRunning, several, staleKey, … */ var message: String }
+public struct LocalServeTarget {                       // key redacted in description and mirror
+    let port: UInt16; let model: WorkerModel
+    func complete(prompt: String, maxTokens: Int) async throws -> WorkerCompletion
+}
+```
+
+`checkedServer` throws `CancellationError` when cancelled during or after the lookup and never reads the key file
+then.

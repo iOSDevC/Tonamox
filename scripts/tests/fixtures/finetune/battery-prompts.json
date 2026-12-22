@@ -1,0 +1,10 @@
+{
+  "levels": [{"level": "nivel2", "number": 2, "version": 1}],
+  "probes": [
+    {"area": "formato", "id": "fixture.config", "level": "nivel2",
+     "prompt": "Muestra el contenido del archivo config.txt.", "request": "Muestra el contenido del archivo config.txt."},
+    {"area": "macos", "id": "fixture.ls", "level": "nivel2",
+     "prompt": "Lista todos los archivos del directorio actual, también los ocultos, con detalles (permisos, tamaño y fecha).",
+     "request": "Responde en español."}
+  ]
+}

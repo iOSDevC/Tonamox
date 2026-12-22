@@ -208,9 +208,15 @@ The page:
   page from the first reasoning delta to the first answer delta or the end of the stream, and redrawn on a language
   switch. When the server's reasoning budget closed the block (`tonamox.reasoning.cut`), it reads "Razonamiento
   recortado tras N segundos" / "Reasoning cut after N seconds" ("Razonamiento recortado" / "Reasoning cut short"
-  under a second). Expanded, the text is dimmer with a rule on the left. Opening or closing it while the reply streams sticks.
-  Only the answer goes back to the server as the assistant turn. A server that sends `<think>` inside `content`
-  instead is not parsed: the tags show as plain text in the answer and are sent back with it;
+  under a second). The summary looks like the Tonamox Remote header: secondary text, a chevron that turns when the
+  block is open and a small spinner while it streams (still under `prefers-reduced-motion`). Expanded, the text is
+  dimmer behind a 3px rule on the left. Opening or closing it while the reply streams sticks.
+  Only the answer goes back to the server as the assistant turn. The server splits every format it knows (see
+  [Reasoning]({{ '/api/server' | relative_url }}#reasoning)); when no `reasoning_content` arrives, the page splits
+  what reaches it as `content` with the same rules as `ReasoningSplitter`, for leading `<think>`/`<thought>` blocks
+  (a model the server does not split) and a lone closing tag after the answer had started streaming (a template that
+  opened the block, on a model whose template is not inspected). An unfinished tag is held back from the answer
+  until the next chunk says what it is. Other marker formats in `content` are not parsed by the page;
 - two compact menus next to the model menu, each with a visually hidden label (the options carry the name): "Razonar" / "Reasoning" (no / bajo / medio / alto, sent as `reasoning_effort` `none`,
   `low` 256, `medium` 1024 or `high` 4096 tokens, the last capped by `maxReasoningBudget`; default medio) and
   "Longitud" / "Length" (512, 1024, 2048 or 4096 tokens, sent as `max_tokens`; only values up to the hello's
@@ -224,8 +230,19 @@ The page:
   content in bold (code untouched). Under a finished answer a Copiar / Copy button copies it as shown: no `\boxed`
   wrappers, Markdown marks or escapes. On a page the browser does not count as secure (a LAN address over HTTP) the
   clipboard API is missing, so the button copies through a hidden, selected text field instead; if the browser
-  refuses that too it reads "No se pudo copiar" / "Could not copy". A streamed answer is redrawn at most once a
-  frame. The transcript sent back to the server keeps the answer as the model wrote it;
+  refuses that too it reads "No se pudo copiar" / "Could not copy". Each code block shows its fence language and its
+  own Copiar / Copy button ("Copiar código" / "Copy code" to screen readers), which copies the code as written. A
+  streamed answer is redrawn at most once a frame, and the transcript follows it only while the reader is within
+  48 px of its end. The transcript sent back to the server keeps the answer as the model wrote it, reasoning removed;
+- the look of the Tonamox Remote chat: system blue, Apple's light and dark system colours, your messages in a
+  right-aligned bubble tinted 15% with the accent (at most 80% wide), the model's reply full width with no bubble,
+  role labels kept for screen readers only, and the composer as one rounded field with round Enviar / Send and
+  Detener / Stop buttons (44 px targets, named by hidden text). Before the first text a spinner and "Pensando…" /
+  "Thinking…" stand in for the reply;
+- under a finished reply, when the server reports usage (the page asks with `stream_options.include_usage`), a
+  line such as "1240 → 380 tokens · 4,2 s" in the page's number format (time from sending to the end of the
+  stream), read to screen readers as "Uso: 1240 tokens de entrada y 380 de salida; 4,2 segundos" / "Usage: …";
+  no price, since every served model is local;
 - when the device stops answering (app in the background), `GET /api/session` is retried after 1, 2, 4, 8, 15, then
   every 30 s;
 - light and dark mode from `prefers-color-scheme`, only the embedded CSS.
@@ -291,7 +308,10 @@ window on Enter.
   `response_format` other than text, `logprobs`, `top_logprobs`, `logit_bias`, `n` other than 1, a non-empty `stop`,
   `audio`, `modalities` other than `["text"]`, `prediction`, image or audio parts, roles `tool`, `developer`,
   `function`. `null` counts as absent.
-- Non-stream: a `chat.completion` object; `usage` only when the backend reported counts.
+- Non-stream: a `chat.completion` object; `usage` only when the backend reported counts. `usage` carries
+  `prompt_tokens_details.cached_tokens` only when the backend knows how many prompt tokens came from its KV cache
+  (MLX: exact; llama.cpp: `0` after a full prefill, left out when it reused part of the prompt); otherwise the
+  member is left out. The streamed usage chunk does the same.
 - Reasoning: a model's leading `<think>`/`<thought>` block is sent apart from the answer, as `reasoning_content`
   (`delta.reasoning_content` when streaming, `message.reasoning_content` otherwise, only when non-empty); `content`
   is the answer alone. Details and edge cases in the [API reference]({{ '/api/server' | relative_url }}#reasoning).

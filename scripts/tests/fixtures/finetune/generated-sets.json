@@ -1,0 +1,23 @@
+[
+  {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "name": "Cálculo",
+    "area": "calculo",
+    "createdAt": 0,
+    "origin": {
+      "engine": "fixture",
+      "model": "fixture"
+    },
+    "items": [
+      {
+        "id": "00000000-0000-0000-0000-000000000002",
+        "prompt": "¿Cuántos días tiene una semana laboral de lunes a viernes?",
+        "expected": "5",
+        "rule": {
+          "type": "number",
+          "value": 5
+        }
+      }
+    ]
+  }
+]

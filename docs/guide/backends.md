@@ -159,8 +159,9 @@ Used for all `.mlx` format models: in the catalog, from Qwen3.5 2B Slim (Text) (
   conversation 4 of 8 replies differed, as many as changing only the prefill chunk size, with no reuse, changed.
 - **Memory and stats:** the cache stays allocated between generations, as large as the conversation's KV;
   `unload()`, and so an eviction, frees it. On a hit `lastGenerationStats.promptTime` covers only the tokens
-  prefilled while `promptTokens` counts the whole prompt, so `prefillTokensPerSecond` is not a prefill speed. To
-  time a full prefill, evict the model (`ModelManager.shared.evict(_:)`) and load it again.
+  prefilled, `promptTokens` counts the whole prompt and `cachedPromptTokens` the reused part;
+  `prefillTokensPerSecond` divides only the prefilled tokens (`evaluatedPromptTokens`) by `promptTime`. To time a
+  full prefill, evict the model (`ModelManager.shared.evict(_:)`) and load it again.
 - **With tools:** a text model loaded with tools runs the loop described for GGUF below and in
   [Tool calling]({{ '/api/core' | relative_url }}#tool-calling-gguf-and-mlx): `toolLoop` rounds (default 1),
   `ToolEvent`, `lastToolTurn`, `{"error": …}` results, sorted-keys JSON output, and one `maxTokens` for every reply
@@ -237,8 +238,10 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   starts without that ratio, an eviction and reload on iOS included, so until its first overflow a history that
   fits but leaves less room than `maxTokens` gets a reply cut at the end of the context, with no error. Resuming a
   saved conversation is the usual case: `chat(_:in:)` sends up to `maxContextTokens` (3072 by default), more than
-  the 1024 or 2048 tokens iOS falls back to. On a small context pass a `maxContextTokens` that leaves room for
-  `maxTokens`, with a margin, since it is an estimate (about 4 characters per token). Trimming is not reported in
+  the 1024 or 2048 tokens iOS falls back to when neither the entry nor the file's header gives KV metadata, and
+  than the 1024–2048 tokens a mixture of experts gets with its experts on the CPU. On a small context pass a
+  `maxContextTokens` that leaves room for `maxTokens`, with a margin, since it is an estimate (about 4 characters
+  per token). Trimming is not reported in
   `lastContextOverflow`. A system turn plus newest user turn that alone exceed the context throw
   `LLMError.failedToDecode` (`context size exceeded`).
 - **Reusing the KV cache:** after a reply that ended by itself (end of generation, or a full context), the cache
@@ -246,12 +249,21 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   text, byte for byte, and goes on with one of the model's special tokens (`<|im_end|>` on ChatML templates, read
   from the GGUF's token types): only the rest is decoded. llama.cpp's tokenizer splits on special tokens first, so
   the rest tokenizes as it would at the end of the whole prompt (checked against the model's own tokenizer on
-  Qwen2.5 and SmolLM2). Anything else re-prefills the whole prompt after an empty cache, as before:
+  Qwen2.5 and SmolLM2).
+- **Resuming a changed prompt (feat-052):** a prompt that does not extend the cache exactly keeps it up to the last
+  marked special token both texts share, drops the rest and decodes only from there (a regenerated reply, an
+  edited last message). Marks are recorded where a reused turn's new part starts, at the last 8 special tokens of
+  each decoded part, and at sampled pieces that are exactly a special token's text, so a kept part can hold tokens
+  the model sampled in earlier replies. A turn with nothing resident (the first turn, the turn after a cut reply,
+  or `reusesPromptCache` off) prefills in one decode without marks, as before, because llama.cpp's results depend
+  on how a prompt is batched; regenerating the first reply therefore re-prefills. Memory that cannot drop part of
+  its cache (recurrent, or hybrid past its rollback) re-prefills in full. Checked with a scripted cache only; no
+  run on a real model yet. Anything else re-prefills the whole prompt after an empty cache, as before:
   - a reply cut by `maxTokens`, `shouldStop`, cancellation or backgrounding, or a turn that failed;
   - a history that does not carry the reply exactly as it was returned (Tonamox's history methods store it as
     returned);
   - a history whose start changed: a turn on which the overflow trimming drops more of the oldest history than the
-    turn before re-prefills. `chat(_:in:)`'s `maxContextTokens` window snaps its oldest kept turn to a stride of up
+    turn before re-prefills unless a marked special token lies in the part both prompts share. `chat(_:in:)`'s `maxContextTokens` window snaps its oldest kept turn to a stride of up
     to 4 turns, so its start stays put between moves and only the turns where it moves miss;
   - templates that rewrite earlier assistant turns (Qwen3 strips their `<think>` blocks);
   - a GGUF without special-token types, and any error while decoding the rest (an overflowing context included).

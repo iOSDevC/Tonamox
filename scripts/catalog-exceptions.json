@@ -1,6 +1,8 @@
 {
   "entries": {
     "qwen35_4b": {"fields": ["license"], "reason": "mlx-community card omits the license; the base Qwen/Qwen3.5-4B card is apache-2.0."},
-    "qwen35_4b_coder_mlx": {"fields": ["license"], "reason": "Same repo as qwen35_4b; base Qwen/Qwen3.5-4B card is apache-2.0."}
+    "qwen35_4b_coder_mlx": {"fields": ["license"], "reason": "Same repo as qwen35_4b; base Qwen/Qwen3.5-4B card is apache-2.0."},
+    "qwen35_9b_gguf": {"fields": ["kvLayers"], "reason": "The GGUF layout check sizes no DeltaNet state, so it reports none; layers from the MLX config of the same model (8 full, 24 linear), state at llama.cpp's f32 (2 x the MLX bf16 figure)."},
+    "nemotron3_nano_4b": {"fields": ["kvLayers"], "reason": "The checker reads mamba_n_heads/mamba_d_head/mamba_d_state, but nemotron_h names them mamba_num_heads/mamba_head_dim/ssm_state_size, so it reports a 0-byte state; 42513408 is its Mamba 2 formula over the config values (96 heads, head 80, state 128, conv 4, 8 groups, 21 layers)."}
   }
 }

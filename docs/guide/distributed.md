@@ -331,6 +331,60 @@ Risks:
   flip conclusions between runs: report p90/p99 and interleave.
 - **Scope.** VAD, text classification and Whisper/Vision stay out until the core numbers exist.
 
+## iPhone workers: the Mac assistant (example app)
+
+Separate from the mesh above: an iPhone running Tonamox Remote can serve whole requests as a **worker** for the Mac
+(the assistant is an example-app feature; the TonamoxCore types it uses, such as `WorkerAPI` and `LocalServe`, are public). TonamoxExample on macOS
+has an **iPhones** tab that replaces the manual `iproxy`/`curl`/`sysctl` steps with a step-by-step assistant:
+
+1. **Cable.** Live list of USB iPhones (`USBMuxClient.usbDeviceUpdates()` in the TerminalBridge package's
+   `TerminalBridgeUSB` product). A device seen only over Wi-Fi is never dialled.
+2. **Phone ready.** A checklist, a connect-only poll of the phone's port 47830 through a usbmux tunnel every 2 s, and
+   a keyless `/v1/models` probe that must answer 401. Nothing listens on the Mac.
+3. **Link.** Enrollment over usbmux to the phone's port 47831: both screens show a six-digit code, the owner approves
+   on the phone, and a `mac:<name>` key goes straight to the Mac keychain (`WorkerEnrollmentClient`,
+   `WorkerEndpoint`). The key is never shown or copied.
+4. **Check.** 200 with the key, an `on_device` model, its id and context length (`WorkerAPI.checkedModel`).
+5. **Smoke.** One non-streamed answer: wall time, tokens, `finish_reason`, and whether `reasoning_content` came back
+   (`WorkerSmokeVerdict`).
+6. **Mac reference (optional).** 6a reads `iogpu.wired_limit_mb` (`WiredLimit`), shows the exact `sudo sysctl`
+   command for the owner to run, waits for the change and keeps a restore reminder with the value read before, on every
+   tab of the app, until the reading is back or the Mac reboots (`WiredLimitChange` keeps the boot session). 6b finds a
+   `tonamox serve` the owner started by hand (by process name with lsof, never by port; «Cancelar» stops lsof at once)
+   and runs the same smoke against it (`LocalServe`), with messages that name the Mac's server, not the iPhone.
+7. **Finish.** Restore reminder, «Olvidar este iPhone» (deletes the Mac's keychain copy) and where to revoke the key
+   on the phone.
+
+Step **5b, Comparación (clasificación etiquetada)**, repeats the G1 measurement from the app (plan phase D,
+`ClassificationRunner` and `ClassificationReport` in TonamoxCore). It follows the frozen `g1.py` rules: system
+prompt and template, a warm-up item, `reasoning_effort: none`, temperature 0, 16 tokens, a 60 s limit per request,
+one request at a time, an answer valid only without `reasoning_content`, with `finish_reason` `stop` and a listed
+label after `normalise`, and `429 rate_limited` waits (`Retry-After`, up to four attempts) kept out of the job time.
+You pick the set file (it is read, never copied into the app), the label and the number of runs (3 by default); the
+iPhone side runs over the usbmux tunnel with the key from the keychain, filed under its side label (letters without
+accents, digits, `.`, `_` and `-`; not `mac`, the reference's name). The Mac's own `tonamox serve`, when included, is
+found and checked before the iPhone starts and runs after it as the reference; if it fails after the iPhone side
+finished, the card keeps the iPhone figures and says why, worded for `tonamox serve`. The card shows per side the
+median job time, accuracy with its Wilson 95 % interval, failed and invalid jobs, and with a reference side the G1
+gate (time at most half, accuracy at least 80 % and within 5 points, at most 3 failed) plus agreement with the
+reference's first run. A run labelled G1 is refused unless the set's sha starts `1cb869d346d9d3b8`, and the card
+says «comprobación rápida (no es G1)» unless the set is that one, a reference side ran and the runner's parity
+check against `g1.py` has passed (`ClassificationSpec.parityEvidence`). The export writes `g1-<side>.jsonl` files
+that `g1.py report` reads, plus `report.json`; it writes nothing if two names collide or any file already exists.
+While a comparison runs, no reach dial, keyless probe, «Repetir comprobación» or «Buscar y probar» starts, so
+nothing else lands inside its timings; losing the USB route ends the run with a message. The 60 s limit covers
+opening the connection (the usbmux Connect included) and the whole exchange, where `g1.py` applies its 60 s to each
+socket operation, connect included. A `Retry-After` above an hour is capped at an hour (`g1.py` would sleep it).
+
+The HTTP client is non-streaming only (`WorkerHTTPClient`). Security rules: nothing on the Mac listens for the phone,
+the keyless 401 probe runs before any key is sent, keys live only in the Mac keychain or the CLI's 0600 header file and
+are never shown, and the app never changes the wired limit itself.
+
+{: .warning }
+> Not run on a device yet: every step was tested against a fake usbmuxd, a loopback server and the simulator. Which
+> usbmux result means "nothing listening", whether the phone sees a usbmux peer as loopback, and the whole flow on a
+> real iPhone are still open.
+
 ## Reference projects
 
 Checked on 2026-09-29; backburner on 2026-10-14. None offers per-node role assignment plus a capability
