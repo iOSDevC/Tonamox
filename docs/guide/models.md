@@ -22,7 +22,7 @@ description: "All models supported by Tonamox — MLX and GGUF models for iOS an
 Tonamox supports two weight formats:
 
 - <span class="badge badge-mlx">MLX</span> — Quantized Apple MLX arrays. GPU-accelerated on Apple Silicon.
-- <span class="badge badge-gguf">GGUF</span> — Universal quantized format used by llama.cpp. Uses layer-streaming on iOS when a model does not fit in memory. <span class="badge badge-stream">STREAM</span>
+- <span class="badge badge-gguf">GGUF</span> — Universal quantized format used by llama.cpp. Uses layer-streaming, a [Mac tier](#fit-levels), when a model does not fit in memory. <span class="badge badge-stream">STREAM</span>
 
 The complete catalog is `Sources/TonamoxCore/Resources/models.json`; `Model.allModels` returns it at runtime. The
 catalog has 31 entries of ~235 MB to ~7.4 GB (19 from the 2026-11-26 replacement, 3 added on 2026-11-26, 8 small
@@ -89,7 +89,7 @@ Receipt and document extraction.
 
 `.qwen35_2b_ocr` uses the same repo as `.qwen35_2b` (`mlx-community/Qwen3.5-2B-4bit`), so one download serves both;
 it differs in its category and its receipt prompt. No bundled entry outputs DocTags (`docTags` is `false` for all
-30); `Tonamox.parseDocTags(_:)` remains for a DocTags model you register yourself.
+31); `Tonamox.parseDocTags(_:)` remains for a DocTags model you register yourself.
 
 ```swift
 let ocr = try await Tonamox.specialized(.qwen35_2b_ocr)
@@ -206,9 +206,10 @@ Intelligence and remote engines get the temperature only (top-p is not sent, and
 recommended one), and a preset that sends no temperature (`ProviderPreset.honoursTemperature`) shows «no aplica».
 A GGUF catalog entry is found through `ModelChoice.catalogueID`, as the file-backed model carries no catalog fields.
 The capability battery and the web server keep their own values (0,2, backend top-p). While the web server runs, a
-chat turn whose sampling resolves to another instance releases the served one, and the server loads its own again
-after the turn (checked after the turn with `ModelManager.isLoaded(_:temperature:topP:)`), so the next chat turn
-loads the model again too: two loads per turn for most catalog entries.
+chat turn whose sampling resolves to another instance, or a turn after the model's context window or expert cache
+changed, releases the served one, and the server loads its own again after the turn (checked with
+`ModelManager.isLoaded(_:temperature:topP:)`; in the background it waits for the return to the foreground). With
+another sampling the next chat turn loads the model again too: two loads per turn for most catalog entries.
 
 ---
 
@@ -346,12 +347,12 @@ only layer streaming would run gets the `fit` blocker «Won't run on <device>: o
 .layerStreamingOff`, `FitEstimate.needsLayerStreaming`), the tally counts it as "only by layer streaming, which
 is off on iPhone and iPad", and it is never the recommended version. A Mac keeps the «Only by layer streaming»
 caveat. A fit with expert offload is `.marginal` and stays runnable everywhere. `ModelManager.load` and
-`BackendRouter` are not changed on this branch: a caller that loads such a GGUF on an iPhone directly still gets
+`BackendRouter` do not apply that rule: a caller that loads such a GGUF on an iPhone directly still gets
 `LayerStreamingBackend`.
 
 **Suggesting catalogue models.** `Model.suggestionEligibility(profile:platform:)` turns the fit into a
 `SuggestionEligibility`, checking in this order: `.tooLarge` when `fitLevel.on(platform)` is `.tooLarge`;
-`.manualDownload` when `ggufFilename` contains `/` (the downloader fetches top-level files only); `.tight` for
+`.manualDownload` when `ggufFilename` contains `/` (a file in a repo subfolder); `.tight` for
 `.marginal` and `.streamingRequired` (Mac only); `.suggested` for `.excellent` and `.good`.
 `[Model].suggestions(profile:platform:includeTight:keeping:)` returns the suggested models, adds the tight ones only
 with `includeTight`, never returns too-large or manual-download ones unless `keeping` returns `true` for them, and
@@ -381,6 +382,14 @@ takes `experts:` (`GGUFExpertPlacement`: `.automatic` by default, `.gpu` for the
 
 None of this is measured on a device. It assumes the mapped expert pages count neither toward the app's footprint
 nor toward the Metal working set, and decode speed then depends on how much of the experts the page cache keeps.
+
+**Expert cache (experimental).** `model.withExpertCache(ExpertCacheOptions(bytes: 2 << 30))` keeps the most used of
+those CPU experts in GPU memory. Each size and read mode is its own instance and replaces the loaded copy. The cache
+counts toward the fit; one that does not fit or cannot be used throws `ExpertCacheError` instead of loading without
+it. Dense and MLX models ignore the option. `Model.acceptsExpertCache()` says whether the file's architecture can use
+one, and `HardwareAnalyzer.expertCacheFits(_:placement:profile:)` whether the chosen size fits. `ExpertCacheUse.last(for:)`
+gives the hits and misses once the model is freed. At temperature 0 the text can differ from a run without the cache,
+because the cached experts run on the GPU. Not measured on a device.
 
 ### KV cache per layer type and mixtures of experts
 
@@ -427,7 +436,7 @@ Recurrent states are sized at 2 bytes per element from `linear_*` keys (Gated De
 table does not list (Jamba, Falcon H1, Baichuan M1, MiMo V2 Flash) are sized as every layer full attention,
 without the recurrent state some of them also keep.
 A GGUF header that lists its sliding-window layers (`attention.sliding_window_pattern`, one flag per layer, as in
-Gemma 4) gets a `kvLayers` too, sized as llama.cpp b12655 allocates it: `llama_context_default_params()` sets
+Gemma 4) gets a `kvLayers` too, sized as llama.cpp b13580 allocates it: `llama_context_default_params()` sets
 `swa_full`, so sliding-window layers are sized for the whole context like the global ones (`slidingWindow` 0), at
 `attention.key_length_swa` × their own `head_count_kv`; the entry's `kvHeads` / `headDim` are the sliding layers',
 and the global layers' go in `fullAttentionKVHeads` / `fullAttentionHeadDim`. The last
@@ -504,7 +513,7 @@ let verdicts = DevicePreset.all().map { device in
 
 Each rule yields a typed finding (`blocker`, `caveat` or `info`) that names the file, key or pinned source that
 decides it. Any blocker means **Won't run**. A finding's `title` and `detail` are English; its `fact`
-(`FindingFact`) holds the same values typed, which is what TonamoxUI words in Spanish.
+(`FindingFact`) holds the same values typed, which is what TonamoxUI words in English or Spanish.
 
 | Rule | Blocks when | Why (pinned source) |
 |------|-------------|--------------------|
@@ -640,6 +649,10 @@ view with the findings, the per-quant fit table, **Copy catalog entry**, **Open 
 rated runnable, a **Download** section (quant picker, size and free space, progress, Cancel/Resume, **Try it** once
 finished). A gated repo shows **Add a token**, which opens the token form in place.
 
+<img src="../media/screenshots/remote-model-explorer-es.png" alt="Explore Models screen in Spanish (Explorar modelos) with category filters and recommended GGUF models" width="280">
+
+**Explorar modelos** (Explore Models in English) in Tonamox Remote, in the Simulator.
+
 - **TonamoxExample** (iOS 18.6+ and macOS 26.2+): each section finds and downloads its own kind of model.
   - **Chat** is one chat for text, images and documents. Tap the model name above the conversation to open the
     model sheet: **Browse the catalog** lists the catalog's chat models that fit this device (Text, Vision,
@@ -685,8 +698,12 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
   - **TonamoxTerminal** (`io.iosdevc.Tonamox.Remote`, iOS only; links TonamoxCore, TonamoxUI,
     TonamoxAppleIntelligence, TonamoxServer and `TerminalBridgeKit`, and compiles `CommonUI`): a single-turn chat that answers
     with shell commands, plus the **Shared Models** list (storage scope, models folder, whether a Hugging Face
-    token is stored, GGUF files and MLX snapshots on disk). Its interface is in Spanish. It has no Mac
-    destination, including "Designed for iPad".
+    token is stored, GGUF files and MLX snapshots on disk). Its interface is in Spanish or English, following the
+    device language, and in Spanish for any other language; this guide quotes the Spanish texts. Prompts, probe texts
+    and grader reasons stay in Spanish. It has no Mac destination, including "Designed for iPad".
+    - **Thermal state.** A thermometer next to the model title shows `ProcessInfo.thermalState` at all times: green
+      (normal), yellow (moderado) or red (serio, crítico); VoiceOver reads «Estado térmico: …» (`ThermalIndicator`).
+      iOS reports only these four levels, no degrees.
     - **Choosing a model.** The title at the top of the chat, in place of «Terminal», shows the current engine's
       short name with a chevron; a cloud or local-network engine adds a «Nube» or «Red local» line under it (VoiceOver reads the full name and where it runs). Two
       downloaded files of the same model keep their quantization in the chip; past the first accessibility text size the title stops growing and a long press shows the large name. It opens **Selecciona un modelo** (medium and large heights) with a
@@ -710,21 +727,17 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       modelo**, which opens **Pruebas de capacidades**. With nothing downloaded, **Descargados** shows **Explorar
       modelos** as a button. The chip is never disabled; during a capability run the rows refuse a switch and a
       footer says why, and permitting the cloud from a locked row keeps the current model.
-    - **Explorar modelos** (pushed inside the sheet, which switches to its large height) has three sections and a
-      local search by name, format or quantization ("q4km" finds Q4_K_M). Opening it makes no network call.
-      - **Instalados**: one card per model family, the downloaded quantizations of one model in one format. A card
-        shows the name and size, a GGUF or MLX chip, the version (quantization) as a menu that switches between the
-        downloaded ones (plus «Otra versión en Hugging Face…» when the repo is known), where the weights come from
-        (the catalogue repo and licence, «De <repo>» for shared storage, or «En Documentos de esta app»), capability
-        chips, the safety-filters mark, the last capability result, and «En este iPhone: contexto de N tokens ·
-        respuesta de hasta M tokens». The context is the window chosen in **Contexto** when there is one, else the window
-        the last load used, recorded with the decode speed, else «unos N»: the automatic window from the catalogue
-        entry's KV metadata, or the file's header for a file outside the catalogue, and the memory free now. The
-        reply is **Longitud de respuesta** after the system prompt. «Usar» selects the shown version and closes the
-        sheet; the model in use reads «En uso».
+    - **Explorar modelos** (pushed inside the sheet, which switches to its large height) has the
+      sections below, filter chips (Todos, Ligero, Agentes, Sistemas) over the recommended cards and a local search by
+      name, format or quantization ("q4km" finds Q4_K_M). Installed models are not on this page: they are under
+      **Descargados** in the sheet. Opening it makes no network call.
       - **Recomendados para este iPhone**: catalogue chat models that are not downloaded and that
         `suggestions(profile:platform:includeTight:keeping:)` offers here (MLX left out in the Simulator), general
-        ones first. «Ver y descargar» and the version label open the model's Hugging Face page, where **Descargar**
+        ones first. A card shows the name and approximate size, a GGUF or MLX chip, the version (quantization), the
+        catalogue repo and licence, capability chips, the safety-filters mark, and «En este iPhone: contexto de unos
+        N tokens · respuesta de hasta M tokens». The context is the automatic window from the catalogue entry's KV
+        metadata and the memory free now; the reply is **Longitud de respuesta** after the system prompt.
+        «Ver y descargar» and the version label open the model's Hugging Face page, where **Descargar**
         still checks size, free space and gated access. Models with under 20 % memory headroom (marginal, expert
         offload, or Mac layer streaming) appear only with «Mostrar también los que van justos» at the end of the
         section, with a warning line; too-large models and those whose file sits in a subfolder never appear. A
@@ -733,8 +746,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         under the same rules and with the safety-filters mark. Once downloaded they are listed under their catalogue
         name with the switch on or off.
       - **Hugging Face** opens the Hugging Face search (`ChatModelFinder`), with the search text when there is one.
-      - Chips appear only when data backs them: «Razonamiento» once the model has replied on this device (its
-        template can switch thinking off, or it reasoned), «Visión», «Herramientas» and «Documentos» from
+      - **Descargas** holds the «Descargar con datos móviles» switch.
+      - Chips appear only when data backs them: «Visión», «Herramientas» and «Documentos» from
         `Model.capabilities`, the catalogue domain, «Mezcla de expertos» from `Model.experts`, «Eficiente» for 2
         bits per weight or fewer, and «Ligero» for weights up to a quarter of the memory budget. Nothing is
         estimated into a chip.
@@ -744,8 +757,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         file id.
       - **Importar modelo local** («+» in the toolbar, off during a capability run) copies one `.gguf`, or all the parts
         of a split chosen together, from Files.
-        The sheet asks for a name (required, up to 80 characters), a description (optional, up to 280; it replaces
-        the card's origin line, else «Importado desde Archivos») and the file. Picking the file reads its first 8 MB
+        The sheet asks for a name (required, up to 80 characters), a description (optional, up to 280; saved with
+        the model, but no screen shows it now) and the file. Picking the file reads its first 8 MB
         (up to 64 MB for a split, whose `split.*` keys follow the tokenizer) with `GGUFImportCheck` (TonamoxCore): it
         refuses a name without `.gguf`, a split with a part missing, renamed or from another model (`split.no`,
         `split.count` and `split.tensors.count` must agree in every part),
@@ -753,7 +766,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         `general.type`), a LoRA adapter (`general.type`, `adapter.*` keys or LoRA tensor names), a draft head (a
         `dflash` / `eagle3` / `gemma4-assistant` architecture, or a draft name whose header is not a whole model),
         a header with no `general.architecture`, and encoder, diffusion and speech architectures. It then shows the
-        memory verdict for this iPhone from the file size, as every local GGUF card gets it, and whether the pinned
+        memory verdict for this iPhone from the file size, and whether the pinned
         llama.cpp build knows the architecture (an unknown one imports, with a warning that it will not load yet).
         **Importar** refuses a name that matches or would group with an installed model and a file name already
         listed or present (case ignored: the loader keys a local model by its file name), checks the volume's free
@@ -762,9 +775,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         with a percentage and **Cancelar la copia**. Files earlier builds copied into the shared GGUF root
         (`DownloadedModels.modelsDirectory`) keep their names. The bytes go to a hidden `.<file>.importing` next to the destination and are renamed only when
         complete, so a cancelled or failed copy leaves nothing; one cut short by the app closing leaves that hidden file until the next time the model browser opens, which removes it. The name and description are saved in the app's
-        Application Support (`Imported models/imported-models.json`); the model then appears under **Instalados**
-        and **Descargados** with that name and the usual card fields (format, quantization from the file name,
-        size, chips, limits, verdict). One model at a time and text only: no safetensors or folders, and no
+        Application Support (`Imported models/imported-models.json`); the model then appears under **Descargados**
+        with that name, its format, the quantization from the file name and its size. One model at a time and text only: no safetensors or folders, and no
         mmproj field, because GGUF vision is not wired (images would be dropped). Another app sees the file under
         its file name; a record whose file is gone is ignored.
     - **Side menu and settings** (feat-065). The leading toolbar button «Abrir menú» (three lines, with a dot: green
@@ -849,7 +861,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       starts only when you tap it, and the list reloads when it finishes. **Claves API y envío remoto** opens the shared
       Settings screen (escalation policy, Hugging Face token, session cost); in Terminal its key rows are replaced
       by a link to **Proveedores**. Keys live in the App Group keychain, so a Claude or OpenAI key saved here is
-      also the other apps' key. Both screens are the SDK's English views inside the Spanish app. Models downloaded
+      also the other apps' key. The search follows the app's language; most of the shared Settings
+      screen is still in English on a Spanish device. Models downloaded
       in another app appear when Terminal becomes active again.
     - **Proveedores** (**Claves API y envío remoto** › **Proveedores**, **Añadir proveedor**, or a locked row's
       tap, which opens that provider's card): one collapsible card per provider, in a fixed order (Claude
@@ -959,9 +972,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         runtime, but AWS's chat-completions streaming example uses the `bedrock-mantle` host, so runtime chat streaming
         is unverified), text only, unpriced («Coste desconocido»). Its note: per the model card
         Bedrock keeps neither the prompts nor the replies of this model and AWS operators have no access to them, but the AWS account owner can turn on
-        invocation logging. Not verified against the live service: see TD-111.
+        invocation logging. Not verified against the live service.
       - A remote reply that fails with an HTTP status no longer shows only «El servidor respondió con un error
-        (código N)»: `RemoteHTTPFailure` (TerminalBridgeKit) words it per status in Spanish (401/403 key invalid or
+        (código N)»: `RemoteHTTPFailure` (TerminalBridgeKit) words it per status (401/403 key invalid or
         without permission, 402 «Sin saldo o pago requerido en <proveedor>» with the preset's console URL, 404 model
         not found, 408/504 timeout, 413 request too large, 400/422 rejected, 429 rate limit or quota, 5xx provider
         error) and appends «Detalle: «…»» with the provider's own message from `{"error":{"message"}}`,
@@ -1028,8 +1041,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
     - On the simulator the search can offer MLX repos that the picker then hides, because MLX does not run
       there.
     - **Pruebas de capacidades** (**Probar este modelo** in the model sheet, or **Ajustes** in the side menu) runs one level
-      of a fixed battery, or the three in a row, chosen under **Nivel** («Nivel 1 · Básico (6)», «Nivel 2 ·
-      Terminal (19)», the default, «Nivel 3 · Avanzado (12)», «Todos (37)»; kept under `capabilityTests.level`,
+      of a fixed battery, or all thirteen in a row, chosen under **Nivel** («Nivel 1 · Básico (6)», «Nivel 2 ·
+      Terminal (19)», the default, «Nivel 3 · Avanzado (12)» … «Todos (209)»; kept under `capabilityTests.level`,
       locked while a run goes). `CapabilityLevel` and `CapabilityBattery` in `TerminalBridgeKit` hold the probes;
       each level has its own version: 2 for level 1, 3 for level 2 and 4 for level 3 (the pasted-output turn got a
       shorter header, `salida.permiso-denegado` a new question, the logic probes of levels 1 and 2 lost the
@@ -1230,7 +1243,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       setting ([TonamoxTerminal chat sampling](#tonamoxterminal-chat-sampling)). Local
       models fix the temperature at load, so a value other than 0,2 is another cached instance: its load releases
       the other one inside the shared turnstile (`ModelManager.isLoaded(_:temperature:topP:)`), the web server's included,
-      and after the run the web server loads its own again (`WebServerController.reloadServedModel()`); requests it
+      and after the run the web server loads its own again (`WebServerController.reloadIfCopyWasReplaced()`); requests it
       gets during such a run fail until then. Every row records the temperature it ran at
       (`ProbeResult.temperature`; older reports read as the report's own, which is wrong for rows an older «Repetir
       fallidas» ran at another value: those were never recorded). Starting a run keeps the saved row of each
@@ -1245,7 +1258,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       at the slider's value, recorded on each repeated row; the report keeps the run's temperature, and one whose
       rows ran at more than one says «Temperatura mixta: 0,2 (N pruebas), 0,7 (M pruebas)». Presets that send no
       temperature don't offer the retry. With «Todos», each level that ends savable is saved and the next one
-      starts with fresh rows and the same engine («Nivel 2 de 3»); a busy-server row stops the sequence on that
+      starts with fresh rows and the same engine («Nivel 2 de 13»); a busy-server row stops the sequence on that
       level (retry it, then start the next level on its own), **Cancelar** leaves the current level unsaved and
       the earlier ones saved, and a load failure stops everything. The chat cannot send, and the model sheet's model rows, Hugging Face
       search, downloaded-models list and shared storage are disabled, while a run is going. Going to the background
@@ -1311,7 +1324,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       sorted and joined by `;` (empty for an older battery version), followed by the perf columns (feat-070) and then
       the 21 knowledge-area columns of Niveles 10 and 11 (`historia_passed` … `ciencias_validated_by_hand`). The matrix still lists every probe; exports number probes by their place in the
       level, so an excluded probe leaves a gap. **Copiar preguntas**, next to **Orden de ejecución**, copies the
-      picked level's questions, or all three levels' for «Todos», as plain text (`CapabilityQuestionsText`): the
+      picked level's questions, or every level's for «Todos», as plain text (`CapabilityQuestionsText`): the
       line «Preguntas de evaluación de Tonamox · Nivel 1 · Básico · 6 preguntas», then per level and area each
       probe in run order with its title, its id, its exact `turnPrompt` in a fenced `text` block, so it can be
       sent by hand to another model, and «Se espera: …». Paste probes add «incluye salida pegada, N bytes»,
@@ -1333,7 +1346,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       (`SavedProbeReply.byteLimit`, whole characters) with «Respuesta recortada…» / «Razonamiento recortado…»
       on the page. Replies of passed probes and prompt text are never written. The cap counts text bytes: JSON
       escaping of quotes and line breaks adds to it (slashes are not escaped), so a level 2 report whose 19 probes
-      all fail with both parts full takes roughly 160 KB (about 310 KB for all 37); there is one report per model
+      all fail with both parts full takes roughly 160 KB (about 310 KB for the 37 of levels 1 to 3); there is one report per model
       key and level and no limit on keys. Storage
       is the app's own `UserDefaults.standard` (not the App Group, and included in device backups) under
       `capabilityTests.v2`, `[modelKey: [level: report]]`; a `capabilityTests.v1` archive from an earlier build is
@@ -1365,6 +1378,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       opens with a «Rendimiento» section for the whole run (`CapabilityPerfSummary`, identifier
       `probes.savedReport.perf`): total time, median and p90 seconds per probe, medians of first token, decode and
       prefill tok/s, tokens generated, peak memory, worst thermal state and «Datos del motor en n de m pruebas».
+      The worst thermal state includes the peak seen during each attempt (`ProbePerf.thermalPeak`).
       Only graded rows count; blocked, busy, not-run, not-applicable and excluded rows do not; missing data reads
       «—». **Comparar modelos** shows the same figures per letter in a «Rendimiento» card (`compare.perf`) over the
       probes every model ran with a time, with «◆» and bold on the fastest value of each speed row
@@ -1373,7 +1387,16 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       card and the PDF table says so), and «Datos del motor» adds «· k con tiempo agotado»; the comparison PDF has a «Rendimiento» table and the comparison CSV has
       the perf columns (`CapabilityComparisonCSV.perfColumns`) after `included_probes`, followed only by the
       knowledge-area columns. Times depend on device temperature and other load:
-      compare runs from the same device. The JSON export
+      compare runs from the same device.
+      Each run is saved with the environment it used (`BatteryRun`, `InferenceEnvironment`): engine and pinned
+      versions, app and OS build, device model identifier, model file name or repo id, context, expert cache and
+      sampling; never a path, a URL or the device's name. Markdown and the PDF print it as «Entorno de inferencia»,
+      JSON and CSV carry it in their own fields, and an older report reads «Entorno no registrado». Rows measured with
+      another engine build, app build, device, model file or expert cache are not reused, and a run whose model
+      settings changed since cannot be continued: the page says «Los ajustes del modelo cambiaron desde esta
+      ejecución…». «Comparar modelos» shows the engine and warns «Se ejecutaron en entornos distintos» when the
+      device, OS build, app build or engine build differ. Checked on the simulator only.
+      The JSON export
       writes `perf` per result (left out when there is none) and the Markdown adds a «Rendimiento» list to each
       not-passed probe; the PDF does not show it. Reports saved before it existed decode without it. Reports saved by earlier builds still open; their not-passed probes read
       «Respuesta no guardada (prueba anterior a esta versión).». A probe that was graded and did not pass
@@ -1474,9 +1497,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       tested (each probe would need consent and be billed); no tokens per second, multi-turn behaviour,
       command execution, Linux correctness, calibration, long context, paraphrase robustness, or reasoning
       tags other than `<think>`. Verified only with the DEBUG Eco engine on the simulator (0 of 19 passed, before
-      levels existed) and, for the 37 probes, by the kit tests (an echoed prompt passes none); levels 1 and 3
-      were not run in the app, on a real model or on a device. Level 4 (two-turn agent probes) does not exist:
-      the chat is single-turn.
+      levels existed) and, for the 37 probes of levels 1 to 3, by the kit tests (an echoed prompt passes none); levels 1 and 3
+      were not run in the app, on a real model or on a device.
     - **Modified models.** A model whose safety training was removed carries «Modificado: sin filtros de
       seguridad» (an orange shield) under its row in **Selecciona un modelo**, on the **Buscar en Hugging Face**
       results and repo page, on the battery page header, in «Resultados guardados», on the saved report page, in
@@ -1630,6 +1652,15 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       recomendado para este iPhone (N tokens).» It applies the next time the model loads: the next chat turn or
       battery run reloads it. Disabled while a reply or the battery runs. `ContextWindowSetting` in
       `TerminalBridgeKit`.
+    - **Caché de expertos (experimental)** (model sheet, kept per model id in UserDefaults under
+      `terminal.expertCache.v1`): the [expert cache](#fit-levels) for a local GGUF mixture of experts that runs here
+      with its experts on the CPU; hidden for every other model and for an architecture that cannot use it.
+      «Desactivada» (default), or 2, 3 or 4 GiB. Only the sizes that fit are listed, plus the chosen one, which reads
+      «No cabe con este contexto. Elige un tamaño menor o desactívala.» once it no longer fits; loading it is then
+      refused, never done without the cache. **Lectura** picks «Automática», «Mapeada» or «Directa». It applies the
+      next time the model loads. «Último uso: …» gives the reply's hit rate and the GiB loaded; it appears once that
+      model has been unloaded, and only while size and read mode are still the ones it ran with. `ExpertCacheSetting`
+      in `TerminalBridgeKit`. Speed and memory on an iPhone are not measured.
     - **Context window**: before a local turn decodes, `ReplyBudget` (in `TerminalBridgeKit`) checks that the
       prompt, the reasoning budget and the answer fit the loaded model's window (`Tonamox.contextWindow`:
       llama.cpp's `n_ctx` for GGUF, the rotating cache for MLX, chosen at load from free memory, so it varies by
@@ -1818,11 +1849,11 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         not measured per engine.
       - None of this was verified on hardware. Wrapper lines ran only in review probes (`zsh -f` and `bash -c`
         with a scratch `HOME` and a fake `pbcopy`), never in an interactive shell.
-    - **Servidor web.** The globe button next to the connection dot opens a screen that serves the chat's
-      selected on-device model (GGUF or MLX) through [TonamoxServer](server.md#tonamoxterminal); a dot on the
-      button shows while it listens. It starts only on **Iniciar** and never at launch. While it serves it keeps
-      the screen from locking by itself unless **Mantener la pantalla encendida mientras sirve** is off. Apple Intelligence,
-      remote engines and the DEBUG echo engine are not served. Details and limits are in the server guide.
+    - **Servidor web** (side menu, **Ajustes**) opens a screen that serves the chat's
+      selected on-device model (GGUF, MLX or Apple Intelligence) through [TonamoxServer](server.md#tonamoxterminal); a
+      green dot on the menu button shows while it listens, an orange one when it has a problem. It starts only on **Iniciar** and never at launch. While it serves it keeps
+      the screen from locking by itself unless **Mantener la pantalla encendida mientras sirve** is off.
+      Remote engines and the DEBUG echo engine are not served. Details and limits are in the server guide.
   - On iOS, Chat, Image and Library have a **Settings** tab with the Hybrid settings (escalation policy, cloud
     keys, Hugging Face token). On a Mac, the same view is the app's Settings window.
   - Each app refreshes its model lists when another app of the group signals a change, and again every time it

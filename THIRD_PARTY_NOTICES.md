@@ -3875,10 +3875,10 @@ SOFTWARE.
 
 ### llama.cpp
 
-- Version: b12655 (969d7333)
+- Version: b13580 (5e6424ef)
 - License: MIT
 - Source: https://github.com/ggml-org/llama.cpp
-- Included in: Bundled by the local LocalLLMClient fork: a `llama.xcframework` built from the b12655 sources (mtmd linked in), and the `common/` sources compiled from the vendored tree. Upstream LocalLLMClient 0.5.0 bundles release b8851 instead
+- Included in: Bundled by the local LocalLLMClient fork: a `llama.xcframework` built from the b13580 sources (mtmd linked in), and the `common/` sources compiled from the vendored tree. Upstream LocalLLMClient 0.5.0 bundles release b8851 instead
 
 #### LICENSE
 

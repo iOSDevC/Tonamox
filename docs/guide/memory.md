@@ -184,6 +184,11 @@ automatic one and, before a plain load with a new window, evicts the cached inst
 window and cancels a load of one still in flight, so one file is never loaded twice. MLX ignores the override. Expert offload's own automatic window stays 1024–2048 tokens; only an explicit
 choice goes past it.
 
+An expert cache (`model.withExpertCache(_:)`, see [Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)) works the
+same way: each size and read mode is its own instance, a load with another one replaces the loaded copy, and admission
+counts its bytes. One that cannot fit throws `ExpertCacheError.tooLarge` before the loaded copy is evicted; the free
+memory is checked again once that copy is gone, and a load refused then leaves nothing loaded.
+
 ### MLX KV window
 
 MLX uses the same window as its KV cache size (`maxKVSize`), fixed when the backend is created. Past it,
@@ -222,14 +227,18 @@ do {
 BackgroundLifecycle.shared.aggressiveMemorySaving = true
 ```
 
+To free every model instead, call `ModelManager.shared.cancelLoadsAndEvictAllAndWait(timeout:)` inside a UIKit background
+task: it also cancels loads in progress and waits, up to the timeout, until the memory is freed. Tonamox Remote does
+this each time it goes to the background. Not checked on an iPhone yet.
+
 When each engine actually stops:
 
 - **MLX:** at the next token.
 - **llama.cpp** (full load and streaming, constrained JSON / GBNF calls included): the call returns at once.
-  LocalLLMClient has already paused the decode on `willResignActive`; per its source, that decode runs one
-  more token after the app becomes active and then stops. The next chat turn on that model waits for it (with
-  tools on LocalLLMClient's `LlamaClient`, for the decode to reach the end of generation); a constrained call runs
-  on its own context and can overlap that token. A prompt being prefilled cannot be interrupted.
+  LocalLLMClient has already paused the decode on `willResignActive`, and the cancelled decode stops there, so
+  evicting the model frees it while the app is in the background. With tools on LocalLLMClient's `LlamaClient` the
+  decode stays paused until the app is active and then runs to the end of generation; the next chat turn on that
+  model waits for it. A prompt being prefilled cannot be interrupted.
 - **Core ML Stable Diffusion:** at the next denoising step. Loading the model and the final decode cannot
   be interrupted.
 

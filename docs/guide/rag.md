@@ -370,6 +370,10 @@ TabView {
 }
 ```
 
+<img src="../media/screenshots/library-start.png" alt="TonamoxLibrary Documents screen listing the two models to download, for answering questions and for reading text in images; a notice says MLX models can't run in the Simulator" width="280">
+
+`DocsTab` in TonamoxLibrary before its models are downloaded. In the Simulator it shows a notice in place of **Download**.
+
 `DocsTab` includes:
 - A download placeholder while its text or OCR model is not on this device: their purpose and size, the free
   space, and **Download** with progress, Cancel and Retry. Nothing downloads until the user taps it;

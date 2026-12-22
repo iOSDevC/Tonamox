@@ -8,7 +8,6 @@ tarball; it is not a version you can require.
 
 ## [Unreleased] (planned 1.4.0)
 
-
 Changes since `v1.3.0` (7653c93, 2026-07-08). `v0.1.0` (97ab9d1, 2026-07-10) was tagged two days later on the
 same history, so it already contains the first hybrid, SystemTool and `aura` CLI entries below.
 
@@ -38,6 +37,27 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
     experts' sizes to the new quant instead of keeping the first one's.
   - **`models_check`.** Accepts any part, checks the set, and adds `parts` and `lookup_table_bytes` for a split. A whole
     model that only has a part's name is now importable; one part under another name is now rejected.
+
+- **Expert cache (experimental, off by default)** for GGUF mixtures of experts that run with their experts in storage.
+  In Tonamox Remote, «Caché de expertos» keeps 2, 3 or 4 GiB of experts in GPU memory, with automatic, mapped or
+  direct reads, and shows how often the last run found an expert there. A size that does not fit is not offered, and a
+  cache that cannot be used refuses the load instead of being dropped. The battery report names the size, the read mode
+  and the memory allocated, and does not reuse results measured with another setting. At temperature 0 the text can
+  differ from a run without it, because the experts then run on the GPU and not on the CPU. Core:
+  `ExpertCacheOptions`, `ExpertCacheError`, `ExpertCacheUse`, `Model.withExpertCache(_:)`,
+  `Model.acceptsExpertCache()`, `HardwareAnalyzer.expertCacheFits(_:placement:profile:)`. Checked on a Mac with a
+  small synthetic model; speed and memory on an iPhone are not measured.
+
+- **Leaving the app while a GGUF model replies now frees the model.** The paused reply ignored the cancellation and
+  kept the model in memory, and iOS could close the app for it. The reply now stops where it was paused, and Tonamox
+  Remote asks iOS for the time to finish freeing the model, also one that was still loading. An SDK session with tools on
+  LocalLLMClient's `LlamaClient` still keeps it until the app is active again; Tonamox Remote loads no model that way.
+  Core: `ModelManager.cancelLoadsAndEvictAllAndWait(timeout:)`, `ModelManager.evictAllAndWait` and
+  `evictAllButMostRecentAndWait` also wait for models evicted earlier that are still in memory;
+  `InferenceBackend.hasUnreleasedModels` (default `false`). Not checked on an iPhone yet.
+
+- Tonamox Remote's web server loads its on-device model again when a chat turn or a battery run replaced the copy it
+  was serving, for example at another temperature or with another context window (`ServedCopyCheck`).
 
 - Tonamox Remote can offer the catalogue's models without safety filters. «Explorar modelos» has a new switch,
   «Mostrar también los modelos sin filtros» / “Also Show Models with No Filters” (off by default, kept between
@@ -269,8 +289,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (`ChatTemplateReasoning`), `ReasoningOptions.thinking` `.enabled` and `effort`, `ReasoningCapabilities`
   `canEnableThinking`, `effortValues` and `effortDefault`, `RemoteReasoning`, `OpenAICompatibleProvider.ReasoningWire`
   (see [Reasoning control](docs/api/core.md#reasoning-control)).
-  **Source-breaking:** `ReasoningOptions.ThinkingMode` gains `.enabled`, so an exhaustive `switch` over it written for
-  `.automatic` and `.disabled` no longer compiles; add the case.
+  `ReasoningOptions.ThinkingMode` gains `.enabled`; see Breaking changes.
   Apple Intelligence `reasoningLevel` and the OpenAI, Gemini, xAI, Mistral, MiniMax and OpenRouter tables are a
   follow-up. Built for the simulator and unit-tested; no real model turn, simulator UI check or device run yet.
 - Usage, cost and balance for Claude and Venice (feat-057): every Claude or Venice reply ends with one caption
@@ -322,8 +341,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   by the provider's own message (sanitized, at most 200 characters, key redacted; Venice's field errors
   such as «model: Required» appended). New in TerminalBridgeKit:
   `RemoteHTTPFailure`, `RemoteHTTPErrorText`; `ProbeErrorKind(serverStatus:)` now stops a battery run on 402.
-- Chat web search (DEBUG only for now): **Añadir al chat** › **Configuración** › «Búsqueda web», off by default and
-  shown only when a web search source exists. Release builds have none (the provider is an open decision); DEBUG
+- Chat web search: **Añadir al chat** › **Configuración** › «Búsqueda web», off by default and shown only when a web
+  search source exists: Brave once its key is stored (next entry). Without a key release builds have none, and DEBUG
   builds use a simulated source, «Simulada (DEBUG)», with no network. Each typed message asks first on «¿Buscar en la
   web?» with the exact query and the source; the results (two pages, one search) go into the user message as untrusted
   data, and the transcript shows what was sent and which pages, results and hosts the model was given. Off, nothing is
@@ -611,8 +630,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   output is framed as untrusted data with a per-response nonce; a seatbelt profile denies network and writes, and
   the process exits if it cannot apply it. Calls answer within 50 s and 40,000 characters, with `next_offset` to
   continue. Processing happens on this Mac; the returned text goes to the agent's model, usually a cloud service.
-  Not run against a live agent yet. See [MCP server](docs/guide/mcp.md) and
-  [SECURITY.md](docs/SECURITY.md#mcp-server).
+  Not run against a live agent yet. See [MCP server](docs/guide/mcp.md).
 - Orchestration primitives, phase 1 of feat-036 (TonamoxCore, `Sources/TonamoxCore/Orchestration/`, preview): one
   task's steps share a `TaskContextStore` whose `TaskEntry` values carry `Provenance` and `EntryLabels` (`Trust`,
   `Sensitivity`) that only rise; `TrifectaGuard` refuses, at plan time and at run time and with no override, any
@@ -674,8 +692,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   peak tokens in the best 1 s window and sustained decode rate, from a buffer bounded at 4096 intervals. Filled for
   MLX (`.runtime`) and llama.cpp's measured stream; `nil` for `.estimated` stats. See
   [Generation Stats](docs/api/core.md#generation-stats).
-- Web search base for agents (no provider yet): `WebSearchSource`, `WebSearchApprover` (fail-closed
-  `DenyingWebSearchApprover`), `WebSearchSession` (one approval per task, a per-approval search limit that asks again
+- Web search base for agents (the Brave provider is a separate entry above): `WebSearchSource`,
+  `WebSearchApprover` (fail-closed `DenyingWebSearchApprover`), `WebSearchSession` (one approval per task, a per-approval search limit that asks again
   when spent, at least two result pages per search counted as one, dedupe, redacted and capped queries, untrusted
   framing and one `WebSearchLogEntry` per search; `WebSearchApprovalRequest.queryDisclosure` tells the user the model
   writes the queries) and the network-free `ScriptedWebSearchSource`.
@@ -801,7 +819,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   Hugging Face search row and at the top of the repo page; it compares by `id`, and the default `.none` shows nothing.
 - TonamoxTerminal «Importar modelo local» («+» in «Explorar modelos»): a name, an optional description and one
   `.gguf` from Files, checked by its header, then copied into the shared GGUF root with progress, cancel, a free-space
-  check and no partial file left behind. The model appears under «Instalados» with its name. Incomplete splits, vision
+  check and no partial file left behind. The model appears under «Descargados» with its name. Incomplete splits, vision
   projectors, importance matrices, LoRA adapters, draft heads and non-chat architectures are refused with a reason;
   there is no mmproj field because GGUF vision is not wired.
 - `GGUFImportCheck` (TonamoxCore): `inspect(fileAt:)` / `inspect(fileName:headerBytes:)` judge one local `.gguf` with
@@ -841,8 +859,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `enable_thinking = false` when it reads that variable (LFM3, LFM2.5, Qwen3); a reasoning budget closes a block
   still open at the budget by decoding the model's closing tag, so the answer always gets its own `maxTokens`.
   On LFM3-1.7B through `tonamox serve`, the chmod question that used to end in "The model reasoned but gave no
-  answer." now gets an answer (cut after 1024 reasoning tokens, or none with thinking off). MLX ignores the options
-  (TD-067).
+  answer." now gets an answer (cut after 1024 reasoning tokens, or none with thinking off). For MLX see the MLX
+  reasoning budget entry above.
 - **Server:** `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`) and
   `chat_template_kwargs.enable_thinking` on `/v1/chat/completions`; without them a 1024-token reasoning budget
   applies on top of `max_tokens`. A reply whose budget closed the reasoning carries
@@ -879,6 +897,9 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   iphone-17-pro` now says «RUNS, WITH CAVEATS» (layer streaming only on 12 GB) instead of the architecture blocker.
   The compatibility tables follow b12655: `inkling2_loop`, `zaya1` and `domynedge` are known; `moshi`, `zonos3`,
   `kokoro` and `tiny-voca` are "not a chat model". No Inkling GGUF was loaded yet.
+- **llama.cpp b13580 (local build only).** The local fork moved from b12655 to b13580 (5e6424ef), which includes the
+  `qwen4` pre-tokenizer that Qwen4 GGUFs need. The compatibility tables follow b13580: `cohere_asr_v2` and `clef2` are
+  "not a chat model". New: `PinnedRuntimes.llamaCppCommit`, `localLLMClientVersion` and `mlxSwiftVersion`.
 - **Expert offload for GGUF mixtures of experts (local build only).** A GGUF MoE that does not fit whole but whose
   non-expert part does now loads in `LlamaCppBackend` with its routed experts left mapped from the file on the CPU
   (the local fork's `LlamaClient.Options.experts`, llama.cpp's `tensor_buft_overrides`, like `--cpu-moe`) instead of
@@ -1373,7 +1394,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   (`FetchProblem.Reason`, defaulted init parameter) for the checker's own fetch failures. TonamoxUI words the facts itself, so the headline, the
   «Detalles técnicos» rows, the verdict card, the versions list and the device names and memory sources show in
   Spanish, with locale-aware GB, MB and token counts ("8,0 GB"). `scripts/check_tonamoxui_strings.py` checks the
-  catalog (TD-060; not called by `init.sh`).
+  catalog (TD-060).
 
 - Prefill tok/s (`GenerationStats.prefillTokensPerSecond`, `BenchmarkRun.prefillTokensPerSecond`) divides only the
   tokens actually prefilled by the prefill time. MLX values after a prompt-cache hit drop to the real prefill speed
@@ -1510,8 +1531,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - AuraExample's Library and (macOS) Agents tabs ask before downloading their models, like the SDK tabs (see
   Breaking changes).
 - MLX is back: `AuraCore` links mlx-swift-lm again and offers both engines.
-- LocalLLMClient is pinned by revision `edc39ef` (tag 0.5.0, llama.cpp b8851); mlx-swift-lm from 3.31.3;
-  ml-stable-diffusion exact 1.1.1; mlx-swift `0.31.3..<0.31.5`.
+- LocalLLMClient 0.5.0 (`edc39ef`), since then through a local fork (see "LFM3 GGUF models" above);
+  mlx-swift-lm from 3.31.3; ml-stable-diffusion exact 1.1.1; mlx-swift `0.31.3..<0.31.5`.
 - Toolchain floor: Swift 6.1 / Xcode 16.3; Xcode 26 for `AuraAppleIntelligence` and `AuraAgents`; Xcode 26.4 for
   `AuraImageGen` and the `tonamox` CLI.
 - The model catalog is verified against Hugging Face (`scripts/verify_catalog.py`); several entries moved repo
@@ -1701,12 +1722,12 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - The local server binds 127.0.0.1 by default, needs a bearer key on every model route (digests at rest, 7-day default
   lifetime), sends no CORS headers, enforces a `Host` allowlist and `Origin`/`Sec-Fetch-Site` rules before auth,
   counts only presented wrong keys toward a global failure budget, refuses `tools` and tool-enabled model instances,
-  and never logs keys or content. Details: [SECURITY.md](docs/SECURITY.md#local-server).
+  and never logs keys or content. Details: [Local server](docs/guide/server.md).
 - Local server interface exposure never binds `0.0.0.0` or a cellular, VPN, peer-to-peer, CGNAT or public address,
   rechecks every connection against the interface's subnet and the peer lock, limits each address (4 connections;
   5 wrong credentials per minute → 5 min block), suspends when the interface loses its address or after 15 idle
   minutes, and is plain HTTP: anyone on that network can read and alter the traffic, credentials included (see
-  [SECURITY.md](docs/SECURITY.md#local-server)).
+  [Local server](docs/guide/server.md)).
 - Local server ingest refuses any `Origin` or `Sec-Fetch-*` header (no browser can post), uses single-use 256-bit
   tickets that are never logged, checks size and expiry before `100 Continue`, and answers with fixed ASCII lines;
   helper scripts are fixed embedded bytes checked by a typed SHA-256 before they run.

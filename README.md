@@ -8,6 +8,8 @@
 
 Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming for memory-constrained devices).
 
+> **This branch does not build from a fresh clone yet:** it needs a LocalLLMClient fork that is not published. See [Installation](#installation).
+
 **Documentation:** [TONAMOX documentation](https://iosdevc.github.io/Tonamox/) — installation, hybrid inference, RAG, the CLI and the other guides.
 Research notes, not a shipped feature: [Distributed inference](docs/guide/distributed.md).
 
@@ -16,10 +18,11 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 ## Highlights
 
 - **Dual-backend inference** — MLX for GPU inference (≤4B on most iPhones, 8B at the iPhone 17 Pro budget, up to 35B on a Mac); llama.cpp/GGUF for 1B–70B, with full Metal acceleration or layer-streaming when a model doesn't fit.
-- **Layer-streaming mode** — Run 7B–14B models on entitled 6–8 GB iPhones at ~2–6 tok/s. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free. Without both memory entitlements an 8B is refused outright.
+- **Layer-streaming mode** — Loads a GGUF that does not fit in memory. It is meant for Macs: on iPhone and iPad the compatibility checker and the model suggestions report such a model as won't run, although `ModelManager.load` still streams one that you load directly. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free. On an iPhone without both memory entitlements an 8B is refused outright.
 - **`InferenceBackend` protocol** — Clean abstraction over all backends; `BackendRouter` selects the optimal engine automatically based on model format and device RAM.
-- **GGUF model catalog** — 19 single-file GGUF entries of 0.2–7.4 GB (among them Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B and LFM3-VL 2B, two security models and three uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
+- **GGUF model catalog** — 19 single-file GGUF entries of 0.2–7.4 GB (among them Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B, LFM3-VL 2B and Inkling 2 Mini, two security models and three uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
 - **GQA-aware memory estimates** — KV cache calculations account for Grouped-Query Attention (Llama 3.1 8B: 256 MB at FP16/2048 ctx vs ~1 GB with naive full-attention assumption). Entries can also declare `kvLayers` (sliding-window and recurrent layers, sized as mlx-swift-lm allocates them) and `experts`: a mixture of experts' decode speed is estimated from the bytes a token reads, an uncalibrated range, while fit still uses the whole download. See [KV cache per layer type](docs/guide/models.md#kv-cache-per-layer-type-and-mixtures-of-experts).
+- **Expert offload for mixtures of experts** — A GGUF MoE that does not fit whole can load with its experts mapped from storage and the rest on the GPU. An experimental expert cache, off by default (`Model.withExpertCache(_:)`), keeps the most used experts in GPU memory. Neither is measured on an iPhone. See [Fit Levels](docs/guide/models.md#fit-levels).
 - **Unified model management** — `ModelManager.shared.load()` provides LRU caching, in-flight deduplication, automatic memory-pressure eviction, and backend-aware GGUF downloading.
 - **Swift 6 concurrency** — All public APIs are `@MainActor`-isolated or `Sendable`, with `actor`-based stores for data-race safety.
 - **OOM prevention that fails safe** — One source of truth (`HardwareProfile.availableMemoryBytes()`) asks the OS and returns `nil` rather than inventing a number. iOS reports "unknown" exactly when the process is at its jetsam limit, so unknown counts as *pressure*: layer-streaming shrinks its context to 512 tokens and stops a reply early (checked every 32 tokens), and the model cache keeps one model. Paired with `DispatchSource` listeners and per-generation checks.
@@ -28,20 +31,52 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 - **Token-optimized hybrid inference** — Stay local by default: `Tonamox.stream()` runs on-device models, and `HybridEscalator` sends a request to your own llama-server/Ollama box or a cloud model only when needed, streaming its answer through an `onToken` callback. It **cuts the tokens sent to the remote** via selective-context compression (input-dependent), an in-memory response cache (repeat calls in a session cost **$0**), and PII redaction (on by default for cloud targets on the policy path). Every escalation returns its token counts, and `CostLedger` records its cost, for a receipt. The policy path is off by default and consent-gated. See [Hybrid Inference](#hybrid-inference-local--remote).
 - **Agent orchestration (Architect-step escalation)** — `AgentCrew` (Extractor → Reviewer → Architect → Reporter) escalates the Architect's local draft to a bigger model when it looks weak, reusing the same compression + consent + cost machinery.
 - **On-device ML tools, not just LLMs** — Typed, availability-checked wrappers over Apple's ML frameworks, using models that ship with the OS and no extra dependencies: Vision (OCR lines, image classification, barcodes & QR, face detection), NaturalLanguage (language ID, named entities, sentiment, embeddings), SoundAnalysis (303 everyday sounds), a runner for **your own Core ML models**, and **on-device Create ML training** of text classifiers. `SystemToolRegistry` reports which built-in tools run on each device. See [On-device ML tools](#on-device-ml-tools).
-- **`tonamox` CLI & binaries** — A headless integration harness (`tonamox providers | tools | ask | ocr | ml | models | bench | imagegen`) plus build scripts for a release CLI and a drag-to-Applications `.dmg`. See [CLI & Binaries](#cli--binaries).
-- **Will this Hugging Face model run here?** — `ModelCompatibilityChecker` reads a repo's config and GGUF/safetensors headers and reports, for a device preset, whether Tonamox's pinned runtimes (mlx-swift-lm 3.31.3, llama.cpp b12655) can load it, why not, and its `models.json` entry. Also `tonamox models search|check|devices` and the Model Finder example app.
+- **`tonamox` CLI & binaries** — A headless integration harness (`tonamox providers | tools | ask | ocr | ml | models | receipt | bench | imagegen | serve`) plus build scripts for a release CLI and a drag-to-Applications `.dmg`. See [CLI & Binaries](#cli--binaries).
+- **Will this Hugging Face model run here?** — `ModelCompatibilityChecker` reads a repo's config and GGUF/safetensors headers and reports, for a device preset, whether Tonamox's pinned runtimes (mlx-swift-lm 3.31.3, llama.cpp b13580) can load it, why not, and its `models.json` entry. Also `tonamox models search|check|devices` and the Model Finder example app.
 - **Multilingual dense RAG (opt-in)** — `AutoEmbeddingProvider(embeddingModelAt:)` swaps TF-IDF for multilingual-e5-small via Core ML; the index re-embeds itself when the provider changes.
 - **On-device image generation** — `CoreMLDiffusionEngine` (TonamoxImageGen) runs Core ML Stable Diffusion 2.1 base on iPhone and Mac after a one-time ~1.07 GB download, or a Core ML SD 1.x/2.x folder from Hugging Face that `CoreMLDiffusionInspector` judges runnable; FLUX + LoRA via mflux on macOS. See [Image Generation](#image-generation).
 - **Stops when an iOS app backgrounds** — running MLX, llama.cpp and Core ML generations are cancelled and throw `GenerationInterrupted` with the text so far; an opt-in `DeviceConditions` guard stops on critical heat. See [Background Lifecycle](#background-lifecycle-ios).
 - **Constrained and structured output** — a GGUF loaded in full takes `constraint: .json` or a GBNF grammar; `TonamoxSession` constrains decoding on a GGUF loaded in full with a grammar built from a profile's `OutputSchema` (profiles without tools) and still validates and repairs, re-prompting with the violations; MLX and layer-streaming validate and repair only. See [Structured output](docs/api/core.md#structured-output).
-- **Model downloads** — `ModelDownloads` fetches GGUF and MLX models without loading them, resumes `.partial` files across relaunches (restarting when the file's ETag changes), sends the Keychain Hugging Face token and checks free space; `DownloadRecords` keeps them across launches. See [Downloading without loading](docs/guide/models.md#downloading-without-loading).
+- **Reasoning control** — `ReasoningOptions` turns a model's thinking on or off, sets its effort and caps its reasoning tokens, where the model's chat template allows it. See [Reasoning control](docs/api/core.md#reasoning-control).
+- **Local server** — `TonamoxServer` serves an on-device model through an OpenAI-compatible API on 127.0.0.1, or on one network you choose (unencrypted), with API keys and an optional browser chat page. On iOS it runs only in the foreground. See [Local server](docs/guide/server.md).
+- **Web search for agents and chat (opt-in)** — `BraveWebSearchSource` uses your own Brave Search API key and asks before searching; tested with stubbed requests only. See [Web Search (Brave)](docs/guide/web-search.md).
+- **Conversion and fine-tuning scripts** — a first cut under `scripts/convert/` and `scripts/finetune/`, not yet run end to end on a real model. See [Fine-tuning](docs/guide/finetuning.md).
+- **Model downloads** — `ModelDownloads` fetches GGUF (single files or complete splits, `…-00001-of-00002.gguf`) and MLX models without loading them, resumes `.partial` files across relaunches (restarting when the file's ETag changes), sends the Keychain Hugging Face token and checks free space; `DownloadRecords` keeps them across launches. An iOS app can opt into background transfers (not verified on a device). See [Downloading without loading](docs/guide/models.md#downloading-without-loading).
+
+---
+
+## Screenshots
+
+The [example apps](#demo-app-dmg) in the iPhone Simulator, before any model is downloaded. "Remote" is Tonamox Remote
+(scheme `TonamoxTerminal`). What the screens say about fit and context is not measured on an iPhone.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/media/screenshots/remote-chat.png" alt="Tonamox Remote chat in English with no model on the iPhone: the title shows Echo, the debug build's test engine, the status says Waiting for Mac, and a hint points to Explore Models" width="170"><br>Remote: chat</td>
+    <td align="center"><img src="docs/media/screenshots/remote-model-explorer.png" alt="Explore Models screen with category filters and recommended GGUF models, each with size, version, licence, capability tags and a View and Download button" width="170"><br>Remote: Explore Models</td>
+    <td align="center"><img src="docs/media/screenshots/remote-model-details.png" alt="Model Details sheet for Qwen3.5 4B: format and engine, version and precision, file size, whether it fits on this iPhone, licence and capabilities" width="170"><br>Remote: Model Details</td>
+    <td align="center"><img src="docs/media/screenshots/remote-capability-tests.png" alt="Capability Tests screen before a run: level picker set to Level 2 Terminal with 19 tests, Run Order, Copy Questions and a temperature slider at 0.2" width="170"><br>Remote: Capability Tests</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/screenshots/remote-web-server.png" alt="Web Server settings with the default port 47830, switches for the web page, output intake and scripts, a keep-screen-on switch, and no API keys stored" width="170"><br>Remote: Web Server</td>
+    <td align="center"><img src="docs/media/screenshots/remote-chat-es.png" alt="Tonamox Remote chat in Spanish with no model on the iPhone and a hint pointing to Explorar modelos" width="170"><br>Remote: chat in Spanish</td>
+    <td align="center"><img src="docs/media/screenshots/remote-model-explorer-es.png" alt="Explore Models screen in Spanish (Explorar modelos) with category filters and recommended GGUF models" width="170"><br>Remote: Explore Models in Spanish</td>
+    <td align="center"><img src="docs/media/screenshots/remote-chat-dark.png" alt="Tonamox Remote chat in dark mode with no model on the iPhone" width="170"><br>Remote: dark mode</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/screenshots/chat-start.png" alt="TonamoxChat start screen with no chat model, offering Browse the catalog and Find on Hugging Face" width="170"><br>TonamoxChat</td>
+    <td align="center"><img src="docs/media/screenshots/image-start.png" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="170"><br>TonamoxImage</td>
+    <td align="center"><img src="docs/media/screenshots/library-start.png" alt="TonamoxLibrary Documents screen listing the two models to download, for answering questions and for reading text in images; a notice says MLX models can't run in the Simulator" width="170"><br>TonamoxLibrary</td>
+    <td align="center"><img src="docs/media/screenshots/example-on-device-ml.png" alt="TonamoxExample's On-device ML screen listing Apple Vision tools: OCR and document reader available, image classification, barcode reader and face detection marked as unavailable in the Simulator" width="170"><br>TonamoxExample: ML tab</td>
+  </tr>
+</table>
 
 ---
 
 ## Requirements
 
 - **iOS 18+** / **macOS 15+** / **visionOS 2+**
-- **Xcode 16.3+** (Swift 6.1: the pinned LocalLLMClient 0.5.0 and mlx-swift-lm 3.31.3 declare tools-version 6.1); **Xcode 27** (iOS 27 / macOS 27 SDK) to build `TonamoxAppleIntelligence` and `TonamoxAgents`, which import FoundationModels and require iOS 27 / macOS 27 / visionOS 27 at run time; **Xcode 26.4+** (26.4 SDKs) to build `TonamoxImageGen` and the `tonamox` CLI, which use `ImagePlaygroundOptions`
+- **Xcode 16.3+** (Swift 6.1: LocalLLMClient 0.5.0 and mlx-swift-lm 3.31.3 declare tools-version 6.1); **Xcode 27** (iOS 27 / macOS 27 SDK) to build `TonamoxAppleIntelligence` and `TonamoxAgents`, which import FoundationModels and require iOS 27 / macOS 27 / visionOS 27 at run time; **Xcode 26.4+** (26.4 SDKs) to build `TonamoxImageGen` and the `tonamox` CLI, which use `ImagePlaygroundOptions`
 - **Swift 6.1+** (C++ interoperability mode enabled — required by llama.cpp)
 - `Increased Memory Limit` **and** `Extended Virtual Addressing` entitlements (both required for models > 500 MB — the second one is what makes mmap/layer-streaming actually work on iOS)
 
@@ -51,22 +86,38 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 
 ## Installation
 
-Add via Swift Package Manager (in Xcode's **Add Package** dialog, choose a commit or branch rule, not a version rule):
+> **This branch cannot be installed yet.** Its `Package.swift` depends on `../LocalLLMClient-tonamox`, a local fork of
+> LocalLLMClient that has not been published. Two things follow:
+>
+> - **A fresh clone does not build.** `swift build`, `swift test` and the example apps need that folder next to the
+>   checkout. It is LocalLLMClient 0.5.0 (`edc39ef`) rebuilt on llama.cpp b13580 with a locally built xcframework. This
+>   repository does not hold its sources; the patches in [contrib/localllmclient](contrib/localllmclient/README.md) are
+>   separate proposals for upstream and do not replace it.
+> - **It cannot be a package dependency.** SwiftPM refuses a package fetched by URL that depends on a local package,
+>   with a commit rule and with a branch rule.
+>
+> `development` at `11077e8` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp b8851), so the steps below are
+> for that commit, or for a later one once the fork is published. Its model catalog and APIs are older than the ones
+> described here. The terminal bridge (`Sources/TonamoxExample/TerminalBridge`) is a separate package with no
+> dependencies, and it builds without the fork.
+
+Add via Swift Package Manager (in Xcode's **Add Package** dialog, choose a commit rule, not a version rule):
 
 ```
 https://github.com/iOSDevC/Tonamox
 ```
 
-Or in `Package.swift`, pinned to a commit on `main`:
+Or in `Package.swift`, pinned to a commit on `development`:
 
 ```swift
 // swift-tools-version: 6.0
 .package(url: "https://github.com/iOSDevC/Tonamox", revision: "<commit SHA from development>")
 ```
 
-> A version requirement (`from:` / `exact:`) cannot resolve. Tonamox depends on LocalLLMClient by
+> A version requirement (`from:` / `exact:`) cannot resolve. That commit depends on LocalLLMClient by
 > `revision:` (its `unsafeFlags` rule out a version pin), and SwiftPM rejects a version-pinned package
-> whose dependencies are pinned by revision or branch. `branch: "main"` also resolves, but it moves under you.
+> whose dependencies are pinned by revision or branch. `branch: "development"` moves under you, and stops resolving
+> if this branch's manifest reaches it before the fork is published.
 
 If your package imports `TonamoxCore`, add the C++ interop setting:
 
@@ -84,7 +135,7 @@ If your package imports `TonamoxCore`, add the C++ interop setting:
 |-----------|---------|
 | [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) | MLX GPU inference for `.mlx` models |
 | [mlx-swift](https://github.com/ml-explore/mlx-swift) | MLX arrays and Metal kernels under mlx-swift-lm (`0.31.3..<0.31.5`: 0.31.5 does not build for iOS, 0.31.6 is in an open pre-`main()` hang report on iOS 27) |
-| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) | Swift wrapper for llama.cpp — GGUF inference + Metal kernels |
+| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) | Swift wrapper for llama.cpp — GGUF inference + Metal kernels. This branch uses an unpublished fork of 0.5.0 on llama.cpp b13580 ([Installation](#installation)) |
 | [swift-transformers](https://github.com/huggingface/swift-transformers) | `Tokenizers` — tokenization for MLX models |
 | [swift-jinja](https://github.com/huggingface/swift-jinja) | `Jinja` — renders each GGUF's chat template so turns carry real roles (from 2.3.5; LocalLLMClient already resolves it) |
 | [ml-stable-diffusion](https://github.com/apple/ml-stable-diffusion) | `StableDiffusion` — Core ML text-to-image for `TonamoxImageGen` (pinned `exact: "1.1.1"`: upstream `main` requires swift-transformers 0.1.8; not linked on visionOS) |
@@ -102,6 +153,7 @@ If your package imports `TonamoxCore`, add the C++ interop setting:
 | `TonamoxAppleIntelligence` | Apple FoundationModels agents, tools & structured output (iOS 27 / macOS 27 / visionOS 27) |
 | `TonamoxAgents` | Reusable multi-agent orchestration (`AgentCrew`) with hybrid escalation of its Architect step |
 | `TonamoxImageGen` | Text-to-image: Core ML Stable Diffusion on device (iOS + macOS), built in or inspected and adopted from Hugging Face; FLUX + LoRA via mflux (macOS) |
+| `TonamoxServer` | OpenAI-compatible local HTTP server for an on-device model, with an optional browser chat page |
 
 ---
 
@@ -112,14 +164,14 @@ If your package imports `TonamoxCore`, add the C++ interop setting:
 ```
 model.format == .mlx                      →  MLXBackend             (Apple Silicon GPU; not the Simulator)
 model.format == .gguf + fits in memory    →  LlamaCppBackend        (full Metal offload, macOS or iOS)
-model.format == .gguf + streamingRequired →  LayerStreamingBackend  (mmap; in practice iPhone / iPad)
+model.format == .gguf + streamingRequired →  LayerStreamingBackend  (mmap)
 ```
 
 | Backend | Platform | Model Size | Peak RAM | Tokens/sec |
 |---------|----------|-----------|---------|------------|
-| MLX | iOS + macOS | 2B–4B in the catalog (≤4B on most iPhones) | ~1 – 20 GB | 20–45 (≤4B) |
-| llama.cpp (standard) | iOS + macOS, when the model fits | 1.5B–4B in the catalog (any GGUF file up to 70B) | ~1 – 40 GB | 8–20 (Mac) |
-| Layer-streaming | iOS, when it does not fit | 7B–14B (32B at the iPhone 17 Pro budget) | ~1 GB for a 7B–8B | 2–6 |
+| MLX | iOS + macOS | 0.8B–4B in the catalog (≤4B on most iPhones) | ~1 – 20 GB | 20–45 (≤4B) |
+| llama.cpp (standard) | iOS + macOS, when the model fits | 230M–30B in the catalog (any GGUF up to 70B) | ~1 – 40 GB | 8–20 (Mac) |
+| Layer-streaming | macOS, when it does not fit (iOS only if you load the model directly) | 7B–14B | ~1 GB for a 7B–8B (estimate, iOS context) | 2–6 on iOS (illustrative; not measured on a Mac) |
 
 The backends differ in what they honour:
 
@@ -466,7 +518,7 @@ Two ways to run and ship these features beyond the source package.
 
 A headless integration harness (macOS) that drives the hybrid + native-tool features —
 handy as a reference and in CI. Build with `scripts/build-cli.sh` (or
-`swift build -c release --product tonamox`).
+`swift build -c release --product tonamox`); both need the fork described in [Installation](#installation).
 
 ```
 tonamox providers                      # detect Ollama / llama-server / Magnitude + models
@@ -479,7 +531,9 @@ tonamox ml <subcommand> …              # on-device ML: classify-image, barcode
                                     # coreml-describe, coreml-predict, train-text, classify-text
 tonamox imagegen "<prompt>" [--lora <path>] …  # FLUX image generation via mflux (macOS)
 tonamox models search|check|devices …  # which Hugging Face models run here, and why not
+tonamox receipt extract|eval …         # receipt fields by rule and by a local model, scored (macOS 26)
 tonamox bench --gguf <path> --server llama-server …  # which engine runs a model fastest on this Mac
+tonamox serve --model <id|path.gguf> [--port N] [--browser]  # OpenAI-compatible API on 127.0.0.1
 ```
 
 `ask` sends to a running llama-server, else Ollama, else Magnitude, and never picks a cloud API on its own.
@@ -500,7 +554,8 @@ check over the files in one folder. The text it returns goes to the agent's mode
 `build/TonamoxExample.dmg` with a drag-to-**Applications** alias. The app is
 development-signed (runs on this Mac); to distribute it, re-sign with a Developer ID
 identity and notarize (`xcrun notarytool submit … && xcrun stapler staple …`).
-Requires macOS 26.2; the Agents tab (AgentCrew) needs macOS 27.
+Requires macOS 26.2; the Agents tab (AgentCrew) needs macOS 27. It needs the fork too, and the example project refers
+to this package as `../../../AuraLocal`, so the checkout folder must be named `AuraLocal`.
 
 TonamoxExample also runs on iPhone (iOS 18.6+); the Agents tab is Mac-only (macOS 27). Each section gets its own models:
 **Chat** (text, images and documents in one conversation, with Text, Vision, OCR and Tools badges per model)
@@ -511,18 +566,47 @@ engines**, which times the downloaded models and any local llama-server, Ollama 
 (`EngineBenchmark`). See
 [The example apps](docs/guide/models.md#the-example-apps). **Image** generates images on the phone with Core ML
 Stable Diffusion after a one-time ~1.07 GB download, and offers Apple's Image Playground, asking before each use
-from iOS 27, when it runs on Apple's servers.
+from iOS 27, when it runs on Apple's servers. On the Mac, an **iPhones** tab links an iPhone running Tonamox Remote over
+USB and checks the model it serves (not run on a device yet).
 
 Next to TonamoxExample, the same Xcode project (`Sources/TonamoxExample/TonamoxExample.xcodeproj`) holds four smaller
 apps built from the Example's feature folders. Each app has its own shared scheme:
 
 | Scheme | Bundle ID | Platforms | What it is |
 |--------|-----------|-----------|------------|
-| `TonamoxExample` | `io.iosdevc.AuraExample` | iOS, macOS | every tab above |
-| `TonamoxChat` | `io.iosdevc.TonamoxChat` | iOS, macOS | Chat and Voice (+ Settings on iOS) |
-| `TonamoxImage` | `io.iosdevc.TonamoxImage` | iOS, macOS | Image (+ Settings on iOS) |
-| `TonamoxLibrary` | `io.iosdevc.TonamoxLibrary` | iOS, macOS | Library, `DocsTab` (+ Settings on iOS) |
-| `TonamoxTerminal` | `io.iosdevc.Tonamox.Remote` | iOS only | terminal assistant: a model on disk (or Apple Intelligence, or — only when you pick it and approve each turn — Claude, OpenAI or your own OpenAI-compatible server) proposes shell commands — the **Modelo** sheet also opens the Hugging Face search (downloads only on a tap) and the shared API-key settings — and a paired Mac helper types them into a GNU `screen` session without pressing Enter; or, per command, the iPhone types it as a Bluetooth keyboard into whichever window has focus, also without Enter (verified on hardware only for one probe line on macOS Español - ISO and one test line on macOS U.S.); or copies it for Universal Clipboard to paste on the Mac yourself, optionally wrapped to save its output to a private file (and, on macOS, copy it back), and **Pegar salida** brings pasted output to the model as sanitised, capped, delimited data (clipboard and capture unverified on hardware; see [limits](docs/guide/models.md#the-example-apps)); a side menu holds the settings and the chats saved on the iPhone (text only, in the app's own container, excluded from backup), plus a **Conversación temporal** that the app never writes; **Servidor web** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on 127.0.0.1 or, chosen at each start, one Wi-Fi, hotspot or cable network without encryption, with browser pairing, API keys and opt-in output ingest (unverified on a device) |
+| `TonamoxExample` | `io.iosdevc.AuraExample` | iOS, macOS | every tab above, plus Hybrid, ML and Licencias |
+| `TonamoxChat` | `io.iosdevc.TonamoxChat` | iOS, macOS | Chat and Voice (+ Settings and Licencias on iOS) |
+| `TonamoxImage` | `io.iosdevc.TonamoxImage` | iOS, macOS | Image (+ Settings and Licencias on iOS) |
+| `TonamoxLibrary` | `io.iosdevc.TonamoxLibrary` | iOS, macOS | Library, `DocsTab` (+ Settings and Licencias on iOS) |
+| `TonamoxTerminal` | `io.iosdevc.Tonamox.Remote` | iOS only | **Tonamox Remote**: a chat that proposes shell commands and sends the ones you choose to a computer (see below) |
+
+**Tonamox Remote** is in English and Spanish. It follows the device language and uses Spanish for any other; the prompts
+sent to the model and the test questions stay in Spanish.
+
+- **Who answers:** a model on disk (GGUF or MLX) or Apple Intelligence. A cloud provider (14 presets, among them Claude,
+  OpenAI and Gemini) or your own OpenAI-compatible server answers only when you pick it, and you approve each message.
+- **How a command reaches the computer**, never with Enter:
+  - A paired Mac helper types it into a GNU `screen` session.
+  - The iPhone types it as a Bluetooth keyboard into whichever window has focus. This is verified on hardware only for
+    one probe line on macOS Español - ISO and one test line on macOS U.S.
+  - You copy it and paste it on the Mac through Universal Clipboard, optionally wrapped to save its output to a private
+    file. **Paste Computer Output** brings that output to the model as sanitised, capped, delimited data. Clipboard and
+    capture are unverified on hardware.
+- **Models:** tap the chat title to open **Select a Model**. It lists the downloaded models. **Explore Models**
+  shows those recommended for this iPhone and the Hugging Face search, and imports a local `.gguf`, split files
+  included. Downloads start only on a tap, can continue in the background and show a Live Activity.
+- **Chat:** **Thinking** and effort per model, context size, temperature, one image per message, and web search with your
+  own Brave key, which asks before each search.
+- **History:** chats are saved on the iPhone as text, in the app's own container and outside backups. A **Temporary
+  Conversation** is never written.
+- **Capability Tests:** 13 levels, from basic commands to applied reasoning, with saved reports, model comparison and
+  PDF, Markdown, CSV and JSON exports. The device's thermal state is shown, and a run pauses when it is critical.
+- **Web Server:** serves the selected on-device model over the [local server](docs/guide/server.md#tonamoxterminal) on
+  127.0.0.1 or, chosen at each start, on one Wi-Fi, hotspot or cable network without encryption, with browser pairing,
+  API keys and opt-in output ingest (unverified on a device).
+
+Many of these were checked only in the simulator; [The example apps](docs/guide/models.md#the-example-apps) and the
+[changelog](CHANGELOG.md) say which.
 
 Each app calls `TonamoxSharedStorage.configure(appGroup: "group.io.iosdevc.tonamox")` first. Their iOS builds
 carry that App Group, so on one iPhone they share models, records, conversations, the document library and the
@@ -657,6 +741,7 @@ empty KV cache; see [Multi-turn conversations (GGUF)](docs/guide/backends.md#mul
 | `.lfm3_vl_2b_gguf` | ~1.0 GB | LFM3-VL 2B as text only (no projector) |
 | `.security_slm_1_5b_gguf` | ~1.1 GB | Blue/red team and AI security (domain `.security`) |
 | `.security_gemma_e2b_gguf` | ~3.3 GB | Mobile security (domain `.security`) |
+| `.inkling2_mini_gguf` | ~7.2 GB | Inkling 2 Mini, IQ1_S; mixture of experts, 12 GB iPhones with expert offload (an estimate) |
 | `.gemma4_e4b_netops_gguf` | ~5.3 GB | OSPF/BGP troubleshooting (domain `.networking`) |
 | `.prem_1b_sql_gguf` | ~1.3 GB | Text-to-SQL (domain `.sql`) |
 | `.qwen35_9b_gguf` | ~4.5 GB | Qwen3.5 9B, Q3_K_M; 12 GB iPhones |
@@ -670,7 +755,7 @@ empty KV cache; see [Multi-turn conversations (GGUF)](docs/guide/backends.md#mul
 | `.muse_glimmer_1_5_30b_gguf` | ~7.4 GB | Uncensored Muse Glimmer 1.5 30B, IQ2_XXS; Macs only by the checker |
 
 `.lfm3_vl_2b_gguf` (~1.0 GB) is a vision model, but llama.cpp here loads no projector, so it is listed as text and
-ignores images. Whether a model runs on a device is `HardwareAnalyzer.assess`'s call; see [Large Models — GGUF](docs/guide/models.md#large-models--gguf).
+ignores images. Whether a model runs on a device is `HardwareAnalyzer.assess`'s call; see [Text Models — GGUF](docs/guide/models.md#text-models--gguf).
 
 > **Tip:** Use `HardwareAnalyzer.compatibleModels()` to get a device-specific list sorted by fit level.
 
@@ -756,6 +841,8 @@ let results = HardwareAnalyzer.compatibleModels(profile: profile)
 ```
 
 ### Memory Budget — Layer-Streaming Mode (7B Q4 on 6 GB iPhone)
+
+An estimate. On iPhone and iPad, Tonamox streams a model only when you load it directly.
 
 | Component | Memory |
 |-----------|--------|
@@ -1334,6 +1421,9 @@ TonamoxImageGen (optional)
 ├── ImagePlaygroundPolicy    →  egress-safe styles and options for Apple's Image Playground sheet
 └── MFluxEngine              →  FLUX + LoRA via the mflux subprocess (macOS)
 
+TonamoxServer (optional)
+└── TonamoxServer            →  OpenAI-compatible API over LocalServedModel · API keys · browser page and pairing
+
 Sources/
 ├── TonamoxCore/
 │   └── LlamaCpp/           (LlamaCppBackend, LayerStreamingBackend, MemoryBudgetManager,
@@ -1344,12 +1434,16 @@ Sources/
 ├── TonamoxAgents/
 ├── TonamoxAppleIntelligence/
 ├── TonamoxImageGen/
+├── TonamoxServer/             (local server; TonamoxHTTP/ is its internal HTTP layer)
+├── TonamoxMCP/                (tools behind tonamox-mcp)
+├── ReceiptSpike/              (receipt rules and scoring behind `tonamox receipt`; not a product)
 ├── tonamox/                   (CLI)
+├── tonamox-mcp/               (stdio MCP server, macOS)
 └── TonamoxExample/            (TonamoxExample.xcodeproj: the TonamoxExample, TonamoxChat, TonamoxImage,
                                 TonamoxLibrary and TonamoxTerminal apps; feature folders Chat, Voice, Image,
                                 Models, Hybrid, ML, Agents, Terminal, shared by them with Common and CommonUI)
     └── TerminalBridge/        (its own Swift package, outside the root manifest: TerminalBridgeKit,
-                                TerminalBridgeHelper and the macOS `tonamox-bridge` executable)
+                                TerminalBridgeUSB, TerminalBridgeHelper and the macOS `tonamox-bridge` executable)
 
 Examples/
 └── ModelFinder/

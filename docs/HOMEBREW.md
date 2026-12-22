@@ -40,8 +40,9 @@ SwiftPM dependency fetch.
   also covers the `.build/out/Products/Release` layout of newer SwiftPM.
 - `Formula/tonamox.rb` — the formula (installs the tarball into `libexec` and links `tonamox`
   into `bin`; `test do` checks that `tonamox tools` lists `system.vision.ocr`).
-- The `LocalLLMClient` dependency is pinned by `revision:` in `Package.swift`, so
-  release builds are reproducible.
+- `Package.swift` takes `LocalLLMClient` from a local fork next to the repository
+  (`.package(path: "../LocalLLMClient-tonamox")`, not published), so a release build
+  needs that folder and cannot be reproduced from this repository alone.
 
 ## Release a new version
 

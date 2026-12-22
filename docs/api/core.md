@@ -99,11 +99,14 @@ func stream(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 1024
             constraint: GenerationConstraint? = nil) -> AsyncThrowingStream<String, Error>
 // Awaitable stream: returns only after the backend stopped, cancellation included (for GenerationTurnstile.run)
 func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 1024,
-              onPiece: @escaping @MainActor (String) -> Void) async throws
+              reasoning: ReasoningOptions? = nil, onPiece: @escaping @MainActor (String) -> Void) async throws
 
 // Vision (image nil = text-only)
 func analyze(_ prompt: String, image: PlatformImage? = nil, maxTokens: Int = 800) async throws -> String
 func streamVision(_ prompt: String, image: PlatformImage? = nil, maxTokens: Int = 800) -> AsyncThrowingStream<String, Error>
+// Awaitable form of streamVision; only a model with the .vision capability sees the image, the others drop it
+func generateVision(_ prompt: String, image: PlatformImage?, maxTokens: Int = 800,
+                    onPiece: @escaping @MainActor (String) -> Void) async throws
 func extractDocument(_ image: PlatformImage, maxTokens: Int? = nil) async throws -> String   // nil: 2048 for DocTags models, else 600
 
 // Multi-turn with conversation history
@@ -244,7 +247,7 @@ print(llm.lastToolTurn?.rounds ?? 0)
   custom type, NaN) falls back to `key: value` pairs sorted by key.
 - `ModelManager` never caches an instance with tools, so these settings belong to that instance alone. In a session,
   `TonamoxProfile.toolLoop`, `TonamoxSession.onToolEvent` and `TonamoxSession.lastToolTurn` do the same (see
-  [TonamoxSession](#aurasession)).
+  [TonamoxSession](#tonamoxsession)).
 
 {: .warning }
 > Tools on an MLX vision or document model, or on any MLX model in the iOS Simulator, throw
@@ -306,6 +309,48 @@ var lastContextOverflow: ContextWindowOverflow? { get }
 // memory), the rotating cache's size for MLX; nil before a load and for remote models. Prompt, reasoning
 // budget and answer share it.
 var contextWindow: Int? { get }
+
+// What the loaded backend runs with; nil before a load, after an unload, and for layer streaming and remote models
+var runtimeReport: BackendRuntimeReport? { get }
+```
+
+### Runtime report
+
+What a benchmark or report records next to its results. A `nil` field means the backend did not say.
+
+```swift
+public struct BackendRuntimeReport: Sendable, Hashable {
+    let backend: String                    // BackendKind raw value
+    var contextWindow, batch, microBatch, threads, prefillStep, topK, repeatLastN: Int?
+    var gpuLayers: String?                 // "0" on the simulator; "default" leaves llama.cpp's own value
+    var expertsOnCPU: Bool?
+    var expertCacheBytes: Int?             // requested; this and the next three are nil without an expert cache
+    var expertCacheReads: String?          // ExpertCacheOptions.ReadMode raw value
+    var expertCacheAllocatedBytes: Int?    // from llama.cpp's log; nil when unconfirmed, 0 when the load ignored it
+    var expertCacheInDecodeGraph: Bool?    // from the log too; not proof of use (see ExpertCacheUse)
+    var flashAttention, kvCacheType, speculative: String?
+    var temperature, topP, minP, typicalP, repeatPenalty: Double?
+    var seed: String?                      // "random" when the engine draws one per load
+    var chatTemplateSource: String?        // "gguf", "tokenizerConfig" or "fallback"
+    var chatTemplateSHA256: String?        // first 16 hex digits
+    var engineFeatures: String?            // llama_print_system_info()
+    var engineBinaryUUID: String?          // Mach-O UUID of the loaded engine image
+    init(backend: String)
+    static func shortHash(_ text: String) -> String   // first 16 hex digits of the SHA-256
+}
+
+public struct DeviceIdentity: Sendable, Hashable {     // never the device's name
+    let osName: String; let osVersion: String; let osBuild: String?
+    let modelIdentifier: String?           // "iPhone18,2"; on the simulator the simulated device's
+    let chip: String?                      // macOS only
+    let physicalMemoryBytes: Int; let gpuWorkingSetBytes: Int?
+    static let current: DeviceIdentity
+    init(osName: String, osVersion: String, osBuild: String?, modelIdentifier: String?, chip: String?,
+         physicalMemoryBytes: Int, gpuWorkingSetBytes: Int?)
+    static func modelIdentifier(simulatorModel: String?, machine: String?, hardwareModel: String?, isMac: Bool) -> String?
+    static func osBuild(simulatorBuild: String?, kernelBuild: String?) -> String?
+    static func versionText(_ version: OperatingSystemVersion) -> String   // major.minor.patch
+}
 ```
 
 ### Generation Stats
@@ -504,6 +549,31 @@ public enum GGUFExpertPlacement: Sendable, Hashable {
     case cpuFirstLayers(Int)              // the first n blocks' experts on the CPU (--n-cpu-moe n)
 }
 
+// llama.cpp's experimental cache of a GGUF MoE's CPU experts in GPU memory; off unless the model asks for it
+public struct ExpertCacheOptions: Sendable, Hashable, Codable {
+    public enum ReadMode: String { case automatic, mapped, direct }
+    public init?(bytes: Int, reads: ReadMode = .automatic)   // nil when bytes <= 0
+    let bytes: Int; let reads: ReadMode
+}
+extension Model {
+    var expertCache: ExpertCacheOptions?  // read-only; nil = off
+    func withExpertCache(_ options: ExpertCacheOptions?) -> Model
+    func acceptsExpertCache() -> Bool     // reads the file's header on every call
+}
+public struct ExpertCacheUse: Sendable, Hashable, Codable {   // read from llama.cpp's log once the model is freed
+    enum Outcome: String { case noData, unconfirmed, notUsed, used }
+    struct Lookups { var hits: Int; var misses: Int; var uploadedBytes: Int; var hitRate: Double }  // read-only
+    static func last(for model: Model) -> ExpertCacheUse?   // the model's last load with a cache
+    let modelID: String; let options: ExpertCacheOptions
+    var recordedAt: Date; var result: Outcome               // these and the rest are read-only
+    var decodeLookups: Lookups?           // micro-batches of up to 8 tokens: the reply
+    var promptLookups: Lookups?           // larger ones; never add them to decodeLookups
+    var directReadBytes: Int?             // nil without a direct reader
+    var directReadsFailed: Bool; var uncachedLayers: Int
+}
+public enum ExpertCacheError { case tooLarge(requestedBytes: Int), unsupported(architecture: String),
+                               unavailableHere, toolFormat, engineRefused(detail: String?) }
+
 public enum ModelConfigurationError: LocalizedError, Equatable, Sendable {
     case toolsUnsupported(BackendKind)    // tools with an MLX vision or document model
     case invalidTemperature(Float)        // negative, infinite or NaN
@@ -596,6 +666,8 @@ private(set) var memoryBudget: Int       // max instances kept loaded (1–4; on
 // Evict like evictAll() / evictAllButMostRecent(), then wait until the evicted models' memory is freed
 @discardableResult func evictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
 @discardableResult func evictAllButMostRecentAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
+// evictAllAndWait() that also cancels the loads in progress and waits for them to end; use it when the app is backgrounded
+@discardableResult func cancelLoadsAndEvictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
 
 public enum ModelRelease: Sendable, Equatable {
     case released    // nothing of the evicted models is left in memory
@@ -611,9 +683,12 @@ Call `evictAllAndWait(timeout:)` before loading a different model in its place, 
 the wait shares one deadline across every evicted instance and polls every millisecond. It also waits for the
 dedicated client of a cancelled JSON or grammar call. On MLX a release that completes also calls
 `MLX.Memory.clearCache()`; a tool instance that shares the weights (see `load(_:tools:…)`) keeps them until it is
-released too, so the wait reports `.timedOut`. In-flight loads are not cancelled. `InferenceBackend` gained
+released too, so the wait reports `.timedOut`. In-flight loads are cancelled only by
+`cancelLoadsAndEvictAllAndWait(timeout:)`. A model evicted earlier, by any `evict…` call
+or `release(_:)`, that is still in memory counts in the next wait. `InferenceBackend` gained
 `func awaitRelease(timeout: Duration) async -> ModelRelease` (default `.released`, for backends that free everything
-in `unload()`) and an extension method `unloadAndAwaitRelease(timeout:)`.
+in `unload()`), `var hasUnreleasedModels: Bool` (default `false`; implement both) and an extension method
+`unloadAndAwaitRelease(timeout:)`.
 
 ### GGUF Download Progress
 
@@ -1035,7 +1110,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
 - History is trimmed to keep `maxTokens` free for the reply, plus the budget only when the prompt itself opens a
   reasoning block; a model that opens one on its own may then fill the window, which ends its reply. Under memory
   pressure layer streaming caps the answer at 256 tokens and the budget at a quarter of that cap.
-- The forced close happens in Tonamox's own turn engine, token by token on the `Context`. llama.cpp b12655's
+- The forced close happens in Tonamox's own turn engine, token by token on the `Context`. llama.cpp b13580's
   `common/reasoning-budget` sampler is C++ in `common/` and LocalLLMClient's sampler chain does not include it, so it
   is not reachable without changing the fork. A GGUF loaded with tools whose calls are not `<tool_call>` JSON decodes
   through LocalLLMClient's `LlamaClient`, which cannot be interrupted mid-reply: there the budget is ignored, the
@@ -1234,11 +1309,25 @@ public struct ModelCompatibility: Sendable {
 }
 
 public struct ExpertOffloadPlan: Sendable, Equatable {
-    let residentGB: Double            // residentWeightsGB + cacheGB + 0.5 GB of buffers; = requiredMemoryGB
+    let residentGB: Double            // residentWeightsGB + cacheGB + 0.5 GB of buffers, plus the expert cache and
+                                      // its staging buffer; = requiredMemoryGB
     let residentWeightsGB: Double     // every tensor but the routed experts and token_embd
     let mappedExpertsGB: Double       // routed experts, mapped from the file and read per token
     let cacheGB: Double               // KV cache and state at contextLength
     let contextLength: Int            // 1,024–2,048 tokens
+    var expertCacheGB: Double         // read-only; Model.expertCache without its staging buffer, 0 when off
+}
+
+// Bytes per part of a mixture of experts, from its tensor sizes
+public struct ExpertFootprint: Sendable, Equatable {
+    let expertBytes: Int64            // routed experts (expertTensorPattern)
+    let inputEmbeddingBytes: Int64    // token_embd.weight, always mapped on the CPU
+    let residentBytes: Int64          // everything else
+    let lookupTableBytes: Int64       // per-layer table read from storage; in none of the other figures
+    var totalBytes: Int64             // the first three
+    init(expertBytes: Int64, inputEmbeddingBytes: Int64, residentBytes: Int64, lookupTableBytes: Int64 = 0)
+    static let expertTensorPattern: String
+    static func measure(tensorBytes: [String: Int64], lookupTableBytes: Int64 = 0) -> ExpertFootprint?  // nil: no experts
 }
 
 // HardwareAnalyzer
@@ -1250,6 +1339,8 @@ static let platformContextCeiling: Int                                  // 32768
 static func contextWindowCeiling(for model: Model) -> Int               // platform ceiling, capped by maxContextLength
 static func chosenContextWindow(_ tokens: Int, for model: Model) -> Int // a chosen window within 512...ceiling
 static func chosenContextWindowFits(_ model: Model, profile: HardwareProfile) -> Bool // false when the chosen window alone breaks the fit
+static func expertCacheFits(_ model: Model, placement: GGUFExpertPlacement = .automatic,
+                            profile: HardwareProfile) -> Bool   // true without a cache, or when the load would ignore it
 
 // The estimated memory footprints are properties on `Model`, not on ModelCompatibility:
 //   model.estimatedRuntimeMemoryGB    // full-load (monolithic) footprint in GB
@@ -1265,6 +1356,26 @@ static func compatibleModels(
     from models: [Model] = Model.listedModels,
     profile: HardwareProfile = .current()
 ) -> [ModelCompatibility]
+```
+
+What to offer as a suggestion, and what to leave out:
+
+```swift
+public enum SuggestionEligibility: String {
+    case suggested         // more than 20 % memory headroom
+    case tight             // runs, but barely: under 20 %, expert offload, or Mac layer streaming
+    case manualDownload    // the GGUF sits in a repo subfolder; never suggested
+    case tooLarge
+}
+extension Model {
+    func suggestionEligibility(profile: HardwareProfile, platform: TargetOS) -> SuggestionEligibility
+}
+extension Array where Element == Model {
+    // Text models, uncensored ones last and only when asked for; keeping: entries that stay whatever the rest says
+    func textCandidates(includeUncensored: Bool, keeping: (Model) -> Bool = { _ in false }) -> [Model]
+    func suggestions(profile: HardwareProfile, platform: TargetOS, includeTight: Bool,
+                     keeping: (Model) -> Bool = { _ in false }) -> [Model]
+}
 ```
 
 ### ModelFitLevel
@@ -1312,8 +1423,11 @@ public struct ModelCompatibilityChecker: Sendable {
     init(transport: URLSession = .shared,
          authorizer: any DownloadAuthorizing = KeychainDownloadAuth(),   // HF token: Keychain account "download.huggingface"
          ggufHeaderBytes: Int = ModelCompatibilityChecker.defaultGGUFHeaderBytes,
+         expertTableBytes: Int = ModelCompatibilityChecker.defaultExpertTableBytes,
          requestTimeout: TimeInterval = 60)
     static let defaultGGUFHeaderBytes: Int   // 4 MiB; also read from a local GGUF that llama.cpp failed to load
+    static let defaultExpertTableBytes: Int  // 48 MiB; the most read of a mixture of experts' header to reach its
+                                             // tensor table, 0 to never read past ggufHeaderBytes
 
     // ggufFile: the GGUF whose header is read when the repo lists it; else the smallest whole top-level quant
     func check(_ repo: String, on target: DevicePreset = .thisDevice(), ggufFile: String? = nil) async -> CompatibilityReport
@@ -1355,6 +1469,8 @@ public struct CompatibilityReport: Sendable {
     var bestFit: FitEstimate?                // weightsFit, or the recommended GGUF quant's fit
     var recommendedQuant: QuantFit?          // the quant suggestedEntry downloads; nil when nothing runs
     var smallestQuant: QuantFit?             // smallest usable quant, for "nothing fits" answers
+    // QuantFit.downloadChoices(in:): top-level usable quants not rated too large; withoutSidecars(_:) drops
+    // unlabelled files far smaller than every labelled quant
     // QuantFit.recommended(in:) prefers top-level quants (isTopLevel); QuantFit.isUsable: one file, or a split with every part
     var huggingFaceURL: URL?
 }
@@ -1376,6 +1492,13 @@ public struct CompatibilityFinding: Sendable, Equatable, Identifiable {
     let detail: String                       // English, rendered from fact
     let fit: FitVerdict?                     // what a `fit` title says; nil for other rules
     let fact: FindingFact?                   // the typed values; nil for findings built from text only
+    var detailWithoutLayerStreamingNote: String  // detail without the note added to .layerStreamingOff
+}
+
+public enum FitVerdict: Sendable, Equatable {
+    case sizeAsShipped                       // unconverted weights, sized before any conversion
+    case tooLarge, layerStreamingOff, layerStreamingOnly, tight, fits, fitsWithExpertOffload
+    case versionsFit(fitting: Int, total: Int)
 }
 
 public enum FindingFact: Sendable, Equatable {
@@ -1397,6 +1520,8 @@ public struct FitEstimate: Sendable, Equatable {
     let tokensPerSecond: Double?             // nil when the device's bandwidth is unknown; MoE: the range's low end
     let tokensPerSecondRange: ClosedRange<Double>?  // mixture of experts only; nil for dense
     let expertOffload: ExpertOffloadPlan?    // set when it fits only with expert offload
+    let needsLayerStreaming: Bool            // only layer streaming would run it and the target does not offer it
+                                             // (TargetOS.allowsLayerStreaming: macOS only); rating is .tooLarge
     let lookupTableGB: Double?               // table read from storage, not in requiredGB; summary appends its size
     var summary: String                      // "Good · 12.0 of 20.0 GB", "Expert offload · 1.9 of 6.4 GB (+5.1 GB mapped)"
     var decodeText: String?                  // "~18 tok/s", or "~37–75 tok/s (uncalibrated MoE range)"
@@ -1418,6 +1543,7 @@ a fallback to `title` / `detail`.
 describes, so later fetches can be pinned to it, as `CoreMLDiffusionInspector` does.
 `ModelArtifactClassifier.classify(_:)` decides `ArtifactClassification` from a snapshot alone; the evaluator calls
 it before judging any fit. Signals, strongest first (`ArtifactSignal`): `.ggufType` (`general.type` `adapter`),
+`.ggufArchitecture` (`general.architecture` of a draft head; `RepoSnapshot.draftHeadPaths` lists those files),
 `.ggufAdapterKeys` (`adapter.*`), `.loraTensorNames` (`.lora_a` / `.lora_b`), `.huggingFaceTags` (`lora`, `peft`,
 `adapter`, `base_model:adapter:<repo>`), `.adapterFiles` (`adapter_config.json`, `adapter_model.safetensors`) and
 `.nameToken` (a word-bounded `lora` / `adapter` in a file or repo name; `isCertain` is `false`). A header that says
@@ -1433,6 +1559,69 @@ model files leave `kind` `.standaloneModel` with `isSuspectedAdapter` and an `ar
 `GGUFHeader` (`isComplete` is `false` when the bytes ran out; `generalType` is `general.type`; `tensorNames` keeps the
 first 64 tensor names when the bytes reach past the metadata), and `SafetensorsHeader.parse(_:)`
 does the same for a safetensors header.
+
+```swift
+public enum GGUFHeaderParser { static func parse(_ data: Data, readsTensorTable: Bool = false) throws -> GGUFHeader }
+// GGUFHeader also has:
+let tensors: GGUFTensorTable?      // only with readsTensorTable, when the bytes reach the end of the table
+var expertCount: Int?; var expertUsedCount: Int?
+var splitIndex: Int?; var splitCount: Int?; var splitTensorCount: Int?   // split.no, split.count, split.tensors.count
+var isLookupTableOnly: Bool        // the only tensor is the per-layer embedding table
+var loopSlotBlocks: [Int]?         // looped architectures (inkling2_loop)
+func lookupTableBytes(fileSize: UInt64) -> Int64?   // what llama.cpp reads from storage instead of loading
+public struct GGUFTensorTable { let records: [GGUFTensorRecord]; let dataStart: UInt64
+                                func tensorBytes(fileSize: UInt64) -> [String: Int64]? }
+public struct GGUFTensorRecord { let name: String; let offset: UInt64 }
+
+public struct GGUFQuantGroup {     // one version in a repo: a file, or every listed part of a split
+    let paths: [String]; let label: String?; let totalBytes: Int64
+    let areSizesKnown: Bool        // false when some part has no listed size
+    let lookupTableBytes: Int64?
+    var variant: String?           // label plus what follows it in a split's name ("IQ2_XS-PLE")
+    var isSplit: Bool; var partCount: Int?; var firstPath: String
+    var isComplete: Bool           // a single file, or a split with every part listed with its size
+}
+```
+
+`PinnedRuntimes` names what the checker judges against: `llamaCppBuild`, `llamaCppCommit`, `mlxSwiftLMVersion`,
+`mlxSwiftVersion`, `localLLMClientVersion`, `llamaCppArchitectures`, `mlxLLMModelTypes` and `mlxVLMModelTypes`.
+
+### Checking a local GGUF
+
+`GGUFImportCheck` reads the header of a file, or of the parts of a split, before an app copies it in. It says whether
+the file can be a chat model, not whether it fits in memory.
+
+```swift
+public struct GGUFSplitName: Sendable, Equatable {   // "model-00001-of-00003.gguf"
+    init?(_ filename: String)                        // nil for any other name, and for more than 256 parts
+    let prefix: String; let index: Int; let total: Int   // index is 1-based
+    var firstPart: String; var allParts: [String]
+}
+public enum GGUFImportCheck {
+    static let headerReadLimit: Int                  // 8 MiB
+    static let splitHeaderReadLimit: Int             // more, since split.* keys follow the tokenizer
+    static func rejection(forFileName fileName: String) -> GGUFImportRejection?      // by name alone
+    static func inspect(fileName: String, headerBytes: Data) -> Result<GGUFImportCandidate, GGUFImportRejection>
+    static func inspect(fileAt fileURL: URL) -> Result<GGUFImportCandidate, GGUFImportRejection>
+    static func inspectSet(files: [URL]) -> Result<GGUFImportCandidate, GGUFSetRejection>   // a file, or all the parts
+    static func inspectSplit(_ split: GGUFSplitName, read: (String) throws -> (header: GGUFHeader, fileBytes: Int64))
+        -> Result<GGUFImportCandidate, GGUFSetRejection>
+}
+public struct GGUFImportCandidate {
+    let header: GGUFHeader; let architecture: String
+    var lookupTableBytes: Int64?                     // read-only; set by inspectSet(files:) only
+    var isKnownArchitecture: Bool                    // false: it imports, but the pinned llama.cpp will not load it
+    static var llamaCppBuild: String
+}
+public enum GGUFImportRejection: Error {
+    case notGGUFExtension, splitPart(index: Int, total: Int), notGGUF, unsupportedVersion(UInt32), unreadable
+    case visionProjector, importanceMatrix, adapter, draftHead, missingArchitecture, notAChatModel(architecture: String)
+}
+public enum GGUFSetRejection: Error {
+    case file(GGUFImportRejection), missingPart(name: String, total: Int), mismatchedPart(name: String)
+    case renamedPart(name: String), unrelatedFiles
+}
+```
 
 To find repos to check, `HuggingFaceSearch.search(_:limit:sort:tag:session:)` queries the Hugging
 Face model search; `tag:` (`"mlx"`, `"gguf"`, …) filters on the server. `HFPipelineFilter` keeps the hits
@@ -1462,6 +1651,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
                                              // .unspecified (the init's default, for your own presets)
     var memoryProfile: HardwareProfile       // what HardwareAnalyzer consumes
     var budgetText: String                   // "20.0 GB (measured)" / "≈3.0 GB (estimate)"
+    var measuredFamily: AppleDeviceFamily?   // .iPhone / .iPad / .mac for thisDevice(); nil for the fixed presets
 
     // Without a profile, a Mac is judged by Metal's recommendedMaxWorkingSetSize and an
     // iPhone by the app's memory limit (HardwareProfile.memoryLimitBytes()), the figure
@@ -1502,7 +1692,7 @@ static var mlxModels: [Model]
 static var ggufModels: [Model]
 static var runnableModels: [Model]     // filtered by HardwareAnalyzer
 static var uncensoredModels: [Model]
-static func models(in domain: Domain) -> [Model]
+static func models(in domain: Domain) -> [Model]   // .code .security .finance .medicine .agents .ocr .networking .sql
 
 // Unavailable (a compile error that gives the reason): the catalog was checked against Hugging Face
 // and these repos hold no loadable weights or do not exist:
@@ -1513,6 +1703,9 @@ static func models(in domain: Domain) -> [Model]
 // Metadata
 var displayName: String
 var approximateSizeMB: Int
+var lookupTableSizeMB: Int?            // the part of it llama.cpp reads from storage row by row; nil = none.
+                                       // CatalogEntry.lookupTableSizeMB carries it too
+var weightsInMemoryMB: Int             // approximateSizeMB without that table: what memory estimates count
 var purpose: Purpose
 var format: ModelFormat                // .mlx or .gguf
 var ggufFilename: String?              // nil for MLX models
@@ -1702,6 +1895,46 @@ latter checks only a hash you pass. `GGUFModelDownloader` and the MLX load path 
 `ChunkedDownloader` waits for another download to the same destination. It returns the file there without a
 transfer when that download ran in the same process and fetched the same URL and hash, or when the file hashes to
 the `expectedSHA256` passed; otherwise it downloads again and replaces the file.
+
+```swift
+extension Model { var ggufPartFilenames: [String] }   // part 1 first; one name for a single file, [] for MLX
+
+public struct DownloadedGGUF: Sendable, Identifiable, Equatable {   // one row per model: a split counts once
+    init(repoID: String, filename: String, fileURL: URL, sizeBytes: Int64,
+         missingParts: [String] = [], partials: [URL] = [])
+    let repoID: String; let filename: String; let fileURL: URL   // part 1, or the first part present
+    let sizeBytes: Int64                                         // every part on disk, plus partials
+    let missingParts: [String]; let partials: [URL]              // [] for a model that loads
+    var isComplete: Bool
+    var firstMissingPart: (index: Int, total: Int)?
+    var modelFilename: String?                                   // what its Model carries (part 1); nil for a whole
+                                                                 // model named as a later part
+}
+extension DownloadedModels {
+    static func incompleteSplits(in folder: URL, fileManager: FileManager = .default) -> [DownloadedGGUF]
+    static func loadableFile(for file: URL) -> URL               // part 1 of the split a part or .partial belongs to
+    static func isInstalled(at file: URL) -> Bool                // the file, or every part of its split
+    static func isLoadable(at file: URL) -> Bool                 // installed, and file is the one to load (part 1)
+    static func sizeOnDisk(at file: URL) -> Int64?               // finished files only; nil when there are none
+    static func attachPartials(_ partials: [URL], to files: [DownloadedGGUF])
+        -> (files: [DownloadedGGUF], others: [[URL]])
+    static func recordedRepoID(of file: URL) -> String?          // for a file in the app's downloads folder
+}
+
+// ModelDownloadStatus: .notDownloaded, .downloading(done:total:), .paused(done:total:),
+// .failed(message:partialBytes:), .downloaded
+var fraction: Double?                 // 0 to 1; nil while the size is unknown
+var isTransferring: Bool
+var canResume: Bool                   // paused, or failed with bytes on disk
+var canCancel: Bool                   // transferring or resumable
+var canRetry: Bool                    // failed with nothing on disk
+
+public enum DownloadAutoResume {      // when a download iOS paused in the background may start again by itself
+    static func shouldResume(pausedByBackgroundExpiry: Bool, appIsActive: Bool, anotherDownloadRuns: Bool,
+                             isDownloaded: Bool) -> Bool
+    static func remembersExpiryPause(transferRuns: Bool, userStopped: Bool) -> Bool
+}
+```
 
 ### DownloadRecords
 
@@ -1945,9 +2178,9 @@ public struct ContextWindowOverflow: Sendable, Equatable {
 
 ## Web search
 
-Rules for a task that may search the web, independent of any provider (`Sources/TonamoxCore/WebSearch/`). Tonamox
-ships no real provider yet: only the `WebSearchSource` protocol and the deterministic `ScriptedWebSearchSource`. Web
-search is not a `SystemTool` and is not listed in `SystemToolRegistry`.
+Rules for a task that may search the web, independent of any provider (`Sources/TonamoxCore/WebSearch/`). Two sources
+conform to `WebSearchSource`: `BraveWebSearchSource` (Brave Search API, your own key) and the deterministic
+`ScriptedWebSearchSource`. Web search is not a `SystemTool` and is not listed in `SystemToolRegistry`.
 
 ```swift
 public protocol WebSearchSource: Sendable {
@@ -2014,6 +2247,28 @@ nil configuration it returns `.skipped` without building a session, so neither t
 Otherwise it builds one `WebSearchSession` for the call, so with `.chatTurn` every turn asks again, and returns the
 outcome with the log entry of the search (nil when nothing left the device).
 
+```swift
+public struct BraveWebSearchSource: WebSearchSource {
+    init(apiKey: @escaping @Sendable () async -> String?,        // called once per request
+         session: URLSession = BraveWebSearchSource.defaultSession, resultsPerPage: Int = 10,
+         timeout: TimeInterval = 15, endpoint: URL = BraveWebSearchSource.defaultEndpoint)
+    static let maxPageIndex: Int                                 // 9
+    static let maxQueryCharacters: Int                           // 600
+    static let maxQueryWords: Int                                // 75
+    static let resultsPerPageRange: ClosedRange<Int>             // 1...20
+    static let sourceInfo: WebSearchSourceInfo
+    static let defaultSession: URLSession                        // no URLCache, no cookies
+    static let defaultEndpoint: URL
+}
+public enum BraveWebSearchError: Error, Equatable {              // description is in Spanish
+    case missingKey, emptyQuery, queryTooLong, invalidCursor, invalidKey, noSubscription, billing, rateLimited
+    case quotaExhausted, redirected(Int), server(Int), http(Int), malformedResponse, network(code: Int)
+}
+```
+
+The key travels only in the `X-Subscription-Token` header and redirects are refused. Tested with stubs only; no real
+request was made. See [Web Search (Brave)]({{ '/guide/web-search' | relative_url }}).
+
 `ScriptedWebSearchSource(info:script:generatedPageCount:)` replies from a `[query: [Reply]]` script (`.results`,
 `.failure`) or generates three results per page on `example.test`, and records every call in `sentRequests`. It has
 no network code.
@@ -2050,7 +2305,7 @@ A bundle is a directory holding `embedding-model.json` (`TextEmbeddingManifest`)
 or `.mlmodelc`, and the Hugging Face `tokenizer.json` and `tokenizer_config.json`. The tool is not
 in `SystemToolRegistry.all`; create it with the bundle's URL. TonamoxDocs wraps it in
 [`CoreMLEmbeddingProvider`]({{ '/api/rag' | relative_url }}#coremlembeddingprovider).
-Guide: [Using the model without TonamoxDocs]({{ '/guide/rag' | relative_url }}#using-the-model-without-auradocs).
+Guide: [Using the model without TonamoxDocs]({{ '/guide/rag' | relative_url }}#using-the-model-without-tonamoxdocs).
 
 ```swift
 public struct CoreMLTextEmbeddingTool: SystemTool {
@@ -2224,7 +2479,8 @@ public final class HybridEscalator {
         question: String,
         maxTokens: Int = 1024,
         keepRatio: Double = 0.5,
-        redactPII: Bool = false
+        redactPII: Bool = false,
+        image: RemoteImage? = nil          // sent with the user message unchanged; such a payload is never cached
     ) -> EscalationPayload
     // Sends a payload exactly as built, without recompressing or redacting; an earlier request with the same
     // provider cacheIdentity, model, messages, maxTokens, temperature and reasoning is answered from
@@ -2428,6 +2684,15 @@ public struct RemoteReasoning: Sendable, Hashable {
     var outputAllowance: Int
 }
 
+// An encoded image for the last user message (`RemoteRequest.image`, init parameter `image: RemoteImage? = nil`).
+// The bytes are sent as given: strip metadata first.
+public struct RemoteImage: Sendable, Hashable {
+    init(data: Data, mediaType: String = "image/jpeg")
+    let data: Data; let mediaType: String
+    static let estimatedInputTokens: Int   // 1600; what the cost cap counts per image
+    var dataURL: String                    // "data:<mediaType>;base64,<data>"
+}
+
 // RemoteRequest gains `let reasoning: RemoteReasoning?` (init parameter `reasoning: RemoteReasoning? = nil`).
 // AnthropicProvider writes it as `thinking` and `output_config.effort` for the Claude 5 family and the 4.5–4.8
 // models (exact id or a -YYYYMMDD snapshot, trimmed and lowercased; Fable 5 and Mythos 5 with any version suffix,
@@ -2445,6 +2710,8 @@ public struct OpenAICompatibleProvider: RemoteLLMProvider {
         case omitted                            // never sends a reasoning field
         case venice                             // reasoning_effort; off without effort: venice_parameters.disable_thinking
         case reasoningEffortWithThinkingObject  // DeepSeek: thinking {type: enabled|disabled}, reasoning_effort unless off
+        case reasoningEffort                    // reasoning_effort only, for servers whose models always reason;
+                                                // nothing is sent when thinking is off
     }
     let reasoningDialect: ReasoningWire
     // Sent when a request has no reasoning (DeepSeek: thinking off); always nil with .omitted. A non-.omitted wire
@@ -2929,9 +3196,8 @@ they are.
 ## iPhone workers (Mac assistant)
 
 Types under `Sources/TonamoxCore/Remote/Workers/` behind the TonamoxExample **iPhones** tab
-([guide](../guide/distributed.md#iphone-workers-the-mac-assistant-example-app), threat model in
-[SECURITY.md](../SECURITY.md)). Not run against a real iPhone yet. Keys are never part of any `description`, mirror or
-error.
+([guide](../guide/distributed.md#iphone-workers-the-mac-assistant-example-app)). Not run against a real iPhone yet.
+Keys are never part of any `description`, mirror or error.
 
 ### WorkerHTTPClient and WorkerAPI
 
@@ -2941,6 +3207,8 @@ public struct WorkerHTTPClient: Sendable {           // non-streaming HTTP/1.1 o
     static let maxHeadBytes: Int; static let maxBodyBytes: Int
     init(hostPort: UInt16 = 47830, timeout: Duration = defaultTimeout)
     func send(_ request: WorkerHTTPRequest, over connection: NWConnection) async throws -> WorkerHTTPResponse
+    func send(_ request: WorkerHTTPRequest,          // connects and sends within one timeout
+              connect: @escaping @Sendable () async throws -> NWConnection) async throws -> WorkerHTTPResponse
 }
 public struct WorkerHTTPRequest { init(method: String, path: String, body: Data? = nil, apiKey: String? = nil) }
 public struct WorkerHTTPResponse { let status: Int; let headers: [String: String]; let body: Data
@@ -2953,6 +3221,7 @@ public struct WorkerAPI: Sendable {                  // one fresh connection per
     func models(apiKey: String) async throws -> [WorkerModel]
     func checkedModel(id: String? = nil, apiKey: String) async throws -> WorkerModel  // 401 probe, then on_device
     func complete(model: String, prompt: String, maxTokens: Int, apiKey: String) async throws -> WorkerCompletion
+    func chatCompletion(body: Data, apiKey: String) async throws -> WorkerHTTPResponse  // a prepared body, any status
 }
 public struct WorkerModel { let id: String; let contextLength: Int?; let egressKind: String?; var isOnDevice: Bool }
 public struct WorkerCompletion { let text: String; let reasoning: String?; let finishReason: String?
@@ -3028,8 +3297,99 @@ public enum LocalServeError: Error { /* lookupFailed, notRunning, several, stale
 public struct LocalServeTarget {                       // key redacted in description and mirror
     let port: UInt16; let model: WorkerModel
     func complete(prompt: String, maxTokens: Int) async throws -> WorkerCompletion
+    func chatCompletion(body: Data) async throws -> WorkerHTTPResponse   // a prepared body, any status
 }
 ```
 
 `checkedServer` throws `CancellationError` when cancelled during or after the lookup and never reads the key file
 then.
+
+### Labelled classification
+
+Runs a set of labelled texts against a worker and, optionally, a reference server, and compares accuracy and time.
+Error messages are in Spanish.
+
+```swift
+public struct ClassificationSet: Sendable, Equatable {      // JSON with `tasks` and `items`
+    init(data: Data) throws(ClassificationSetError)
+    static func load(from url: URL) throws(ClassificationSetError) -> ClassificationSet   // at most maxFileBytes (4 MiB)
+    let tasks: [String: ClassificationTask]                 // definition, labels
+    let items: [ClassificationItem]                         // task, text, gold
+    let sha: String                                         // first 16 hex digits of the file's SHA-256
+    static let registeredG1SHA: String; var isRegisteredG1: Bool
+}
+public enum ClassificationRunLabel: String { case g1, quickCheck }   // .g1 only with the registered set
+
+public struct ClassificationRunner: Sendable {
+    typealias Send = @Sendable (Data) async throws -> WorkerHTTPResponse     // e.g. WorkerAPI.chatCompletion
+    typealias Sleep = @Sendable (Duration) async throws -> Void
+    init(send: @escaping Send, sleep: @escaping Sleep = { try await Task.sleep(for: $0) })
+    static func check(_ set: ClassificationSet, label: ClassificationRunLabel, runs: Int) throws(ClassificationRunError)
+    // One warm-up request, then `runs` passes over every item in order; waits and repeats after 429 rate_limited
+    func run(_ set: ClassificationSet, model: String, side: String, label: ClassificationRunLabel, runs: Int,
+             progress: @Sendable (ClassificationProgress) async -> Void = { _ in }) async throws -> ClassificationSideLog
+}
+public enum ClassificationSpec {                            // the fixed prompt, body, limits and answer rules
+    static let system: String; static let warmUp: ClassificationItem; static let maxTokens: Int   // 16
+    static let timeout: Duration; static let attempts: Int  // 60 s; 4
+    static let defaultRetryAfter: Double; static let maxRetryAfter: Double                         // 60 s; 3600 s
+    static func prompt(for item: ClassificationItem, task: ClassificationTask) -> String
+    static func body(model: String, item: ClassificationItem, task: ClassificationTask) throws -> Data
+    static func normalise(_ answer: String) -> String
+    static func isValid(reasoning: String?, finishReason: String?, label: String, labels: [String]) -> Bool
+}
+
+public struct ClassificationProgress { let run: Int; let runs: Int; let done: Int; let items: Int
+                                       let waiting: Double? }   // seconds of a rate-limit wait in progress
+// Each error has a `message`:
+public enum ClassificationSetError: Error { case unreadable, malformed, empty, unknownTask(String) }
+public enum ClassificationRunError: Error { case notRegisteredSet(String), noRuns }
+public enum ClassificationReportError: Error { case malformedLog, noMeta, noCompleteRun
+                                               case differentSet(reference: String, side: String) }
+
+public enum ClassificationComparisonRun {                   // a measured side and, optionally, a reference
+    struct Target { init(name: String, model: String, runner: ClassificationRunner) }
+    typealias Progress = @Sendable (_ side: String, ClassificationProgress?) async -> Void
+    static func run(_ set: ClassificationSet, label: ClassificationRunLabel, runs: Int, measured: Target,
+                    reference: (@Sendable () async throws -> Target)?,
+                    progress: @escaping Progress = { _, _ in }) async throws -> ClassificationOutcome
+}
+public struct ClassificationOutcome {
+    let label: ClassificationRunLabel; let setSHA: String; let measured: ClassificationSideResult
+    let reference: ClassificationSideResult?; let comparison: ClassificationComparison?
+    let referenceProblem: String?                           // why the reference has no result; the measured side is kept
+    var title: String
+}
+public struct ClassificationSideResult { let name: String; let log: ClassificationSideLog
+                                         let summary: ClassificationSideSummary }
+public struct ClassificationSideLog {                       // meta, warmUp, jobs, runEnds
+    init(meta: ClassificationMeta? = nil)
+    func jsonLines() throws -> String; static func parse(_ text: String) throws -> ClassificationSideLog
+}
+public struct ClassificationSideSummary {                   // medians over the finished runs, and perRun
+    init(_ log: ClassificationSideLog) throws(ClassificationReportError)
+    let wallMedian: Double; let accuracyMedian: Double; let accuracyCI95: [Double]
+    let failedMedian: Double; let invalidMedian: Double; let perRun: [ClassificationRunStats]
+}
+public struct ClassificationComparison { let reference: ClassificationSideSummary; let side: ClassificationSideSummary
+                                         let agreement: Double; let gate: ClassificationGate }
+public struct ClassificationGate {                          // pass needs all four
+    let timeAtMostHalf: Bool; let accuracyAtLeast80: Bool; let accuracyWithin5Points: Bool; let failedAtMost3: Bool
+    var pass: Bool
+}
+public enum ClassificationReport {
+    static func wilson(_ successes: Int, _ count: Int, z: Double = 1.96) -> (low: Double, high: Double)
+    static func compare(side: ClassificationSideSummary, reference: ClassificationSideSummary)
+        throws(ClassificationReportError) -> ClassificationComparison
+    static func json(reference: ClassificationSideSummary, comparisons: [ClassificationComparison]) throws -> Data
+}
+public enum ClassificationExport {                          // one JSONL file per side, and report.json with a reference
+    static let reportName: String
+    static func files(for outcome: ClassificationOutcome) throws -> [(name: String, data: Data)]
+    static func write(_ outcome: ClassificationOutcome, to directory: URL) throws   // never overwrites
+}
+public enum ClassificationSideName {                        // the side names files are exported under
+    static let reference: String; static let fallback: String; static let maxLength: Int   // "mac", "iphone", 40
+    static func problem(_ name: String) -> String?; static func usable(_ saved: String?) -> String
+}
+```

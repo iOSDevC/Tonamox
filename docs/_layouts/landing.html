@@ -1032,8 +1032,9 @@
               <h4>LayerStreaming</h4>
               <div class="arch-card-meta">
                 <span>mmap demand-paging</span>
-                <span>7B &ndash; 14B on iOS</span>
-                <span>~1 GB budget for a 7B&ndash;8B</span>
+                <span>7B &ndash; 14B, meant for Macs</span>
+                <span>On iOS only if loaded directly</span>
+                <span>~1 GB budget for a 7B&ndash;8B (iOS estimate)</span>
                 <span>2 &ndash; 6 tok/s on iOS (illustrative)</span>
               </div>
             </div>
@@ -1086,7 +1087,7 @@
             </svg>
           </div>
           <h3>Layer Streaming</h3>
-          <p>HardwareAnalyzer rates 7B&ndash;14B GGUFs streamable on a 6 GB iPhone with both memory entitlements. The OS pages weights from disk on demand; for a 7B&ndash;8B at the 2048-token iOS context, the memory budget is about 1 GB, a 250 MB safety margin included (an estimate, not a device measurement).</p>
+          <p>Loads a GGUF that does not fit in memory. Meant for Macs: on iPhone and iPad the compatibility checker reports such a model as won&rsquo;t run, and it streams only if you load it directly. The OS pages weights from disk on demand; for a 7B&ndash;8B at the 2048-token iOS context, the memory budget is about 1 GB, a 250 MB safety margin included (an estimate, not a device measurement).</p>
         </div>
 
         <div class="feature-card">

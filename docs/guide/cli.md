@@ -164,7 +164,7 @@ Training is reproducible: the same CSV and `--seed` give the same split, accurac
 
 ## Model compatibility (`tonamox models`)
 
-Checks Hugging Face repos against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12655) and a
+Checks Hugging Face repos against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b13580) and a
 device budget — see [Finding compatible models]({{ '/guide/models' | relative_url }}#finding-compatible-models).
 
 ```
@@ -187,8 +187,8 @@ whole top-level quant.
 `--device` defaults to `this-device` (see `tonamox models devices`); `--limit` defaults to 15 (1–100).
 `search` and `check` query huggingface.co, so they need a network connection.
 
-A local `.gguf` that llama.cpp b12655 fails to load (`bench --gguf`, `receipt --model`) is checked against the same
-`gguf.architecture` rule offline: when it blocks it, the error names that blocker (an architecture b12655 does not
+A local `.gguf` that llama.cpp b13580 fails to load (`bench --gguf`, `receipt --model`) is checked against the same
+`gguf.architecture` rule offline: when it blocks it, the error names that blocker (an architecture b13580 does not
 list) and ends with the original "Failed to load model from file".
 `gguf.architecture`'s "not a chat model" blocker is left out, since llama.cpp loads those architectures, so such a file
 keeps the original error ([details]({{ '/guide/models' | relative_url }}#what-it-checks)).

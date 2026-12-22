@@ -54,6 +54,10 @@ device where the engine can run, **Use** (after an alert with the size and licen
 starts its download; in the Simulator it only adds and selects it, nothing is downloaded, and the fit verdicts
 there use the Mac's memory.
 
+<img src="../media/screenshots/image-start.png" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="280">
+
+The Image tab in TonamoxImage, in the Simulator, where this engine cannot produce images.
+
 ### The model
 
 `CoreMLDiffusionModel.stableDiffusion21Base` is Apple's 6-bit palettized conversion of Stable Diffusion 2.1

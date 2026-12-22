@@ -692,3 +692,7 @@ print(answer)
 - **Example app:** the **ML** tab in `TonamoxExample` lists the tools by category with their
   availability, analyses text, images (with boxes drawn over the picture) and audio files, and on
   macOS trains the expense classifier above and classifies what you type.
+
+<img src="../media/screenshots/example-on-device-ml.png" alt="TonamoxExample's On-device ML screen listing Apple Vision tools: OCR and document reader available, image classification, barcode reader and face detection marked as unavailable in the Simulator" width="280">
+
+The **ML** tab in the Simulator, where some Vision tools are unavailable.

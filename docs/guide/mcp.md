@@ -156,8 +156,8 @@ At start, before serving, `tonamox-mcp`:
    contents readable only under the root, system paths, those caches and the binary's folder. If the profile cannot
    be applied the process exits with status 1 instead of running without it.
 
-Protocol messages go only to the saved stdout; everything else, logs included, goes to stderr. Details and limits:
-[SECURITY.md](../SECURITY.md#mcp-server).
+Protocol messages go only to the saved stdout; everything else, logs included, goes to stderr. The sandbox does
+not stop prompt injection: the agent's model still reads the text of your files.
 
 ## Protocol
 

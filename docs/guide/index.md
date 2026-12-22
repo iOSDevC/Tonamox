@@ -10,6 +10,10 @@ permalink: /guide/
 
 Step-by-step documentation for integrating Tonamox into your app.
 
+{: .warning }
+> This branch depends on a LocalLLMClient fork that is not published, so a fresh clone does not build yet. See
+> [Installation]({{ '/guide/installation' | relative_url }}#building-this-branch).
+
 ## On-device ML, not just LLMs
 
 [On-device ML tools]({{ '/guide/ml-tools' | relative_url }}) covers the Vision, NaturalLanguage, SoundAnalysis, Core ML and
@@ -19,7 +23,7 @@ train → ship → classify walkthrough, and how to run your own Core ML model.
 ## Will this Hugging Face model run?
 
 [Finding compatible models]({{ '/guide/models' | relative_url }}#finding-compatible-models) checks any Hugging
-Face repo against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b12655) and a device's memory
+Face repo against the runtimes Tonamox pins (mlx-swift-lm 3.31.3, llama.cpp b13580) and a device's memory
 budget without downloading the weights: from Swift (`ModelCompatibilityChecker`), the CLI (`tonamox models`) or
 the Model Finder example app.
 
@@ -43,7 +47,7 @@ templates without tool support) the decode stops as without tools
 ## Download models and keep them
 
 [Downloading without loading]({{ '/guide/models' | relative_url }}#downloading-without-loading) covers
-`ModelDownloads`: resumable GGUF and MLX downloads, the Hugging Face token, the free-space check, and
+`ModelDownloads`: resumable GGUF (single files and complete splits) and MLX downloads, the Hugging Face token, the free-space check, and
 `DownloadRecords` for keeping downloads across launches. TonamoxUI's
 [Hugging Face browser]({{ '/api/ui' | relative_url }}#hugging-face-browser) puts search, per-device verdicts and
 downloads in your app.
@@ -86,11 +90,23 @@ cloud provider or pass a `--base-url` (a public host there counts as cloud).
 the Brave Search API with your own key: what each request sends, two pages per search, error mapping, Brave's terms
 on storing results, and what is not verified.
 
+## Serve a model to other tools
+
+[Local server]({{ '/guide/server' | relative_url }}) covers `TonamoxServer` and `tonamox serve`: an OpenAI-compatible API
+for one on-device model on 127.0.0.1 or, from an app, on one network you choose (unencrypted), with API keys and an
+optional browser chat page.
+
 ## Tools for coding agents (MCP)
 
 [MCP server]({{ '/guide/mcp' | relative_url }}) covers `tonamox-mcp`, a stdio server that gives Claude Code, Codex
 and OpenCode on-device OCR, document reading, text similarity and an offline GGUF check over one `--root` folder on
 a Mac. Processing happens on the Mac; the text the tools return goes to the agent's model, usually a cloud service.
+
+## Convert and fine-tune small models
+
+[Fine-tuning]({{ '/guide/finetuning' | relative_url }}) covers the scripts that convert Hugging Face models and LoRA
+adapters to GGUF and MLX, prepare a dataset and train a LoRA on a Mac. They are a first cut: no step has been run end to
+end on a real model yet.
 
 ## Research: distributed inference over USB
 

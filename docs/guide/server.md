@@ -483,7 +483,7 @@ let endpoint = try await server.start()              // http://192.168.1.5:47830
   page and script fetches do not count. Loopback never idles.
 - **Not encrypted.** `endpoint.isObservableByNetwork` is `true`, the hello says `"observable": true` and the browser
   page shows a "Conexión sin cifrar" / "Unencrypted connection" banner naming the network. Show the same on the device for as long as it listens.
-  What this does not protect is listed in [SECURITY.md](../SECURITY.md#local-server).
+  Anyone on that network who can observe the traffic can read the conversation and the keys sent with it.
 - Listening needs no Local Network permission on iOS (TN3179), so the app's explicit choice is the only gate; update
   `NSLocalNetworkUsageDescription` anyway. On macOS 27 a test process without Local Network access completed the TCP
   handshake on a LAN address but Network framework never handed the connection to the server; a host app may need
@@ -535,22 +535,30 @@ The estimate can undercount numeric or multibyte text, and a GGUF reply that fil
 ## TonamoxTerminal
 
 The Terminal example app (`Sources/TonamoxExample/TonamoxTerminal`, `WebServerController.swift` and
-`WebServerView.swift`) is the first host app. Its **Servidor web** screen opens from the globe button next to the
-connection dot; a dot on the button shows while the server listens, or will reopen after a trip to the background.
+`WebServerView.swift`) is the first host app. Its **Servidor web** screen opens from the side menu, under
+**Ajustes**; the menu button shows a green dot while the server
+listens, or will reopen after a trip to the background, and an orange one when it has a problem.
+
+<img src="../media/screenshots/remote-web-server.png" alt="Web Server settings with the default port 47830, switches for the web page, output intake and scripts, a keep-screen-on switch, and no API keys stored" width="280">
+
+**Servidor web** in English (Web Server), in the Simulator with the server stopped.
 
 - **Model.** It serves the chat's selected on-device model (GGUF or MLX) as `LocalServedModel`, using ModelManager's
-  cached tool-free instance with the chat's sampling, so no second copy of the weights is loaded. At most one model
+  cached tool-free instance at temperature 0.2 and the backend's top-p, whatever the chat uses. At most one model
   stays resident: before a model is loaded, for the server or a chat turn, every other cached instance is unloaded
   before the load starts (`TerminalBridgeKit`'s `SingleResidentLoad`; the backend frees the weights asynchronously); a model that is already cached is kept and the others are evicted
   after. Serving Apple Intelligence evicts every cached model. With Apple
-  Intelligence selected it serves `AppleIntelligenceServedModel` (id `apple-intelligence`, the chat's temperature)
+  Intelligence selected it serves `AppleIntelligenceServedModel` (id `apple-intelligence`, temperature 0.2)
   on iOS 27 when the model is available on this iPhone; before iOS 27, or with the model unavailable, it refuses
   with the reason. The chat's own turns, Apple
   Intelligence's included, run through the same `GenerationTurnstile` (`Tonamox.generate`, or for Apple Intelligence
   `AISession.streamDeltas`, inside `run`; both return only once the decode stopped), so the phone and a web client
-  never generate at once; a chat turn that finds the queue full says so in Spanish. Remote engines
+  never generate at once; a chat turn that finds the queue full says so. Remote engines
   and the DEBUG echo engine are refused with a message pointing to **Modelo**. Changing the model while listening
-  calls `setModels`; back from the background the instance (evicted with the others) is taken again.
+  calls `setModels`; back from the background the instance (evicted with the others) is taken again. A chat turn or battery run that
+  loads the same model with other sampling, or after its context window or expert cache changed, unloads the served
+  copy; the server loads its own again afterwards, or on the return to the foreground if the app is in the background.
+  Requests that arrive in between fail.
 - **Modelo servido.** The row under the status (titled **Modelo que se servirá** while stopped) opens a list of the
   models this iPhone can serve: GGUF and MLX on disk, and Apple Intelligence only on iOS 27 with the model available;
   remote engines and the DEBUG echo engine are left out (`TerminalBridgeKit`'s `WebServerModelPicker`). Rows show
@@ -567,7 +575,8 @@ connection dot; a dot on the button shows while the server listens, or will reop
   with its address; choosing one shows that anyone on that network can read the conversation and what the peer lock
   does, and **Iniciar** asks again. States shown: stopped, starting (with the model's load progress), listening (the
   URL in large selectable text, plus an "unencrypted" warning on a network), suspended with its reason, failed with
-  its reason (`portInUse` names the port).
+  its reason (`portInUse` names the port). A start still loading its model when the app goes to the background is
+  cancelled.
 - **Pantalla.** **Mantener la pantalla encendida mientras sirve** (on by default, saved across launches, shown in any
   state) keeps Auto-Lock off while the server starts or listens and the app is in front, so the screen does not lock
   by itself and background the app. Its footer says it uses more battery and that leaving the app or locking the
@@ -610,7 +619,7 @@ connection dot; a dot on the button shows while the server listens, or will reop
   is checked with the capture's refusal rules (`cd`, `export`, assignments, compound lines, redirections, comments,
   open quotes, interactive or endless programs) and Windows is refused; after, a line over 512 bytes is refused with
   both sizes. Capture and network send are exclusive, and either can change only while no channel has sent the
-  line. The row shows the ticket's state in Spanish: open with its expiry (and that the link shows in the computer's
+  line. The row shows the ticket's state: open with its expiry (and that the link shows in the computer's
   `ps` while the command runs and travels through Universal Clipboard if copied), expired, used (when the output
   arrived; flagged in orange when the server then refused another post with it) or cancelled because the server
   stopped; turning the option off cancels the ticket. A used ticket stays "used" after **Detener**. A pause for idle

@@ -25,7 +25,7 @@ Tonamox uses two inference engines internally, selected automatically by `Backen
 |---------|--------|---------|-----------|---------|
 | `MLXBackend` | mlx-swift | `.mlx` | iOS devices + macOS (not the Simulator) | ~1 – 20 GB |
 | `LlamaCppBackend` | llama.cpp | `.gguf` | iOS + macOS, when the model fits in memory | ~1 – 40 GB |
-| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS, when it does not fit (in practice iPhone and iPad) | ~1 GB for a 7B–8B |
+| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS, when it does not fit; meant for Macs (on iPhone and iPad only if you load the model directly) | ~1 GB for a 7B–8B |
 
 All three implement the same `InferenceBackend` protocol — your code looks identical regardless of which backend is running.
 After each generation, `Tonamox.lastGenerationStats` reports token counts and timings: MLX passes on its runtime
@@ -61,6 +61,10 @@ model.format == .mlx
       (load throws "MLX models can't run on the iOS Simulator")
 
 model.format == .gguf
+    mixture of experts that fits only with its experts on the CPU
+        → LlamaCppBackend  (fitLevel is .marginal; the rest of the weights go to Metal)
+    an expert cache is set and the model does not fit even with its experts on the CPU
+        → UnavailableBackend  (load throws ExpertCacheError.tooLarge)
     fitLevel == .excellent / .good / .marginal
         → LlamaCppBackend  (full model loaded; Metal on device, CPU in the Simulator)
     fitLevel == .streamingRequired
@@ -450,7 +454,7 @@ Memory was not measured for schema grammars; the per-call peak above was measure
 
 ## Layer-Streaming Backend
 
-Used for `.gguf` models that are too large for monolithic loading but pass the streaming gate (`.streamingRequired`), which in practice means iPhone and iPad.
+Used for `.gguf` models that are too large for monolithic loading but pass the streaming gate (`.streamingRequired`). It is meant for Macs: on iPhone and iPad the compatibility checker and the model suggestions report such a model as won't run, and it streams only when you load it directly (see [Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)).
 
 **How it works:**
 
@@ -473,10 +477,10 @@ Total peak footprint: small and roughly constant, whatever the model's size
 **Characteristics:**
 - Metal GPU offload of all layers on a device (the llama.cpp default); CPU-only in the Simulator. Weights are mmapped (`use_mmap = true`), so resident memory stays low.
 - Context window: 2048 tokens on iOS (4096 on macOS), chosen at load and cut to 1024 when 512 MB or less is free above a 250 MB margin, and to 512 when 256 MB or less is free or the OS reports unknown. Under pressure (less than 250 MB free, or unknown) a reply is also capped at 256 tokens.
-- 2–6 tokens/second on iPhone 15 Pro
+- About 2–6 tokens/second on the iPhones and iPad in [Benchmarks]({{ '/guide/benchmarks' | relative_url }}) (illustrative; not measured on a Mac)
 - `MemoryBudgetManager` checks `os_proc_available_memory()` every 32 tokens and stops early if memory becomes critical
 
-**When it's used:** GGUF models on iPhones and iPads where `HardwareAnalyzer` returns `.streamingRequired`.
+**When it's used:** GGUF models that `HardwareAnalyzer` rates `.streamingRequired`, when `ModelManager.load` is called on them.
 
 ### Memory Budget (7B Q4_K_M on 6 GB iPhone)
 
@@ -528,8 +532,9 @@ running generation and, until `willEnterForeground`, refuses new ones; both thro
 
 - **MLX:** stops at the next token.
 - **GGUF** (full load and streaming): the call returns at once. LocalLLMClient pauses llama.cpp between
-  tokens from `willResignActive`; the paused decode runs one more token after `didBecomeActive` and then
-  stops. The next turn on that model waits for it; a constrained call, on its own context, can overlap it.
+  tokens from `willResignActive`; a cancelled reply stops there, without decoding again. The exception is
+  LocalLLMClient's `LlamaClient` with tools: its paused decode goes on after `didBecomeActive`, and the next turn on
+  that model waits for it; a constrained call, on its own context, can overlap it.
 
 To free memory on backgrounding as well:
 

@@ -219,13 +219,15 @@ the GGUFs today; TONAMOX cannot, and forking to fix it is ruled out above.
 
 **Update 2026-11-19.** The maintainer approved a local fork for testing LFM3 (first in b11938):
 `../LocalLLMClient-tonamox` is 0.5.0 rebuilt on llama.cpp b12407 (e574a17b) with a locally built
-xcframework, and the root `Package.swift` points at it with `.package(path:)`. It is not published, so the
-branch cannot be committed as is; see `docs/exec-plans/active/2026-11-19-llamacpp-b12407.md`. b12407
-flags the qwen35 NextN layers non-recurrent (src/models/qwen35.cpp), so `gguf.qwen35-nextn` was retired;
+xcframework, and the root `Package.swift` points at it with `.package(path:)`. It is not published, so a clone
+of this repository alone does not resolve. b12407 flags the qwen35 NextN layers non-recurrent (src/models/qwen35.cpp), so `gguf.qwen35-nextn` was retired;
 no MTP GGUF was loaded to confirm it.
 
 **Update 2026-11-25.** The fork moved to llama.cpp b12655 (969d7333) for Inkling 2 Mini (`inkling2_loop`),
-with the same procedure; see `docs/exec-plans/active/2026-11-25-llama-b12655-and-expert-offload.md`.
+with the same procedure.
+
+**Update 2026-12-21.** The fork moved to llama.cpp b13580 (5e6424ef), after a step at b12974 (2026-12-03) for the
+`qwen4` pre-tokenizer that Qwen4 GGUFs need.
 
 ### MLX conversions of that family: check the weight prefix first
 

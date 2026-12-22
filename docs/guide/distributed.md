@@ -356,7 +356,7 @@ has an **iPhones** tab that replaces the manual `iproxy`/`curl`/`sysctl` steps w
    on the phone.
 
 Step **5b, Comparación (clasificación etiquetada)**, repeats the G1 measurement from the app (plan phase D,
-`ClassificationRunner` and `ClassificationReport` in TonamoxCore). It follows the frozen `g1.py` rules: system
+`ClassificationRunner` and `ClassificationReport` in TonamoxCore). It follows the rules of the frozen `g1.py` script (not in this repository): system
 prompt and template, a warm-up item, `reasoning_effort: none`, temperature 0, 16 tokens, a 60 s limit per request,
 one request at a time, an answer valid only without `reasoning_content`, with `finish_reason` `stop` and a listed
 label after `normalise`, and `429 rate_limited` waits (`Retry-After`, up to four attempts) kept out of the job time.

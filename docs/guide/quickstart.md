@@ -21,9 +21,14 @@ Get on-device LLM inference running in your app in under 5 minutes.
 
 ## 1. Add the Package
 
+{: .warning }
+> This branch cannot be added as a package yet: it depends on a LocalLLMClient fork that is not published. The step below
+> works for commits that use the upstream package, such as `11077e8` on `development`, whose models and APIs are older
+> than the ones shown here. See [Building this branch]({{ '/guide/installation' | relative_url }}#building-this-branch).
+
 You need Xcode 16.3 or later (Swift 6.1).
 
-In Xcode: **File → Add Package Dependencies** → enter `https://github.com/iOSDevC/Tonamox`, set **Dependency Rule** to **Commit** and paste a commit SHA from `main`. Then, in your app target's **Build Settings**, set **C++ and Objective-C Interoperability** to **C++ / Objective-C++** (`SWIFT_OBJC_INTEROP_MODE = objcxx`). Every target that imports `TonamoxCore`, or a module built on it, needs it.
+In Xcode: **File → Add Package Dependencies** → enter `https://github.com/iOSDevC/Tonamox`, set **Dependency Rule** to **Commit** and paste a commit SHA from `development`. Then, in your app target's **Build Settings**, set **C++ and Objective-C Interoperability** to **C++ / Objective-C++** (`SWIFT_OBJC_INTEROP_MODE = objcxx`). Every target that imports `TonamoxCore`, or a module built on it, needs it.
 
 In `Package.swift`:
 ```swift
@@ -41,7 +46,7 @@ targets: [
 ]
 ```
 
-Tonamox depends on LocalLLMClient by revision, so SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Pin a commit SHA from `main` instead. `branch: "main"` also resolves, but it moves with every push.
+SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Pin a commit SHA from `development` instead; see [Pin a commit]({{ '/guide/installation' | relative_url }}#pin-a-commit).
 
 ---
 

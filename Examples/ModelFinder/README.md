@@ -22,11 +22,12 @@ It is a thin host for TonamoxUI's Hugging Face browser (`HFModelSearch`, `HFMode
 
 Repos rated *Runs* or *Runs, with caveats* get a **Download** section in the detail view.
 
-- **GGUF**: a quant picker limited to single-file, top-level quants not rated too large for the selected device
-  (split quants never appear). **MLX**: a fixed file set — top-level `*.safetensors`, `*.json`, `*.jinja` of
+- **GGUF**: a quant picker limited to top-level quants not rated too large for the selected device: single files, and
+  splits (`…-00001-of-00002.gguf`) with every part in the repo, shown with their total size and number of parts.
+  **MLX**: a fixed file set — top-level `*.safetensors`, `*.json`, `*.jinja` of
   `main`.
 - Before starting it shows the size and the free space (`Download 415.2 MB · 118 GB free`), or how much is
-  already on disk (`Resume (302 MB of 415.2 MB on disk)`). Then a progress bar and **Cancel**.
+  already on disk (`Resume (302 MB of 415.2 MB on disk)`). Then a progress bar with **Pause** and **Cancel**.
 - One download at a time; other Download buttons are disabled while one runs.
 - Errors have their own message: a gated repo (HTTP 401/403 with `X-Error-Code: GatedRepo`, or a rejected token)
   offers **Add a token**, which opens the token form in place, and a link to the repo page, a missing file (404), a repo that is missing, renamed or private (an
@@ -38,7 +39,8 @@ Repos rated *Runs* or *Runs, with caveats* get a **Download** section in the det
 - When a download finishes, the detail view offers **Try it**, and the model is registered
   (`ModelRegistry.register(_:)`), so TonamoxUI's Text and Vision pickers list it.
 
-**Interruptions.** There are no background downloads: the session is a default `URLSession`, so locking the phone
+**Interruptions.** This app does not opt into Tonamox's background downloads
+(`ModelDownloads.enableBackgroundTransfers(sessionIdentifier:)`): the session is a default `URLSession`, so locking the phone
 or leaving the app for more than ~30 s (a background-task window) stops the transfer. Each file is written in 32 MB
 chunks to `<file>.partial`; **Resume** — in the detail view or the Downloads tab, also after a relaunch —
 continues from it, unless the file changed on Hugging Face meanwhile (another ETag): then it starts over. An optional toggle keeps the screen awake while downloading.
@@ -74,6 +76,9 @@ capability, so it is not in this project; add it in Signing & Capabilities for l
 device: memory limits, the background-task window, MLX Try it.
 
 ## Generate, open, run
+
+The repository root does not build from a fresh clone yet, and neither does this app: it needs an unpublished
+LocalLLMClient fork next to the checkout. See [Installation](../../docs/guide/installation.md#building-this-branch).
 
 The Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen) and committed, so
 regenerating is only needed after editing `project.yml`:

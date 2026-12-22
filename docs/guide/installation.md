@@ -37,11 +37,38 @@ description: "Add Tonamox to your iOS, macOS, or visionOS project via Swift Pack
 | Swift | 6.1 toolchain (your manifest can stay at tools-version 6.0) |
 
 {: .important }
-> Tonamox requires a **Swift 6.1** toolchain, because its pinned dependencies declare tools-version 6.1, and **C++ interoperability mode**, because the llama.cpp backend (`LocalLLMClient`) contains C++ headers. Every target that imports `TonamoxCore`, or a module built on it, must enable C++ interop. `TonamoxAppleIntelligence` and `TonamoxAgents` import FoundationModels, so they build only with the iOS 27 / macOS 27 SDK (Xcode 27), and their APIs require iOS 27, macOS 27 or visionOS 27 at run time. `TonamoxImageGen`, and the `tonamox` CLI built on it, use `ImagePlaygroundOptions`, which first appears in the 26.4 SDKs (Xcode 26.4).
+> Tonamox requires a **Swift 6.1** toolchain, because LocalLLMClient 0.5.0 and mlx-swift-lm declare tools-version 6.1, and **C++ interoperability mode**, because the llama.cpp backend (`LocalLLMClient`) contains C++ headers. Every target that imports `TonamoxCore`, or a module built on it, must enable C++ interop. `TonamoxAppleIntelligence` and `TonamoxAgents` import FoundationModels, so they build only with the iOS 27 / macOS 27 SDK (Xcode 27), and their APIs require iOS 27, macOS 27 or visionOS 27 at run time. `TonamoxImageGen`, and the `tonamox` CLI built on it, use `ImagePlaygroundOptions`, which first appears in the 26.4 SDKs (Xcode 26.4).
+
+---
+
+## Building this branch
+
+{: .warning }
+> This branch cannot be installed yet. Its `Package.swift` depends on `../LocalLLMClient-tonamox`, a local fork of
+> LocalLLMClient that has not been published.
+
+- **A fresh clone does not build.** `swift build`, `swift test` and the example apps need that folder next to the
+  checkout. It is LocalLLMClient 0.5.0 (`edc39ef`) rebuilt on llama.cpp b13580 with a locally built xcframework. This
+  repository does not hold its sources. The patches in
+  [`contrib/localllmclient`](https://github.com/iOSDevC/Tonamox/tree/development/contrib/localllmclient) are separate
+  proposals for upstream and do not replace it.
+- **It cannot be a package dependency.** SwiftPM refuses a package fetched by URL that depends on a local package
+  (`is required using a revision-based requirement and it depends on local package`), with a commit rule and with a
+  branch rule.
+- **What you can use today.** `development` at `11077e8` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp
+  b8851). The [Swift Package Manager](#swift-package-manager) steps are for that commit, or for a later one once the
+  fork is published. Its model catalog and APIs are older than the ones this guide describes.
+- **Example apps.** `TonamoxExample.xcodeproj` refers to this package as `../../../AuraLocal`, so the checkout folder
+  must be named `AuraLocal`.
+- **Without the fork**, only the terminal bridge builds from this branch, because that package has no dependencies:
+  `swift build --package-path Sources/TonamoxExample/TerminalBridge`.
 
 ---
 
 ## Swift Package Manager
+
+{: .important }
+> These steps do not work with this branch's own commits. See [Building this branch](#building-this-branch).
 
 ### Xcode (recommended)
 
@@ -51,7 +78,7 @@ description: "Add Tonamox to your iOS, macOS, or visionOS project via Swift Pack
    ```
    https://github.com/iOSDevC/Tonamox
    ```
-4. Under **Dependency Rule** choose **Commit** and paste a commit SHA from `main` (or choose **Branch** `main` to follow it). Version rules do not resolve; see [Pin a commit](#pin-a-commit).
+4. Under **Dependency Rule** choose **Commit** and paste a commit SHA from `development`. Version rules do not resolve; see [Pin a commit](#pin-a-commit).
 5. Add the modules you need to your target
 6. In your app target's **Build Settings**, set **C++ and Objective-C Interoperability** to **C++ / Objective-C++** (`SWIFT_OBJC_INTEROP_MODE = objcxx`). Every target that imports `TonamoxCore`, or a module built on it, needs it.
 
@@ -93,17 +120,17 @@ let package = Package(
 
 ### Pin a commit
 
-Tonamox depends on LocalLLMClient by revision, so SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Put a commit SHA from `main` in `revision:`. `branch: "main"` also resolves, but it moves with every push.
+`development` at `11077e8` depends on LocalLLMClient by revision, so SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Put a commit SHA from `development` in `revision:`. `branch: "development"` moves with every push, and stops resolving if this branch's manifest reaches it before the fork is published.
 
 ---
 
 ## Dependencies
 
-Tonamox pulls in six dependencies automatically — you do not need to add them manually:
+Tonamox has six direct dependencies. You do not add them to your own manifest, but on this branch the first one must be supplied by hand (see [Building this branch](#building-this-branch)):
 
 | Package | Purpose |
 |---------|---------|
-| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) 0.5.0 | Swift wrapper for llama.cpp: GGUF inference. Upstream 0.5.0 bundles build b8851; this branch builds against a local, unpublished fork on b12655 (`../LocalLLMClient-tonamox`), so it does not resolve outside the maintainer's machine yet |
+| [LocalLLMClient](https://github.com/tattn/LocalLLMClient) 0.5.0 | Swift wrapper for llama.cpp: GGUF inference. Upstream 0.5.0 bundles build b8851; this branch builds against a local, unpublished fork on b13580 (`../LocalLLMClient-tonamox`) |
 | [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) 3.31.3 or later | MLX GPU inference for `.mlx` models |
 | [mlx-swift](https://github.com/ml-explore/mlx-swift) 0.31.3 up to, not including, 0.31.5 | The MLX arrays and Metal kernels under mlx-swift-lm. 0.31.5 does not build for iOS (mlx-swift #436) and 0.31.6 is the version in an open report of an app hanging before `main()` on iOS 27 (#485); a resolve without Tonamox's lockfile gets 0.31.4 |
 | [swift-transformers](https://github.com/huggingface/swift-transformers) 1.3.0 or later | Tokenizers for MLX models and for the Core ML text-embedding tool (multilingual-e5) |
@@ -206,7 +233,7 @@ TonamoxExample declares it:
 <string>Connects to a model server on your local network, such as Ollama or llama-server on your Mac.</string>
 ```
 
-The default endpoints (`localhost:11434`, `127.0.0.1:8080`) are loopback and do not need it.
+The default endpoints (`localhost:11434`, `127.0.0.1:8080`, `127.0.0.1:10100`) are loopback and do not need it.
 
 ---
 
@@ -271,6 +298,8 @@ import TonamoxDocs   // RAG document library
 import TonamoxAgents             // AgentCrew multi-agent pipeline (iOS 27 / macOS 27 / visionOS 27)
 import TonamoxAppleIntelligence  // FoundationModels agents; no TonamoxCore dependency (iOS 27 / macOS 27 / visionOS 27)
 import TonamoxImageGen           // text-to-image: Core ML Stable Diffusion on device; FLUX via mflux on macOS
+import TonamoxServer             // OpenAI-compatible local server for an on-device model
 ```
 
-The `tonamox` command-line tool is a separate executable product. See [CLI]({{ '/guide/cli' | relative_url }}).
+The `tonamox` command-line tool and the `tonamox-mcp` server are separate executable products (macOS). See
+[CLI]({{ '/guide/cli' | relative_url }}) and [MCP server]({{ '/guide/mcp' | relative_url }}).
