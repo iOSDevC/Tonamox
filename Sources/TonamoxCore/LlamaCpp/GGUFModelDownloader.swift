@@ -83,6 +83,16 @@ public final class GGUFModelDownloader: ObservableObject {
             throw TonamoxError.invalidResponse("Model \(model.displayName) has no GGUF filename")
         }
 
+        // Fetches one file: a split comes through ModelDownloads, and part 1 alone must not read as downloaded.
+        if let split = GGUFSplitName(filename), split.index == 1, let first = model.resolvedFileURL {
+            let set = GGUFFileSet(fileAt: first)
+            if let missing = set.missing.first {
+                throw TonamoxError.invalidResponse(
+                    "\(model.displayName) has \(set.files.count) parts and \(missing.lastPathComponent) is missing. "
+                        + "Download it from the model list.")
+            }
+        }
+
         // Already downloaded, in the storage root or in Caches.
         if let existing = model.resolvedFileURL, FileManager.default.fileExists(atPath: existing.path) {
             onProgress("\(model.displayName) already downloaded")

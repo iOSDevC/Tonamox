@@ -193,6 +193,36 @@ enum Fixtures {
         }
         return bytes
     }
+
+    /// One part of a split as llama.cpp writes it: a tokenizer-sized key first, then uint16 `split.no`, uint16
+    /// `split.count`, int32 `split.tensors.count` and one-float tensors, padded with zeros to `size`.
+    static func ggufPart(_ index: Int, of count: Int, tensors names: [String], total: Int,
+                         architecture: String = "qwen4exp", vocabularyBytes: Int = 0, size: Int = 0) -> Data {
+        var bytes = Data("GGUF".utf8)
+        bytes.append(littleEndian: UInt32(3))
+        bytes.append(littleEndian: UInt64(names.count))
+        bytes.append(littleEndian: UInt64(index == 0 ? 5 : 3))
+        if index == 0 {
+            bytes.append(ggufStringEntry: "general.architecture", architecture)
+            bytes.append(ggufStringEntry: "tokenizer.filler", String(repeating: "x", count: vocabularyBytes))
+        }
+        bytes.append(ggufString: "split.no")
+        bytes.append(littleEndian: UInt32(2))
+        bytes.append(littleEndian: UInt16(index))
+        bytes.append(ggufString: "split.count")
+        bytes.append(littleEndian: UInt32(2))
+        bytes.append(littleEndian: UInt16(count))
+        bytes.append(ggufString: "split.tensors.count")
+        bytes.append(littleEndian: UInt32(5))
+        bytes.append(littleEndian: Int32(total))
+        var offset: UInt64 = 0
+        for name in names {
+            bytes.append(ggufTensor: name, offset: offset)
+            offset += 32
+        }
+        bytes.append(Data(count: max(0, size - bytes.count)))
+        return bytes
+    }
 }
 
 extension Data {
@@ -209,6 +239,15 @@ extension Data {
         append(ggufString: key)
         append(littleEndian: UInt32(8))
         append(ggufString: value)
+    }
+
+    /// One float: name, one dimension of one element, type 0 (F32), offset.
+    mutating func append(ggufTensor name: String, offset: UInt64) {
+        append(ggufString: name)
+        append(littleEndian: UInt32(1))
+        append(littleEndian: UInt64(1))
+        append(littleEndian: UInt32(0))
+        append(littleEndian: offset)
     }
 
     mutating func append(ggufString text: String) {

@@ -143,7 +143,7 @@ enum LocalModelCatalog {
         guard let match, case .onDisk(let weights) = match.kind else { throw CatalogError.notOnDevice }
         switch weights.format {
         case .gguf:
-            guard let file = weights.localFileURL, LocalGGUFFiles.exists(file) else { throw CatalogError.notOnDevice }
+            guard let file = weights.localFileURL, DownloadedModels.isInstalled(at: file) else { throw CatalogError.notOnDevice }
         case .mlx:
             #if targetEnvironment(simulator)
             throw CatalogError.mlxInSimulator
@@ -161,10 +161,10 @@ enum LocalModelCatalog {
         let flagged = SafetyFiltersMark.flaggedCatalogueFiles()
         let onDevice = Model.textModels.filter(\.isDownloaded).compactMap { catalogChoice($0, flagged: flagged) }
         let modified = uncensoredTextModels.filter(\.isDownloaded).compactMap { catalogChoice($0, flagged: flagged) }
-        let documents = LocalGGUFFiles.list(in: URL.documentsDirectory)
+        let documents = LocalGGUFFiles.list(in: URL.documentsDirectory, loadsSplit: DownloadedModels.isLoadable(at:))
             .compactMap { documentsChoice($0, flagged: flagged) }
         let shared = DownloadedModels.scan()
-            .filter { LocalGGUFFiles.isModelFile($0.fileURL) }
+            .filter { LocalGGUFFiles.isModelFile($0.fileURL, loadsSplit: DownloadedModels.isLoadable(at:)) }
             .compactMap { sharedChoice($0, flagged: flagged) }
         // ModelManager caches by Model.id ("local__<filename>"), so a second file with the same name is left out.
         let rows = InstalledModelRows(catalogue: onDevice, modified: modified, files: documents + shared,
@@ -227,7 +227,7 @@ enum LocalModelCatalog {
         let local = plain.withContextWindow(chosen.chosenTokens)
         let weights = LocalWeightsSummary(
             format: .gguf, quantization: ModelPickerText.quantization(in: file.lastPathComponent),
-            byteCount: fileSize(file))
+            byteCount: DownloadedModels.sizeOnDisk(at: file))
         return ModelChoice(
             id: "file:" + file.standardizedFileURL.path(percentEncoded: false),
             title: title,
@@ -240,12 +240,6 @@ enum LocalModelCatalog {
             repoID: repoID,
             catalogueID: catalogueID
         )
-    }
-
-    private static func fileSize(_ file: URL) -> Int64? {
-        // `path(percentEncoded: false)`: the shared storage root contains a space.
-        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
-        return (attributes?[.size] as? NSNumber)?.int64Value
     }
 
     private static func modelID(of choice: ModelChoice) -> String? {

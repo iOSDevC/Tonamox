@@ -79,6 +79,13 @@ public struct GGUFQuantGroup: Sendable, Equatable, Identifiable {
         return totalBytes - table
     }
 
+    /// The quant as an entry names it. For a split, everything from the label on (`IQ2_XS-PLE`): several splits of one
+    /// repo share the short label. A single file keeps ``label``.
+    public var variant: String? {
+        guard label != nil, let split = GGUFSplitName(firstPath) else { return label }
+        return HuggingFaceRepo.quantVariant(for: (split.prefix as NSString).lastPathComponent + ".gguf") ?? label
+    }
+
     func withLookupTable(_ bytes: Int64?) -> GGUFQuantGroup {
         GGUFQuantGroup(paths: paths, label: label, totalBytes: totalBytes, areSizesKnown: areSizesKnown,
                        lookupTableBytes: bytes)
@@ -86,9 +93,13 @@ public struct GGUFQuantGroup: Sendable, Equatable, Identifiable {
 
     public var id: String { firstPath }
     public var firstPath: String { paths.first ?? "" }
-    /// Tonamox's GGUF loader takes one file; split quants are skipped
-    /// (``HuggingFaceRepo/ggufFiles(fromTreeJSON:owner:repo:revision:)``). A part listed alone counts as split.
+    /// More than one file, or one named as a part: a part listed alone counts as split. Only a complete split
+    /// (``isComplete``) loads.
     public var isSplit: Bool { paths.count > 1 || Self.isPart(firstPath) }
+
+    /// How many files a split has, listed or not; `nil` for a single file and for a part name llama.cpp would not
+    /// recognise.
+    public var partCount: Int? { GGUFSplitName(firstPath)?.total }
 
     /// Every part is listed with its size. Always true for a single file; false for a part name llama.cpp would not
     /// recognise (``GGUFSplitName``).

@@ -156,6 +156,12 @@ extension DeviceClass {
 extension FitEstimate {
     /// Core's ``FitEstimate/summary``, translated: `Good · 12.0 of 20.0 GB`.
     var localizedSummary: String {
+        guard let lookupTableGB else { return localizedMemorySummary }
+        let table = CheckerNumbers.decimal(lookupTableGB, digits: 1)
+        return localizedMemorySummary + String(localized: ", \(table) GB read from storage", bundle: .module)
+    }
+
+    private var localizedMemorySummary: String {
         let required = CheckerNumbers.decimal(requiredGB, digits: 1)
         let budget = CheckerNumbers.decimal(budgetGB, digits: 1)
         if let expertOffload {

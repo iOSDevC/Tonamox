@@ -121,8 +121,16 @@ final class ModelDownloadsTests {
     }
 
     @Test func ggufTargetRejectsShardsAndPathsThatLeaveTheRepo() throws {
-        let shard = try Self.ggufModel(repoID: "stub/split", file: "m-Q8_0-00001-of-00002.gguf")
-        #expect(throws: ModelDownloadError.self) { try ModelDownloads.ggufTarget(for: shard, root: self.root) }
+        let first = try Self.ggufModel(repoID: "stub/split", file: "m-Q8_0-00001-of-00002.gguf")
+        #expect(try ModelDownloads.ggufTarget(for: first, root: root).file.lastPathComponent
+                    == "m-Q8_0-00001-of-00002.gguf")
+        let second = try Self.ggufModel(repoID: "stub/split", file: "m-Q8_0-00002-of-00002.gguf")
+        #expect(throws: ModelDownloadError.unsupported(
+            "m-Q8_0-00002-of-00002.gguf is part 2 of 2. Use part 1, m-Q8_0-00001-of-00002.gguf.")) {
+            try ModelDownloads.ggufTarget(for: second, root: self.root)
+        }
+        let alone = try Self.ggufModel(repoID: "stub/split", file: "m-Q8_0-00001-of-00001.gguf")
+        #expect(throws: ModelDownloadError.self) { try ModelDownloads.ggufTarget(for: alone, root: self.root) }
         for file in ["../m.gguf", "Q4/../../m.gguf", "/m.gguf", "Q4//m.gguf", "./m.gguf"] {
             let model = try Self.ggufModel(repoID: "stub/escape", file: file)
             #expect(throws: ModelDownloadError.self, "\(file)") {
@@ -420,7 +428,7 @@ final class ModelDownloadsTests {
                                ggufFilename: nil, numLayers: 24, kvHeads: 0, headDim: 0, maxContextLength: nil)
         let single = GGUFQuantGroup(paths: ["m-Q2_K.gguf"], label: "Q2_K", totalBytes: 209_715_200)
         let split = GGUFQuantGroup(paths: ["m-Q8_0-00001-of-00002.gguf", "m-Q8_0-00002-of-00002.gguf"],
-                                   label: "Q8_0", totalBytes: 1)
+                                   label: "Q8_0", totalBytes: 314_572_800)
         let nested = GGUFQuantGroup(paths: ["Q4/m.gguf"], label: "Q4_0", totalBytes: 1)
 
         let swapped = try #require(base.replacingQuant(single))
@@ -428,7 +436,13 @@ final class ModelDownloadsTests {
         #expect(swapped.approximateSizeMB == 200)
         #expect(swapped.numLayers == 24)
         #expect(swapped.id != base.id)
-        #expect(base.replacingQuant(split) == nil)
+        let whole = try #require(base.replacingQuant(split))
+        #expect(whole.ggufFilename == "m-Q8_0-00001-of-00002.gguf")
+        #expect(whole.approximateSizeMB == 300)
+        let incomplete = GGUFQuantGroup(paths: ["m-Q8_0-00001-of-00002.gguf"], label: "Q8_0", totalBytes: 1)
+        #expect(base.replacingQuant(incomplete) == nil)
+        let nestedSplit = GGUFQuantGroup(paths: split.paths.map { "Q8/" + $0 }, label: "Q8_0", totalBytes: 1)
+        #expect(base.replacingQuant(nestedSplit) == nil)
         #expect(base.replacingQuant(nested) == nil)
         #expect(mlx.replacingQuant(single) == nil)
     }

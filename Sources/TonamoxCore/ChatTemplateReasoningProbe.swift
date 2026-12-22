@@ -43,7 +43,7 @@ public struct ChatTemplateReasoning: Sendable, Hashable, Codable {
     public let unsupportedVariables: [String]
 
     /// Bumped whenever the probe's rules change, so a stored result is probed again.
-    public static let probeVersion = 2
+    public static let probeVersion = 3
 
     public static let none = ChatTemplateReasoning(
         canDisableThinking: false, canEnableThinking: false, effortValues: [], effortDefault: nil,

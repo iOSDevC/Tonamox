@@ -101,9 +101,17 @@ extension TonamoxCLI {
     }
 
     static func quantLine(_ quant: QuantFit) -> String {
-        let name = (quant.option.label ?? quant.option.firstPath).padding(toLength: 10, withPad: " ", startingAt: 0)
-        let parts = quant.option.isSplit ? "  \(quant.option.paths.count) parts, not loadable" : ""
+        // Longer names (`IQ2_XS-PLE`) are not cut: they tell two splits with one label apart.
+        let label = quant.option.variant ?? quant.option.firstPath
+        let width = quant.option.isSplit ? max(10, label.count) : 10
+        let name = label.padding(toLength: width, withPad: " ", startingAt: 0)
+        let parts = quant.option.isSplit ? "  " + splitText(quant.option) : ""
         return "\(name) \(CompatibilityReport.gigabytesText(quant.option.totalBytes).leftPadded(9))  \(quant.memory.summary)\(parts)"
+    }
+
+    private static func splitText(_ split: GGUFQuantGroup) -> String {
+        guard let count = split.partCount else { return "named as a split part, not loadable" }
+        return split.isComplete ? "\(count) parts" : "parts missing, not loadable"
     }
 
     static func marker(_ level: FindingSeverity) -> String {

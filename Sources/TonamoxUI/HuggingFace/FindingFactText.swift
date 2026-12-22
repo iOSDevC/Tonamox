@@ -101,7 +101,7 @@ extension FindingFact {
             return String(localized: "Architecture `\(arch)` is unknown to llama.cpp \(build)", bundle: .module)
         case .notChatArchitecture(let arch, _): return String(localized: "`\(arch)` is not a chat model", bundle: .module)
         case .architectureKnown(let arch, _): return String(localized: "Architecture `\(arch)`", bundle: .module)
-        case .everyQuantSplit: return String(localized: "Every quant is split into parts", bundle: .module)
+        case .everyQuantSplit: return String(localized: "Every quant is missing parts", bundle: .module)
         case .splitQuantsUnusable(let labels):
             return labels.count == 1 ? String(localized: "1 split quant unusable", bundle: .module)
                 : String(localized: "\(CheckerNumbers.integer(labels.count)) split quants unusable", bundle: .module)
@@ -291,7 +291,7 @@ extension FindingFact {
             return String(localized: "Listed in llama.cpp \(build) (src/llama-arch.cpp).", bundle: .module)
         case .everyQuantSplit(let labels), .splitQuantsUnusable(let labels):
             let list = labels.joined(separator: ", ")
-            return String(localized: "\(list). Tonamox's GGUF path downloads one file and skips `-0000N-of-0000M` parts (HuggingFaceRepo.isShard).", bundle: .module)
+            return String(localized: "\(list). The repo does not list every part, or not under the names llama.cpp expects, so they cannot be downloaded.", bundle: .module)
         case .ggufHeaderUnreadable(let problem, let listed):
             let message = problem.localizedMessage
             return listed.map {
@@ -372,7 +372,10 @@ extension FindingFact {
             let buffers = CheckerNumbers.decimal(HardwareAnalyzer.offloadComputeBufferGB + HardwareAnalyzer.offloadOverheadGB,
                                                  digits: 1)
             let mapped = CheckerNumbers.decimal(plan.mappedExpertsGB, digits: 1)
-            return String(localized: "\(name): resident ≈ \(resident) of \(budget) GB (\(weights) GB of non-expert weights, \(cache) GB of KV cache and state at \(context) tokens, \(buffers) GB of buffers); the routed experts (≈ \(mapped) GB) stay mapped from flash and are read per token. Context capped at \(context) tokens. Decode is slower and depends on the storage; prompt processing runs the experts on the CPU. Not measured on a device.", bundle: .module)
+            let detail = String(localized: "\(name): resident ≈ \(resident) of \(budget) GB (\(weights) GB of non-expert weights, \(cache) GB of KV cache and state at \(context) tokens, \(buffers) GB of buffers); the routed experts (≈ \(mapped) GB) stay mapped from flash and are read per token. Context capped at \(context) tokens. Decode is slower and depends on the storage; prompt processing runs the experts on the CPU. Not measured on a device.", bundle: .module)
+            guard let lookupTableGB = fit.lookupTableGB else { return detail }
+            let table = CheckerNumbers.decimal(lookupTableGB, digits: 1)
+            return detail + " " + String(localized: "Another \(table) GB are read from storage as needed.", bundle: .module)
         }
         let detail = String(localized: "\(name): \(fit.localizedSummary) on \(device).", bundle: .module)
         switch FindingFact.fit(subject, fit, tally: nil).fitVerdict {

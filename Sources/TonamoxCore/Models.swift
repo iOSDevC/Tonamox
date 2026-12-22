@@ -261,11 +261,16 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// (``localFileURL``), else the finished download in the app's ``DownloadedModels/appDownloadsFolder``, else
     /// under ``cacheDirectory``, else one an earlier version left in Caches, else the download destination (the app
     /// downloads folder when one is set, else ``cacheDirectory``). `nil` for MLX models or a GGUF with no filename.
-    /// Both the downloader and the llama.cpp backends resolve the file here.
+    /// Both the downloader and the llama.cpp backends resolve the file here. For a split it is part 1: of a complete
+    /// set, else of the first folder that holds any part, so part 1 itself may be the one missing.
     public var resolvedFileURL: URL? {
         if let localFileURL { return localFileURL }
         guard let ggufFilename else { return nil }
         let appFolder = DownloadedModels.appDownloadsFolder
+        if let split = GGUFSplitName(ggufFilename), split.index == 1 {
+            return ModelDownloads.locateSplit(repoID: repoID, firstPart: ggufFilename, roots: ModelStorage.readRoots,
+                                              appFolder: appFolder)
+        }
         if let appFolder, let file = AppFolderLayout.existingFile(repoID: repoID, filename: ggufFilename,
                                                                      in: appFolder) {
             return file
@@ -279,7 +284,7 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// `true` when the model is fully downloaded on disk, in ``ModelStorage/rootDirectory`` or in Caches.
     /// MLX models check the `.complete` marker at the `TonamoxHFDownloader` path
     /// (`<root>/huggingface/hub/models--<sanitized>/snapshots/main/.complete`);
-    /// GGUF models check ``resolvedFileURL``.
+    /// GGUF models check ``resolvedFileURL``, and for a split every part beside it.
     public var isDownloaded: Bool {
         switch format {
         case .mlx:
@@ -292,6 +297,7 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
             // destination file (moved into place only on completion), so a dir-only check reports a partial
             // download as ready and then fails at load.
             guard let file = resolvedFileURL else { return false }
+            guard GGUFSplitName(file.lastPathComponent) == nil else { return GGUFFileSet(fileAt: file).isInstalled }
             return FileManager.default.fileExists(atPath: file.path)
         }
     }
@@ -339,7 +345,8 @@ public extension Model {
     /// - `https://huggingface.co/<owner>/<repo>/blob/<rev>/[<subdir>/]<file>.gguf`  (the UI "view file" link)
     ///
     /// Returns `nil` for anything that isn't an https `huggingface.co` URL pointing at a `.gguf` file with a
-    /// resolvable `<owner>/<repo>` and revision. The `blob` form is normalised to the `resolve` download URL.
+    /// resolvable `<owner>/<repo>` and revision. The `blob` form is normalised to the `resolve` download URL, and any
+    /// part of a split GGUF to its part 1, which stands for the whole set.
     ///
     /// - Parameters:
     ///   - urlString: the pasted Hugging Face URL.
@@ -357,16 +364,17 @@ public extension Model {
               kindIdx == 2,                                     // exactly owner/repo before it
               segs.indices.contains(kindIdx + 1),              // a revision follows
               segs.count >= kindIdx + 2,                       // …and at least a filename after the revision
-              let filename = segs.last,
-              filename.lowercased().hasSuffix(".gguf"),
-              filename.count > ".gguf".count
+              let pasted = segs.last,
+              pasted.lowercased().hasSuffix(".gguf"),
+              pasted.count > ".gguf".count
         else { return nil }
+        let filename = GGUFSplitName(pasted)?.firstPart ?? pasted
 
         let repoID = "\(segs[0])/\(segs[1])"
 
         // Canonical download URL — normalise `blob` → `resolve`, preserve revision + any subfolder + query.
         var download = comps
-        download.path = "/" + segs.enumerated()
+        download.path = "/" + (segs.dropLast() + [filename]).enumerated()
             .map { $0.offset == kindIdx ? "resolve" : $0.element }
             .joined(separator: "/")
         guard let downloadURL = download.url else { return nil }
@@ -410,6 +418,11 @@ public extension Model {
 
         case .directURL(let url):
             guard url.scheme?.lowercased() == "https" else { return nil }
+            if let part = GGUFSplitName(url.lastPathComponent), part.index > 1 {
+                return GGUFSplitName.replacingFile(in: url, with: part.firstPart).flatMap {
+                    from(.directURL($0), displayName: displayName)
+                }
+            }
             let filename = url.lastPathComponent
             guard filename.lowercased().hasSuffix(".gguf"), filename.count > ".gguf".count else { return nil }
             // Group the cache by host so re-adding the same URL reuses an existing download.

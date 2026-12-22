@@ -61,14 +61,21 @@ enum ImportedModels {
         (listing.onDevice + listing.ggufFiles).map(\.title)
     }
 
-    /// Every GGUF file name the catalogue lists or the destination holds, mmproj and draft files included.
+    /// Every GGUF file name the catalogue lists or the import folders and Documents hold, mmproj and draft files included.
     static func installedFileNames(in listing: CatalogListing) -> [String] {
         let listed = (listing.onDevice + listing.ggufFiles).compactMap(\.localFileName)
-        let onDisk = directories.flatMap { folder in
+        // Documents too: the catalogue leaves out the parts of a split, whose names are taken all the same.
+        let onDisk = (directories + [URL.documentsDirectory]).flatMap { folder in
             (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         }
-        let documents = LocalGGUFFiles.list(in: URL.documentsDirectory).map(\.lastPathComponent)
-        return listed + onDisk.filter { $0.lowercased().hasSuffix(".gguf") } + documents
+        return listed + onDisk.filter { $0.lowercased().hasSuffix(".gguf") }
+    }
+
+    /// File names, on disk or not, of the splits with parts missing in those folders.
+    static func incompleteFileNames() -> [String] {
+        (directories + [URL.documentsDirectory])
+            .flatMap { DownloadedModels.incompleteSplits(in: $0) }
+            .flatMap { file in file.modelFilename.flatMap(GGUFSplitName.init)?.allParts ?? [file.filename] }
     }
 }
 

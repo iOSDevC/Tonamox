@@ -30,12 +30,13 @@ package enum BackgroundStartOutcome: Sendable, Equatable {
     case alreadyRunning
 }
 
-/// Background `URLSession` transfers of single-file GGUF models and MLX snapshots, opt-in per app with
+/// Background `URLSession` transfers of GGUF models and MLX snapshots, opt-in per app with
 /// ``ModelDownloads/enableBackgroundTransfers(sessionIdentifier:)``.
 ///
 /// Each file is one download task created in the foreground and keyed by its file key. The task requests the CDN URL
 /// resolved beforehand and carries no token. An MLX snapshot is a ``BackgroundDownloadGroup``: one task per file,
-/// commands and updates under the model's key, and `.complete` written only after its last file is in place. A ticket
+/// commands and updates under the model's key, and `.complete` written only after its last file is in place. A split
+/// GGUF is a group too, one task per part, without the marker. A ticket
 /// in ``BackgroundDownloadStore`` keeps what finishing, pausing or cancelling needs across relaunches. A finished response is staged as `<file>.partial.tail`, joined to the partial
 /// under the file's ``DownloadGate`` turn, hashed against the published SHA-256 and moved into place. While a ticket
 /// exists the file counts as being downloaded (``isBusy(_:)``), since the process lock does not outlive the process
@@ -132,7 +133,7 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
         tickets.values.filter { $0.groupKey == groupKey }
     }
 
-    /// Whether a ticket, running or paused, names `destination` or a file inside it, or a group writes that folder:
+    /// Whether a ticket, running or paused, names `destination` or a file inside it, or a group writes it:
     /// only this engine may write or remove it then.
     package func isBusy(_ destination: URL) -> Bool {
         let path = destination.storagePath
@@ -141,7 +142,7 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
             (Array(current.tickets.values), Array(current.groups.values))
         }
         let written = files.compactMap { try? $0.destination(in: roots).storagePath }
-            + folders.compactMap { try? $0.directory(in: roots).storagePath }
+            + folders.flatMap { $0.writtenPaths(in: roots) }
         return written.contains { $0 == path || $0.hasPrefix(path + "/") }
     }
 
@@ -215,9 +216,12 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
     // MARK: Commands
 
     /// Starts `model`'s download, or resumes its paused one: one task for a GGUF, a group of tasks for an MLX
-    /// snapshot. Throws for anything ``ModelDownloads/download(_:auth:progress:)`` refuses (split GGUF, local file,
+    /// snapshot or a split GGUF. Throws for anything ``ModelDownloads/download(_:auth:progress:)`` refuses (local file,
     /// no space, gated repo) and with ``ModelFilesInUseError`` for a snapshot another app's group holds.
-    package func start(_ model: Model, allowsCellular: Bool) async throws -> BackgroundStartOutcome {
+    ///
+    /// `keptFiles` names the parts of a split a cancel leaves in place; `nil` is those finished now.
+    package func start(_ model: Model, allowsCellular: Bool,
+                       keptFiles: [String]? = nil) async throws -> BackgroundStartOutcome {
         let key = DownloadRecords.key(for: model)
         if let existing = summary(key) {
             guard existing.stage == .paused else { return .alreadyRunning }
@@ -226,6 +230,9 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
         }
         if model.format == .mlx {
             return try await startSnapshot(model, key: key, allowsCellular: allowsCellular)
+        }
+        if model.ggufPartFilenames.count > 1 {
+            return try await startGGUFSet(model, key: key, allowsCellular: allowsCellular, keptFiles: keptFiles)
         }
         let roots = roots()
         let target = try ModelDownloads.ggufDestination(for: model, root: roots.storageRoot, appFolder: roots.appFolder)
@@ -244,7 +251,9 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
                                                               appFolder: roots.appFolder, progress: { _, _ in }) {
                 return .finished(finished)
             }
-            if roots.appFolder == nil { ModelDownloads.adoptFallbackPartial(of: model, to: target.file, from: fallbacks) }
+            if roots.appFolder == nil {
+                ModelDownloads.adoptFallbackPartials(of: model, to: [target.file], from: fallbacks)
+            }
             let path = target.file.lastPathComponent
             let total = try await transfer.size(of: target.source, repoID: model.repoID, path: path)
             let directory = target.file.deletingLastPathComponent()
@@ -338,7 +347,7 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
     }
 
     /// Stops `key`'s download and deletes its ticket, resume data, partial and tail; for a group, every file's, and the
-    /// files it already moved into place.
+    /// files it already moved into place, but not the parts of a split that were there before it.
     package func cancel(_ key: String) {
         if group(key) != nil {
             cancelGroup(key)

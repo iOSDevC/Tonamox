@@ -1354,8 +1354,8 @@ public struct CompatibilityReport: Sendable {
     var headline: String                     // first blocker or caveat, else how it fits
     var bestFit: FitEstimate?                // weightsFit, or the recommended GGUF quant's fit
     var recommendedQuant: QuantFit?          // the quant suggestedEntry downloads; nil when nothing runs
-    var smallestQuant: QuantFit?             // smallest single-file quant, for "nothing fits" answers
-    // QuantFit.recommended(in:) prefers top-level single files; QuantFit.isTopLevel says which are
+    var smallestQuant: QuantFit?             // smallest usable quant, for "nothing fits" answers
+    // QuantFit.recommended(in:) prefers top-level quants (isTopLevel); QuantFit.isUsable: one file, or a split with every part
     var huggingFaceURL: URL?
 }
 
@@ -1397,6 +1397,7 @@ public struct FitEstimate: Sendable, Equatable {
     let tokensPerSecond: Double?             // nil when the device's bandwidth is unknown; MoE: the range's low end
     let tokensPerSecondRange: ClosedRange<Double>?  // mixture of experts only; nil for dense
     let expertOffload: ExpertOffloadPlan?    // set when it fits only with expert offload
+    let lookupTableGB: Double?               // table read from storage, not in requiredGB; summary appends its size
     var summary: String                      // "Good · 12.0 of 20.0 GB", "Expert offload · 1.9 of 6.4 GB (+5.1 GB mapped)"
     var decodeText: String?                  // "~18 tok/s", or "~37–75 tok/s (uncalibrated MoE range)"
 }
@@ -1639,7 +1640,7 @@ public enum ModelDownloads {
                                                                       // parents it leaves empty; other folders stay
     // deleteRepo and deleteFolder throw ModelFilesInUseError while a download holds the repo's snapshot lock
 
-    // Opt-in background URLSession transfers for single-file GGUF downloads and MLX snapshots (one task per file,
+    // Opt-in background URLSession transfers for GGUF downloads and MLX snapshots (one task per file,
     // .complete after the last one) through TonamoxUI's ModelDownloadCenter.
     // Call once at launch, before any view; one identifier per app ("<bundle id>.model-downloads").
     static func enableBackgroundTransfers(sessionIdentifier: String)
@@ -1680,8 +1681,8 @@ public struct ModelFilesInUseError: LocalizedError, Equatable, Sendable {
 }
 ```
 
-Only single-file GGUF quants at the top level of a repo download; a split or subfolder quant, or a model
-backed by a local file, throws `.unsupported`. `DownloadedModels.scan()`, `scanSnapshots()` and
+A GGUF download is one file or a whole split, addressed by part 1 (`Model.ggufPartFilenames`); a later part, a part
+name llama.cpp does not use, or a model backed by a local file, throws `.unsupported`. `DownloadedModels.scan()`, `scanSnapshots()` and
 `partialFiles()` list the GGUF files, MLX snapshots and `.partial` files on disk, in the storage root and in
 Caches; `DownloadedModels.modelsDirectory` is the shared GGUF root and `modelsDirectories` every GGUF root that is
 read. `DownloadedModels.useAppDownloadsFolder(_:)` sends one app's new GGUF downloads to its own folder

@@ -61,8 +61,8 @@ struct HFVerdictAnswer {
             (title, symbol, tint) = Self.runnableHeading(quant: quant, fit: quant?.memory ?? result.weightsFit,
                                                          device: device)
             if let quant {
-                let name = quant.option.label ?? quant.option.filename
-                let size = CheckerNumbers.gigabytes(quant.option.totalBytes)
+                let name = quant.option.variant ?? quant.option.filename
+                let size = quant.option.sizeText
                 let recommended = quant.option.label.flatMap(CoreText.quantHint(for:)).map {
                     String(localized: "Recommended version: \(name) (\($0))", bundle: .module)
                 } ?? String(localized: "Recommended version: \(name)", bundle: .module)
@@ -91,7 +91,7 @@ struct HFVerdictAnswer {
                 : String(localized: "Too large for \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
-            let name = smallest.option.label ?? smallest.option.filename
+            let name = smallest.option.variant ?? smallest.option.filename
             let needed = CheckerNumbers.decimal(smallest.memory.requiredGB, digits: 1)
             let over = CheckerNumbers.decimal(max(smallest.memory.requiredGB - smallest.memory.budgetGB, 0), digits: 1)
             let limit = CheckerNumbers.decimal(smallest.memory.budgetGB, digits: 1)
@@ -212,7 +212,7 @@ struct QuantRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(line.option.label ?? line.option.filename)
+                Text(line.option.variant ?? line.option.filename)
                     .font(.body.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
                 if isRecommended {
@@ -223,7 +223,7 @@ struct QuantRow: View {
                         .background(Capsule().fill(Color.accentColor.opacity(0.2)))
                 }
                 Spacer()
-                Text(CheckerNumbers.gigabytes(line.option.totalBytes))
+                Text(line.option.sizeText)
                     .font(.caption.monospacedDigit())
             }
             if let hint {
@@ -243,7 +243,7 @@ struct QuantRow: View {
 
     private var hint: String? { line.option.label.flatMap(CoreText.quantHint(for:)) }
 
-    /// Loadable here: one top-level file that is not too large.
+    /// Loadable here: at the top level, with every part, and not too large.
     private var fits: Bool {
         blockedReason == nil && line.isUsable && line.memory.rating != .tooLarge && line.isTopLevel
     }
@@ -251,9 +251,12 @@ struct QuantRow: View {
     private var status: String {
         let need = HFFitText.needs(line.memory)
         if let blockedReason { return String(localized: "Cannot run here: \(blockedReason). \(need)", bundle: .module) }
-        if line.option.isSplit {
-            return String(localized: "Split into \(line.option.paths.count) parts: Tonamox loads single files only",
-                          bundle: .module)
+        if !line.isUsable {
+            guard line.option.partCount != nil else {
+                return String(localized: "Named as one part of a split model, but not as llama.cpp names them: it does not load",
+                              bundle: .module)
+            }
+            return String(localized: "Parts are missing from the repo", bundle: .module)
         }
         if !line.isTopLevel {
             return String(localized: "In a subfolder: the downloader fetches top-level files only", bundle: .module)
@@ -264,16 +267,18 @@ struct QuantRow: View {
                           bundle: .module)
         case .tooLarge: return String(localized: "Too large. \(need)", bundle: .module)
         case .streamingRequired: return String(localized: "Only by layer streaming, much slower. \(need)", bundle: .module)
+        case .marginal where line.memory.expertOffload != nil:
+            return String(localized: "Fits by reading the experts from storage: slower. \(need)", bundle: .module)
         case .marginal: return String(localized: "Tight fit, under 20 % headroom. \(need)", bundle: .module)
         case .good, .excellent: return need
         }
     }
 
     private var accessibilityText: String {
-        let name = line.option.label ?? line.option.filename
+        let name = line.option.variant ?? line.option.filename
         let size = CheckerNumbers.gigabytes(line.option.totalBytes)
         return [name, isRecommended ? String(localized: "recommended", bundle: .module) : nil, hint,
-                String(localized: "\(size) download", bundle: .module), status]
+                String(localized: "\(size) download", bundle: .module), line.option.partsText, status]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -281,4 +286,15 @@ struct QuantRow: View {
 extension GGUFQuantGroup {
     /// The first part's file name, without folders.
     var filename: String { (firstPath as NSString).lastPathComponent }
+
+    /// `2 parts` for a complete split; `nil` otherwise.
+    var partsText: String? {
+        guard isSplit, isComplete else { return nil }
+        return String(localized: "\(paths.count) parts", bundle: .module)
+    }
+
+    /// `22.4 GB`, or `22.4 GB · 2 parts`.
+    var sizeText: String {
+        [CheckerNumbers.gigabytes(totalBytes), partsText].compactMap { $0 }.joined(separator: " · ")
+    }
 }

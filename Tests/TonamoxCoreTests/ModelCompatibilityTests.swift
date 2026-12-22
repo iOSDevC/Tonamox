@@ -329,10 +329,10 @@ extension ModelCompatibilityTests {
     func testSplitQuantsAreACaveatUntilEveryQuantIsSplit() {
         let mixed = Fixture.gguf(architecture: "qwen2", files: [
             ("q-q2_k.gguf", 3_000_000_000),
-            ("q-q4_k_m-00001-of-00002.gguf", 3_900_000_000), ("q-q4_k_m-00002-of-00002.gguf", 700_000_000),
+            ("q-q4_k_m-00001-of-00003.gguf", 3_900_000_000), ("q-q4_k_m-00002-of-00003.gguf", 700_000_000),
         ])
         let allSplit = Fixture.gguf(architecture: "qwen2", files: [
-            ("q-q4_k_m-00001-of-00002.gguf", 3_900_000_000), ("q-q4_k_m-00002-of-00002.gguf", 700_000_000),
+            ("q-q4_k_m-00001-of-00003.gguf", 3_900_000_000), ("q-q4_k_m-00002-of-00003.gguf", 700_000_000),
         ])
 
         let mixedReport = CompatibilityEvaluator.evaluate(mixed, on: mac)
@@ -385,15 +385,116 @@ extension ModelCompatibilityTests {
         XCTAssertTrue(try group([("q-Q4_0.gguf", nil)]).isComplete, "a single file is always whole")
     }
 
-    func testCompleteSplitIsStillNotUsable() throws {
+    func testCompleteSplitHasNoShardFinding() throws {
+        let parts: [(String, Int64)] = [("q-Q4_0-00001-of-00002.gguf", 3_900_000_000),
+                                       ("q-Q4_0-00002-of-00002.gguf", 700_000_000)]
+        for files in [parts, parts + [("q-Q2_K.gguf", 3_000_000_000)]] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "qwen2", files: files), on: mac)
+
+            XCTAssertFalse(report.findings.contains { $0.rule == "gguf.shards" })
+            XCTAssertEqual(report.status, .runnable)
+            let quant = try XCTUnwrap(report.quantFits.first { $0.option.isSplit })
+            XCTAssertTrue(quant.option.isComplete)
+            XCTAssertTrue(quant.isUsable)
+        }
+    }
+
+    func testCompleteSplitIsRecommendedAndSuggested() throws {
         let snapshot = Fixture.gguf(architecture: "qwen2", files: [
-            ("q-Q4_0-00001-of-00002.gguf", 3_900_000_000), ("q-Q4_0-00002-of-00002.gguf", 700_000_000),
+            ("q-Q2_K.gguf", 3_000_000_000), ("q-Q4_0-00001-of-00002.gguf", 3_900_000_000),
+            ("q-Q4_0-00002-of-00002.gguf", 700_000_000),
         ])
 
-        let quant = try XCTUnwrap(CompatibilityEvaluator.evaluate(snapshot, on: mac).quantFits.first)
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: mac)
 
-        XCTAssertTrue(quant.option.isComplete)
-        XCTAssertFalse(quant.isUsable)
+        let first = "q-Q4_0-00001-of-00002.gguf"
+        XCTAssertEqual(QuantFit.downloadChoices(in: report.quantFits).map(\.id), ["q-Q2_K.gguf", first])
+        XCTAssertEqual(report.recommendedQuant?.id, first)
+        let entry = try XCTUnwrap(report.suggestedEntry)
+        XCTAssertEqual(entry.ggufFilename, first)
+        XCTAssertEqual(entry.approximateSizeMB, 4387)
+        XCTAssertEqual(entry.decodedModel()?.ggufPartFilenames, [first, "q-Q4_0-00002-of-00002.gguf"])
+    }
+
+    func testCompleteSplitInASubfolderIsListedButNotADownloadChoice() throws {
+        let split: [(String, Int64)] = [("F16/q-F16-00001-of-00002.gguf", 5_000_000_000),
+                                       ("F16/q-F16-00002-of-00002.gguf", 1_000_000_000)]
+        let mixed = CompatibilityEvaluator.evaluate(
+            Fixture.gguf(architecture: "qwen2", files: split + [("q-Q2_K.gguf", 3_000_000_000)]), on: mac)
+        let alone = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "qwen2", files: split), on: mac)
+
+        let listed = try XCTUnwrap(mixed.quantFits.first { $0.option.isSplit })
+        XCTAssertTrue(listed.isUsable)
+        XCTAssertEqual(QuantFit.downloadChoices(in: mixed.quantFits).map(\.id), ["q-Q2_K.gguf"])
+        XCTAssertEqual(mixed.recommendedQuant?.id, "q-Q2_K.gguf")
+        XCTAssertEqual(alone.recommendedQuant?.id, split[0].0)
+        XCTAssertTrue(QuantFit.downloadChoices(in: alone.quantFits).isEmpty)
+        XCTAssertTrue(alone.findings.contains { $0.rule == "entry" })
+    }
+
+    func testVariantsWithOneShortLabelGetDifferentIDs() throws {
+        func files(_ variant: String, _ bytes: Int64) -> [(String, Int64)] {
+            [("Qwen-AD-\(variant)-00001-of-00002.gguf", bytes), ("Qwen-AD-\(variant)-00002-of-00002.gguf", bytes)]
+        }
+        let snapshot = Fixture.gguf(architecture: "qwen2", files: files("IQ2_XS-PLE", 2_000_000_000)
+            + files("IQ2_XS-PLE4-Mixed-v1", 1_000_000_000) + [("Qwen-IQ2_XS-solo.gguf", 1_500_000_000)])
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: mac)
+
+        let entry = try XCTUnwrap(report.suggestedEntry)
+        let swapped = report.quantFits.compactMap { entry.replacingQuant($0.option) }
+        XCTAssertEqual(report.quantFits.map(\.option.label), ["IQ2_XS", "IQ2_XS", "IQ2_XS"])
+        XCTAssertEqual(Set(swapped.map(\.id)).count, 3)
+        XCTAssertTrue(swapped[0].id.hasSuffix("_iq2_xs_gguf"), "a single file keeps the short label")
+        XCTAssertTrue(swapped[1].id.hasSuffix("_iq2_xs_ple4_mixed_v1_gguf"), swapped[1].id)
+        XCTAssertTrue(swapped[2].id.hasSuffix("_iq2_xs_ple_gguf"), swapped[2].id)
+        XCTAssertEqual(swapped[2].id, entry.id, "the picker and the suggestion agree")
+        XCTAssertTrue(swapped[2].displayName.hasSuffix("(GGUF IQ2_XS-PLE)"), swapped[2].displayName)
+        XCTAssertEqual(GGUFQuantGroup(paths: ["m-IQ2_XS-PLE.gguf"], label: "IQ2_XS", totalBytes: 1).variant, "IQ2_XS")
+    }
+
+    func testVerdictTextNeverSaysSingleFileForACompleteSplit() throws {
+        func detail(_ files: [(String, Int64)]) throws -> String {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "qwen2", files: files), on: mac)
+            return try XCTUnwrap(report.findings.first { $0.rule == "fit" }).detail
+        }
+        func split(_ bytes: Int64) -> [(String, Int64)] {
+            [("q-Q4_0-00001-of-00002.gguf", bytes), ("q-Q4_0-00002-of-00002.gguf", bytes)]
+        }
+        XCTAssertFalse(try detail(split(2_000_000_000) + [("q-Q2_K.gguf", 3_000_000_000)]).contains("single-file"))
+        XCTAssertTrue(try detail(split(90_000_000_000)).contains("The smallest version (Q4_0)"))
+        XCTAssertTrue(try detail(split(90_000_000_000) + [("q-Q2_K.gguf", 80_000_000_000)])
+            .contains("The smallest version (Q2_K)"))
+        XCTAssertTrue(try detail([("q-Q2_K.gguf", 3_000_000_000), split(2_000_000_000)[0]]).contains("1 of 1 single-file"))
+    }
+
+    func testTheHeaderSampleIsTheSmallestWholeQuantSplitOrNot() {
+        func sample(_ files: [(String, Int64)]) -> String? {
+            ModelCompatibilityChecker.headerSamplePath(in: files.map { RepoFile(path: $0.0, sizeBytes: $0.1) })
+        }
+        let split: [(String, Int64)] = [("q-Q2_K-00001-of-00002.gguf", 100), ("q-Q2_K-00002-of-00002.gguf", 100)]
+        XCTAssertEqual(sample(split + [("q-Q8_0.gguf", 900)]), "q-Q2_K-00001-of-00002.gguf")
+        XCTAssertEqual(sample(split + [("q-IQ1_S.gguf", 90)]), "q-IQ1_S.gguf")
+        XCTAssertEqual(sample([split[0], ("q-Q8_0.gguf", 900)]), "q-Q8_0.gguf")
+    }
+
+    func testReplacingQuantScalesTheExpertSizes() throws {
+        func entry(_ experts: ExpertRouting?) -> CatalogEntry {
+            CatalogEntry(id: "x", repoID: "o/m-GGUF", displayName: "m", modelCategory: .text, weightFormat: .gguf,
+                         approximateSizeMB: 1000, isUncensored: false, ggufFilename: "m-Q2_K.gguf", numLayers: 24,
+                         kvHeads: 2, headDim: 64, maxContextLength: nil, experts: experts)
+        }
+        let routing = ExpertRouting(routedExperts: 64, expertsPerToken: 8, activeSizeMB: 300, expertSizeMB: 800,
+                                    offloadResidentSizeMB: 150)
+        let double = GGUFQuantGroup(paths: ["m-Q4_0-00001-of-00002.gguf", "m-Q4_0-00002-of-00002.gguf"],
+                                    label: "Q4_0", totalBytes: 2000 << 20)
+        let same = GGUFQuantGroup(paths: ["m-Q2_K.gguf"], label: "Q2_K", totalBytes: 1000 << 20)
+
+        XCTAssertEqual(entry(routing).replacingQuant(double)?.experts,
+                       ExpertRouting(routedExperts: 64, expertsPerToken: 8, activeSizeMB: 600, expertSizeMB: 1600,
+                                     offloadResidentSizeMB: 300))
+        XCTAssertEqual(entry(routing).replacingQuant(same)?.experts, routing)
+        XCTAssertNil(entry(nil).replacingQuant(double)?.experts)
     }
 
     func testSplitsWithDifferentTotalsAreSeparateGroups() {
@@ -915,6 +1016,22 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
         XCTAssertFalse(report.blockers.contains { $0.title.contains("dflash") }, report.findings.map(\.title).description)
     }
 
+    func testASplitDraftHeadIsSkippedWithEveryPart() async throws {
+        let repo = "stub/unnamed-split-draft-gguf"
+        let parts = ["helper-Q8_0-00001-of-00002.gguf", "helper-Q8_0-00002-of-00002.gguf"]
+        stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+            (parts[0], 200_000_000), (parts[1], 200_000_000), ("m-Q4_K_M.gguf", 5_000_000_000),
+        ], tags: ["gguf"]))
+        stubs.serve("\(repo)/resolve/main/\(parts[0])", DraftHeadTests.dflashHeader().encoded)
+        stubs.serve("\(repo)/resolve/main/m-Q4_K_M.gguf", GGUFBytes.qwen35(nextn: 0).encoded)
+
+        let snapshot = await stubbedChecker.snapshot(of: repo)
+
+        XCTAssertEqual(snapshot.draftHeadPaths, parts)
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+        XCTAssertEqual(report.quantFits.map(\.id), ["m-Q4_K_M.gguf"])
+    }
+
     func testRepoOfOnlyUnnamedDraftHeadsHasNoModelFile() async throws {
         let repo = "stub/draft-only-gguf"
         stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
@@ -980,7 +1097,38 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
         let quant = try XCTUnwrap(report.quantFits.first)
         XCTAssertEqual(quant.option.lookupTableBytes, Int64(Qwen4Fixture.tableBytes))
         XCTAssertEqual(try XCTUnwrap(quant.memory).requiredGB, 12.01, accuracy: 0.05)
-        XCTAssertFalse(quant.isUsable, "step 4 opens complete splits")
+        XCTAssertTrue(quant.isUsable)
+        XCTAssertTrue(quant.memory.summary.hasSuffix(", 10.7 GB read from storage"), quant.memory.summary)
+        let entry = try XCTUnwrap(report.suggestedEntry)
+        XCTAssertEqual(entry.ggufFilename, Qwen4Fixture.partNames[0])
+        XCTAssertEqual(entry.lookupTableSizeMB, 10_957)
+    }
+
+    func testSummaryWithoutATableIsUnchanged() {
+        XCTAssertEqual(FitEstimate(rating: .good, requiredGB: 12, budgetGB: 20, tokensPerSecond: nil).summary,
+                       "\(ModelFitLevel.good.label) · 12.0 of 20.0 GB")
+    }
+
+    func testExpertsOfAnOrdinarySplitCountInFull() throws {
+        // Part 1 holds 9 of its 12 GiB in experts; the other part, unread, may hold resident layers only.
+        let names = Qwen4Fixture.partNames
+        func sample(_ part: Qwen4Fixture.Part, table: Int64? = nil) throws -> GGUFExpertSample? {
+            var snapshot = Fixture.gguf(header: try part.header(),
+                                        files: [(names[0], Int64(part.fileSize)), (names[1], Int64(12 << 30))])
+            if let table { snapshot.lookupTableBytes = [names[0]: table] }
+            return RuleInput(snapshot: snapshot, target: .iPhone17Pro).ggufExperts
+        }
+        let table = Int64(Qwen4Fixture.tableBytes)
+        let ordinary = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights, split: (0, 2), splitTensors: 10)
+        XCTAssertNil(try sample(ordinary))
+        XCTAssertNil(try sample(ordinary, table: table))
+        let unstated = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights, split: (0, 2))
+        XCTAssertNil(try sample(unstated))
+
+        let tableElsewhere = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights, split: (0, 2), splitTensors: 6)
+        XCTAssertNil(try sample(tableElsewhere), "the missing tensor is not known to be the table")
+        XCTAssertNotNil(try sample(tableElsewhere, table: table))
+        XCTAssertNotNil(try sample(try Qwen4Fixture.part(tensors: Qwen4Fixture.weights)))
     }
 
     func testSuggestedEntryOfASingleFileKeepsTheTable() throws {

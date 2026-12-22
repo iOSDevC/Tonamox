@@ -349,6 +349,8 @@ struct GGUFReasoningProfile: Sendable, Equatable {
     let effortRequiresThinking: Bool
     /// The tag each way of rendering ends the prompt with; a missing key is no tag.
     let openedTags: [RenderKey: String]
+    /// Combinations the template raises an error for: Qwen4 refuses a level other than `off` with thinking disabled.
+    let refusedKeys: Set<RenderKey>
 
     static let none = GGUFReasoningProfile(canDisableThinking: false, openedTag: nil, openedTagWithoutThinking: nil)
 
@@ -368,13 +370,14 @@ struct GGUFReasoningProfile: Sendable, Equatable {
     }
 
     private init(canDisableThinking: Bool, canEnableThinking: Bool, effortValues: [String], effortDefault: String?,
-                 effortRequiresThinking: Bool, openedTags: [RenderKey: String]) {
+                 effortRequiresThinking: Bool, openedTags: [RenderKey: String], refusedKeys: Set<RenderKey> = []) {
         self.canDisableThinking = canDisableThinking
         self.canEnableThinking = canEnableThinking
         self.effortValues = effortValues
         self.effortDefault = effortDefault
         self.effortRequiresThinking = effortRequiresThinking
         self.openedTags = openedTags
+        self.refusedKeys = refusedKeys
     }
 
     /// Every way of rendering a template that `probed` allows: the switches it reacts to times no effort and each
@@ -409,9 +412,12 @@ struct GGUFReasoningProfile: Sendable, Equatable {
         let tags = keys.reduce(into: [RenderKey: String]()) { tags, key in
             tags[key] = renderer.setting(thinking: key.thinking, effort: key.effort).reasoningTagOpenedByPrompt
         }
+        let refused = Set(keys.filter { key in
+            key.effort != nil && !renderer.accepts(thinking: key.thinking, effort: key.effort)
+        })
         self.init(canDisableThinking: renderer.canDisableThinking, canEnableThinking: renderer.canEnableThinking,
                   effortValues: probed.effortValues, effortDefault: probed.effortDefault,
-                  effortRequiresThinking: probed.effortRequiresThinking, openedTags: tags)
+                  effortRequiresThinking: probed.effortRequiresThinking, openedTags: tags, refusedKeys: refused)
     }
 
     func capabilities(enforcesBudget: Bool) -> ReasoningCapabilities {
@@ -429,7 +435,8 @@ struct GGUFReasoningProfile: Sendable, Equatable {
         case .enabled: canEnableThinking ? true : nil
         }
         let effort = options.effort.flatMap { value in
-            effortValues.contains(value) && (!effortRequiresThinking || thinking == true) ? value : nil
+            effortValues.contains(value) && (!effortRequiresThinking || thinking == true)
+                && !refusedKeys.contains(RenderKey(thinking: thinking, effort: value)) ? value : nil
         }
         let tag = openedTags[RenderKey(thinking: thinking, effort: effort)]
         let budget = switch options.thinking {

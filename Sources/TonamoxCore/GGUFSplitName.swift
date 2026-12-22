@@ -32,6 +32,17 @@ public struct GGUFSplitName: Sendable, Equatable {
     /// Every part's name, in index order.
     public var allParts: [String] { (1...total).map(name(ofPart:)) }
 
+    /// `url` with its last path component replaced by `name`; folders, revision and query stay.
+    static func replacingFile(in url: URL, with name: String) -> URL? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let encoded = name.addingPercentEncoding(withAllowedCharacters: pathComponentCharacters),
+              let slash = parts.percentEncodedPath.lastIndex(of: "/") else { return nil }
+        parts.percentEncodedPath = String(parts.percentEncodedPath[...slash]) + encoded
+        return parts.url
+    }
+
+    private static let pathComponentCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/;"))
+
     private func name(ofPart part: Int) -> String {
         prefix + String(format: "-%05d-of-%05d.gguf", part, total)
     }
@@ -61,18 +72,15 @@ extension Model {
         guard format == .gguf, let file = resolvedFileURL, let split = GGUFSplitName(file.lastPathComponent) else {
             return nil
         }
+        let set = GGUFFileSet(fileAt: file)
+        guard set.isSplit else { return nil }
         guard split.index == 1 else {
-            if LocalGGUF.isWhole(fileAt: file) { return nil }
             return "\(file.lastPathComponent) is part \(split.index) of \(split.total). "
                 + "Open part 1, \(split.firstPart)."
         }
-        let folder = file.deletingLastPathComponent()
-        let missing = split.allParts.enumerated().filter { _, name in
-            !FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path(percentEncoded: false))
-        }
-        guard missing.count < split.total, let (offset, name) = missing.first,
-              !LocalGGUF.isWhole(fileAt: file) else { return nil }
-        return "\(displayName) cannot load: \(name) is missing (part \(offset + 1) of \(split.total)). "
+        guard !set.present.isEmpty, let name = set.missing.first?.lastPathComponent,
+              let part = GGUFSplitName(name) else { return nil }
+        return "\(displayName) cannot load: \(name) is missing (part \(part.index) of \(split.total)). "
             + "Download the model again to fetch only that part."
     }
 }

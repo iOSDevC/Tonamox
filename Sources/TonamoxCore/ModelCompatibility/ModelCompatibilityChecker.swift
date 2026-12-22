@@ -123,8 +123,10 @@ public struct ModelCompatibilityChecker: Sendable {
     /// repo: every unnamed GGUF is then a draft.
     private func skipDraftHeadSample(_ snapshot: inout RepoSnapshot, repoID: String, files: [RepoFile],
                                      problems: inout [FetchProblem]) async {
-        guard let draft = snapshot.ggufSamplePath, ModelArtifactClassifier.isDraftHead(snapshot.ggufMetadata),
-              let next = Self.headerSamplePath(in: files.filter { $0.path != draft }),
+        guard let draft = snapshot.ggufSamplePath else { return }
+        let draftFiles = GGUFSplitName(draft)?.allParts ?? [draft]
+        guard ModelArtifactClassifier.isDraftHead(snapshot.ggufMetadata),
+              let next = Self.headerSamplePath(in: files.filter { !draftFiles.contains($0.path) }),
               ModelArtifactClassifier.nameKind(of: next) == nil else { return }
         switch await ggufHeader(repoID: repoID, path: next) {
         case .success(let header)?:
@@ -133,7 +135,7 @@ public struct ModelCompatibilityChecker: Sendable {
                     .map(\.path)
                 return
             }
-            snapshot.draftHeadPaths = [draft]
+            snapshot.draftHeadPaths = draftFiles
             snapshot.ggufMetadata = header
             snapshot.ggufSamplePath = next
         case .failure(let problem)?:
@@ -216,11 +218,11 @@ public struct ModelCompatibilityChecker: Sendable {
             ?? headerSample(in: GGUFQuantGroup.groups(in: files))
     }
 
-    /// Subfolders hold auxiliary GGUFs (MTP draft heads, other variants) that the downloader never fetches, so a
-    /// whole top-level quant describes the model first.
+    /// The smallest whole top-level quant first: subfolders hold auxiliary GGUFs, and scaled from a larger sample the
+    /// smaller quants' resident part would come out too low (``GGUFExpertSample``).
     static func headerSample(in groups: [GGUFQuantGroup]) -> String? {
         let dwarfs = GGUFQuantGroup.unlabelledDwarfs(in: groups)
-        let whole = groups.filter { !$0.isSplit && !dwarfs.contains($0.id) }
+        let whole = groups.filter { $0.isComplete && !dwarfs.contains($0.id) }
         return (whole.first { !$0.firstPath.contains("/") } ?? whole.first ?? groups.first)?.firstPath
     }
 

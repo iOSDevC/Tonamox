@@ -11,7 +11,7 @@ struct ModelFilesSection: View {
     var body: some View {
         Section {
             NavigationLink {
-                DownloadedModelsList()
+                DownloadedModelsList(extraFolders: [URL.documentsDirectory])
                     .onDisappear(perform: chat.refreshCatalog)
             } label: {
                 Label(ModelPickerText.downloadedModels, systemImage: "internaldrive")

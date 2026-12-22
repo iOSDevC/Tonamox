@@ -195,6 +195,11 @@ final class BackgroundHubStub: HubRouteStub, @unchecked Sendable {
     override class var routes: RouteTable { table }
 }
 
+final class SplitHubStub: HubRouteStub, @unchecked Sendable {
+    private static let table = RouteTable()
+    override class var routes: RouteTable { table }
+}
+
 final class SnapshotHubStub: HubRouteStub, @unchecked Sendable {
     private static let table = RouteTable()
     override class var routes: RouteTable { table }

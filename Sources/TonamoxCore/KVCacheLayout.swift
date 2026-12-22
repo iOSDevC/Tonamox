@@ -138,6 +138,14 @@ public struct ExpertRouting: Sendable, Equatable, Codable {
         self.offloadResidentSizeMB = offloadResidentSizeMB
     }
 
+    /// The same routing for a quant `ratio` times this one's size.
+    func scaled(by ratio: Double) -> ExpertRouting {
+        func size(_ megabytes: Int) -> Int { Int(exactly: (Double(megabytes) * ratio).rounded()) ?? .max }
+        return ExpertRouting(routedExperts: routedExperts, expertsPerToken: expertsPerToken,
+                             activeSizeMB: size(activeSizeMB), expertSizeMB: expertSizeMB.map(size),
+                             offloadResidentSizeMB: offloadResidentSizeMB.map(size))
+    }
+
     private enum CodingKeys: String, CodingKey {
         case routedExperts, expertsPerToken, activeSizeMB, expertSizeMB, offloadResidentSizeMB
     }

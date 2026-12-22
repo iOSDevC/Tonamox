@@ -14,6 +14,31 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### TonamoxTerminal: chat, models and downloads
 
+- **Models split into several GGUF files** (`…-00001-of-00002.gguf`) can be found, sized, downloaded, imported, loaded
+  and deleted as one model, in Tonamox Remote, TonamoxUI, the `tonamox` CLI and the `models_check` MCP tool. The search
+  offers any split whose parts are all listed in the repo, with its total size and number of parts; one with a part
+  missing stays refused and says so. Each part resumes and is verified on its own, and the model appears when all are
+  in place. Cancelling removes what that download wrote; parts that were already complete stay listed with «Eliminar» /
+  “Delete”. «Importar modelo local» takes all the parts chosen together and refuses parts of different models. No
+  catalogue model uses this yet.
+  - **Qwen4 chat template.** The GGUF engine now renders templates that name a variable `call`, `filter`, `macro` or
+    `generation`, as Python's Jinja allows; before, Qwen4 loaded and then failed with “Expected identifier but found
+    call”. Stored reasoning probes are recomputed. The MLX path still uses the stock parser.
+    Its `off` effort is no longer offered as a level next to the «Pensamiento» switch, and an effort the template refuses
+    with thinking disabled is dropped instead of failing the turn.
+  - **Version list.** A version that fits by leaving its experts in storage says so, instead of “Tight fit, under 20 %
+    headroom” next to a low memory figure.
+  - **Lookup tables.** For Qwen4 (`qwen4exp`) GGUFs, the per-layer table that llama.cpp reads from storage no longer
+    counts as memory: the verdict adds «10,7 GB se leen del almacenamiento» / “10.7 GB read from storage”. It is an
+    estimate from the file headers, not measured on an iPhone.
+  - **Core.** `QuantFit.isUsable`, `CatalogEntry.replacingQuant(_:)` and `HuggingFaceRepo.ggufFiles(fromTreeJSON:…)`
+    accept complete splits (the last returns one entry, part 1, with the summed size). New: `GGUFQuantGroup.variant`
+    (the ids and names of split entries use it, `IQ2_XS-PLE` rather than `IQ2_XS`), `FitEstimate.lookupTableGB`,
+    `GGUFImportCheck.inspectSplit(_:read:)` and `splitHeaderReadLimit`. `replacingQuant` now scales a mixture of
+    experts' sizes to the new quant instead of keeping the first one's.
+  - **`models_check`.** Accepts any part, checks the set, and adds `parts` and `lookup_table_bytes` for a split. A whole
+    model that only has a part's name is now importable; one part under another name is now rejected.
+
 - Tonamox Remote can offer the catalogue's models without safety filters. «Explorar modelos» has a new switch,
   «Mostrar también los modelos sin filtros» / “Also Show Models with No Filters” (off by default, kept between
   launches). On, they join «Recomendados para este iPhone» under the same size and memory rules, with the «Modificado:
@@ -776,7 +801,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   Hugging Face search row and at the top of the repo page; it compares by `id`, and the default `.none` shows nothing.
 - TonamoxTerminal «Importar modelo local» («+» in «Explorar modelos»): a name, an optional description and one
   `.gguf` from Files, checked by its header, then copied into the shared GGUF root with progress, cancel, a free-space
-  check and no partial file left behind. The model appears under «Instalados» with its name. Split parts, vision
+  check and no partial file left behind. The model appears under «Instalados» with its name. Incomplete splits, vision
   projectors, importance matrices, LoRA adapters, draft heads and non-chat architectures are refused with a reason;
   there is no mmproj field because GGUF vision is not wired.
 - `GGUFImportCheck` (TonamoxCore): `inspect(fileAt:)` / `inspect(fileName:headerBytes:)` judge one local `.gguf` with

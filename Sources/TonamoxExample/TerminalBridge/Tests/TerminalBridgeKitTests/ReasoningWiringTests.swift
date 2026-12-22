@@ -12,6 +12,8 @@ private enum Facts {
                                             effortIgnoredWithTools: true)
     static let deepSeekV4 = TemplateReasoningFacts(canDisableThinking: true, effortValues: ["none", "max"],
                                                    effortDefault: "none", effortRequiresThinking: true)
+    static let qwen4 = TemplateReasoningFacts(canDisableThinking: true, effortValues: ["low", "high", "xhigh", "off"],
+                                              effortDefault: "high", opensReasoningBlock: true)
     static let thinkTag = TemplateReasoningFacts(opensReasoningBlock: true)
 }
 
@@ -36,6 +38,12 @@ private func local(_ facts: TemplateReasoningFacts?, catalogue: Bool? = nil,
         let hy3 = local(Facts.hy3)
         #expect(hy3.thinking == .switchable(defaultOn: false) && hy3.effort?.offValue == "no_think")
         #expect(hy3.effortIgnoredWithTools)
+    }
+
+    @Test func anOffLevelNextToASwitchIsNotOfferedAsALevel() {
+        let qwen4 = local(Facts.qwen4)
+        #expect(qwen4.thinking == .switchable(defaultOn: true) && qwen4.offMechanism == .switchField)
+        #expect(qwen4.effort?.offValue == "off" && qwen4.effort?.pickerValues == ["low", "high", "xhigh"])
     }
 
     @Test func effortThatNeedsThinkingOffersTheModelDefaultInsteadOfNone() throws {

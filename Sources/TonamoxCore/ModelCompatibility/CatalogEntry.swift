@@ -173,19 +173,27 @@ public struct CatalogEntry: Sendable, Equatable {
 }
 
 public extension CatalogEntry {
-    /// The same entry pointing at another quant of the same GGUF repo, sized from it. `nil` for an MLX entry, a
-    /// split quant, or a quant in a subfolder (the downloaders only create the repo folder).
+    /// The same entry pointing at another quant of the same GGUF repo, sized from it. `nil` for an MLX entry, a split
+    /// with parts missing, or a quant in a subfolder (the downloaders only create the repo folder).
     func replacingQuant(_ quant: GGUFQuantGroup) -> CatalogEntry? {
-        guard weightFormat == .gguf, !quant.isSplit, !quant.firstPath.isEmpty, !quant.firstPath.contains("/") else {
+        guard weightFormat == .gguf, quant.isComplete, !quant.firstPath.isEmpty, !quant.firstPath.contains("/") else {
             return nil
         }
         return CatalogEntry(
-            id: Self.identifier(repoID: repoID, quant: quant.label ?? "gguf"), repoID: repoID,
-            displayName: Self.displayName(repoID: repoID, format: .gguf, quant: quant.label, bits: nil),
+            id: Self.identifier(repoID: repoID, quant: quant.variant ?? "gguf"), repoID: repoID,
+            displayName: Self.displayName(repoID: repoID, format: .gguf, quant: quant.variant, bits: nil),
             modelCategory: modelCategory, weightFormat: .gguf,
             approximateSizeMB: CompatibilityEvaluator.megabytes(quant.totalBytes), isUncensored: isUncensored,
             ggufFilename: quant.firstPath, numLayers: numLayers, kvHeads: kvHeads, headDim: headDim,
-            maxContextLength: maxContextLength, kvLayers: kvLayers, experts: experts, license: license,
+            maxContextLength: maxContextLength, kvLayers: kvLayers, experts: experts(for: quant), license: license,
             lookupTableSizeMB: quant.lookupTableBytes.map(CompatibilityEvaluator.megabytes))
+    }
+
+    /// The entry's expert sizes are its own quant's; the checker's rule for the others is the same share of the bytes.
+    private func experts(for quant: GGUFQuantGroup) -> ExpertRouting? {
+        guard let experts, quant.firstPath != ggufFilename else { return experts }
+        let size = decodedModel()?.weightsInMemoryMB ?? 0
+        guard size > 0 else { return nil }
+        return experts.scaled(by: Double(CompatibilityEvaluator.megabytes(quant.bytesInMemory)) / Double(size))
     }
 }

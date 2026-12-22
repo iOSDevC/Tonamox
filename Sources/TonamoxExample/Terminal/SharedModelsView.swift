@@ -27,7 +27,14 @@ struct SharedModelsView: View {
                         Text("Ninguno").foregroundStyle(.secondary)
                     }
                     ForEach(ggufFiles) { file in
-                        LabeledContent(file.displayName, value: file.sizeText)
+                        LabeledContent {
+                            Text(file.sizeText)
+                        } label: {
+                            Text(file.displayName)
+                            if let missing = file.firstMissingPart {
+                                Text("Incompleto: falta la parte \(missing.index) de \(missing.total).")
+                            }
+                        }
                     }
                 }
 

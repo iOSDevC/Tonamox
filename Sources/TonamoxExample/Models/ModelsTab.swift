@@ -168,6 +168,8 @@ struct ModelsTab: View {
     private func isBusy(_ item: StoredModel) -> Bool {
         switch item.origin {
         case .chat(let model): model.map { ModelDownloadCenter.shared.isDownloading($0) || isLoading($0) } ?? false
+        // `deleteInstalled` checks loads and downloads by path.
+        case .looseGGUF: false
         case .image(let model): imageState.isBusy(with: model)
         case .embeddings: false
         }
@@ -190,6 +192,9 @@ struct ModelsTab: View {
             case .chat(let model):
                 guard let model else { return }
                 try ModelDownloadCenter.shared.delete(model)
+            case .looseGGUF(let file):
+                guard let model = Model.from(.localFile(file)) else { return }
+                try ModelDownloadCenter.shared.deleteInstalled(model)
             case .image(let model):
                 try await imageState.delete(model)
             case .embeddings(let folder):
@@ -220,6 +225,8 @@ struct StoredModel: Identifiable {
     enum Source {
         /// `nil` when nothing on disk says which model the file is; it can't be deleted from here.
         case chat(Model?)
+        /// A GGUF with no `<org>/<repo>`, such as an imported one; only its path identifies it.
+        case looseGGUF(URL)
         case image(CoreMLDiffusionModel)
         case embeddings(URL)
     }
@@ -277,6 +284,7 @@ struct StoredModel: Identifiable {
         let freed = "Frees \(Self.bytesText(sizeBytes))."
         switch origin {
         case .chat: return freed + " Unloads the model first; download it again from Chat."
+        case .looseGGUF: return freed + " It was not downloaded here, so it can't be downloaded again."
         case .image(let model):
             return freed + (model.isBuiltIn ? " Download it again from Image."
                             : " Removes it from Image's model list; the built-in model is selected there.")
@@ -294,10 +302,10 @@ struct StoredModel: Identifiable {
         let imageModels = CoreMLDiffusionModelStore.standard.all
         let imageRepos = Set(imageModels.map { $0.repoID.lowercased() })
         let modelsRoot = DownloadedModels.modelsDirectory.standardizedFileURL.path + "/"
-        let finished = DownloadedModels.scan().map { ggufItem($0) }
-        let paused = DownloadedModels.partialFiles()
-            .filter { $0.standardizedFileURL.path.hasPrefix(modelsRoot) }
-            .compactMap { partialItem($0, modelsRoot: modelsRoot) }
+        let partials = DownloadedModels.partialFiles().filter { $0.standardizedFileURL.path.hasPrefix(modelsRoot) }
+        let found = DownloadedModels.attachPartials(partials, to: DownloadedModels.scan())
+        let finished = found.files.map { ggufItem($0) }
+        let paused = found.others.compactMap { partialItem($0, modelsRoot: modelsRoot) }
         // Image folders download into the same hub layout as MLX snapshots; they are listed under Image.
         let snapshots = DownloadedModels.scanSnapshots()
             .filter { !imageRepos.contains($0.repoID.lowercased()) }
@@ -308,25 +316,29 @@ struct StoredModel: Identifiable {
     }
 
     private static func ggufItem(_ file: DownloadedGGUF) -> StoredModel {
-        let known = knownGGUF(repoID: file.repoID, filename: file.filename)
-        let model = known ?? unknownGGUF(repoID: file.repoID, filename: file.filename)
+        let known = file.modelFilename.flatMap { knownGGUF(repoID: file.repoID, filename: $0) }
+        let model = known ?? file.modelFilename.flatMap { unknownGGUF(repoID: file.repoID, filename: $0) }
+        let missing = file.firstMissingPart.map { " · Incomplete: part \($0.index) of \($0.total) is missing." } ?? ""
         return StoredModel(id: file.id, title: model?.displayName ?? file.displayName,
-                           detail: "GGUF · \(file.filename)", usedIn: .chat, origin: .chat(model),
-                           sizeBytes: file.sizeBytes, isComplete: true,
+                           detail: "GGUF · \(file.filename)" + (file.partials.isEmpty ? missing : ""), usedIn: .chat,
+                           origin: model.map { .chat($0) } ?? .looseGGUF(file.fileURL),
+                           sizeBytes: file.sizeBytes, isComplete: file.isComplete,
                            capabilities: known?.capabilities)
     }
 
-    /// `<models>/<org>/<repo>/<file>.gguf.partial`; anything deeper is not a chat model's file.
-    private static func partialItem(_ partial: URL, modelsRoot: String) -> StoredModel? {
+    /// `<models>/<org>/<repo>/<file>.gguf.partial`; anything deeper is not a chat model's file. `partials` are
+    /// one model's: more than one for a split.
+    private static func partialItem(_ partials: [URL], modelsRoot: String) -> StoredModel? {
+        let partial = partials[0]
         let relative = partial.standardizedFileURL.path.dropFirst(modelsRoot.count).split(separator: "/")
         guard relative.count == 3 else { return nil }
         let repoID = "\(relative[0])/\(relative[1])"
-        let filename = partial.deletingPathExtension().lastPathComponent
+        let filename = DownloadedModels.loadableFile(for: partial).lastPathComponent
         let known = knownGGUF(repoID: repoID, filename: filename)
         let model = known ?? unknownGGUF(repoID: repoID, filename: filename)
         return StoredModel(id: partial.path, title: model?.displayName ?? "\(relative[1]) · \(filename)",
                            detail: "GGUF · \(filename)", usedIn: .chat, origin: .chat(model),
-                           sizeBytes: fileSize(partial), isComplete: false, capabilities: known?.capabilities)
+                           sizeBytes: partials.map { fileSize($0) }.reduce(0, +), isComplete: false, capabilities: known?.capabilities)
     }
 
     private static func snapshotItem(_ snapshot: DownloadedSnapshot) -> StoredModel {

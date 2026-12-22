@@ -25,12 +25,14 @@ enum Qwen4Fixture {
     }
 
     static func part(architecture: String? = "qwen4exp", tensors: [(String, UInt64)],
-                     split: (index: Int, count: Int)? = nil, experts: Bool = true, contextLength: Bool = true) throws -> Part {
+                     split: (index: Int, count: Int)? = nil, splitTensors: Int? = nil, experts: Bool = true,
+                     contextLength: Bool = true) throws -> Part {
         var file = GGUFBytes(tensorCount: UInt64(tensors.count))
         if let architecture { modelKeys(&file, architecture, experts: experts, contextLength: contextLength) }
         if let split {
             file.key("split.no", .uint16) { $0.int(UInt16(split.index)) }
             file.key("split.count", .uint16) { $0.int(UInt16(split.count)) }
+            if let splitTensors { file.key("split.tensors.count", .int32) { $0.int(Int32(splitTensors)) } }
         }
         var offset: UInt64 = 0
         for (name, size) in tensors {

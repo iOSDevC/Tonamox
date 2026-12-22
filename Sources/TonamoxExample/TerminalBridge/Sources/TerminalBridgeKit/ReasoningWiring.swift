@@ -70,8 +70,8 @@ public struct TemplateReasoningFacts: Sendable, Equatable, Codable {
 }
 
 extension ReasoningCapability {
-    /// Effort values that turn reasoning off when a template lists them (Inkling `none`, Hy3 `no_think`).
-    static let effortOffValues = ["none", "no_think"]
+    /// Effort values that turn reasoning off when a template lists them (Inkling `none`, Hy3 `no_think`, Qwen4 `off`).
+    static let effortOffValues = ["none", "no_think", "off"]
 
     /// A GGUF or MLX model's capability from its template (plan Design §2). nil `facts`: no template on disk, so
     /// only the catalogue's `thinkingByDefault` can say anything.

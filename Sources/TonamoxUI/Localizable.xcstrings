@@ -201,6 +201,26 @@
         }
       }
     },
+    "%lld parts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partes"
+          }
+        }
+      }
+    },
+    ", %@ GB read from storage" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", %@ GB se leen del almacenamiento"
+          }
+        }
+      }
+    },
     "%@ quants" : {
       "localizations" : {
         "es" : {
@@ -441,12 +461,12 @@
         }
       }
     },
-    "%@. Tonamox's GGUF path downloads one file and skips `-0000N-of-0000M` parts (HuggingFaceRepo.isShard)." : {
+    "%@. The repo does not list every part, or not under the names llama.cpp expects, so they cannot be downloaded." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@. La ruta GGUF de Tonamox descarga un solo archivo y omite las partes `-0000N-of-0000M` (HuggingFaceRepo.isShard)."
+            "value" : "%@. El repositorio no incluye todas las partes, o no con los nombres que espera llama.cpp, así que no se pueden descargar."
           }
         }
       }
@@ -1077,6 +1097,16 @@
         }
       }
     },
+    "Another %@ GB are read from storage as needed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros %@ GB se leen del almacenamiento según se necesitan."
+          }
+        }
+      }
+    },
     "Another download changed this file. Download it again." : {
       "localizations" : {
         "es" : {
@@ -1527,12 +1557,12 @@
         }
       }
     },
-    "Every quant is split into parts" : {
+    "Every quant is missing parts" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Todas las cuantizaciones están divididas en partes"
+            "value" : "A todas las versiones les faltan partes"
           }
         }
       }
@@ -1706,6 +1736,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pipeline de generación de imágenes"
+          }
+        }
+      }
+    },
+    "Incomplete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incompleto"
+          }
+        }
+      }
+    },
+    "Incomplete: part %lld of %lld is missing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incompleto: falta la parte %lld de %lld."
           }
         }
       }
@@ -2146,6 +2196,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "model_type `%1$@` está registrado (%2$@)"
+          }
+        }
+      }
+    },
+    "Named as one part of a split model, but not as llama.cpp names them: it does not load" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiene nombre de parte de un modelo dividido, pero no como los nombra llama.cpp: no se carga"
           }
         }
       }
@@ -2960,6 +3020,16 @@
         }
       }
     },
+    "What this download wrote is discarded; parts that were already complete are kept. Use Pause to continue later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se descarta lo que escribió esta descarga; las partes que ya estaban completas se conservan. Para seguir después, usa Pausar."
+          }
+        }
+      }
+    },
     "What was downloaded is discarded and the next download starts from zero. Use Pause to continue later." : {
       "localizations" : {
         "es" : {
@@ -3520,6 +3590,16 @@
         }
       }
     },
+    "Fits by reading the experts from storage: slower. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabe leyendo los expertos del almacenamiento: más lento. %@"
+          }
+        }
+      }
+    },
     "Fits with expert offload on %@" : {
       "localizations" : {
         "es" : {
@@ -3970,12 +4050,12 @@
         }
       }
     },
-    "No single-file version (quantization) fits this device." : {
+    "No version (quantization) fits this device." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ninguna versión (cuantización) de un solo archivo cabe en este dispositivo."
+            "value" : "Ninguna versión (cuantización) cabe en este dispositivo."
           }
         }
       }
@@ -4506,42 +4586,12 @@
         }
       }
     },
-    "Split into %lld parts: Tonamox loads single files only" : {
+    "Parts are missing from the repo" : {
       "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Split into %lld part: Tonamox loads single files only"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Split into %lld parts: Tonamox loads single files only"
-                }
-              }
-            }
-          }
-        },
         "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Dividida en %lld parte: Tonamox solo carga archivos únicos"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Dividida en %lld partes: Tonamox solo carga archivos únicos"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faltan partes en el repositorio"
           }
         }
       }
@@ -5237,7 +5287,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "la más pequeña, la de menos calidad"
+            "value" : "muy pequeña, calidad más baja"
           }
         }
       }

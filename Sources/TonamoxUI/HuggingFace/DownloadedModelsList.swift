@@ -11,8 +11,12 @@ struct DownloadedEntry: Identifiable {
     let isComplete: Bool
     /// `nil` when nothing on disk says which repo/file it is.
     let candidate: Model?
-    /// A paused GGUF's `.partial` file.
-    var partialFile: URL?
+    /// A paused GGUF's `.partial` files; more than one for a split.
+    var partialFiles: [URL] = []
+    /// A finished GGUF, or the first part present of an incomplete split. Deletes it when ``candidate`` is `nil`.
+    var file: URL?
+    /// The first part an incomplete split lacks.
+    var missingPart: (index: Int, total: Int)?
     /// A paused partial whose finished file is already on disk (an older build's, left in Caches): nothing to
     /// resume, and Delete removes only this partial, never the finished copy.
     var isLeftover = false
@@ -20,7 +24,8 @@ struct DownloadedEntry: Identifiable {
 
 /// Every model file in ``ModelStorage/rootDirectory`` (and in Caches, where older builds downloaded), finished or
 /// paused, read from disk on each refresh so it survives a relaunch: Try it, Pause, Resume, Cancel and Delete, plus
-/// the keep-awake switch. Sets the title "Downloads" and brings no navigation container.
+/// the keep-awake switch. A split GGUF is one row; with parts missing it can only be resumed or deleted. Sets the
+/// title "Downloads" and brings no navigation container.
 public struct DownloadedModelsList: View {
     @State private var entries: [DownloadedEntry] = []
     @State private var freeBytes: Int64?
@@ -29,7 +34,13 @@ public struct DownloadedModelsList: View {
     @State private var pendingDelete: DownloadedEntry?
     @State private var pendingCancel: DownloadedEntry?
 
-    public init() {}
+    private let extraFolders: [URL]
+
+    /// `extraFolders` are folders outside ``DownloadedModels/modelsDirectories``, such as the app's Documents, whose
+    /// incomplete splits are listed too, so they can be deleted.
+    public init(extraFolders: [URL] = []) {
+        self.extraFolders = extraFolders
+    }
 
     private var center: ModelDownloadCenter { .shared }
 
@@ -73,9 +84,8 @@ public struct DownloadedModelsList: View {
                     notice = error.localizedDescription
                 }
             }
-        } message: { _ in
-            Text("What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
-                 bundle: .module)
+        } message: { entry in
+            Text(DownloadMessages.cancelNote(for: entry.candidate))
         }
     }
 
@@ -126,6 +136,9 @@ public struct DownloadedModelsList: View {
         if isRunning(entry) || isTransferringElsewhere(entry) {
             return Label(String(localized: "Downloading", bundle: .module), systemImage: "arrow.down.circle")
         }
+        if entry.missingPart != nil, entry.partialFiles.isEmpty {
+            return Label(String(localized: "Incomplete", bundle: .module), systemImage: "exclamationmark.circle")
+        }
         return Label(String(localized: "Paused", bundle: .module), systemImage: "pause.circle")
     }
 
@@ -149,7 +162,7 @@ public struct DownloadedModelsList: View {
 
     private func deleteButton(for entry: DownloadedEntry) -> some View {
         Button(String(localized: "Delete", bundle: .module), systemImage: "trash", role: .destructive) { pendingDelete = entry }
-            .disabled(entry.candidate.map { center.isDownloading($0) } ?? true)
+            .disabled(entry.candidate.map { center.isDownloading($0) } ?? (entry.file == nil))
     }
 
     /// This center's transfer writes the entry's file, whichever model id started it.
@@ -201,6 +214,9 @@ public struct DownloadedModelsList: View {
            case .failed(let message, _) = center.status(of: candidate) {
             return message
         }
+        if let missing = entry.missingPart, entry.partialFiles.isEmpty {
+            return String(localized: "Incomplete: part \(missing.index) of \(missing.total) is missing.", bundle: .module)
+        }
         guard !entry.isComplete, let candidate = entry.candidate, isUnsized(candidate) else { return nil }
         return String(localized: "Resume needs the size from a search result; resume it from Search or delete it.",
                       bundle: .module)
@@ -214,12 +230,17 @@ public struct DownloadedModelsList: View {
     // MARK: Disk
 
     private func delete(_ entry: DownloadedEntry) {
-        guard let candidate = entry.candidate else { return }
         do {
-            if entry.isLeftover, let partial = entry.partialFile {
-                try center.deleteLeftover(partial, of: candidate)
+            if let candidate = entry.candidate {
+                if entry.isLeftover {
+                    for partial in entry.partialFiles { try center.deleteLeftover(partial, of: candidate) }
+                } else {
+                    try center.delete(candidate)
+                }
+            } else if let model = entry.file.flatMap({ Model.from(.localFile($0)) }) {
+                try center.deleteInstalled(model, extraFolders: extraFolders)
             } else {
-                try center.delete(candidate)
+                return
             }
             notice = String(localized: "Deleted \(entry.title), freed \(ByteText.text(entry.sizeBytes)).", bundle: .module)
         } catch {
@@ -229,11 +250,13 @@ public struct DownloadedModelsList: View {
 
     private func refresh() {
         freeBytes = ModelDownloads.availableDiskBytes()
-        let finished = DownloadedModels.scan().map(Self.finishedEntry)
         let modelsRoots = DownloadedModels.modelsDirectories.map { $0.standardizedFileURL.path + "/" }
-        let paused = DownloadedModels.partialFiles().compactMap { partial in
-            modelsRoots.first { partial.standardizedFileURL.path.hasPrefix($0) }
-                .flatMap { Self.partialEntry(partial, modelsRoot: $0) }
+        let found = DownloadedModels.attachPartials(DownloadedModels.partialFiles(), to: DownloadedModels.scan())
+        let finished = (found.files + extraFolders.flatMap { DownloadedModels.incompleteSplits(in: $0) })
+            .map(Self.finishedEntry)
+        let paused = found.others.compactMap { partials in
+            modelsRoots.first { partials[0].standardizedFileURL.path.hasPrefix($0) }
+                .flatMap { Self.partialEntry(partials, modelsRoot: $0) }
         }
         let snapshots = DownloadedModels.scanSnapshots().map(Self.snapshotEntry)
         entries = (finished + paused + snapshots)
@@ -242,24 +265,26 @@ public struct DownloadedModelsList: View {
 
     private static func finishedEntry(_ file: DownloadedGGUF) -> DownloadedEntry {
         DownloadedEntry(id: file.id, title: file.displayName, formatLabel: "GGUF", detail: file.filename,
-                        sizeBytes: file.sizeBytes, isComplete: true,
-                        candidate: ggufModel(repoID: file.repoID, filename: file.filename))
+                        sizeBytes: file.sizeBytes, isComplete: file.isComplete,
+                        candidate: file.modelFilename.flatMap { ggufModel(repoID: file.repoID, filename: $0) },
+                        partialFiles: file.partials, file: file.fileURL, missingPart: file.firstMissingPart)
     }
 
     /// `<models>/<org>/<repo>/<file>.gguf.partial`, or one in an app downloads folder that recorded its repo;
-    /// anything else is not one of ours.
-    private static func partialEntry(_ partial: URL, modelsRoot: String) -> DownloadedEntry? {
+    /// anything else is not one of ours. `partials` are one model's: more than one for a split.
+    private static func partialEntry(_ partials: [URL], modelsRoot: String) -> DownloadedEntry? {
+        let partial = partials[0]
         let relative = partial.standardizedFileURL.path.dropFirst(modelsRoot.count).split(separator: "/")
         let folders = relative.dropLast().map(String.init)
         guard let repoID = DownloadedModels.recordedRepoID(of: partial)
                 ?? (folders.count == 2 ? folders.joined(separator: "/") : nil),
               let repoName = repoID.split(separator: "/").last, repoID.split(separator: "/").count == 2 else { return nil }
-        let filename = partial.deletingPathExtension().lastPathComponent
-        let size = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { $0 } ?? 0
+        let filename = DownloadedModels.loadableFile(for: partial).lastPathComponent
+        let size = partials.compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }.reduce(0, +)
         let candidate = ggufModel(repoID: repoID, filename: filename)
         return DownloadedEntry(id: partial.path, title: "\(repoName) · \(filename)", formatLabel: "GGUF",
                                detail: filename, sizeBytes: Int64(size), isComplete: false, candidate: candidate,
-                               partialFile: partial, isLeftover: candidate?.isDownloaded == true)
+                               partialFiles: partials, isLeftover: candidate?.isDownloaded == true)
     }
 
     private static func snapshotEntry(_ snapshot: DownloadedSnapshot) -> DownloadedEntry {

@@ -21,6 +21,16 @@ enum DownloadMessages {
     static let gated = String(localized: "This repo is gated. Accept its license on huggingface.co and add a read token.",
                               bundle: .module)
 
+    /// What cancelling removes: a split keeps the parts that were on disk before the download.
+    static func cancelNote(for candidate: Model?) -> String {
+        guard (candidate?.ggufPartFilenames.count ?? 0) > 1 else {
+            return String(localized: "What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
+                          bundle: .module)
+        }
+        return String(localized: "What this download wrote is discarded; parts that were already complete are kept. Use Pause to continue later.",
+                      bundle: .module)
+    }
+
     @MainActor
     static func text(for error: any Error) -> String {
         if error is ModelIntegrityError {

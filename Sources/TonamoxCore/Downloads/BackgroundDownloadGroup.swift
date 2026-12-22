@@ -3,9 +3,9 @@ import os
 
 // MARK: - Group
 
-/// One MLX snapshot downloaded as a group of background tasks, one per file. The files themselves are tickets with
-/// ``BackgroundDownloadTicket/groupKey`` set; the group lists every file of the snapshot, so the bytes of a file that
-/// has no ticket (already in place, or finished) count as done.
+/// One MLX snapshot, or one split GGUF, downloaded as a group of background tasks, one per file. The files themselves
+/// are tickets with ``BackgroundDownloadTicket/groupKey`` set; the group lists every file of the snapshot, so the
+/// bytes of a file that has no ticket (already in place, or finished) count as done.
 package struct BackgroundDownloadGroup: Codable, Sendable, Equatable {
     package struct File: Codable, Sendable, Equatable {
         package let path: String
@@ -23,14 +23,30 @@ package struct BackgroundDownloadGroup: Codable, Sendable, Equatable {
     package var displayName: String
     package var format: String
     package var repoID: String
-    /// The `snapshots/main` folder relative to the storage root.
+    /// The folder the files land in, relative to ``rootKind``: a `snapshots/main`, or the one a split's parts share with
+    /// other models.
     package var relativeDirectory: String
     package var files: [File]
+    /// `nil`, as in every group an earlier version saved, is the storage root.
+    package var rootKind: BackgroundDownloadTicket.RootFolder? = nil
+    /// Parts of a split that were finished before its download first started; a cancel leaves them.
+    package var keptFiles: [String]? = nil
+
+    /// The parts of a split, part 1 first, rather than a snapshot that owns its folder.
+    package var isSplitGGUF: Bool { format == "GGUF" }
 
     package var totalBytes: Int64 { files.map(\.size).saturatingSum() }
 
     package func directory(in roots: BackgroundDownloadRoots) throws -> URL {
-        try BackgroundDownloadTicket.resolve(relativeDirectory, under: roots.storageRoot)
+        try BackgroundDownloadTicket.resolve(relativeDirectory,
+                                             under: rootKind == .appFolder ? roots.appFolder : roots.storageRoot)
+    }
+
+    /// What the group alone writes: a snapshot's folder, or each part of a split.
+    func writtenPaths(in roots: BackgroundDownloadRoots) -> [String] {
+        guard let directory = try? directory(in: roots) else { return [] }
+        guard isSplitGGUF else { return [directory.storagePath] }
+        return files.map { directory.appending(path: $0.path, directoryHint: .notDirectory).storagePath }
     }
 
     /// The ticket key of one file of the group.

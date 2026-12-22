@@ -518,9 +518,9 @@ decides it. Any blocker means **Won't run**. A finding's `title` and `detail` ar
 | `mlx.rope` | a rope type `RoPEUtils.initializeRope` does not implement, or a `longrope` without its three fields | `initializeRope` calls `fatalError` — the app crashes |
 | `mlx.category` | a VLM-only type without vision tensors | vision needs a registered VLM type **and** vision weights; otherwise the model loads as text |
 | `gguf.architecture` | `general.architecture` not in b13580's `LLM_ARCH_NAMES`, or an encoder, encoder-decoder (including speech-to-text decoders), decision-head (`clef2`), diffusion, text-to-speech, speech-to-speech or speculative draft-head architecture | llama.cpp rejects unknown architectures |
-| `gguf.shards` | every quant is split (`-0000N-of-0000M`); a caveat when only some are | the GGUF path loads one file |
+| `gguf.shards` | every quant is a split (`-0000N-of-0000M`) with a part missing from the repo, of unknown size, or not named as llama.cpp names parts; a caveat when only some are | llama.cpp opens part 1 and finds the rest by name. A split listed whole is a normal quant, sized by the sum of its parts |
 | `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix, speculative-decoding draft head); a model repo's adapter, projector, `imatrix` and draft-head files (`dspark-`, `dflash`, `eagle3`, `draft`, `mtp-` names, or a `dflash` / `eagle3` / `gemma4-assistant` header) are listed as an info, never counted as quants and never the file whose header is read | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters |
-| `fit` | the weights (MLX) or every single-file quant (GGUF) are too large for the device | `HardwareAnalyzer.assess` against the device budget |
+| `fit` | the weights (MLX) or every usable quant (GGUF: one file, or a complete split) are too large for the device | `HardwareAnalyzer.assess` against the device budget |
 | `imagegen` | a text-to-image pipeline on an iPhone preset (a caveat on a Mac: mflux support is not verified) | the chat runtimes do not run diffusion repos; on iPhone, TonamoxImageGen runs Core ML Stable Diffusion 1.x/2.x folders that `CoreMLDiffusionInspector` accepts ([Image Generation]({{ '/guide/imagegen' | relative_url }}#other-models-from-hugging-face)) |
 | `license` | never blocks: flags gated repos, a missing license, non-commercial (`cc-by-nc*`) and custom (`other`) licenses by name, and licenses with use restrictions (OpenRAIL and BLOOM RAIL variants, Llama 2–4, Gemma, DeepSeek, Tongyi Qianwen, Apple AMLR, CC-BY-SA-4.0, GPL-3.0, AGPL-3.0) | |
 
@@ -572,7 +572,7 @@ Verified on 2026-09-29 with `tonamox models check <repo> --device mac-32gb` (M1 
 | `ukisai/Swift-1.5-3bit-MLX-TextOnly` | Runs, with caveats | text: only `language_model.*`; 10.96 GB of weights, Excellent · 12.0 of 20.0 GB; custom license |
 | `mlx-community/Qwen3.5-27B-4bit` | Runs | vision: `language_model` + `vision_tower`; Good · 16.0 of 20.0 GB |
 | `ukisai/Swift-1.5-Qwen3.8-27B-GGUF` | Won't run (on b8851) | `qwen35`, `block_count` 65 with 1 NextN layer: needed llama.cpp b9180. The b12407 bump retired that blocker; not re-checked since |
-| `ukisai/Swift-1.5-Qwen3.8-Flash-Next-GGUF` | Won't run | every quant is split; the smallest (IQ1_S) is 65.3 GB (on b8851 `qwen4exp` was also unknown) |
+| `ukisai/Swift-1.5-Qwen3.8-Flash-Next-GGUF` | Won't run | every quant was split, which blocked it then; the smallest (IQ1_S) is 65.3 GB (on b8851 `qwen4exp` was also unknown). Complete splits load now; not re-checked since |
 | `Edge0/Edge0-35B-A3B-preview` | Won't run | `lora_edge0_35b.safetensors` (620 tensors) and `prerouter_edge0_35b.safetensors` (99) are outside the weight map |
 | `medicalai/ClinicalBERT` | Won't run | `fill-mask`, `DistilBertForMaskedLM`; only `pytorch_model.bin` |
 | `google/medsiglip-448` | Won't run | SigLIP, `zero-shot-image-classification`; not an MLX conversion; gated, custom license |
@@ -581,7 +581,7 @@ Verified on 2026-09-29 with `tonamox models check <repo> --device mac-32gb` (M1 
 | `mlx-community/MiniCPM4.1-8B-4bit` | Runs | `minicpm`; its `longrope` carries the fields RoPEUtils needs |
 | `mlx-community/MiniCPM3-4B-4bit` | Won't run | `minicpm3` is not registered ("v3 uses a different architecture", MLXLLM README) |
 | `ornith-ai/Ornith-1.5-35B-A3B-MLX-4bit` | Runs, with caveats | `qwen3_5_moe`, Marginal · 18.8 of 20.0 GB; no license declared (2026-10-14: 18.7 GB with the per-layer KV; decode ~29–58 tok/s, uncalibrated MoE range) |
-| `Qwen/Qwen2.5-7B-Instruct-GGUF` | Runs, with caveats | Q4_K_M and 6 other quants are split; Q2_K and Q3_K_M are single files |
+| `Qwen/Qwen2.5-7B-Instruct-GGUF` | Runs, with caveats | Q4_K_M and 6 other quants are split, a caveat then; Q2_K and Q3_K_M are single files. Complete splits load now; not re-checked since |
 | `Qwen/Qwen3.8-Flash-Next` | Won't run | unconverted safetensors (335 GB); `qwen4_exp` is not registered |
 | `mlx-community/gemma-3-4b-it-qat-4bit` | Runs, with caveats | vision; its index names two shards the repo no longer ships, so the checker reads `model.safetensors` itself |
 | `mlx-community/gemma-3n-E4B-it-bf16` | Won't run | `gemma3n` is LLM-only here; `model.vision_tower` / `model.audio_tower` would be unhandled keys |
@@ -742,10 +742,13 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         per weight, file size and a line on what quantization means; Tonamox's memory verdict for this iPhone
         (`HardwareAnalyzer`), licence, capabilities; the repo with «Abrir en Hugging Face» (opens the browser) and the
         file id.
-      - **Importar modelo local** («+» in the toolbar, off during a capability run) copies one `.gguf` from Files.
+      - **Importar modelo local** («+» in the toolbar, off during a capability run) copies one `.gguf`, or all the parts
+        of a split chosen together, from Files.
         The sheet asks for a name (required, up to 80 characters), a description (optional, up to 280; it replaces
         the card's origin line, else «Importado desde Archivos») and the file. Picking the file reads its first 8 MB
-        with `GGUFImportCheck` (TonamoxCore): it refuses a name without `.gguf`, a split part (`-0000N-of-0000M`),
+        (up to 64 MB for a split, whose `split.*` keys follow the tokenizer) with `GGUFImportCheck` (TonamoxCore): it
+        refuses a name without `.gguf`, a split with a part missing, renamed or from another model (`split.no`,
+        `split.count` and `split.tensors.count` must agree in every part),
         a missing GGUF magic or a version other than 2 or 3, a vision projector or importance matrix (by name or
         `general.type`), a LoRA adapter (`general.type`, `adapter.*` keys or LoRA tensor names), a draft head (a
         `dflash` / `eagle3` / `gemma4-assistant` architecture, or a draft name whose header is not a whole model),
@@ -761,7 +764,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         complete, so a cancelled or failed copy leaves nothing; one cut short by the app closing leaves that hidden file until the next time the model browser opens, which removes it. The name and description are saved in the app's
         Application Support (`Imported models/imported-models.json`); the model then appears under **Instalados**
         and **Descargados** with that name and the usual card fields (format, quantization from the file name,
-        size, chips, limits, verdict). One file only and text only: no safetensors, folders or shards, and no
+        size, chips, limits, verdict). One model at a time and text only: no safetensors or folders, and no
         mmproj field, because GGUF vision is not wired (images would be dropped). Another app sees the file under
         its file name; a record whose file is gone is ignored.
     - **Side menu and settings** (feat-065). The leading toolbar button «Abrir menú» (three lines, with a dot: green
@@ -1952,7 +1955,7 @@ the checker's `suggestedEntry` (below).
 downloaded ahead of time is one `ModelManager.shared.load(_:)` finds on disk:
 
 ```swift
-// A sized Model for a search result: the checker's suggested entry, or another single-file quant of it.
+// A sized Model for a search result: the checker's suggested entry, or another of its quants (`QuantFit.isUsable`).
 let report = await ModelCompatibilityChecker().check("Qwen/Qwen2.5-0.5B-Instruct-GGUF", on: .thisDevice())
 guard let entry = report.suggestedEntry, let model = entry.decodedModel() else { return }
 // let other = entry.replacingQuant(report.quantFits[0].option)?.decodedModel()
@@ -1986,8 +1989,17 @@ try ModelDownloads.delete(model)                                // file + .parti
 - **What MLX fetches**: top-level `*.safetensors`, `*.json` and `*.jinja` files of `main` only (mlx-swift-lm's
   patterns), here and on the MLX load path; hidden files, READMEs, images and other weight formats (`.bin`,
   `.gguf`…) are skipped. Weights in a subfolder, or no `config.json`, throw `ModelDownloadError.incompleteRepo`.
-- **What GGUF fetches**: one single-file quant at the top level of the repo. Split (`-00001-of-0000N`) and
-  subfolder quants throw `ModelDownloadError.unsupported`.
+- **What GGUF fetches**: one quant: a single file, or every part of a split (`-0000N-of-0000M`, 2 to 256 parts).
+  A split is addressed by part 1 (`Model.ggufPartFilenames` lists them all); its parts go to one folder, each with
+  its own partial and SHA-256 check, progress is their sum, and the model counts as downloaded only with every part
+  in place. Cancelling removes what that download wrote: a part that was already complete stays listed with
+  **Delete**. A model that names a later part, or a part llama.cpp would not recognise (`-1-of-2`,
+  `-00001-of-00001`), throws `ModelDownloadError.unsupported`. The checker does not offer quants in a repo subfolder.
+- **Lookup tables**: some models (Qwen4, `qwen4exp`) keep a per-layer embedding table that llama.cpp reads from the
+  file as needed. `Model.lookupTableSizeMB` holds its size and memory estimates leave it out
+  (`Model.weightsInMemoryMB`): the verdict reads "…, 10.7 GB read from storage" (`FitEstimate.lookupTableGB`), and
+  the expert-offload detail names that size too. It still needs the disk space. The estimate comes from
+  headers; no such model has been measured on an iPhone yet.
 - **Resume**: each file is fetched in 32 MB `Range` chunks into `<file>.partial`, which survives a cancel, a
   network cut and a relaunch; the next `download` continues from it. The partial records the ETag of its bytes
   (an extended attribute); when a chunk comes back with another ETag — the file was re-uploaded under the same
@@ -2042,7 +2054,7 @@ func application(_ application: UIApplication, handleEventsForBackgroundURLSessi
 ```
 
 Then `ModelDownloadCenter` runs every **single-file GGUF** download as a background `URLSession` download task,
-and every **MLX snapshot** as a group of them, one per file. `downloadFolder`, `OnDemandDownloads`,
+and every **split GGUF** or **MLX snapshot** as a group of them, one per file. `downloadFolder`, `OnDemandDownloads`,
 `ModelManager.load` and apps that never opt in keep the foreground path. Only TonamoxTerminal (Tonamox Remote) opts
 in.
 
@@ -2481,7 +2493,7 @@ DownloadRecords.standard.remove(model)
   `downloadRecords` key is copied over once. On every `.models` change signal, `reloadSharedState()` registers
   the records that appeared and unregisters the models it listed whose record another app deleted.
 
-Limits: no background `URLSession` unless the app opts in, and then only for single-file GGUF downloads and MLX snapshots; MLX can't run on the Simulator; on the Simulator "this device" is the Mac's memory; the extra EOS
+Limits: no background `URLSession` unless the app opts in, and then only for GGUF downloads and MLX snapshots; MLX can't run on the Simulator; on the Simulator "this device" is the Mac's memory; the extra EOS
 tokens some MLX catalog entries get (`MLXBackend.configuration(for:)`) are keyed by catalog id, so an MLX repo
 added from search does not get them; a GGUF repo's `mmproj` projector is ignored, so GGUF repos always load as
 text.

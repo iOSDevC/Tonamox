@@ -26,14 +26,19 @@ struct RuleInput: Sendable {
         let classified = ModelArtifactClassifier.classify(snapshot)
         let excluded = Set(classified.excludedFiles.map(\.path))
         artifact = classified
-        quantGroups = GGUFQuantGroup.groups(in: (snapshot.listing?.files ?? []).filter { !excluded.contains($0.path) })
+        let groups = GGUFQuantGroup.groups(in: (snapshot.listing?.files ?? []).filter { !excluded.contains($0.path) })
             .map { $0.withLookupTable(Self.lookupTableBytes(of: $0, in: snapshot)) }
+        quantGroups = groups
         ggufCache = weightFormat == .gguf ? snapshot.ggufMetadata.flatMap(KVCacheLayout.derive(gguf:)) : nil
         let sampleSize = snapshot.ggufSamplePath.flatMap { path in
             snapshot.listing?.files.first { $0.path == path }?.sizeBytes
         }
         ggufExperts = weightFormat == .gguf
-            ? snapshot.ggufMetadata.flatMap { GGUFExpertSample(header: $0, fileBytes: sampleSize) } : nil
+            ? snapshot.ggufMetadata.flatMap { header in
+                let group = groups.first { $0.paths.contains(snapshot.ggufSamplePath ?? "") }
+                return GGUFExpertSample(header: header, fileBytes: sampleSize,
+                                        isTableElsewhere: group.map { $0.isSplit && $0.lookupTableBytes != nil } ?? false)
+            } : nil
     }
 
     /// A local GGUF file. The parsed magic already proves the format, so no repository listing is needed.
@@ -180,7 +185,13 @@ struct GGUFExpertSample: Sendable, Equatable {
     let routedExperts: Int
     let expertsPerToken: Int
 
-    init?(header: GGUFHeader, fileBytes: Int64?) {
+    /// `nil`, so every expert counts as loaded, for part 1 of a split that leaves tensors in the other parts: its share
+    /// of experts is not the model's. Only the lookup table may be elsewhere (`isTableElsewhere`).
+    init?(header: GGUFHeader, fileBytes: Int64?, isTableElsewhere: Bool = false) {
+        let known = header.tensorCount.addingReportingOverflow(isTableElsewhere ? 1 : 0)
+        guard (header.splitCount ?? 0) <= 1
+                || (!known.overflow && header.splitTensorCount.flatMap(UInt64.init(exactly:)) == known.partialValue)
+        else { return nil }
         guard let experts = header.expertCount, experts > 1, let used = header.expertUsedCount,
               let fileBytes, fileBytes > 0,
               let sizes = header.tensors?.tensorBytes(fileSize: UInt64(fileBytes)),
@@ -548,13 +559,13 @@ extension CompatibilityRules {
     }
 
     static let ggufShardRule = CompatibilityRule(
-        id: "gguf.shards", summary: "Tonamox loads single-file GGUFs only"
+        id: "gguf.shards", summary: "A split GGUF needs every part listed in the repo"
     ) { input in
         guard input.weightFormat == .gguf else { return [] }
-        let split = input.quantGroups.filter(\.isSplit)
-        guard !split.isEmpty else { return [] }
-        let labels = split.map { $0.label ?? $0.firstPath }
-        if split.count == input.quantGroups.count {
+        let incomplete = input.quantGroups.filter { !$0.isComplete }
+        guard !incomplete.isEmpty else { return [] }
+        let labels = incomplete.map { $0.variant ?? $0.firstPath }
+        if incomplete.count == input.quantGroups.count {
             return [.blocker(.everyQuantSplit(labels: labels), on: input.target)]
         }
         return [.caveat(.splitQuantsUnusable(labels: labels), on: input.target)]

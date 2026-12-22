@@ -8,9 +8,9 @@ import Foundation
 public struct RemoteGGUFFile: Sendable, Equatable, Identifiable {
     /// Repo-relative path, slashes preserved (e.g. `quants/model.Q4_K_M.gguf`).
     public let path: String
-    /// File size in bytes as reported by the tree API, if present.
+    /// File size in bytes as reported by the tree API, if present; the sum of the parts for a split.
     public let sizeBytes: Int?
-    /// Direct `…/resolve/<rev>/<path>` download URL — feed straight into `Model.fromURL`.
+    /// Direct `…/resolve/<rev>/<path>` download URL — feed straight into `Model.fromURL`. Part 1's for a split.
     public let resolveURL: URL
 
     public init(path: String, sizeBytes: Int?, resolveURL: URL) {
@@ -115,12 +115,12 @@ public enum HuggingFaceRepo {
         let size: Int?
     }
 
-    /// Decode a tree API JSON payload into the downloadable `.gguf` files, smallest first. Non-files,
-    /// non-`.gguf`, and unresolvable paths are dropped. Pure — no network — so it's directly testable.
+    /// The downloadable `.gguf` models of a tree API payload, smallest first. A split listed whole is one entry (part 1,
+    /// summed size); other splits and unresolvable paths are dropped.
     public static func ggufFiles(fromTreeJSON data: Data,
                                  owner: String, repo: String, revision: String) -> [RemoteGGUFFile] {
         guard let entries = try? JSONDecoder().decode([TreeEntry].self, from: data) else { return [] }
-        return entries.compactMap { entry -> RemoteGGUFFile? in
+        let files = entries.compactMap { entry -> RepoFile? in
             guard entry.type == "file",
                   entry.path.lowercased().hasSuffix(".gguf"),
                   entry.path.count > ".gguf".count
@@ -128,13 +128,16 @@ public enum HuggingFaceRepo {
             let segments = entry.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
             // Defense-in-depth: never let a crafted tree path traverse out of this repo.
             guard !segments.contains("..") else { return nil }
-            // Multi-part shards (`…-00001-of-00003.gguf`) need every part present in one directory; the
-            // single-file loader can't assemble them, so don't offer picks that would fail after a big
-            // download. (Uncommon for the small on-device models this targets.)
-            guard !isShard((entry.path as NSString).lastPathComponent) else { return nil }
-            guard let url = resolveURL(owner: owner, repo: repo, revision: revision, path: entry.path)
+            return RepoFile(path: entry.path, sizeBytes: entry.size.map(Int64.init))
+        }
+        let parts = files.filter { isShard(($0.path as NSString).lastPathComponent) }
+        let singles = files.filter { !isShard(($0.path as NSString).lastPathComponent) }
+        let splits = GGUFQuantGroup.groups(in: parts).filter(\.isComplete)
+            .map { RepoFile(path: $0.firstPath, sizeBytes: $0.totalBytes) }
+        return (singles + splits).compactMap { file -> RemoteGGUFFile? in
+            guard let url = resolveURL(owner: owner, repo: repo, revision: revision, path: file.path)
             else { return nil }
-            return RemoteGGUFFile(path: entry.path, sizeBytes: entry.size, resolveURL: url)
+            return RemoteGGUFFile(path: file.path, sizeBytes: file.sizeBytes.map(Int.init), resolveURL: url)
         }
         .sorted { lhs, rhs in
             // Smallest quant first (a nil size sorts last); tie-break on path for stable ordering.
@@ -155,9 +158,17 @@ public enum HuggingFaceRepo {
     /// `…-IQ3_XS.gguf` → `IQ3_XS`, `…-BF16.gguf` → `BF16`. Returns `nil` when none is recognizable.
     public static func quantLabel(for filename: String) -> String? {
         let base = (filename as NSString).deletingPathExtension
-        let pattern = "(?i)(IQ[0-9][A-Z0-9_]*|Q[0-9](_[A-Z0-9]+)*|BF16|F16|F32)"
-        guard let range = base.range(of: pattern, options: .regularExpression) else { return nil }
-        return base[range].uppercased()
+        return quantRange(in: base).map { base[$0].uppercased() }
+    }
+
+    /// The quant token and what follows it: `…-IQ2_XS-PLE.gguf` → `IQ2_XS-PLE`.
+    static func quantVariant(for filename: String) -> String? {
+        let base = (filename as NSString).deletingPathExtension
+        return quantRange(in: base).map { base[$0].uppercased() + base[$0.upperBound...] }
+    }
+
+    private static func quantRange(in base: String) -> Range<String.Index>? {
+        base.range(of: "(?i)(IQ[0-9][A-Z0-9_]*|Q[0-9](_[A-Z0-9]+)*|BF16|F16|F32)", options: .regularExpression)
     }
 
     /// Why a repository enumeration failed. A dedicated type so the message reaches the UI clean, without the

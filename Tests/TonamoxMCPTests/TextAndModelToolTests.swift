@@ -2,6 +2,8 @@ import Foundation
 import NaturalLanguage
 import Synchronization
 import Testing
+import struct TonamoxCore.DevicePreset
+import struct TonamoxCore.GGUFImportCandidate
 @testable import TonamoxMCP
 
 /// Records the longest candidate the tool asked to embed.
@@ -127,6 +129,120 @@ struct ModelsCheckToolTests {
         let result = try await check(fixture, "model.bin")
         #expect(result.text.contains("verdict: rejected"))
         #expect(result.text.contains(".gguf"))
+    }
+
+    private static let parts = ["m-IQ2_XS-PLE-00001-of-00002.gguf", "m-IQ2_XS-PLE-00002-of-00002.gguf"]
+
+    private static let part2Bytes: UInt64 = 25_000_000_000
+
+    /// Part 1 with two tensors, 4,096 bytes, and a sparse part 2 with one more and then `table` up to its end.
+    private func writeSplit(_ fixture: FixtureRoot, table: String = "per_layer_token_embd.weight",
+                            architecture: String = "qwen4exp", vocabularyBytes: Int = 0) throws {
+        try fixture.write("models/" + Self.parts[0], Fixtures.ggufPart(
+            0, of: 2, tensors: ["token_embd.weight", "blk.0.attn_q.weight"], total: 4, architecture: architecture,
+            vocabularyBytes: vocabularyBytes, size: 4_096))
+        try fixture.write("models/" + Self.parts[1], Fixtures.ggufPart(
+            1, of: 2, tensors: ["output.weight", table], total: 4))
+        let second = try FileHandle(forWritingTo: fixture.url.appending(path: "models/" + Self.parts[1]))
+        try second.truncate(atOffset: Self.part2Bytes)
+        try second.close()
+    }
+
+    @Test(arguments: [0, 1]) func splitIsCheckedAsOneModel(asked: Int) async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture)
+        let result = try await check(fixture, "models/" + Self.parts[asked])
+        #expect(!result.isError)
+        #expect(result.text.contains("verdict: importable"))
+        #expect(result.text.contains("architecture: qwen4exp"))
+        #expect(result.text.contains("\nparts: 2\n"))
+        #expect(result.text.contains("\nfile_bytes: 25000004096\n"))
+        let table = try #require(result.text.firstMatch(of: /\nlookup_table_bytes: (\d+)\n/)?.1)
+        #expect(try #require(UInt64(table)) > Self.part2Bytes - 1_024)
+        #expect(result.text.contains("fits_weights: yes"), "the table stays in the file")
+    }
+
+    @Test func splitWithoutATableReportsZero() async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture, table: "blk.1.attn_q.weight", architecture: "llama")
+        let result = try await check(fixture, "models/" + Self.parts[0])
+        #expect(result.text.contains("\nlookup_table_bytes: 0\n"))
+        #expect(result.text.contains("fits_weights: no"))
+    }
+
+    @Test func splitKeysBehindALargeTokenizerAreStillRead() async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture, vocabularyBytes: 9 * 1_048_576)
+        let result = try await check(fixture, "models/" + Self.parts[1])
+        #expect(result.text.contains("verdict: importable"))
+        #expect(result.text.contains("\nparts: 2\n"))
+    }
+
+    @Test(arguments: [0, 1]) func missingPartIsNamed(missing: Int) async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture)
+        try FileManager.default.removeItem(at: fixture.url.appending(path: "models/" + Self.parts[missing]))
+        let result = try await check(fixture, "models/" + Self.parts[1 - missing])
+        #expect(!result.isError)
+        #expect(result.text.contains("verdict: rejected"))
+        #expect(result.text.contains("reason: part \(missing + 1) of 2 is missing (\(Self.parts[missing]))"))
+        #expect(!result.text.contains("file_bytes"))
+    }
+
+    @Test func partsOfTwoModelsAreRefused() async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture)
+        try fixture.write("models/" + Self.parts[1], Fixtures.ggufPart(
+            1, of: 2, tensors: ["output.weight", "x.weight"], total: 9))
+        let result = try await check(fixture, "models/" + Self.parts[0])
+        #expect(result.text.contains("reason: the parts do not belong together (\(Self.parts[1]))"))
+    }
+
+    @Test func siblingSymlinkOutsideTheRootIsRefused() async throws {
+        let fixture = try FixtureRoot()
+        try writeSplit(fixture)
+        let second = fixture.url.appending(path: "models/" + Self.parts[1])
+        let outside = fixture.parent.appending(path: "outside.gguf")
+        try FileManager.default.moveItem(at: second, to: outside)
+        try fixture.symlink("models/" + Self.parts[1], to: outside.path(percentEncoded: false))
+        let result = try await check(fixture, "models/" + Self.parts[0])
+        #expect(result.isError)
+        #expect(result.text.contains("Refused: symbolic link"))
+        #expect(!result.text.contains("verdict"))
+    }
+
+    @Test func wholeModelWithAPartsNameIsImportable() async throws {
+        let fixture = try FixtureRoot()
+        let whole = Fixtures.gguf(metadata: [("general.architecture", "llama")])
+        try fixture.write("models/" + Self.parts[1], whole)
+        let result = try await check(fixture, "models/" + Self.parts[1])
+        #expect(result.text.contains("verdict: importable"))
+        #expect(result.text.contains("\nfile_bytes: \(whole.count)\n"))
+        #expect(!result.text.contains("parts:"))
+    }
+
+    @Test func partUnderAnotherNameIsRejected() async throws {
+        let fixture = try FixtureRoot()
+        try fixture.write("renamed.gguf", Fixtures.ggufPart(0, of: 2, tensors: ["token_embd.weight"], total: 4))
+        let result = try await check(fixture, "renamed.gguf")
+        #expect(result.text.contains("verdict: rejected"))
+        #expect(result.text.contains("one part of a split GGUF under another name"))
+    }
+
+    @Test func singleFileOutputIsUnchanged() async throws {
+        let fixture = try FixtureRoot()
+        let bytes = Fixtures.gguf(metadata: [("general.architecture", "llama"), ("general.name", "Tiny Test")])
+        try fixture.write("tiny.gguf", bytes)
+        let result = try await check(fixture, "tiny.gguf")
+        #expect(result.text.contains("""
+            verdict: importable
+            architecture: llama
+            name: Tiny Test
+            known_architecture: yes (llama.cpp \(GGUFImportCandidate.llamaCppBuild))
+            file_bytes: \(bytes.count)
+            device: mac-32gb, budget: \(try #require(DevicePreset.named("mac-32gb")).budgetText)
+            fits_weights: yes (weights only; the KV cache and runtime need more)
+            """))
     }
 
     @Test func metadataThatHoldsInstructionsStaysFramedAndCapped() async throws {

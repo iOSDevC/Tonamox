@@ -81,7 +81,7 @@ struct ModelImportSheet: View {
                     .accessibilityIdentifier("model.import.confirm")
                 }
             }
-            .fileImporter(isPresented: $showsPicker, allowedContentTypes: [.gguf], allowsMultipleSelection: false) {
+            .fileImporter(isPresented: $showsPicker, allowedContentTypes: [.gguf], allowsMultipleSelection: true) {
                 importer.pick($0)
             }
             // A swipe would leave the copy running with no way to cancel it.
@@ -99,7 +99,7 @@ struct ModelImportSheet: View {
                     Text(verbatim: picked.fileName)
                         .font(.body.monospaced())
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: picked.weights.detail)
+                    Text(verbatim: picked.detail)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     switch picked.check {

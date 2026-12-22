@@ -31,6 +31,18 @@ import TerminalBridgeKit
         #expect(!LocalGGUFFiles.isModelFile(directory))
     }
 
+    @Test func splitSiblingsAreHiddenAndIncompleteSetsToo() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(atPath: folder.deletingLastPathComponent().path(percentEncoded: false)) }
+        ["a-00001-of-00002.gguf", "a-00002-of-00002.gguf", "b-00001-of-00002.gguf", "c-00002-of-00002.gguf", "d.gguf"]
+            .forEach { touch(folder, $0) }
+
+        #expect(LocalGGUFFiles.list(in: folder).map(\.lastPathComponent) == ["a-00001-of-00002.gguf", "d.gguf"])
+        // The app's check reads the header: a whole model may carry a part's name.
+        let listed = LocalGGUFFiles.list(in: folder) { $0.lastPathComponent.hasPrefix("c-") }
+        #expect(listed.map(\.lastPathComponent) == ["c-00002-of-00002.gguf", "d.gguf"])
+    }
+
     @Test func existsMeansARegularFileRightNow() throws {
         let folder = try makeFolder()
         defer { try? FileManager.default.removeItem(atPath: folder.deletingLastPathComponent().path(percentEncoded: false)) }

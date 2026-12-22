@@ -130,6 +130,8 @@ public final class ModelDownloadCenter {
     /// Total bytes per file key of downloads that were started, so a paused one keeps its fraction across launches.
     private var savedTotals: [String: Int64] = ModelDownloadCenter.loadSavedTotals()
     private static let savedTotalsKey = "dev.tonamox.downloadCenter.totals"
+    /// The parts of a split that were there before its download started: a cancel leaves them.
+    private let keptParts = KeptPartsLedger()
     /// File keys that a catalog row (``ModelSection``) is downloading.
     private var claimedKeys: Set<String> = []
     private var job: Task<Void, Never>?
@@ -167,6 +169,10 @@ public final class ModelDownloadCenter {
         let records = DownloadRecords.standard
         records.registerDownloaded()
         records.unregisterVanished()
+        // A background transfer can finish before this center observes it.
+        for model in records.models where model.ggufPartFilenames.count > 1 && model.isDownloaded {
+            forgetTotal(DownloadRecords.key(for: model))
+        }
         changes += 1
     }
 
@@ -188,8 +194,12 @@ public final class ModelDownloadCenter {
         guard !isBusy, !claimedKeys.contains(key), !OnDemandDownloads.shared.isDownloading(candidate) else { return }
         let records = records && candidate.approximateSizeMB > 0
         if records { DownloadRecords.standard.remember(candidate) }
+        let isResuming = savedTotals[key] != nil || ModelDownloads.background?.summary(key) != nil
+            || ModelDownloads.resumableBytes(for: candidate, isStarted: false) > 0
+        let kept = keptParts.downloadStarts(key, isResuming: isResuming,
+                                            finished: ModelDownloads.finishedParts(of: candidate))
         if let engine = ModelDownloads.background {
-            startInBackground(candidate, records: records, engine: engine)
+            startInBackground(candidate, records: records, keptFiles: kept, engine: engine)
             return
         }
         pausedByExpiry = nil
@@ -228,7 +238,8 @@ public final class ModelDownloadCenter {
 
     // MARK: Background transfers
 
-    private func startInBackground(_ candidate: Model, records: Bool, engine: BackgroundModelDownloads) {
+    private func startInBackground(_ candidate: Model, records: Bool, keptFiles: [String]?,
+                                   engine: BackgroundModelDownloads) {
         let key = DownloadRecords.key(for: candidate)
         let id = candidate.id
         pausedByExpiry = nil
@@ -246,7 +257,7 @@ public final class ModelDownloadCenter {
         let cellular = allowsCellularDownloads
         Task {
             do {
-                switch try await engine.start(candidate, allowsCellular: cellular) {
+                switch try await engine.start(candidate, allowsCellular: cellular, keptFiles: keptFiles) {
                 case .finished(let url):
                     if records { DownloadRecords.standard.registerIfDownloaded(candidate) }
                     finish(id: id, outcome: .finished(url))
@@ -347,9 +358,9 @@ public final class ModelDownloadCenter {
     }
 
     /// Throws away what a cancelled download left; a failure shows on the model instead of keeping the file silently.
-    private func discardPartial(of candidate: Model) {
+    private func discardPartial(of candidate: Model, isEngineCancelled: Bool = false) {
         do {
-            try delete(candidate)
+            try discard(candidate, isEngineCancelled: isEngineCancelled)
         } catch {
             let reason = error.localizedDescription
             failures[DownloadRecords.key(for: candidate)] =
@@ -357,6 +368,21 @@ public final class ModelDownloadCenter {
                        bundle: .module)
             changes += 1
         }
+    }
+
+    /// Removes what a cancelled download wrote. For a split, the parts that were there before stay, and an engine that
+    /// cancelled it already removed the rest, though a start winding down may still hold the locks.
+    private func discard(_ candidate: Model, isEngineCancelled: Bool = false) throws {
+        guard candidate.ggufPartFilenames.count > 1 else { return try delete(candidate) }
+        let key = DownloadRecords.key(for: candidate)
+        do {
+            try ModelDownloads.discardTransfer(of: candidate, keeping: keptParts.parts(for: key))
+        } catch is ModelFilesInUseError where isEngineCancelled {}
+        DownloadRecords.standard.remove(candidate)
+        phases[candidate.id] = nil
+        failures[key] = nil
+        forgetTotal(key)
+        changes += 1
     }
 
     // MARK: Card controls
@@ -374,8 +400,10 @@ public final class ModelDownloadCenter {
         }
         let failure = failures[key]
         let isDownloaded = active == nil && candidate.isDownloaded
-        let partial = active == nil && !isDownloaded ? ModelDownloads.bytesOnDisk(for: candidate) : 0
         let pausedTransfer = ModelDownloads.background?.summary(key).flatMap { $0.stage == .paused ? $0 : nil }
+        let partial = active == nil && !isDownloaded
+            ? ModelDownloads.resumableBytes(for: candidate, isStarted: savedTotals[key] != nil || pausedTransfer != nil)
+            : 0
         return ModelDownloadStatus.resolve(active: active, failure: failure, isDownloaded: isDownloaded,
                                            partialBytes: partial,
                                            savedTotal: savedTotals[key] ?? pausedTransfer?.totalBytes,
@@ -406,8 +434,9 @@ public final class ModelDownloadCenter {
     }
 
     /// Stops `candidate`'s download if it runs and removes its `.partial` file and its search record, so it starts
-    /// from zero next time. A finished file is never removed here; use ``deleteInstalled(_:filesInUse:extraFolders:)``.
-    /// Throws ``ModelDeleteRefusal/downloading(name:)`` while another writer holds the file.
+    /// from zero next time. For a split it removes every part this download wrote, finished or not. A finished file
+    /// is never removed here; use ``deleteInstalled(_:filesInUse:extraFolders:)``. Throws
+    /// ``ModelDeleteRefusal/downloading(name:)`` while another writer holds the file.
     public func cancel(_ candidate: Model) throws {
         let key = DownloadRecords.key(for: candidate)
         if let paused = pausedByExpiry, DownloadRecords.key(for: paused.candidate) == key { pausedByExpiry = nil }
@@ -415,7 +444,7 @@ public final class ModelDownloadCenter {
             // The engine's `.cancelled` arrives later; until then the running download would refuse the delete.
             if activeKey == key, let active = activeModelID { finish(id: active, outcome: .idle) }
             engine.cancel(key)
-            if !candidate.isDownloaded { discardPartial(of: candidate) }
+            if !candidate.isDownloaded { discardPartial(of: candidate, isEngineCancelled: true) }
             return
         }
         if activeKey == key, job != nil {
@@ -427,14 +456,15 @@ public final class ModelDownloadCenter {
         guard !isWritingElsewhere(candidate) else { throw ModelDeleteRefusal.downloading(name: candidate.displayName) }
         guard !candidate.isDownloaded else { return }
         do {
-            try delete(candidate)
+            try discard(candidate)
         } catch is ModelFilesInUseError {
             throw ModelDeleteRefusal.downloading(name: candidate.displayName)
         }
     }
 
     /// Deletes an installed model's files and returns the bytes freed: a GGUF file (a downloaded, copied or dropped-in
-    /// one, under ``DownloadedModels/modelsDirectories`` or directly in one of `extraFolders`), or an MLX snapshot.
+    /// one, under ``DownloadedModels/modelsDirectories`` or directly in one of `extraFolders`), every part of a split
+    /// that is on disk even when some are missing, or an MLX snapshot.
     /// Search records pointing at the file are forgotten.
     ///
     /// Refuses with ``ModelDeleteRefusal`` while the model is loaded here: a cached ``ModelManager`` instance or a
@@ -459,14 +489,15 @@ public final class ModelDownloadCenter {
             }
             return bytes
         case .gguf:
-            guard let file = model.resolvedFileURL, LocalFile.exists(file) else {
-                throw ModelDeleteRefusal.notOnDisk(name: name)
-            }
-            let path = LocalFile.path(file)
-            guard !filesInUse.contains(where: { LocalFile.path($0) == path }), !ModelManager.shared.isUsingFile(file)
+            guard let file = model.resolvedFileURL else { throw ModelDeleteRefusal.notOnDisk(name: name) }
+            let set = GGUFFileSet(fileAt: file)
+            guard !set.present.isEmpty else { throw ModelDeleteRefusal.notOnDisk(name: name) }
+            let paths = Set(set.files.map(LocalFile.path))
+            guard !filesInUse.contains(where: { paths.contains(LocalFile.path($0)) }),
+                  !set.files.contains(where: ModelManager.shared.isUsingFile)
             else { throw ModelDeleteRefusal.inUse(name: name) }
             let recorded = DownloadRecords.standard.models.filter { recorded in
-                recorded.format == .gguf && recorded.resolvedFileURL.map(LocalFile.path) == path
+                recorded.format == .gguf && recorded.resolvedFileURL.map { paths.contains(LocalFile.path($0)) } == true
             }
             let bytes: Int64
             do {
@@ -478,6 +509,8 @@ public final class ModelDownloadCenter {
             }
             for stale in recorded {
                 DownloadRecords.standard.remove(stale)
+                // `model` may be the file itself, whose key is not the download's.
+                forgetTotal(DownloadRecords.key(for: stale))
             }
             phases[model.id] = nil
             failures[DownloadRecords.key(for: model)] = nil
@@ -591,7 +624,9 @@ public final class ModelDownloadCenter {
         format == .gguf ? "GGUF" : "MLX"
     }
 
+    /// The download ended for good: it has no paused fraction to show and no earlier parts to keep.
     private func forgetTotal(_ key: String) {
+        keptParts.forget(key)
         guard savedTotals.removeValue(forKey: key) != nil else { return }
         UserDefaults.standard.set(savedTotals, forKey: Self.savedTotalsKey)
     }

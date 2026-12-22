@@ -3,15 +3,23 @@ import Foundation
 import TerminalBridgeKit
 import TonamoxCore
 
-/// The state behind «Importar modelo local»: the picked file and its header check, then the copy.
+/// The state behind «Importar modelo local»: the picked file, or the parts of a split, and the header check, then the
+/// copy.
 final class ModelImporter: ObservableObject {
     struct PickedFile {
-        let url: URL
+        /// Part 1 first.
+        let urls: [URL]
+        /// Part 1's.
         let fileName: String
+        /// Every part together.
         let byteCount: Int64
         let weights: LocalWeightsSummary
         /// nil while the header is read.
         var check: Result<GGUFImportCandidate, ModelImportProblem>?
+
+        var detail: String {
+            urls.count > 1 ? weights.detail + " · " + ModelImportText.parts(urls.count) : weights.detail
+        }
     }
 
     enum ImportPhase: Equatable {
@@ -51,47 +59,54 @@ final class ModelImporter: ObservableObject {
     func pick(_ result: Result<[URL], any Error>) {
         problem = nil
         wasCancelled = false
-        guard case .success(let urls) = result, let url = urls.first else { return }
-        let fileName = url.lastPathComponent
+        guard case .success(let chosen) = result, !chosen.isEmpty else { return }
+        // Part names are zero-padded, so name order is index order; any other mix is refused by the check.
+        let urls = chosen.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let fileName = urls[0].lastPathComponent
+        let split = GGUFSplitName(fileName)
         // The catalogue hides these names without reading the header, so an imported model would never show.
         if LocalGGUFFiles.isDraftHead(fileName: fileName) {
             picked = nil
-            problem = .draftNamed(fileName)
+            problem = split == nil ? .draftNamed(fileName) : .draftNamedSplit(fileName)
             return
         }
-        if let rejection = GGUFImportCheck.rejection(forFileName: fileName) {
+        if split == nil, let rejection = GGUFImportCheck.rejection(forFileName: fileName) {
             picked = nil
             problem = ModelImportProblem(rejection)
             return
         }
-        let accessed = url.startAccessingSecurityScopedResource()
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
-        if accessed { url.stopAccessingSecurityScopedResource() }
+        let size = urls.map { Self.byteCount(of: $0) }.reduce(0, +)
         let weights = LocalWeightsSummary(format: .gguf, quantization: ModelPickerText.quantization(in: fileName),
                                           byteCount: size)
-        picked = PickedFile(url: url, fileName: fileName, byteCount: size, weights: weights)
+        picked = PickedFile(urls: urls, fileName: fileName, byteCount: size, weights: weights)
         if name.trimmingCharacters(in: .whitespaces).isEmpty || name == suggestedName {
-            suggestedName = ModelCardText.familyName(fileName)
+            suggestedName = ModelCardText.familyName(split.map { ($0.prefix as NSString).lastPathComponent } ?? fileName)
             name = suggestedName
         }
         Task {
-            let check = await Self.inspect(url)
-            guard picked?.url == url else { return }
+            let check = await Self.inspect(urls)
+            guard picked?.urls == urls else { return }
             picked?.check = check.mapError(ModelImportProblem.init)
         }
     }
 
     @concurrent
-    private nonisolated static func inspect(_ url: URL) async -> Result<GGUFImportCandidate, GGUFImportRejection> {
+    private nonisolated static func inspect(_ urls: [URL]) async -> Result<GGUFImportCandidate, GGUFSetRejection> {
+        let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+        defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
+        return GGUFImportCheck.inspectSet(files: urls)
+    }
+
+    private static func byteCount(of url: URL) -> Int64 {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        return GGUFImportCheck.inspect(fileAt: url)
+        return (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
     }
 
     /// Tonamox's memory verdict for this iPhone, from the file size as every local GGUF card gets it.
     func fit(profile: HardwareProfile = .current()) -> DeviceFit? {
         guard let picked, picked.byteCount > 0 else { return nil }
-        let table = (try? picked.check?.get())?.header.lookupTableBytes(fileSize: UInt64(picked.byteCount)) ?? 0
+        let table = (try? picked.check?.get())?.lookupTableBytes ?? 0
         let level = HardwareAnalyzer.fitLevel(forWeightsBytes: Int(picked.byteCount - table), kind: .llm,
                                               profile: profile)
         return DeviceFit(level.on(.current))
@@ -107,8 +122,9 @@ final class ModelImporter: ObservableObject {
         let form = ModelImportForm(name: name, summary: summary)
         let directory = ImportedModels.destinationDirectory
         if let found = ModelImportRules.formProblem(form, hasFile: true)
-            ?? ModelImportRules.collision(name: form.name, fileName: picked.fileName,
-                                          installedTitles: installedTitles, installedFileNames: installedFileNames) {
+            ?? ModelImportRules.collision(name: form.name, fileNames: picked.urls.map(\.lastPathComponent),
+                                          installedTitles: installedTitles, installedFileNames: installedFileNames,
+                                          incompleteFileNames: ImportedModels.incompleteFileNames()) {
             problem = found
             return
         }
@@ -126,10 +142,12 @@ final class ModelImporter: ObservableObject {
         problem = nil
         ImportedModels.copyInProgress = true
         phase = .copying(copied: 0, total: picked.byteCount)
-        let destination = directory.appending(path: picked.fileName, directoryHint: .notDirectory)
+        let files = picked.urls.map { source in
+            (source: source, destination: directory.appending(path: source.lastPathComponent, directoryHint: .notDirectory))
+        }
         let total = picked.byteCount
         copyTask = Task {
-            let outcome = await Self.copy(picked.url, to: destination) { copied in
+            let outcome = await Self.copy(files) { copied in
                 Task { @MainActor in
                     guard self.isCopying else { return }
                     self.phase = .copying(copied: Int64(copied), total: total)
@@ -174,12 +192,16 @@ final class ModelImporter: ObservableObject {
     }
 
     @concurrent
-    private nonisolated static func copy(_ source: URL, to destination: URL,
+    private nonisolated static func copy(_ files: [(source: URL, destination: URL)],
                                          progress: @escaping @Sendable (Int) -> Void) async -> CopyOutcome {
-        let accessed = source.startAccessingSecurityScopedResource()
-        defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+        let accessed = files.map(\.source).filter { $0.startAccessingSecurityScopedResource() }
+        defer { accessed.forEach { $0.stopAccessingSecurityScopedResource() } }
         do {
-            try await ModelFileCopy.copy(from: source, to: destination, progress: progress)
+            if files.count == 1 {
+                try await ModelFileCopy.copy(from: files[0].source, to: files[0].destination, progress: progress)
+            } else {
+                try await ModelFileCopy.copySet(files, progress: progress)
+            }
             return .done
         } catch is CancellationError {
             return .cancelled
@@ -197,6 +219,16 @@ final class ModelImporter: ObservableObject {
 }
 
 extension ModelImportProblem {
+    init(_ rejection: GGUFSetRejection) {
+        switch rejection {
+        case .file(let reason): self.init(reason)
+        case .missingPart(let name, let total): self = .missingPart(name, total: total)
+        case .mismatchedPart(let name): self = .mismatchedPart(name)
+        case .renamedPart: self = .renamedPart
+        case .unrelatedFiles: self = .unrelatedFiles
+        }
+    }
+
     init(_ rejection: GGUFImportRejection) {
         switch rejection {
         case .notGGUFExtension: self = .notGGUFExtension

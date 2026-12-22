@@ -126,16 +126,24 @@ the language, the call returns `isError`; the tool does not ask the system to do
 
 ### `models_check`
 
-Offline check of one local GGUF file from its header: whether llama.cpp can load it as a single-file chat model, its
-architecture and name, its size, and whether the weights fit a device preset's memory budget (weights only; the KV
-cache and runtime need more).
+Offline check of one local GGUF model from its header: whether llama.cpp can load it as a chat model, its architecture
+and name, its size, and whether the weights fit a device preset's memory budget (weights only; the KV cache and
+runtime need more).
+
+For a split (`…-0000N-of-0000M.gguf`), pass any part. The other parts are read from the same folder under the same
+root and symlink rules, and must agree on `split.no`, `split.count` and `split.tensors.count`. The answer adds
+`parts` and `lookup_table_bytes` (the per-layer table llama.cpp reads from the file, 0 when none), `file_bytes` is the
+sum and `fits_weights` leaves the table out. A missing part gives `verdict: rejected` with its name; a part the
+sandbox refuses (a symbolic link, for one) gives `isError`.
 
 | Argument | Default | Bounds |
 |---|---|---|
 | `path` (required) | | a `.gguf` file inside the root |
 | `device` | `this-device` | `this-device`, `iphone-4gb`, `iphone-6gb`, `iphone-8gb`, `iphone-17-pro`, `mac-16gb`, `mac-32gb`, `mac-64gb` |
 
-It reads at most the first 8 MiB (`GGUFImportCheck.headerReadLimit`) and needs both a `.gguf` name and the GGUF magic.
+It reads at most the first 8 MiB (`GGUFImportCheck.headerReadLimit`) of a file, or 64 MiB
+(`GGUFImportCheck.splitHeaderReadLimit`) of part 1 and of the part passed when the first 8 MiB do not hold the whole
+header, and needs both a `.gguf` name and the GGUF magic.
 Hugging Face repo ids are not supported; for those use `tonamox models check`, which uses the network
 ([CLI]({{ '/guide/cli' | relative_url }}#model-compatibility-tonamox-models)).
 

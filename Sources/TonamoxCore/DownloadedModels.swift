@@ -8,6 +8,9 @@ import Foundation
 /// Produced by ``DownloadedModels/scan(fileManager:)`` so a host app can offer an "already-downloaded" picker
 /// instead of forcing the user to re-paste a Hugging Face URL. A downloaded file loads **in place** via
 /// ``Model/fromURL(_:displayName:)`` with its ``fileURL`` — never re-downloaded.
+///
+/// A split GGUF is one value for all its parts. One with parts missing is listed too, so it can be deleted, but does
+/// not load: see ``isComplete``.
 public struct DownloadedGGUF: Sendable, Identifiable, Equatable {
 
     /// `<org>/<repo>` derived from the file's path relative to the models root, or `""` for a flat file that
@@ -17,17 +20,41 @@ public struct DownloadedGGUF: Sendable, Identifiable, Equatable {
     /// The bare GGUF file name, e.g. `gemma-4-E2B-it-Q4_K_M.gguf`.
     public let filename: String
 
-    /// Absolute on-disk location of the file — feed straight into ``Model/fromURL(_:displayName:)``.
+    /// Absolute on-disk location of the file: part 1 of a split, or the first part present when some are missing —
+    /// feed straight into ``Model/fromURL(_:displayName:)``.
     public let fileURL: URL
 
-    /// File size in bytes.
+    /// File size in bytes; every part on disk for a split, and the ``partials`` attached to it.
     public let sizeBytes: Int64
 
-    public init(repoID: String, filename: String, fileURL: URL, sizeBytes: Int64) {
+    /// Names of the split's parts that are not on disk, in order; empty for a model that loads.
+    public let missingParts: [String]
+
+    /// The `.partial` files of the missing parts, when ``DownloadedModels/attachPartials(_:to:)`` found any.
+    public let partials: [URL]
+
+    public var isComplete: Bool { missingParts.isEmpty }
+
+    public init(repoID: String, filename: String, fileURL: URL, sizeBytes: Int64, missingParts: [String] = [],
+                partials: [URL] = []) {
         self.repoID = repoID
         self.filename = filename
         self.fileURL = fileURL
         self.sizeBytes = sizeBytes
+        self.missingParts = missingParts
+        self.partials = partials
+    }
+
+    /// The first missing part's place in the split, for a message; `nil` when complete.
+    public var firstMissingPart: (index: Int, total: Int)? {
+        missingParts.first.flatMap(GGUFSplitName.init).map { ($0.index, $0.total) }
+    }
+
+    /// The file name the ``Model`` of this file carries: part 1 of a split. `nil` for a whole model named as a later
+    /// part, which only its path identifies.
+    public var modelFilename: String? {
+        guard let split = GGUFSplitName(filename), split.index > 1 else { return filename }
+        return isComplete ? nil : split.firstPart
     }
 
     /// Stable identity — the file path is unique on disk.
@@ -91,17 +118,20 @@ public enum DownloadedModels {
     }
 
     /// Recursively enumerate every `.gguf` file under ``modelsDirectories``, sorted by
-    /// ``DownloadedGGUF/displayName``. A file in both roots is listed once, from the storage root. Partial and
-    /// URLSession temp files (no `.gguf` extension) are skipped.
+    /// ``DownloadedGGUF/displayName``. A file in both roots is listed once, from the storage root, and a split once
+    /// for all its parts, from the first root that has them all. Partial and URLSession temp files (no `.gguf`
+    /// extension) are skipped.
     public static func scan(fileManager: FileManager = .default) -> [DownloadedGGUF] {
         scan(roots: modelsDirectories, fileManager: fileManager)
     }
 
-    /// ``scan(root:fileManager:)`` over each root, keeping the first file for each `<repo>/<file>`.
+    /// ``scan(root:fileManager:)`` over each root, keeping the first file for each `<repo>/<file>`; a complete split
+    /// goes before one with parts missing.
     static func scan(roots: [URL], fileManager: FileManager) -> [DownloadedGGUF] {
         var seen = Set<String>()
-        return roots.flatMap { scan(root: $0, fileManager: fileManager) }
-            .filter { seen.insert($0.repoID + "/" + $0.filename).inserted }
+        let found = roots.flatMap { scan(root: $0, fileManager: fileManager) }
+        return (found.filter(\.isComplete) + found.filter { !$0.isComplete })
+            .filter { seen.insert($0.repoID + "/" + ($0.modelFilename ?? $0.filename)).inserted }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 
@@ -115,23 +145,79 @@ public enum DownloadedModels {
             errorHandler: nil
         ) else { return [] }
 
-        var results: [DownloadedGGUF] = []
-        for case let url as URL in enumerator {
-            guard url.pathExtension.lowercased() == "gguf" else { continue }
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            guard values?.isRegularFile == true else { continue }
-            let size = Int64(values?.fileSize ?? 0)
-            results.append(DownloadedGGUF(
-                // An app downloads folder keeps only the author in the path; the download recorded the repo.
-                repoID: AppFolderLayout.origin(of: url) ?? repoID(of: url, root: root),
-                filename: url.lastPathComponent,
-                fileURL: url,
-                sizeBytes: size
-            ))
+        let files = enumerator.compactMap { $0 as? URL }.filter { url in
+            url.pathExtension.lowercased() == "gguf"
+                && (try? url.resourceValues(forKeys: Set(keys)))?.isRegularFile == true
         }
-        return results.sorted {
+        return models(in: files, root: root).sorted {
             $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
+    }
+
+    /// One value per single file and per split among `files`.
+    private static func models(in files: [URL], root: URL) -> [DownloadedGGUF] {
+        var listed = Set<String>()
+        return files.sorted { $0.path < $1.path }.compactMap { url in
+            guard !listed.contains(url.storagePath) else { return nil }
+            let set = GGUFFileSet(fileAt: url)
+            let parts = set.isSplit && !set.present.isEmpty ? set.present : [url]
+            listed.formUnion(parts.map(\.storagePath))
+            // The set is spelled from its first file, so its paths match the enumerator's.
+            return DownloadedGGUF(
+                // An app downloads folder keeps only the author in the path; the download recorded the repo.
+                repoID: parts.lazy.compactMap(AppFolderLayout.origin(of:)).first ?? repoID(of: url, root: root),
+                filename: parts[0].lastPathComponent, fileURL: parts[0],
+                sizeBytes: parts.compactMap(HubFileTransfer.fileSize(at:)).saturatingSum(),
+                missingParts: set.isSplit ? set.missing.map(\.lastPathComponent) : [])
+        }
+    }
+
+    /// Splits with parts missing that sit directly in `folder`, which is not a models root (an app's Documents).
+    public static func incompleteSplits(in folder: URL, fileManager: FileManager = .default) -> [DownloadedGGUF] {
+        let names = (try? fileManager.contentsOfDirectory(atPath: folder.storagePath)) ?? []
+        let files = names.filter { GGUFSplitName($0) != nil }
+            .map { folder.appending(path: $0, directoryHint: .notDirectory) }
+            .filter { HubFileTransfer.fileSize(at: $0) != nil }
+        return models(in: files, root: folder).filter { !$0.isComplete }
+    }
+
+    // MARK: Splits
+
+    /// The file that loads the model `file` belongs to: part 1 of a split, else `file`. `file` may be a `.partial`, and
+    /// then the answer is for the file it will become.
+    public static func loadableFile(for file: URL) -> URL {
+        let isPartial = file.pathExtension == HubFileTransfer.partialExtension
+        return GGUFFileSet(fileAt: isPartial ? file.deletingPathExtension() : file).files[0]
+    }
+
+    /// Whether every file the model at `file` needs is there.
+    public static func isInstalled(at file: URL) -> Bool { GGUFFileSet(fileAt: file).isInstalled }
+
+    /// Bytes of every finished file the model at `file` has, all the parts for a split; `nil` when it has none.
+    public static func sizeOnDisk(at file: URL) -> Int64? {
+        let set = GGUFFileSet(fileAt: file)
+        return set.present.isEmpty ? nil : set.finishedBytes
+    }
+
+    /// ``isInstalled(at:)`` for the file a load is given: false for the later parts of a split.
+    public static func isLoadable(at file: URL) -> Bool {
+        let set = GGUFFileSet(fileAt: file)
+        return set.isInstalled && set.files[0].lastPathComponent == file.lastPathComponent
+    }
+
+    /// Adds to each incomplete split in `files` the partials of its missing parts. `others` are the partials left, one
+    /// group per model.
+    public static func attachPartials(_ partials: [URL], to files: [DownloadedGGUF])
+        -> (files: [DownloadedGGUF], others: [[URL]]) {
+        var groups = Dictionary(grouping: partials) { loadableFile(for: $0).storagePath }
+        let merged = files.map { file in
+            guard !file.isComplete,
+                  let own = groups.removeValue(forKey: loadableFile(for: file.fileURL).storagePath) else { return file }
+            let bytes = own.compactMap(HubFileTransfer.fileSize(at:)) + [file.sizeBytes]
+            return DownloadedGGUF(repoID: file.repoID, filename: file.filename, fileURL: file.fileURL,
+                                  sizeBytes: bytes.saturatingSum(), missingParts: file.missingParts, partials: own)
+        }
+        return (merged, groups.values.sorted { $0[0].path < $1[0].path })
     }
 
     /// Derive `<org>/<repo>` from `url`'s path relative to `root`, minus the filename. A file sitting directly

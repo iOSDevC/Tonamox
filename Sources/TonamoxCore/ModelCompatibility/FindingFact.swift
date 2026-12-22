@@ -91,7 +91,9 @@ public enum FindingFact: Sendable, Equatable {
     /// `reason` is the pinned table's English phrase (``PinnedRuntimes``), a fixed set.
     case notChatArchitecture(architecture: String, reason: String)
     case architectureKnown(architecture: String, build: String)
+    /// Every quant is a split the repo does not list whole.
     case everyQuantSplit(labels: [String])
+    /// Some quants are; complete splits are not among them.
     case splitQuantsUnusable(labels: [String])
     /// `listedArchitecture` is Hugging Face's own summary, used instead of the header.
     case ggufHeaderUnreadable(FetchProblem, listedArchitecture: String?)
@@ -160,7 +162,7 @@ public struct VersionTally: Sendable, Equatable {
     /// Versions that load fully (without expert offload).
     public let loading: Int
     public let total: Int
-    /// Only single-file versions were counted (split ones exist).
+    /// No split version is among the ones counted.
     public let singleFileOnly: Bool
     public let expertOffload: Int
     public let streaming: Int
@@ -315,7 +317,7 @@ extension FindingFact {
         case .architectureUnknown(let arch, let build): return "Architecture `\(arch)` is unknown to llama.cpp \(build)"
         case .notChatArchitecture(let arch, _): return "`\(arch)` is not a chat model"
         case .architectureKnown(let arch, _): return "Architecture `\(arch)`"
-        case .everyQuantSplit: return "Every quant is split into parts"
+        case .everyQuantSplit: return "Every quant is missing parts"
         case .splitQuantsUnusable(let labels):
             return "\(labels.count) split quant\(labels.count == 1 ? "" : "s") unusable"
         case .ggufHeaderUnreadable: return "GGUF header unreadable"
@@ -467,8 +469,8 @@ extension FindingFact {
         case .notChatArchitecture(_, let reason): return "It is \(reason)."
         case .architectureKnown(_, let build): return "Listed in llama.cpp \(build) (src/llama-arch.cpp)."
         case .everyQuantSplit(let labels), .splitQuantsUnusable(let labels):
-            return "\(labels.joined(separator: ", ")). Tonamox's GGUF path downloads one file and skips "
-                + "`-0000N-of-0000M` parts (HuggingFaceRepo.isShard)."
+            return "\(labels.joined(separator: ", ")). The repo does not list every part, or not under the "
+                + "names llama.cpp expects, so they cannot be downloaded."
         case .ggufHeaderUnreadable(let problem, let listed):
             return "\(problem.message).\(listed.map { " Architecture `\($0)` comes from Hugging Face's own summary." } ?? "")"
         case .ggufHeaderPartial(let read, let declared, let sample, let version, let tensors):
@@ -512,6 +514,7 @@ extension FindingFact {
         case .recommendedVersion(let label): "Recommended version \(label)"
         }
         if let plan = fit.expertOffload {
+            let table = fit.lookupTableGB.map { String(format: " Another %.1f GB are read from storage as needed.", $0) }
             return String(
                 format: "%@: resident ≈ %.1f of %.1f GB (%.1f GB of non-expert weights, %.2f GB of KV cache and state at "
                     + "%d tokens, %.1f GB of buffers); the routed experts (≈ %.1f GB) stay mapped from flash and are read "
@@ -519,7 +522,7 @@ extension FindingFact {
                     + "processing runs the experts on the CPU. Not measured on a device.",
                 name, plan.residentGB, fit.budgetGB, plan.residentWeightsGB, plan.cacheGB, plan.contextLength,
                 HardwareAnalyzer.offloadComputeBufferGB + HardwareAnalyzer.offloadOverheadGB, plan.mappedExpertsGB,
-                plan.contextLength)
+                plan.contextLength) + (table ?? "")
         }
         let detail = "\(name): \(fit.summary) on \(device)."
         switch verdict(fit, tally: nil) {

@@ -27,6 +27,14 @@ public enum ModelImportProblem: Error, Equatable, Sendable {
     case copyFailed(String)
     case nameNotSaved(fileName: String)
     case draftNamed(String)
+    /// ``draftNamed(_:)`` for a split, where renaming one part would break the set.
+    case draftNamedSplit(String)
+    /// ``fileTaken(_:)`` for a split; `isIncomplete` when what is installed under the name lacks parts.
+    case splitFileTaken(String, isIncomplete: Bool)
+    case missingPart(String, total: Int)
+    case mismatchedPart(String)
+    case renamedPart
+    case unrelatedFiles
 
     public var message: String {
         switch self {
@@ -43,7 +51,11 @@ public enum ModelImportProblem: Error, Equatable, Sendable {
                 + "\(ModelPickerText.sizeText(available)) libres."
         case .notGGUFExtension: "El archivo no termina en .gguf."
         case .splitPart(let index, let total):
-            "Es la parte \(index) de \(total) de un modelo dividido. Tonamox solo carga modelos de un único archivo."
+            AppLanguage.current.pick(
+                es: "Por su nombre es la parte \(index) de \(total) de un modelo dividido, pero llama.cpp no reconoce ese "
+                    + "nombre.",
+                en: "Its name says it is part \(index) of \(total) of a split model, but llama.cpp does not recognise "
+                    + "that name.")
         case .notGGUF: "El archivo no es un GGUF: le falta la cabecera «GGUF»."
         case .unsupportedVersion(let version): "Versión de GGUF no admitida (\(version)). Se admiten la 2 y la 3."
         case .unreadable: "No se pudo leer la cabecera del archivo. Puede estar incompleto o dañado."
@@ -63,6 +75,31 @@ public enum ModelImportProblem: Error, Equatable, Sendable {
         case .draftNamed(let file):
             "Tonamox oculta los archivos cuyo nombre parece de un cabezal de borrador, y «\(file)» no se vería. "
                 + "Cambia el nombre del archivo en Archivos e inténtalo de nuevo."
+        case .draftNamedSplit(let file):
+            AppLanguage.current.pick(
+                es: "Tonamox oculta los archivos cuyo nombre parece de un cabezal de borrador, y «\(file)» no se vería.",
+                en: "Tonamox hides files named like a draft head, so “\(file)” would not be shown.")
+        case .splitFileTaken(let file, let isIncomplete):
+            AppLanguage.current.pick(
+                es: "Ya hay un modelo con el archivo «\(file)». Elimínalo antes de importar este."
+                    + (isIncomplete ? " Está incompleto: elimínalo en «Modelos descargados»." : ""),
+                en: "There is already a model with the file “\(file)”. Delete it before importing this one."
+                    + (isIncomplete ? " It is incomplete: delete it in “Downloaded Models”." : ""))
+        case .missingPart(let file, let total):
+            AppLanguage.current.pick(
+                es: "Falta «\(file)». Elige las \(total) partes del modelo a la vez.",
+                en: "“\(file)” is missing. Choose the \(total) parts of the model together.")
+        case .mismatchedPart(let file):
+            AppLanguage.current.pick(es: "«\(file)» no pertenece a este modelo o está incompleta.",
+                                     en: "“\(file)” does not belong to this model or is incomplete.")
+        case .renamedPart:
+            AppLanguage.current.pick(
+                es: "Este archivo es parte de un modelo dividido, pero le han cambiado el nombre. Recupera el nombre "
+                    + "original.",
+                en: "This file is part of a split model, but it was renamed. Restore its original name.")
+        case .unrelatedFiles:
+            AppLanguage.current.pick(es: "Elige un solo modelo: un archivo .gguf o todas sus partes.",
+                                     en: "Choose a single model: one .gguf file or all its parts.")
         }
     }
 }
@@ -99,8 +136,22 @@ public enum ModelImportRules {
     public static func collision(
         name: String, fileName: String, installedTitles: [String], installedFileNames: [String]
     ) -> ModelImportProblem? {
-        let fileKey = fileName.lowercased()
-        if installedFileNames.contains(where: { $0.lowercased() == fileKey }) { return .fileTaken(fileName) }
+        collision(name: name, fileNames: [fileName], installedTitles: installedTitles,
+                  installedFileNames: installedFileNames)
+    }
+
+    /// The same for every file of the import, all the parts of a split. `incompleteFileNames` are the installed ones
+    /// that belong to a split with parts missing.
+    public static func collision(
+        name: String, fileNames: [String], installedTitles: [String], installedFileNames: [String],
+        incompleteFileNames: [String] = []
+    ) -> ModelImportProblem? {
+        let installed = Set(installedFileNames.map { $0.lowercased() })
+        if let taken = fileNames.first(where: { installed.contains($0.lowercased()) }) {
+            guard fileNames.count > 1 else { return .fileTaken(taken) }
+            let isIncomplete = incompleteFileNames.contains { $0.lowercased() == taken.lowercased() }
+            return .splitFileTaken(taken, isIncomplete: isIncomplete)
+        }
         let nameKey = ModelFamilyGrouping.key(title: name, format: .gguf)
         let plainName = ModelSearchFilter.folded(name)
         if let taken = installedTitles.first(where: { title in
@@ -143,22 +194,51 @@ public enum ModelFileCopy {
         guard !fileManager.fileExists(atPath: destination.path(percentEncoded: false)) else {
             throw ModelImportProblem.fileTaken(destination.lastPathComponent)
         }
-        let temporary = temporaryURL(for: destination)
-        try? fileManager.removeItem(at: temporary)
-        guard fileManager.createFile(atPath: temporary.path(percentEncoded: false), contents: nil) else {
-            throw ModelImportProblem.copyFailed("no se pudo crear el archivo temporal.")
+        try await copySet([(source, destination)], fileManager: fileManager, progress: progress)
+    }
+
+    /// ``copy(from:to:fileManager:progress:)`` for the parts of a split, part 1 first. Every part is copied before any
+    /// is renamed, and part 1 is renamed last, so a copy cut short never looks like a whole model. `progress` gets the
+    /// bytes of all the parts. A failure or cancel removes what this call wrote and nothing else.
+    public static func copySet(
+        _ files: [(source: URL, destination: URL)], fileManager: FileManager = .default,
+        progress: @Sendable (Int) -> Void
+    ) async throws {
+        if let taken = files.map(\.destination).first(where: {
+            fileManager.fileExists(atPath: $0.path(percentEncoded: false))
+        }) {
+            throw ModelImportProblem.splitFileTaken(taken.lastPathComponent, isIncomplete: false)
         }
+        var written: [URL] = []
         do {
-            try await write(from: source, to: temporary, progress: progress)
+            var finishedBytes = 0
+            for file in files {
+                let temporary = temporaryURL(for: file.destination)
+                try? fileManager.removeItem(at: temporary)
+                guard fileManager.createFile(atPath: temporary.path(percentEncoded: false), contents: nil) else {
+                    throw ModelImportProblem.copyFailed(
+                        AppLanguage.current.pick(es: "no se pudo crear el archivo temporal.",
+                                                 en: "the temporary file could not be created."))
+                }
+                written.append(temporary)
+                let base = finishedBytes
+                finishedBytes += try await write(from: file.source, to: temporary) { progress(base + $0) }
+            }
             try Task.checkCancellation()
-            try fileManager.moveItem(at: temporary, to: destination)
+            for file in files.reversed() {
+                try fileManager.moveItem(at: temporaryURL(for: file.destination), to: file.destination)
+                written.append(file.destination)
+            }
         } catch {
-            try? fileManager.removeItem(at: temporary)
+            for file in written {
+                try? fileManager.removeItem(at: file)
+            }
             throw error
         }
     }
 
-    private static func write(from source: URL, to temporary: URL, progress: @Sendable (Int) -> Void) async throws {
+    private static func write(from source: URL, to temporary: URL,
+                              progress: @Sendable (Int) -> Void) async throws -> Int {
         let reader = try FileHandle(forReadingFrom: source)
         defer { try? reader.close() }
         let writer = try FileHandle(forWritingTo: temporary)
@@ -173,6 +253,7 @@ public enum ModelFileCopy {
             await Task.yield()
         }
         try writer.synchronize()
+        return copied
     }
 }
 
@@ -180,7 +261,7 @@ public enum ModelFileCopy {
 
 /// The name and description the user gave an imported file.
 public struct ImportedModelRecord: Codable, Equatable, Sendable {
-    /// The file name in the models folder; the key, since the loader keys a local model by it.
+    /// The file name in the models folder, part 1's for a split; the key, since the loader keys a local model by it.
     public let fileName: String
     public let name: String
     public let summary: String?

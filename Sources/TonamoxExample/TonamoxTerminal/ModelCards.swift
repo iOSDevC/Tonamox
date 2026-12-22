@@ -157,6 +157,7 @@ struct ModelCardDownload {
     var resumeBlocked = false
     /// The download center runs this transfer, so «Pausar» and «Cancelar» stop it; another writer's has neither here.
     var controlsTransfer = true
+    var isSplit = false
     let onPause: () -> Void
     let onResume: () -> Void
     let onCancel: () -> Void
@@ -376,7 +377,7 @@ struct ModelCardDownloadControls: View {
                             titleVisibility: .visible) {
             Button(ModelCardDownloadText.cancelConfirm, role: .destructive, action: download.onCancel)
         } message: {
-            Text(verbatim: ModelCardDownloadText.cancelConfirmMessage)
+            Text(verbatim: ModelCardDownloadText.cancelConfirmMessage(isSplit: download.isSplit))
         }
     }
 

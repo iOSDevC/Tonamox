@@ -123,6 +123,18 @@ import Testing
         #expect(ModelCardDownloadText.retryLabel(name: "Gemma") == "Reintentar la descarga de Gemma")
     }
 
+    @Test func cancellingASplitSaysWhichPartsAreKept() {
+        let single = ModelCardDownloadText.cancelConfirmMessage()
+        let split = ModelCardDownloadText.cancelConfirmMessage(isSplit: true)
+        #expect(single.contains("empieza de cero"))
+        #expect(split.contains("las partes que ya estaban completas se conservan"))
+        #expect(!split.contains("empieza de cero"))
+        AppLanguage.$override.withValue(.en) {
+            #expect(ModelCardDownloadText.cancelConfirmMessage(isSplit: true)
+                .contains("parts that were already complete are kept"))
+        }
+    }
+
     @Test func labelsNameTheModel() {
         #expect(ModelCardDownloadText.pauseLabel(name: "Gemma") == "Pausar la descarga de Gemma")
         #expect(ModelCardDownloadText.resumeLabel(name: "Gemma") == "Reanudar la descarga de Gemma")

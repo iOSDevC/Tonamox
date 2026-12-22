@@ -19,10 +19,12 @@ public struct FitEstimate: Sendable, Equatable {
     /// Only layer streaming would run it and the target does not offer it (``TargetOS/allowsLayerStreaming``), so
     /// ``rating`` is ``ModelFitLevel/tooLarge``.
     public let needsLayerStreaming: Bool
+    /// The per-layer embedding table llama.cpp reads from storage, left out of ``requiredGB``; `nil` when none.
+    public let lookupTableGB: Double?
 
     public init(rating: ModelFitLevel, requiredGB: Double, budgetGB: Double, tokensPerSecond: Double?,
                 tokensPerSecondRange: ClosedRange<Double>? = nil, expertOffload: ExpertOffloadPlan? = nil,
-                needsLayerStreaming: Bool = false) {
+                needsLayerStreaming: Bool = false, lookupTableGB: Double? = nil) {
         self.rating = rating
         self.requiredGB = requiredGB
         self.budgetGB = budgetGB
@@ -30,10 +32,16 @@ public struct FitEstimate: Sendable, Equatable {
         self.tokensPerSecondRange = tokensPerSecondRange
         self.expertOffload = expertOffload
         self.needsLayerStreaming = needsLayerStreaming
+        self.lookupTableGB = lookupTableGB
     }
 
-    /// `Good · 12.0 of 20.0 GB`, or `Expert offload · 2.4 of 6.4 GB (+4.6 GB mapped)`.
+    /// `Good · 12.0 of 20.0 GB`, or `Expert offload · 2.4 of 6.4 GB (+4.6 GB mapped)`; with a lookup table,
+    /// `, 10.7 GB read from storage` follows.
     public var summary: String {
+        memorySummary + (lookupTableGB.map { String(format: ", %.1f GB read from storage", $0) } ?? "")
+    }
+
+    private var memorySummary: String {
         if let expertOffload {
             return String(format: "Expert offload · %.1f of %.1f GB (+%.1f GB mapped)", requiredGB, budgetGB,
                           expertOffload.mappedExpertsGB)
@@ -58,13 +66,13 @@ public struct QuantFit: Sendable, Equatable, Identifiable {
     public let memory: FitEstimate
 
     public var id: String { option.id }
-    /// Split quants are listed for completeness but Tonamox cannot load them.
-    public var isUsable: Bool { !option.isSplit }
+    /// One file, or a split with every part listed. An incomplete split is listed but cannot be downloaded.
+    public var isUsable: Bool { option.isComplete }
 
-    /// The downloader fetches top-level files only.
+    /// Quants in a repo subfolder are not offered for download.
     public var isTopLevel: Bool { !option.firstPath.contains("/") }
 
-    /// Single-file, top-level quants not rated too large: what the downloader can fetch and load.
+    /// Top-level quants, whole or completely split, not rated too large: what the downloader can fetch and load.
     public static func downloadChoices(in fits: [QuantFit]) -> [QuantFit] {
         withoutSidecars(fits).filter { $0.isUsable && $0.memory.rating != .tooLarge && $0.isTopLevel }
     }
@@ -75,13 +83,13 @@ public struct QuantFit: Sendable, Equatable, Identifiable {
         return fits.filter { !dwarfs.contains($0.id) }
     }
 
-    /// The largest single-file quant with at least 20 % headroom, else the best-fitting single-file quant. Top-level
-    /// files first: a subfolder quant is picked only when nothing else is a single file.
+    /// The largest usable quant with at least 20 % headroom, else the best-fitting usable quant. Top-level files
+    /// first: a subfolder quant is picked only when no other is usable.
     /// An unlabelled file far smaller than every labelled quant (``GGUFQuantGroup/unlabelledDwarfs(in:)``) is never picked.
     public static func recommended(in fits: [QuantFit]) -> QuantFit? {
-        let single = withoutSidecars(fits).filter(\.isUsable)
-        let topLevel = single.filter(\.isTopLevel)
-        let usable = topLevel.isEmpty ? single : topLevel
+        let loadable = withoutSidecars(fits).filter(\.isUsable)
+        let topLevel = loadable.filter(\.isTopLevel)
+        let usable = topLevel.isEmpty ? loadable : topLevel
         let comfortable = usable.filter { $0.memory.rating <= .good }
         return comfortable.max { $0.option.totalBytes < $1.option.totalBytes }
             ?? usable.min { ($0.memory.rating, $0.option.totalBytes) < ($1.memory.rating, $1.option.totalBytes) }
@@ -157,7 +165,7 @@ public struct CompatibilityReport: Sendable {
         return quantFits.first { $0.option.firstPath == path }
     }
 
-    /// The smallest loadable quant (any quant when every one is split), for "nothing fits" answers.
+    /// The smallest loadable quant (any quant when every one is an incomplete split), for "nothing fits" answers.
     public var smallestQuant: QuantFit? {
         let fits = QuantFit.withoutSidecars(quantFits)
         let usable = fits.filter(\.isUsable)
@@ -264,12 +272,14 @@ public enum CompatibilityEvaluator {
     private static func estimate(_ model: Model, target: DevicePreset) -> FitEstimate {
         let assessment = HardwareAnalyzer.assess(model, profile: target.memoryProfile)
         let rating = assessment.fitLevel.on(target.platform)
+        let tableMB = model.approximateSizeMB - model.weightsInMemoryMB
         return FitEstimate(rating: rating, requiredGB: assessment.requiredMemoryGB,
                            budgetGB: assessment.availableMemoryGB,
                            tokensPerSecond: assessment.estimatedDecodeTokensPerSecond,
                            tokensPerSecondRange: assessment.estimatedDecodeTokensPerSecondRange,
                            expertOffload: assessment.expertOffload,
-                           needsLayerStreaming: rating != assessment.fitLevel)
+                           needsLayerStreaming: rating != assessment.fitLevel,
+                           lookupTableGB: tableMB > 0 ? Double(tableMB) / 1024 : nil)
     }
 
     /// A throwaway ``Model`` so ``HardwareAnalyzer/assess(_:profile:)`` can size the download.
@@ -301,21 +311,23 @@ public enum CompatibilityEvaluator {
         guard !fits.isEmpty else { return [] }
         let usable = fits.filter(\.isUsable)
         let pool = usable.isEmpty ? fits : usable
+        let countsSingleFiles = !usable.isEmpty && !usable.contains { $0.option.isSplit }
         let offloaded = pool.filter { $0.memory.expertOffload != nil }.count
         let loading = pool.filter { $0.memory.rating <= .marginal }.count - offloaded
         let streaming = pool.filter { $0.memory.rating == .streamingRequired }.count
-        let tally = VersionTally(loading: loading, total: pool.count, singleFileOnly: !usable.isEmpty,
+        let tally = VersionTally(loading: loading, total: pool.count, singleFileOnly: countsSingleFiles,
                                  expertOffload: offloaded, streaming: streaming,
                                  layerStreamingOff: pool.filter(\.memory.needsLayerStreaming).count)
         guard loading + offloaded + streaming > 0,
               let best = QuantFit.recommended(in: pool) ?? pool.min(by: { rank($0) < rank($1) }) else {
             let smallest = pool.min { $0.option.totalBytes < $1.option.totalBytes }
             let fact = FindingFact.noVersionFits(SmallestVersion(
-                name: smallest.map { $0.option.label ?? $0.option.firstPath }, requiredGB: smallest?.memory.requiredGB,
-                singleFileOnly: !usable.isEmpty, needsLayerStreaming: smallest?.memory.needsLayerStreaming == true))
+                name: smallest.map { $0.option.variant ?? $0.option.firstPath },
+                requiredGB: smallest?.memory.requiredGB,
+                singleFileOnly: countsSingleFiles, needsLayerStreaming: smallest?.memory.needsLayerStreaming == true))
             return [CompatibilityFinding(rule: "fit", level: .blocker, fact: fact, on: target)]
         }
-        let subject = FitSubject.recommendedVersion(best.option.label ?? best.option.firstPath)
+        let subject = FitSubject.recommendedVersion(best.option.variant ?? best.option.firstPath)
         return [fitFinding(.fit(subject, best.memory, tally: tally), target: target)]
     }
 
@@ -448,9 +460,10 @@ public enum CompatibilityEvaluator {
         case .gguf:
             guard let pick = QuantFit.recommended(in: quantFits) else { return nil }
             return CatalogEntry(
-                id: CatalogEntry.identifier(repoID: listing.repoID, quant: pick.option.label ?? "gguf"),
+                id: CatalogEntry.identifier(repoID: listing.repoID, quant: pick.option.variant ?? "gguf"),
                 repoID: listing.repoID,
-                displayName: CatalogEntry.displayName(repoID: listing.repoID, format: .gguf, quant: pick.option.label, bits: nil),
+                displayName: CatalogEntry.displayName(repoID: listing.repoID, format: .gguf, quant: pick.option.variant,
+                                                      bits: nil),
                 modelCategory: .text, weightFormat: .gguf, approximateSizeMB: megabytes(pick.option.totalBytes),
                 isUncensored: uncensored, ggufFilename: pick.option.firstPath, numLayers: input.layerCount ?? 0,
                 kvHeads: input.kvHeadCount ?? 0, headDim: input.headWidth ?? 0, maxContextLength: context,

@@ -57,6 +57,19 @@ actor DownloadGate {
         }
     }
 
+    /// ``exclusive(_:request:isolation:_:)`` over several files at once, for the parts of a split. Always taken in the
+    /// order given, so two callers of one set never hold what the other waits for.
+    func exclusive<T>(
+        all destinations: [URL],
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: () async throws -> T
+    ) async throws -> T {
+        guard let first = destinations.first else { return try await body() }
+        return try await exclusive(first, isolation: isolation) { _ in
+            try await exclusive(all: Array(destinations.dropFirst()), isolation: isolation, body)
+        }
+    }
+
     /// Callers queued behind another for exactly `destination`.
     func waitingCount(at destination: URL) -> Int {
         let path = Self.components(of: destination)

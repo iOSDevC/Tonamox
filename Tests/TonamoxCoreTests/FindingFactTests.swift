@@ -73,6 +73,19 @@ final class FindingFactTests: XCTestCase {
                        "Custom license (no name given)")
     }
 
+    func testExpertOffloadDetailNamesTheLookupTable() {
+        let plan = ExpertOffloadPlan(residentGB: 2.3, residentWeightsGB: 1.5, mappedExpertsGB: 9.7, cacheGB: 0.1,
+                                     contextLength: 2048)
+        func detail(table: Double?) -> String {
+            let fit = FitEstimate(rating: .marginal, requiredGB: 2.3, budgetGB: 6.4, tokensPerSecond: nil,
+                                  expertOffload: plan, lookupTableGB: table)
+            return FindingFact.fit(.weights, fit, tally: nil).englishDetail(on: .iPhone17Pro)
+        }
+        XCTAssertTrue(detail(table: nil).hasSuffix("Not measured on a device."), detail(table: nil))
+        XCTAssertEqual(detail(table: 10.7),
+                       detail(table: nil) + " Another 10.7 GB are read from storage as needed.")
+    }
+
     func testEveryPresetCarriesItsBasis() {
         XCTAssertEqual(DevicePreset.classes.map(\.basis),
                        DevicePreset.classes.map { DeviceClass(rawValue: $0.id).map(BudgetBasis.fixedClass) })
@@ -190,6 +203,12 @@ final class FindingFactTests: XCTestCase {
         ]))
         snapshots.append(Fixture.gguf(header: llamaHeader, architecture: "llama", files: [
             ("s-Q4_K_M-00001-of-00002.gguf", 2_000_000_000), ("s-Q4_K_M-00002-of-00002.gguf", 2_000_000_000),
+        ]))
+        snapshots.append(Fixture.gguf(header: llamaHeader, architecture: "llama", files: [
+            ("t-Q4_K_M-00001-of-00003.gguf", 2_000_000_000), ("t-Q4_K_M-00002-of-00003.gguf", 2_000_000_000),
+        ]))
+        snapshots.append(Fixture.gguf(header: llamaHeader, architecture: "llama", files: [
+            ("u-Q2_K.gguf", 2_000_000_000), ("u-Q4_K_M-00001-of-00002.gguf", 2_000_000_000),
         ]))
         snapshots.append(Fixture.gguf(header: partialHeader, architecture: "llama", files: [("p-Q4_0.gguf", 900_000_000)]))
         for architecture in ["not-an-arch", "clip", "bert"] {

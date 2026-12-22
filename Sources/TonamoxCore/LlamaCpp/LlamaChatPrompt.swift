@@ -125,7 +125,7 @@ struct LlamaPromptRenderer: Sendable {
     let untrustedEscaper: GGUFControlTokenEscaper
     /// Extra context the probe renders with: a fixed clock, variables the app does not drive.
     private(set) var probeVariables: [String: Value] = [:]
-    private var parsed: Result<Template, any Error>?
+    private var parsed: Result<ChatTemplateProgram, any Error>?
 
     enum RenderError: LocalizedError {
         case templateFailed(String)
@@ -145,7 +145,7 @@ struct LlamaPromptRenderer: Sendable {
         self.specialTokens = specialTokens
         self.tools = tools
         untrustedEscaper = GGUFControlTokenEscaper(tokens: untrustedEscapes)
-        parsed = source.map { text in Result<Template, any Error> { try Template(text) } }
+        parsed = source.map { text in Result<ChatTemplateProgram, any Error> { try ChatTemplateProgram(text) } }
         let switches = withoutTools.thinkingSwitches
         canDisableThinking = switches.canDisable
         canEnableThinking = switches.canEnable
@@ -221,7 +221,7 @@ struct LlamaPromptRenderer: Sendable {
         guard let template, parsed != nil, template.contains("strftime_now") else { return self }
         var copy = setting(variables: [Self.fixedClockName: Self.fixedClock])
         let renamed = template.replacingOccurrences(of: "strftime_now", with: Self.fixedClockName)
-        copy.parsed = Result { try Template(renamed) }
+        copy.parsed = Result { try ChatTemplateProgram(renamed) }
         return copy
     }
 
@@ -319,7 +319,7 @@ struct LlamaPromptRenderer: Sendable {
 
     // MARK: Rendering
 
-    private func compiledTemplate() throws -> Template {
+    private func compiledTemplate() throws -> ChatTemplateProgram {
         guard let parsed else { throw RenderError.templateFailed("the model has no chat template") }
         do {
             return try parsed.get()
@@ -339,7 +339,7 @@ struct LlamaPromptRenderer: Sendable {
         return attempts
     }
 
-    private func render(_ attempts: [(messages: [LlamaChatMessage], shape: ContentShape)], with compiled: Template,
+    private func render(_ attempts: [(messages: [LlamaChatMessage], shape: ContentShape)], with compiled: ChatTemplateProgram,
                         nativeTools: Bool, style: ToolTurnStyle, keepsInstructions: Bool) throws -> String {
         var lastFailure = "no attempt rendered"
         for (index, attempt) in attempts.enumerated() {
@@ -362,7 +362,7 @@ struct LlamaPromptRenderer: Sendable {
         messages.contains { $0.role == .tool || !$0.toolCalls.isEmpty }
     }
 
-    private func render(_ messages: [LlamaChatMessage], with compiled: Template, nativeTools: Bool,
+    private func render(_ messages: [LlamaChatMessage], with compiled: ChatTemplateProgram, nativeTools: Bool,
                         shape: ContentShape, style: ToolTurnStyle, keepsInstructions: Bool) throws -> String {
         let payload = try toolProcessed(try messages.map { try Self.payload(for: $0, shape: shape, style: style) },
                                         nativeSupport: nativeTools, shape: shape, style: style,
@@ -568,6 +568,11 @@ struct LlamaPromptRenderer: Sendable {
     var reasoningTagOpenedByPrompt: String? {
         guard template != nil, let rendered = try? withoutTools.render([.user("Hi")]) else { return nil }
         return GGUFReasoningProfile.tagOpened(byPrompt: rendered)
+    }
+
+    /// Whether the template renders with these reasoning variables; `true` without a template.
+    func accepts(thinking: Bool?, effort: String?) -> Bool {
+        template == nil || (try? withoutTools.setting(thinking: thinking, effort: effort).render([.user("Hi")])) != nil
     }
 
     // MARK: Fallbacks

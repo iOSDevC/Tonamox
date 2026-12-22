@@ -155,7 +155,7 @@ struct TerminalChatView: View {
                 CapabilityTestView(runner: capabilities, chat: chat)
             }
             .navigationDestination(isPresented: $showsDownloads) {
-                DownloadedModelsList()
+                DownloadedModelsList(extraFolders: [URL.documentsDirectory])
                     .onDisappear(perform: chat.refreshCatalog)
             }
             .navigationDestination(isPresented: $showsOpenSource) {

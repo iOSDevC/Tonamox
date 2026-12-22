@@ -69,7 +69,8 @@ package struct BackgroundDownloadTicket: Codable, Sendable, Equatable {
     package var resumedFromData = false
     /// A signed URL refused on resume is resolved again once.
     package var reresolved = false
-    /// The ``BackgroundDownloadGroup`` this file belongs to (an MLX snapshot); `nil` for a single-file download.
+    /// The ``BackgroundDownloadGroup`` this file belongs to (an MLX snapshot or a split GGUF); `nil` for a
+    /// single-file download.
     package var groupKey: String?
 
     /// Bytes of the file this download holds, on disk or in the system's temp file.

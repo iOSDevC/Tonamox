@@ -30,7 +30,7 @@ struct HFDownloadSection: View {
                 status(for: candidate)
                 controls(for: candidate)
             } else {
-                Text("No single-file version (quantization) fits this device.", bundle: .module)
+                Text("No version (quantization) fits this device.", bundle: .module)
                     .foregroundStyle(.secondary)
             }
         } header: {
@@ -46,7 +46,8 @@ struct HFDownloadSection: View {
 
     private var isGGUF: Bool { suggestion.weightFormat == .gguf }
 
-    /// Shards and subfolders cannot load; the sidecar check needs the whole list, so it runs before the filter.
+    /// Incomplete splits and subfolders are not offered; the sidecar check needs the whole list, so it runs before the
+    /// filter.
     private var quantChoices: [QuantFit] { QuantFit.downloadChoices(in: result.quantFits) }
 
     private var defaultQuantID: String? {
@@ -71,7 +72,7 @@ struct HFDownloadSection: View {
         if !quantChoices.isEmpty {
             Picker(String(localized: "Version (quantization)", bundle: .module), selection: $quantID) {
                 ForEach(quantChoices) { choice in
-                    Text(verbatim: "\(choice.option.label ?? choice.option.firstPath) · "
+                    Text(verbatim: "\(choice.option.variant ?? choice.option.firstPath) · "
                          + ByteText.text(choice.option.totalBytes))
                         .tag(Optional(choice.id))
                 }
@@ -103,7 +104,7 @@ struct HFDownloadSection: View {
             if let planError {
                 errorText(planError, gated: planIsGated)
             } else if let pendingPlan {
-                Text(sizeLine(pendingPlan))
+                Text(sizeLine(pendingPlan, resumes: resumes(candidate)))
                     .font(.callout.monospacedDigit())
             } else {
                 ProgressView(String(localized: "Checking size…", bundle: .module))
@@ -151,8 +152,7 @@ struct HFDownloadSection: View {
                     do { try center.cancel(candidate) } catch { deleteError = error.localizedDescription }
                 }
             } message: {
-                Text("What was downloaded is discarded and the next download starts from zero. Use Pause to continue later.",
-                     bundle: .module)
+                Text(DownloadMessages.cancelNote(for: candidate))
             }
         } else if status != .downloaded {
             if planError != nil {
@@ -160,7 +160,7 @@ struct HFDownloadSection: View {
                     planAttempt += 1
                 }
             }
-            let resumes = (pendingPlan?.bytesOnDisk ?? 0) > 0
+            let resumes = resumes(candidate)
             let elsewhere = center.isWritingElsewhere(candidate)
             Button(resumes ? String(localized: "Resume download", bundle: .module) : String(localized: "Download", bundle: .module),
                    systemImage: "arrow.down.circle") {
@@ -179,7 +179,7 @@ struct HFDownloadSection: View {
             }
             if resumes {
                 Button(String(localized: "Delete partial download", bundle: .module), systemImage: "trash", role: .destructive) {
-                    delete(candidate)
+                    deletePartial(candidate)
                 }
                 .disabled(center.isBusy || elsewhere)
             }
@@ -215,17 +215,23 @@ struct HFDownloadSection: View {
         }
     }
 
-    private func sizeLine(_ plan: DownloadPlan) -> String {
+    /// Finished parts of a split that a cancel kept are not a download to resume.
+    private func resumes(_ candidate: Model) -> Bool {
+        (pendingPlan?.bytesOnDisk ?? 0) > 0 && center.status(of: candidate).canResume
+    }
+
+    private func sizeLine(_ plan: DownloadPlan, resumes: Bool) -> String {
         let total = ByteText.text(plan.totalBytes)
-        let line = plan.bytesOnDisk > 0
+        let line = resumes
             ? String(localized: "Resume (\(ByteText.text(plan.bytesOnDisk)) of \(total) on disk)", bundle: .module)
-            : String(localized: "Download \(total)", bundle: .module)
+            : String(localized: "Download \(ByteText.text(plan.remainingBytes))", bundle: .module)
         return freeBytes.map { String(localized: "\(line) · \(ByteText.text($0)) free", bundle: .module) } ?? line
     }
 
-    private func delete(_ candidate: Model) {
+    /// A cancel, not a delete: parts of a split that were complete before this download stay.
+    private func deletePartial(_ candidate: Model) {
         do {
-            try center.delete(candidate)
+            try center.cancel(candidate)
             deleteError = nil
         } catch {
             deleteError = error.localizedDescription

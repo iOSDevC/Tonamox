@@ -342,12 +342,14 @@ public final class ModelManager: ObservableObject {
         }
     }
 
-    /// Whether a cached instance or an in-flight load reads the GGUF at `file`, under any model id. Instances a
-    /// caller owns (tool-enabled or uncached loads) are not tracked here.
+    /// Whether a cached instance or an in-flight load reads the GGUF at `file`, or the split it is a part of, under
+    /// any model id. Instances a caller owns (tool-enabled or uncached loads) are not tracked here.
     public func isUsingFile(_ file: URL) -> Bool {
         let path = file.storagePath
         return (Array(cache.keys) + Array(inFlight.keys)).contains { key in
-            key.base.resolvedFileURL?.storagePath == path
+            guard let loaded = key.base.resolvedFileURL else { return false }
+            return loaded.storagePath == path
+                || GGUFFileSet(fileAt: loaded).files.contains { $0.storagePath == path }
         }
     }
 

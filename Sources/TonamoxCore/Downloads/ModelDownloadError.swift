@@ -18,7 +18,8 @@ public enum ModelDownloadError: LocalizedError, Equatable, Sendable {
     case incompleteRepo(repoID: String)
     /// A finished file does not have the size the listing announced; it is not moved into place.
     case sizeMismatch(path: String, expected: Int64, actual: Int64)
-    /// A model this API cannot download: a split or subfolder GGUF quant, or a user's local file.
+    /// A model this API cannot download: a later part of a split, a part not named as llama.cpp names them, or a user's
+    /// local file.
     case unsupported(String)
 
     public var errorDescription: String? {

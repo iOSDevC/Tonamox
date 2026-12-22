@@ -113,7 +113,9 @@ extension BackgroundModelDownloads {
             session.cancel(key: member.fileKey)
         }
         let roots = roots()
-        if let directory = try? group.directory(in: roots) {
+        if group.isSplitGGUF {
+            discardParts(of: group, in: roots)
+        } else if let directory = try? group.directory(in: roots) {
             for file in group.files {
                 Self.discard(file.path, in: directory)
             }
@@ -124,7 +126,7 @@ extension BackgroundModelDownloads {
         emit(group, .cancelled)
     }
 
-    private static func discard(_ path: String, in directory: URL) {
+    static func discard(_ path: String, in directory: URL) {
         let destination = directory.appending(path: path, directoryHint: .notDirectory)
         BackgroundDownloadFinalizer.discard(destination: destination)
         try? FileManager.default.removeItem(at: destination)
@@ -140,13 +142,19 @@ extension BackgroundModelDownloads {
                 try? FileManager.default.removeItem(at: BackgroundDownloadFinalizer.tailURL(for: destination))
             }
         }
-        if let directory = try? group.directory(in: roots) { BackgroundDownloadMarker.clear(directory) }
+        clearMarker(of: group, in: roots)
         Self.log.error("\(groupKey, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         emit(group, .failed(error))
     }
 
-    /// Writes `.complete` once no file of the group has a ticket left, after checking every file is in place;
-    /// otherwise reports the group's progress.
+    /// A split's folder holds other models, so it never carries the marker.
+    private func clearMarker(of group: BackgroundDownloadGroup, in roots: BackgroundDownloadRoots) {
+        guard !group.isSplitGGUF, let directory = try? group.directory(in: roots) else { return }
+        BackgroundDownloadMarker.clear(directory)
+    }
+
+    /// Ends the group once no file of it has a ticket left, after checking every file is in place: a snapshot gets its
+    /// `.complete`, a split is reported as its part 1. Otherwise reports the group's progress.
     func completeGroupIfDone(_ groupKey: String) {
         guard let group = claimFinishedGroup(groupKey) else {
             notifyGroup(groupKey)
@@ -163,11 +171,18 @@ extension BackgroundModelDownloads {
                 let actual = HubFileTransfer.fileSize(at: directory.appending(path: missing.path)) ?? 0
                 throw ModelDownloadError.sizeMismatch(path: missing.path, expected: missing.size, actual: actual)
             }
-            Self.writeCompleteMarker(in: directory)
+            let model: URL
+            if group.isSplitGGUF, let first = group.files.first {
+                model = directory.appending(path: first.path, directoryHint: .notDirectory)
+                TonamoxSharedStorage.postChange(.models)
+            } else {
+                model = directory
+                Self.writeCompleteMarker(in: directory)
+            }
             Self.log.info("\(groupKey, privacy: .public) finished in the background · \(group.totalBytes) bytes")
-            emit(group, .finished(directory))
+            emit(group, .finished(model))
         } catch {
-            if let directory = try? group.directory(in: roots) { BackgroundDownloadMarker.clear(directory) }
+            clearMarker(of: group, in: roots)
             Self.log.error("\(groupKey, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             emit(group, .failed(error))
         }

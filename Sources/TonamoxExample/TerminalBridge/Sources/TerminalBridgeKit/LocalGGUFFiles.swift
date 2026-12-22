@@ -5,24 +5,35 @@ import Foundation
 public enum LocalGGUFFiles {
     private static let resourceKeys: [URLResourceKey] = [.isRegularFileKey]
 
-    /// Model files in `directory`, sorted by name. Vision projectors (`mmproj`) are not text models.
-    public static func list(in directory: URL, fileManager: FileManager = .default) -> [URL] {
+    /// Model files in `directory`, sorted by name; a split is its part 1. Vision projectors (`mmproj`) are not text
+    /// models.
+    public static func list(in directory: URL, fileManager: FileManager = .default,
+                            loadsSplit: (URL) -> Bool = startsCompleteSplit) -> [URL] {
         let contents = (try? fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: resourceKeys,
             options: [.skipsHiddenFiles]
         )) ?? []
         return contents
-            .filter { isModelFile($0) }
+            .filter { isModelFile($0, loadsSplit: loadsSplit) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    /// Draft heads (`dspark-…`) are left out too: they cannot answer on their own.
-    public static func isModelFile(_ url: URL) -> Bool {
+    /// Draft heads (`dspark-…`) are left out too: they cannot answer on their own. `loadsSplit` decides for a file named
+    /// as a part; the app passes TonamoxCore's check, which also reads the header.
+    public static func isModelFile(_ url: URL, loadsSplit: (URL) -> Bool = startsCompleteSplit) -> Bool {
         let name = url.lastPathComponent.lowercased()
         guard name.hasSuffix(".gguf"), name.count > ".gguf".count, !name.contains("mmproj"),
               !isDraftHead(fileName: name) else { return false }
-        return (try? url.resourceValues(forKeys: Set(resourceKeys)))?.isRegularFile == true
+        guard (try? url.resourceValues(forKeys: Set(resourceKeys)))?.isRegularFile == true else { return false }
+        return SplitModelName(url.lastPathComponent) == nil || loadsSplit(url)
+    }
+
+    /// Part 1 of a split whose other parts are all beside it, going by the names alone.
+    public static func startsCompleteSplit(_ url: URL) -> Bool {
+        guard let split = SplitModelName(url.lastPathComponent), split.index == 1 else { return false }
+        let folder = url.deletingLastPathComponent()
+        return split.allParts.allSatisfy { exists(folder.appending(path: $0, directoryHint: .notDirectory)) }
     }
 
     /// Only the unambiguous markers of TonamoxCore's checker filename rule: `draft` and `mtp-` also name small

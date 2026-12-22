@@ -137,6 +137,111 @@ struct ModelImportTests {
         #expect(!LocalGGUFFiles.isModelFile(temporary))
     }
 
+    // MARK: Splits
+
+    private static let parts = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
+
+    /// Two sources of 20 and 30 bytes in one folder and an empty destination folder.
+    private static func makeSplit(in folder: URL) throws -> [(source: URL, destination: URL)] {
+        let models = folder.appending(path: "Mis Modelos", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
+        return try zip(parts, [20, 30]).map { name, size in
+            let source = folder.appending(path: name)
+            try Data(repeating: UInt8(size), count: size).write(to: source)
+            return (source, models.appending(path: name))
+        }
+    }
+
+    private static func names(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).sorted()
+    }
+
+    /// Fails the move of one name and records the order of the others.
+    private final class MoveLog: FileManager {
+        let moved = Mutex<[String]>([])
+        let failing: String?
+
+        init(failing: String? = nil) {
+            self.failing = failing
+            super.init()
+        }
+
+        override func moveItem(at source: URL, to destination: URL) throws {
+            if destination.lastPathComponent == failing { throw CocoaError(.fileWriteUnknown) }
+            try super.moveItem(at: source, to: destination)
+            moved.withLock { $0.append(destination.lastPathComponent) }
+        }
+    }
+
+    @Test func copySetRenamesPartOneLast() async throws {
+        let folder = try Self.makeFolder()
+        defer { Self.remove(folder) }
+        let files = try Self.makeSplit(in: folder)
+        let manager = MoveLog()
+        let reports = Mutex<[Int]>([])
+
+        try await ModelFileCopy.copySet(files, fileManager: manager) { copied in reports.withLock { $0.append(copied) } }
+
+        #expect(manager.moved.withLock { $0 } == Self.parts.reversed())
+        #expect(reports.withLock { $0 } == [20, 50])
+        #expect(try Self.names(in: files[0].destination.deletingLastPathComponent()) == Self.parts)
+        #expect(try files.allSatisfy { try Data(contentsOf: $0.destination) == Data(contentsOf: $0.source) })
+    }
+
+    @Test func cancelledCopySetLeavesNothing() async throws {
+        let folder = try Self.makeFolder()
+        defer { Self.remove(folder) }
+        let files = try Self.makeSplit(in: folder)
+        let copy = Task {
+            // From the second part's report, when the first one is already copied.
+            try await ModelFileCopy.copySet(files) { copied in
+                if copied == 50 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await copy.value }
+        #expect(try Self.names(in: files[0].destination.deletingLastPathComponent()).isEmpty)
+    }
+
+    @Test func aFailedRenameUndoesTheSetAndKeepsWhatWasThere() async throws {
+        let folder = try Self.makeFolder()
+        defer { Self.remove(folder) }
+        let files = try Self.makeSplit(in: folder)
+        let models = files[0].destination.deletingLastPathComponent()
+        try Data("keep".utf8).write(to: models.appending(path: "other.gguf"))
+        await #expect(throws: (any Error).self) {
+            try await ModelFileCopy.copySet(files, fileManager: MoveLog(failing: Self.parts[0])) { _ in }
+        }
+        #expect(try Self.names(in: models) == ["other.gguf"])
+
+        try Data("mine".utf8).write(to: files[1].destination)
+        await #expect(throws: ModelImportProblem.splitFileTaken(Self.parts[1], isIncomplete: false)) {
+            try await ModelFileCopy.copySet(files) { _ in }
+        }
+        #expect(try Self.names(in: models) == [Self.parts[1], "other.gguf"])
+    }
+
+    @Test func collisionChecksEveryPart() {
+        func problem(installed: [String], incomplete: [String] = []) -> ModelImportProblem? {
+            ModelImportRules.collision(name: "Nuevo", fileNames: Self.parts, installedTitles: [],
+                                       installedFileNames: installed, incompleteFileNames: incomplete)
+        }
+        #expect(problem(installed: ["x.gguf"]) == nil)
+        #expect(problem(installed: ["M-00002-of-00002.gguf"]) == .splitFileTaken(Self.parts[1], isIncomplete: false))
+        #expect(problem(installed: [Self.parts[1]], incomplete: Self.parts)
+                    == .splitFileTaken(Self.parts[1], isIncomplete: true))
+    }
+
+    @Test func splitMessagesNeverSuggestRenaming() {
+        let problems: [ModelImportProblem] = [
+            .draftNamedSplit("m"), .splitFileTaken("m", isIncomplete: true), .splitFileTaken("m", isIncomplete: false),
+        ]
+        #expect(problems.allSatisfy { !$0.message.contains("ambia el nombre") })
+        #expect(problems[1].message.contains("«Modelos descargados»"))
+        #expect(!problems[2].message.contains("incompleto"))
+        #expect(ModelImportProblem.missingPart("b.gguf", total: 2).message
+                    == "Falta «b.gguf». Elige las 2 partes del modelo a la vez.")
+    }
+
     // MARK: Records
 
     @Test func storeSavesAndReplacesByFileName() throws {

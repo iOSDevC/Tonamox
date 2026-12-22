@@ -169,6 +169,7 @@ struct ModelBrowserView: View {
         let target = card.downloadTarget
         return ModelCardDownload(
             state: state, resumeBlocked: center.isBusy, controlsTransfer: center.runsDownload(of: target),
+            isSplit: target.ggufPartFilenames.count > 1,
             onPause: { center.pause() },
             onResume: { center.resume(target) },
             onCancel: {

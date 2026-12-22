@@ -118,18 +118,48 @@ final class HuggingFaceRepoTests: XCTestCase {
     }
 
     func testShardsAndTraversalPathsAreDropped() {
+        func files(listing parts: [Int]) -> [RemoteGGUFFile] {
+            let split = parts.map {
+                #"{"type":"file","size":100,"path":"model-Q4_K_M-0000\#($0)-of-00003.gguf"},"#
+            }.joined()
+            let json = Data(#"""
+            [
+              \#(split)
+              {"type":"file","size":50,"path":"../../evil/repo/resolve/main/x.gguf"},
+              {"type":"file","size":200,"path":"model-Q8_0.gguf"}
+            ]
+            """#.utf8)
+            return HuggingFaceRepo.ggufFiles(fromTreeJSON: json, owner: "o", repo: "r", revision: "main")
+        }
+
+        let whole = files(listing: [1, 2, 3])
+
+        // The complete split is one entry, sized by its three parts; the traversal path is dropped.
+        XCTAssertEqual(whole.map(\.filename), ["model-Q8_0.gguf", "model-Q4_K_M-00001-of-00003.gguf"])
+        XCTAssertEqual(whole.map(\.sizeBytes), [200, 300])
+        for missing in 1...3 {
+            let rest = [1, 2, 3].filter { $0 != missing }
+            XCTAssertEqual(files(listing: rest).map(\.filename), ["model-Q8_0.gguf"], "part \(missing) missing")
+        }
+    }
+
+    func testASplitWithATraversalPartOrAnUnknownSizeIsDropped() {
         let json = Data(#"""
         [
-          {"type":"file","size":100,"path":"model-Q4_K_M-00001-of-00003.gguf"},
-          {"type":"file","size":100,"path":"model-Q4_K_M-00002-of-00003.gguf"},
-          {"type":"file","size":100,"path":"model-Q4_K_M-00003-of-00003.gguf"},
-          {"type":"file","size":50,"path":"../../evil/repo/resolve/main/x.gguf"},
-          {"type":"file","size":200,"path":"model-Q8_0.gguf"}
+          {"type":"file","size":100,"path":"../m-Q4_0-00001-of-00002.gguf"},
+          {"type":"file","size":100,"path":"../m-Q4_0-00002-of-00002.gguf"},
+          {"type":"file","size":100,"path":"n-Q4_0-00001-of-00002.gguf"},
+          {"type":"file","path":"n-Q4_0-00002-of-00002.gguf"},
+          {"type":"file","size":100,"path":"o-Q4_0-00001-of-00001.gguf"},
+          {"type":"file","size":7,"path":"Q8/p-Q8_0-00002-of-00002.gguf"},
+          {"type":"file","size":5,"path":"Q8/p-Q8_0-00001-of-00002.gguf"}
         ]
         """#.utf8)
+
         let files = HuggingFaceRepo.ggufFiles(fromTreeJSON: json, owner: "o", repo: "r", revision: "main")
-        // Multi-part shards + the traversal path are dropped; only the single-file Q8_0 remains.
-        XCTAssertEqual(files.map(\.filename), ["model-Q8_0.gguf"])
+
+        XCTAssertEqual(files.map(\.path), ["Q8/p-Q8_0-00001-of-00002.gguf"])
+        XCTAssertEqual(files.first?.sizeBytes, 12)
     }
 
     func testIsShard() {

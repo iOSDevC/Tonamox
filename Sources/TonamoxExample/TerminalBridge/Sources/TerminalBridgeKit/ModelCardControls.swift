@@ -153,8 +153,16 @@ public enum ModelCardDownloadText {
     public static var cancelConfirmTitle: String {
         AppLanguage.current.pick(es: "¿Cancelar la descarga?", en: "Cancel the Download?")
     }
-    public static var cancelConfirmMessage: String {
-        AppLanguage.current.pick(
+    /// A split keeps the parts that were on disk before the download.
+    public static func cancelConfirmMessage(isSplit: Bool = false) -> String {
+        guard !isSplit else {
+            return AppLanguage.current.pick(
+                es: "Se descarta lo que escribió esta descarga; las partes que ya estaban completas se conservan. Para "
+                    + "seguir después, usa «Pausar».",
+                en: "What this download wrote is discarded; parts that were already complete are kept. To continue "
+                    + "later, use “Pause”.")
+        }
+        return AppLanguage.current.pick(
             es: "Se descarta lo ya descargado y la próxima vez empieza de cero. Para seguir después, usa «Pausar».",
             en: "What was already downloaded is discarded and the next time starts from zero. To continue later, "
                 + "use “Pause”.")

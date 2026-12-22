@@ -25,7 +25,7 @@ public struct EffortControl: Sendable, Equatable, Codable {
     public var values: [String]
     /// nil: the model decides and does not say which level it uses.
     public var defaultValue: String?
-    /// The level that turns reasoning off (Inkling and Venice `none`, Hy3 `no_think`); the picker hides it.
+    /// The level that turns reasoning off (Inkling and Venice `none`, Hy3 `no_think`, Qwen4 `off`); the picker hides it.
     public var offValue: String?
     /// Titles that replace the shared level names for this model (Silk's `none` is a minimum, not «sin razonamiento»).
     public var valueTitles: [String: String]?
@@ -43,7 +43,7 @@ public struct EffortControl: Sendable, Equatable, Codable {
     public var pickerValues: [String] { values.filter { $0 != offValue } }
 
     /// Canonical order of the common names; any other value keeps its place in ``values`` after them.
-    static let canonicalOrder = ["none", "no_think", "minimal", "low", "medium", "high", "xhigh", "max"]
+    static let canonicalOrder = ["none", "no_think", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
     func rank(_ value: String) -> Int {
         if let index = Self.canonicalOrder.firstIndex(of: value) { return index }

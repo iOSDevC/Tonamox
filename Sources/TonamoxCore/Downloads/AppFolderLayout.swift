@@ -51,6 +51,28 @@ enum AppFolderLayout {
         return taken == nil ? paths[0] : paths[paths.count - 1]
     }
 
+    /// The folders ``candidates(repoID:filename:in:)`` looks in, in the same order.
+    static func folders(repoID: String, in folder: URL) -> [URL] {
+        candidates(repoID: repoID, filename: "x", in: folder).map { $0.deletingLastPathComponent() }
+    }
+
+    /// `repoID`'s complete copy of `filename`: the file, or part 1 of a split whose parts all sit beside it.
+    static func existingSet(repoID: String, filename: String, in folder: URL) -> URL? {
+        candidates(repoID: repoID, filename: filename, in: folder).first { file in
+            let set = GGUFFileSet(fileAt: file)
+            return set.isInstalled && set.files.allSatisfy { isRegularFile($0) && belongs($0, to: repoID) }
+        }
+    }
+
+    /// The one folder every part of a split goes to: the first, unless a part's file or partial there is another repo's.
+    static func destinationFolder(repoID: String, filenames: [String], in folder: URL) -> URL {
+        let folders = folders(repoID: repoID, in: folder)
+        let isTaken = folders.count > 1 && filenames.contains { name in
+            destination(repoID: repoID, filename: name, in: folder).deletingLastPathComponent() != folders[0]
+        }
+        return isTaken ? folders[folders.count - 1] : folders[0]
+    }
+
     /// Every finished or partial file under `folder` that holds `repoID`'s `filename`.
     static func ownedFiles(repoID: String, filename: String, in folder: URL) -> [URL] {
         candidates(repoID: repoID, filename: filename, in: folder).flatMap { ownedFiles(at: $0, repoID: repoID) }

@@ -91,15 +91,32 @@ struct LocalGGUF {
 
     /// Whether the file is a whole model that only has a part's name: llama.cpp goes by `split.count`, not by the name.
     static func isWhole(fileAt url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        WholeFileCache.isWhole(url) { file in readHeader(of: file).map(isWhole) ?? false }
+    }
+
+    /// The header of `url`, read further only while it is cut short; `nil` when it does not parse.
+    static func readHeader(of url: URL, readsTensorTable: Bool = false) -> GGUFHeader? {
+        try? parseHeader(of: url, readsTensorTable: readsTensorTable)
+    }
+
+    /// ``readHeader(of:readsTensorTable:)`` that says why it failed. The header may still be incomplete at
+    /// ``tableBytes``.
+    static func parseHeader(of url: URL, readsTensorTable: Bool) throws -> GGUFHeader {
+        let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        guard let bytes = try? handle.read(upToCount: tableBytes),
-              let header = try? GGUFHeaderParser.parse(bytes) else { return false }
-        return isWhole(header)
+        var bytes = try handle.read(upToCount: siblingProbeBytes) ?? Data()
+        for limit in [probeBytes, tableBytes] {
+            // Bytes that already fail to parse as a GGUF are not worth reading further.
+            let header = try GGUFHeaderParser.parse(bytes, readsTensorTable: readsTensorTable)
+            if header.isComplete, !readsTensorTable || header.tensors != nil { return header }
+            guard let more = try handle.read(upToCount: limit - bytes.count), !more.isEmpty else { return header }
+            bytes += more
+        }
+        return try GGUFHeaderParser.parse(bytes, readsTensorTable: readsTensorTable)
     }
 
     /// `false` for a header cut short: its split keys may come later.
-    private static func isWhole(_ header: GGUFHeader) -> Bool {
+    static func isWhole(_ header: GGUFHeader) -> Bool {
         header.isComplete && (header.splitCount ?? 0) <= 1
     }
 
