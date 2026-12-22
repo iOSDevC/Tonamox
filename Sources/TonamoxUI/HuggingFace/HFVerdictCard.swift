@@ -48,20 +48,21 @@ struct HFVerdictAnswer {
     init(_ result: CompatibilityReport) {
         let device = HFFitText.deviceName(result.target)
         let blocker = result.blockers.first
+        let detail = { (finding: CompatibilityFinding) in finding.localizedDetail(on: result.target) }
         if result.artifact.kind.isAdapter {
             title = result.artifact.isCertain ? String(localized: "Not a standalone model", bundle: .module)
                 : String(localized: "Probably an adapter, not a model", bundle: .module)
             symbol = "puzzlepiece.extension"
             tint = .orange
             if case .adapter(let base?) = result.artifact.kind { lines = [String(localized: "Adapter (LoRA) for \(base)", bundle: .module)] }
-            note = blocker?.detail
+            note = blocker.map(detail)
         } else if result.status.isRunnable, result.suggestedEntry != nil {
             let quant = result.recommendedQuant
             (title, symbol, tint) = Self.runnableHeading(quant: quant, fit: quant?.memory ?? result.weightsFit,
                                                          device: device)
             if let quant {
                 let name = quant.option.label ?? quant.option.filename
-                let size = CompatibilityReport.gigabytesText(quant.option.totalBytes)
+                let size = CheckerNumbers.gigabytes(quant.option.totalBytes)
                 let recommended = quant.option.label.flatMap(CoreText.quantHint(for:)).map {
                     String(localized: "Recommended version: \(name) (\($0))", bundle: .module)
                 } ?? String(localized: "Recommended version: \(name)", bundle: .module)
@@ -69,45 +70,47 @@ struct HFVerdictAnswer {
                 memory = quant.memory
             } else if let fit = result.weightsFit {
                 lines = result.weightsBytes.map {
-                    [String(localized: "Download \(CompatibilityReport.gigabytesText($0))", bundle: .module)]
+                    [String(localized: "Download \(CheckerNumbers.gigabytes($0))", bundle: .module)]
                 } ?? []
                 memory = fit
             }
             // The caveat that qualifies "works" comes first; licence or layout notes only when there is none.
             let qualifying = result.caveats.first { ["entry", "fit", "artifact"].contains($0.rule) }
-            note = qualifying?.detail ?? result.caveats.first.map {
+            note = qualifying.map(detail) ?? result.caveats.first.map {
                 String(localized: "Caveat: \($0.localizedTitle(on: result.target)).", bundle: .module)
             }
         } else if result.status == .unknown {
             title = String(localized: "Could not check this repo", bundle: .module)
             symbol = "questionmark.circle"
             tint = .secondary
-            lines = [result.headline]
-            note = result.caveats.first?.detail
+            lines = [result.localizedHeadline]
+            note = result.caveats.first.map(detail)
         } else if blocker?.rule == "fit", let smallest = result.smallestQuant {
             let streamingOff = smallest.memory.needsLayerStreaming
             title = streamingOff ? (blocker?.localizedTitle(on: result.target) ?? "")
                 : String(localized: "Too large for \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
-            let over = max(smallest.memory.requiredGB - smallest.memory.budgetGB, 0)
-            lines = [String(format: String(localized: "Even the smallest version, %@, needs %.1f GB: %.1f GB over the %.1f GB limit.", bundle: .module),
-                            smallest.option.label ?? smallest.option.filename, smallest.memory.requiredGB, over,
-                            smallest.memory.budgetGB)]
+            let name = smallest.option.label ?? smallest.option.filename
+            let needed = CheckerNumbers.decimal(smallest.memory.requiredGB, digits: 1)
+            let over = CheckerNumbers.decimal(max(smallest.memory.requiredGB - smallest.memory.budgetGB, 0), digits: 1)
+            let limit = CheckerNumbers.decimal(smallest.memory.budgetGB, digits: 1)
+            lines = [String(localized: "Even the smallest version, \(name), needs \(needed) GB: \(over) GB over the \(limit) GB limit.", bundle: .module)]
             if streamingOff { lines.append(HFFitText.layerStreamingOff) }
             memory = smallest.memory
         } else if blocker?.rule == "fit", let fit = result.weightsFit {
-            title = String(localized: "Too large for \(device)", bundle: .module)
+            title = fit.needsLayerStreaming ? (blocker?.localizedTitle(on: result.target) ?? "")
+                : String(localized: "Too large for \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
             memory = fit
-            note = blocker?.detail
+            note = blocker.map(detail)
         } else {
             title = String(localized: "Won't run on \(device)", bundle: .module)
             symbol = "xmark.octagon.fill"
             tint = .red
             lines = blocker.map { [$0.localizedTitle(on: result.target)] } ?? []
-            note = blocker?.detail
+            note = blocker.map(detail)
         }
     }
 }
@@ -133,17 +136,31 @@ extension HFVerdictAnswer {
 enum HFFitText {
     /// `this iPhone` for the measured device, the preset's name otherwise.
     static func deviceName(_ target: DevicePreset) -> String {
-        let prefix = "This device ("
-        guard target.id == DevicePreset.thisDeviceID, target.displayName.hasPrefix(prefix),
-              target.displayName.hasSuffix(")") else { return target.displayName }
-        let name = String(target.displayName.dropFirst(prefix.count).dropLast())
-        return String(localized: "this \(name)", bundle: .module)
+        switch target.measuredFamily {
+        case .iPhone?: String(localized: "this iPhone", bundle: .module)
+        case .iPad?: String(localized: "this iPad", bundle: .module)
+        case .mac?: String(localized: "this Mac", bundle: .module)
+        case nil where target.id == DevicePreset.thisDeviceID: String(localized: "this device", bundle: .module)
+        case nil: target.localizedName
+        }
+    }
+
+    /// `This iPhone` as a label on its own, the preset's name otherwise.
+    static func deviceLabel(_ target: DevicePreset) -> String {
+        switch target.measuredFamily {
+        case .iPhone?: String(localized: "This iPhone", bundle: .module)
+        case .iPad?: String(localized: "This iPad", bundle: .module)
+        case .mac?: String(localized: "This Mac", bundle: .module)
+        case nil where target.id == DevicePreset.thisDeviceID: String(localized: "This device", bundle: .module)
+        case nil: target.localizedName
+        }
     }
 
     /// `Needs 6.1 GB of memory · limit 8.0 GB`.
     static func needs(_ fit: FitEstimate) -> String {
-        String(format: String(localized: "Needs %.1f GB of memory · limit %.1f GB", bundle: .module), fit.requiredGB,
-               fit.budgetGB)
+        let required = CheckerNumbers.decimal(fit.requiredGB, digits: 1)
+        let limit = CheckerNumbers.decimal(fit.budgetGB, digits: 1)
+        return String(localized: "Needs \(required) GB of memory · limit \(limit) GB", bundle: .module)
     }
 
     /// Why a version a Mac would stream cannot run on this iPhone or iPad.
@@ -206,7 +223,7 @@ struct QuantRow: View {
                         .background(Capsule().fill(Color.accentColor.opacity(0.2)))
                 }
                 Spacer()
-                Text(CompatibilityReport.gigabytesText(line.option.totalBytes))
+                Text(CheckerNumbers.gigabytes(line.option.totalBytes))
                     .font(.caption.monospacedDigit())
             }
             if let hint {
@@ -254,7 +271,7 @@ struct QuantRow: View {
 
     private var accessibilityText: String {
         let name = line.option.label ?? line.option.filename
-        let size = CompatibilityReport.gigabytesText(line.option.totalBytes)
+        let size = CheckerNumbers.gigabytes(line.option.totalBytes)
         return [name, isRecommended ? String(localized: "recommended", bundle: .module) : nil, hint,
                 String(localized: "\(size) download", bundle: .module), status]
             .compactMap { $0 }.joined(separator: ", ")

@@ -45,7 +45,7 @@ public struct VisionOCRTool: SystemTool {
         accurate: Bool = true
     ) throws -> Recognized {
         let observations = try Self.observations(
-            using: VisionImageInput.handler(for: image), languages: languages, accurate: accurate)
+            makeHandler: { VisionImageInput.handler(for: image) }, languages: languages, accurate: accurate)
         var lines: [String] = []
         var confidenceSum: Float = 0
         for observation in observations {
@@ -96,7 +96,8 @@ public struct VisionOCRTool: SystemTool {
         languages: [String] = [],
         accurate: Bool = true
     ) throws -> [RecognizedLine] {
-        try Self.observations(using: VisionImageInput.handler(for: image), languages: languages, accurate: accurate)
+        try Self.observations(
+            makeHandler: { VisionImageInput.handler(for: image) }, languages: languages, accurate: accurate)
             .compactMap(Self.recognizedLine(from:))
     }
 
@@ -107,18 +108,29 @@ public struct VisionOCRTool: SystemTool {
         languages: [String] = [],
         accurate: Bool = true
     ) throws -> [RecognizedLine] {
-        guard let handler = VisionImageInput.handler(forImageData: data) else {
+        guard let decoded = VisionImageInput.decode(data) else {
             throw ToolError.invalidImage
         }
-        return try Self.observations(using: handler, languages: languages, accurate: accurate)
+        return try Self.observations(
+            makeHandler: { VisionImageInput.handler(for: decoded.image, orientation: decoded.orientation) },
+            languages: languages, accurate: accurate)
             .compactMap(Self.recognizedLine(from:))
     }
 
+    /// A fresh handler and request per attempt, so the retry shares no Vision object with the failed one.
     private static func observations(
-        using handler: VNImageRequestHandler,
+        makeHandler: () -> VNImageRequestHandler,
         languages: [String],
         accurate: Bool
     ) throws -> [VNRecognizedTextObservation] {
+        try VisionRetry.run {
+            let request = textRequest(languages: languages, accurate: accurate)
+            try makeHandler().perform([request])
+            return request.results ?? []
+        }
+    }
+
+    private static func textRequest(languages: [String], accurate: Bool) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = accurate ? .accurate : .fast
         request.usesLanguageCorrection = true
@@ -128,8 +140,7 @@ public struct VisionOCRTool: SystemTool {
         } else {
             request.recognitionLanguages = languages
         }
-        try handler.perform([request])
-        return request.results ?? []
+        return request
     }
 
     private static func recognizedLine(from observation: VNRecognizedTextObservation) -> RecognizedLine? {

@@ -141,8 +141,10 @@ public enum ModelArtifactClassifier {
     static let mergedWords: Set<String> = ["merged", "merge", "fused"]
     /// Words that mark a speculative-decoding draft head (`dspark-Inkling-2-Mini-Q8_0.gguf`, `m-draft-Q8_0.gguf`).
     static let draftWords: Set<String> = ["dspark", "speculator", "draft"]
-    /// Versioned markers (`DFlash2`, `eagle3`): any word that starts with one.
-    static let draftWordPrefixes = ["dflash", "eagle3"]
+    /// Versioned markers (`DFlash2`, `eagle3`, `FastMTP`): any word that starts with one.
+    static let draftWordPrefixes = ["dflash", "eagle3", "fastmtp"]
+    /// Markers split by a separator (`fast-mtp`): these words in a row.
+    static let draftWordPairs: Set<[String]> = [["fast", "mtp"]]
     /// `mtp` only as a prefix: a model that keeps its own MTP layers is often named `…-MTP-Q4_K_M.gguf`.
     static let draftPrefixes = ["mtp-"]
 
@@ -346,11 +348,13 @@ public enum ModelArtifactClassifier {
     static func nameKind(of path: String) -> ModelArtifactKind? {
         let filename = (path as NSString).lastPathComponent
         if filename.lowercased().contains("mmproj") { return .auxiliary(.visionProjector) }
-        let words = Set(nameWords(filename))
+        let ordered = nameWords(filename)
+        let words = Set(ordered)
         if words.contains("imatrix") { return .auxiliary(.importanceMatrix) }
         let lower = filename.lowercased()
         if !words.isDisjoint(with: draftWords) || draftPrefixes.contains(where: { lower.hasPrefix($0) })
-            || words.contains(where: { word in draftWordPrefixes.contains { word.hasPrefix($0) } }) {
+            || words.contains(where: { word in draftWordPrefixes.contains { word.hasPrefix($0) } })
+            || zip(ordered, ordered.dropFirst()).contains(where: { draftWordPairs.contains([$0, $1]) }) {
             return .auxiliary(.draftHead)
         }
         return hasAdapterWord(filename) ? .adapter(base: nil) : nil

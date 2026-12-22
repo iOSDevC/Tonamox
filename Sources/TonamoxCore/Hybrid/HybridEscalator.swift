@@ -11,6 +11,12 @@ public final class HybridEscalator {
 
     public init(ledger: CostLedger = .shared) { self.ledger = ledger }
 
+    /// The ledger record of this escalator's last remote call, also after it threw; nil after a response-cache hit
+    /// or a failure before anything was billed. Read it right after
+    /// ``escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)`` returns or throws, on an escalator no other
+    /// task shares.
+    public private(set) var lastRecord: CostLedger.Record?
+
     /// The result of an escalation: the remote answer plus the compression
     /// receipt and usage (for the cost ledger / UI).
     public struct Result: Sendable {
@@ -22,6 +28,10 @@ public final class HybridEscalator {
         public let redactedPIICount: Int
         /// `true` when the answer came from the response cache (no remote call, $0).
         public let fromCache: Bool
+        /// The cost-ledger record of this call; nil for a response-cache hit, which records nothing.
+        public let costRecord: CostLedger.Record?
+        /// Status and allow-listed headers of the response (balances, rate limits), when usage carried them.
+        public var responseInfo: RemoteResponseInfo? { usage?.responseInfo }
     }
 
     // MARK: - Target discovery
@@ -59,7 +69,7 @@ public final class HybridEscalator {
     /// Escalate to `target`: optionally redact, compress `context` to half the remote's
     /// context window minus `maxTokens`, send system + context + question, stream the
     /// answer, and record cost. Checks no policy, consent or cost cap. `temperature` as in
-    /// ``escalate(_:to:temperature:onToken:)``.
+    /// ``escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)``.
     public func escalate(
         to target: RemoteTarget,
         systemPrompt: String? = nil,
@@ -68,19 +78,20 @@ public final class HybridEscalator {
         maxTokens: Int = 1024,
         redactPII: Bool = false,
         temperature: Float? = nil,
+        reasoning: RemoteReasoning? = nil,
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result {
         let payload = preparePayload(
             for: target, systemPrompt: systemPrompt, context: context, question: question,
             maxTokens: maxTokens, keepRatio: 0.5, redactPII: redactPII)
-        return try await escalate(payload, to: target, temperature: temperature, onToken: onToken)
+        return try await escalate(payload, to: target, temperature: temperature, reasoning: reasoning, onToken: onToken)
     }
 
     /// Build the exact request an escalation to `target` sends, without sending it:
     /// with `redactPII`, the context and `question` are redacted, then the context is
     /// compressed to `keepRatio` of the remote's context window minus `maxTokens` (at
     /// least 256 tokens). `image` goes with the user message unchanged. Show it for consent, then pass it to
-    /// ``escalate(_:to:temperature:onToken:)``.
+    /// ``escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)``.
     public func preparePayload(
         for target: RemoteTarget,
         systemPrompt: String? = nil,
@@ -123,32 +134,43 @@ public final class HybridEscalator {
     /// spent `maxTokens` thinking) is returned but not cached, so asking again calls the remote again.
     ///
     /// `temperature` is sent as the request's sampling temperature; nil sends 0.7, as before it existed.
+    /// `reasoning` goes on the request for the provider to encode (nil sends none) and keys the cache whenever the
+    /// provider actually sends it. It does not change `maxTokens`: add ``RemoteReasoning/outputAllowance`` to the
+    /// payload's limit first, so the cost cap prices what is sent.
+    /// `usesResponseCache: false` neither answers from nor stores into ``ResponseCache``, for a conversation that
+    /// must leave no copy of its turns; the cost is still recorded.
     /// A stream that stops after output without a usage event (a cancel, a dropped connection) is recorded at
     /// the estimated input plus `maxTokens`, flagged ``CostLedger/Record/isEstimated``.
     public func escalate(
         _ payload: EscalationPayload,
         to target: RemoteTarget,
         temperature: Float? = nil,
+        reasoning: RemoteReasoning? = nil,
+        usesResponseCache: Bool = true,
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result {
         let compressed = payload.compression
+        lastRecord = nil
         // An explicit default keys like nil, so passing 0.7 does not split the cache; nor does any temperature a
         // provider never sends (Gemini), since those requests are byte-identical.
         let omitsTemperature = (target.provider as? OpenAICompatibleProvider)?.sendsTemperature == false
         let keyTemperature = omitsTemperature || temperature == RemoteBackend.defaultTemperature ? nil : temperature
+        let keyReasoning = Self.cacheKeyReasoning(reasoning, target: target)
         let cacheProvider = target.provider.cacheIdentity
         // The cache keys on text only, so a turn with an image is never looked up or stored.
-        let usesCache = payload.image == nil
+        let usesCache = usesResponseCache && payload.image == nil
         if usesCache, let cached = ResponseCache.shared.lookup(
-            provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature) {
+            provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature,
+            reasoning: keyReasoning) {
             onToken(cached)
             return Result(
                 answer: cached, compression: compressed, usage: nil,
                 providerName: target.provider.displayName,
-                redactedPIICount: payload.redactedPIICount, fromCache: true)
+                redactedPIICount: payload.redactedPIICount, fromCache: true, costRecord: nil)
         }
 
-        let backend = RemoteBackend(target: target, temperature: temperature ?? RemoteBackend.defaultTemperature)
+        let backend = RemoteBackend(
+            target: target, temperature: temperature ?? RemoteBackend.defaultTemperature, reasoning: reasoning)
         let answer: String
         do {
             answer = try await backend.generate(
@@ -169,9 +191,10 @@ public final class HybridEscalator {
 
         if usesCache, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ResponseCache.shared.insert(
-                answer, provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature)
+                answer, provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature,
+                reasoning: keyReasoning)
         }
-        record(target, usage: backend.lastUsage, compression: compressed)
+        let entry = record(target, usage: backend.lastUsage, compression: compressed)
 
         return Result(
             answer: answer,
@@ -179,21 +202,25 @@ public final class HybridEscalator {
             usage: backend.lastUsage,
             providerName: target.provider.displayName,
             redactedPIICount: payload.redactedPIICount,
-            fromCache: false)
+            fromCache: false,
+            costRecord: entry)
     }
 
+    @discardableResult
     private func record(
         _ target: RemoteTarget, usage: TokenUsage?, compression: CompressionResult,
         estimatedUsage: TokenUsage? = nil
-    ) {
+    ) -> CostLedger.Record {
         let didCompress = compression.originalTokens > compression.compressedTokens
-        ledger.record(
+        let entry = ledger.record(
             provider: target.provider.id,
             model: target.modelID,
             usage: usage,
             estimatedUsage: estimatedUsage,
             origin: target.origin,
             compressionRatio: didCompress ? compression.ratio : nil)
+        lastRecord = entry
+        return entry
     }
 
     // MARK: - Cloud targets (Phase 2)
@@ -269,6 +296,8 @@ public final class HybridEscalator {
     ///
     /// Pass `localAnswer` (the local model's draft) to enable the router's
     /// low-confidence trigger (R5/R6) — without it only size-overflow can escalate.
+    /// Pass `tainted` when the context holds untrusted content: the router then offers instead of sending, even
+    /// to the LAN under `.autoWithConsentMemory`.
     /// `targets` lets callers reuse already-discovered candidates (e.g. tests).
     public func routeAndEscalate(
         policy: EscalationPolicy,
@@ -278,10 +307,12 @@ public final class HybridEscalator {
         domain: Model.Domain? = nil,
         localContextWindow: Int = 8192,
         localAnswer: String? = nil,
+        tainted: Bool = false,
         consent: any ConsentGate = DenyingConsentGate(),
         maxTokens: Int = 1024,
         targets: [RemoteTarget]? = nil,
         temperature: Float? = nil,
+        reasoning: RemoteReasoning? = nil,
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result? {
         let candidates: [RemoteTarget]
@@ -297,7 +328,7 @@ public final class HybridEscalator {
         let trigger = routingInput(
             policy: policy, target: target, promptTokens: promptTokens,
             maxTokens: maxTokens, localContextWindow: localContextWindow,
-            localAnswer: localAnswer, domain: domain)
+            localAnswer: localAnswer, domain: domain, tainted: tainted)
         if EscalationRouter.decide(trigger) == .stayLocal { return nil }
 
         let payload = preparePayload(
@@ -308,7 +339,7 @@ public final class HybridEscalator {
             policy: policy, target: target, promptTokens: promptTokens,
             pricedInputTokens: payload.estimatedInputTokens,
             maxTokens: maxTokens, localContextWindow: localContextWindow,
-            localAnswer: localAnswer, domain: domain)
+            localAnswer: localAnswer, domain: domain, tainted: tainted)
         let decision = EscalationRouter.decide(input)
         if decision == .stayLocal { return nil }
 
@@ -321,7 +352,17 @@ public final class HybridEscalator {
                 throw TonamoxError.escalationDeclined
             }
         }
-        return try await escalate(payload, to: target, temperature: temperature, onToken: onToken)
+        return try await escalate(payload, to: target, temperature: temperature, reasoning: reasoning, onToken: onToken)
+    }
+
+    /// The reasoning that keys the cache: nil when the bundled provider sends nothing for it, so such requests,
+    /// byte-identical to ones without reasoning, share their entries. Other providers key on it as given.
+    nonisolated static func cacheKeyReasoning(_ reasoning: RemoteReasoning?, target: RemoteTarget) -> RemoteReasoning? {
+        switch target.provider {
+        case let provider as OpenAICompatibleProvider: provider.cacheKeyReasoning(reasoning)
+        case let provider as AnthropicProvider: provider.cacheKeyReasoning(reasoning, model: target.modelID)
+        default: reasoning
+        }
     }
 
     /// The router's view of one request, priced by this escalator's ledger and
@@ -335,7 +376,8 @@ public final class HybridEscalator {
         maxTokens: Int,
         localContextWindow: Int,
         localAnswer: String?,
-        domain: Model.Domain?
+        domain: Model.Domain?,
+        tainted: Bool = false
     ) -> RoutingInput {
         RoutingInput(
             policy: policy,
@@ -350,6 +392,7 @@ public final class HybridEscalator {
                 target: target, inputTokens: pricedInputTokens ?? promptTokens, maxOutput: maxTokens),
             sessionSpentUSD: ledger.sessionCostUSD,
             // An estimate's input side is chars/4, not a bound, so it still asks like an unpriced record.
-            unpricedRecordCount: ledger.unpricedRecordCount + ledger.estimatedRecordCount)
+            unpricedRecordCount: ledger.unpricedRecordCount + ledger.estimatedRecordCount,
+            isTainted: tainted)
     }
 }

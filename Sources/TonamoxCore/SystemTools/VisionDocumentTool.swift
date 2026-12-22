@@ -157,6 +157,14 @@ public extension VisionDocumentTool {
     private static func documents(
         in image: CGImage, orientation: CGImagePropertyOrientation?, languages: [String]
     ) async throws -> [Document] {
+        // A fresh request per attempt; `perform(on:)` builds its own image handler each time.
+        let observations = try await VisionRetry.run {
+            try await documentsRequest(languages: languages).perform(on: image, orientation: orientation)
+        }
+        return observations.map { document(from: $0.document) }
+    }
+
+    private static func documentsRequest(languages: [String]) -> RecognizeDocumentsRequest {
         var request = RecognizeDocumentsRequest()
         // Without languages Vision assumes en-US and silently misses non-Latin scripts.
         if languages.isEmpty {
@@ -164,7 +172,7 @@ public extension VisionDocumentTool {
         } else {
             request.textRecognitionOptions.recognitionLanguages = languages.map { Locale.Language(identifier: $0) }
         }
-        return try await request.perform(on: image, orientation: orientation).map { document(from: $0.document) }
+        return request
     }
 
     private static func document(from container: DocumentObservation.Container) -> Document {

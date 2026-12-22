@@ -12,7 +12,7 @@ struct HFSearchSheet: View {
     var body: some View {
         NavigationStack {
             HFModelSearchList(search: search, selection: $selection)
-                .navigationTitle("Hugging Face")
+                .navigationTitle(Text(verbatim: "Hugging Face"))
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif

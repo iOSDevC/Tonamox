@@ -47,14 +47,18 @@ public struct ExpertFootprint: Sendable, Equatable {
     public let inputEmbeddingBytes: Int64
     /// Everything else: attention, routers, shared experts, norms, the output head.
     public let residentBytes: Int64
+    /// The per-layer embedding table, when llama.cpp reads it from storage row by row; in none of the other figures.
+    public let lookupTableBytes: Int64
 
-    public init(expertBytes: Int64, inputEmbeddingBytes: Int64, residentBytes: Int64) {
+    public init(expertBytes: Int64, inputEmbeddingBytes: Int64, residentBytes: Int64, lookupTableBytes: Int64 = 0) {
         self.expertBytes = expertBytes
         self.inputEmbeddingBytes = inputEmbeddingBytes
         self.residentBytes = residentBytes
+        self.lookupTableBytes = lookupTableBytes
     }
 
-    public var totalBytes: Int64 { expertBytes + inputEmbeddingBytes + residentBytes }
+    /// The weights without ``lookupTableBytes``.
+    public var totalBytes: Int64 { [expertBytes, inputEmbeddingBytes, residentBytes].saturatingSum() }
 
     /// llama.cpp's `LLM_FFN_EXPS_REGEX` (`common/common.h`); the fork's `LlamaClient.ExpertPlacement` uses the same.
     public static let expertTensorPattern = #"\.ffn_(up|down|gate|gate_up)_(ch|)exps"#
@@ -64,15 +68,17 @@ public struct ExpertFootprint: Sendable, Equatable {
         name.range(of: expertTensorPattern, options: .regularExpression) != nil
     }
 
-    /// The split of `tensorBytes`; `nil` when no tensor is a routed expert.
-    public static func measure(tensorBytes: [String: Int64]) -> ExpertFootprint? {
-        let experts = tensorBytes.filter { isRoutedExpert($0.key) }.values.reduce(Int64(0), +)
+    /// The split of `tensorBytes`; `nil` when no tensor is a routed expert. `lookupTableBytes` is the part of them
+    /// llama.cpp leaves in the file.
+    public static func measure(tensorBytes: [String: Int64], lookupTableBytes: Int64 = 0) -> ExpertFootprint? {
+        let experts = tensorBytes.filter { isRoutedExpert($0.key) }.values.saturatingSum()
         guard experts > 0 else { return nil }
         // Without `output.weight` the head is a duplicate of `token_embd` placed on the GPU, so it stays resident.
         let embedding = tensorBytes["output.weight"] == nil ? 0 : (tensorBytes[inputEmbeddingTensor] ?? 0)
-        let total = tensorBytes.values.reduce(Int64(0), +)
+        let total = tensorBytes.values.saturatingSum()
         return ExpertFootprint(expertBytes: experts, inputEmbeddingBytes: embedding,
-                               residentBytes: max(0, total - experts - embedding))
+                               residentBytes: max(0, total - experts - embedding - lookupTableBytes),
+                               lookupTableBytes: lookupTableBytes)
     }
 
     /// Routing with the offload sizes, scaled to a quant of `scaledBytes` (another quant of the same model: its
@@ -90,42 +96,9 @@ public struct ExpertFootprint: Sendable, Equatable {
                              expertSizeMB: Int((experts / mebibyte).rounded()),
                              offloadResidentSizeMB: Int((Double(residentBytes) * scale / mebibyte).rounded()))
     }
-
-    /// Routing from a header parsed with its tensor table, for a file of `fileSize` bytes.
-    static func routing(header: GGUFHeader, fileSize: UInt64, scaledBytes: Int64? = nil) -> ExpertRouting? {
-        guard let experts = header.expertCount, experts > 1, let used = header.expertUsedCount,
-              let sizes = header.tensors?.tensorBytes(fileSize: fileSize),
-              let footprint = measure(tensorBytes: sizes) else { return nil }
-        return footprint.routing(routedExperts: experts, expertsPerToken: used, scaledBytes: scaledBytes)
-    }
 }
 
 // MARK: - Local files
-
-extension ExpertFootprint {
-
-    /// First read of a local GGUF: enough for the architecture keys and `expert_count`.
-    static let localProbeBytes = 8 << 20
-    /// Second read, only for a mixture of experts: the tokenizer and the whole tensor table.
-    static let localTableBytes = 64 << 20
-
-    /// The header of a local GGUF with its tensor table when it is a mixture of experts, and the file size.
-    static func localHeader(fileAt url: URL) -> (header: GGUFHeader, fileSize: UInt64)? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
-              let size = (attributes[.size] as? NSNumber)?.uint64Value, size > 0,
-              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        guard let probe = try? handle.read(upToCount: localProbeBytes),
-              let header = try? GGUFHeaderParser.parse(probe, readsTensorTable: true) else { return nil }
-        guard (header.expertCount ?? 0) > 1, header.tensors == nil, probe.count < size else {
-            return (header, size)
-        }
-        guard (try? handle.seek(toOffset: UInt64(probe.count))) != nil,
-              let rest = try? handle.read(upToCount: localTableBytes - probe.count),
-              let full = try? GGUFHeaderParser.parse(probe + rest, readsTensorTable: true) else { return (header, size) }
-        return (full, size)
-    }
-}
 
 extension Model {
 
@@ -134,12 +107,11 @@ extension Model {
     func withLocalExpertFootprint() -> Model? {
         guard format == .gguf, experts?.expertSizeMB == nil, let file = resolvedFileURL,
               FileManager.default.fileExists(atPath: file.path(percentEncoded: false)),
-              let local = ExpertFootprint.localHeader(fileAt: file),
-              let routing = ExpertFootprint.routing(header: local.header, fileSize: local.fileSize) else { return nil }
+              let local = LocalGGUF(fileAt: file), let routing = local.expertRouting else { return nil }
         let header = local.header
         // The header's per-layer cache only when the entry has no KV metadata of its own, so the two never mix.
         let cache = kvLayers == nil && kvHeads == 0 ? KVCacheLayout.derive(gguf: header) : nil
-        return Model(
+        var sized = Model(
             id: id, repoID: repoID, displayName: displayName, category: category, domain: domain, docTags: docTags,
             format: format,
             approximateSizeMB: approximateSizeMB > 0 ? approximateSizeMB : Int(local.fileSize / 1_048_576),
@@ -150,6 +122,9 @@ extension Model {
             headDim: kvHeads > 0 ? headDim : cache?.headDim ?? header.headDimension ?? 0,
             kvLayers: kvLayers ?? cache?.layout, experts: routing, maxContextLength: maxContextLength,
             downloadURL: downloadURL, localFileURL: localFileURL, recommendedTemperature: recommendedTemperature,
-            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault)
+            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault,
+            contextWindowOverride: contextWindowOverride)
+        sized.lookupTableSizeMB = lookupTableSizeMB ?? local.lookupTableBytes.map { Int($0 / 1_048_576) }
+        return sized
     }
 }

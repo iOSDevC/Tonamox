@@ -14,6 +14,8 @@ public struct CatalogEntry: Sendable, Equatable {
     public let docTags: Bool
     public let weightFormat: ModelFormat
     public let approximateSizeMB: Int
+    /// See ``Model/lookupTableSizeMB``.
+    public let lookupTableSizeMB: Int?
     public let isUncensored: Bool
     /// See ``Model/license``; ``catalogLicense(id:name:)`` derives it from a model card.
     public let license: String?
@@ -29,7 +31,8 @@ public struct CatalogEntry: Sendable, Equatable {
     public init(id: String, repoID: String, displayName: String, modelCategory: Model.Category,
                 weightFormat: ModelFormat, approximateSizeMB: Int, isUncensored: Bool, ggufFilename: String?,
                 numLayers: Int, kvHeads: Int, headDim: Int, maxContextLength: Int?,
-                kvLayers: KVCacheLayout? = nil, experts: ExpertRouting? = nil, license: String? = nil) {
+                kvLayers: KVCacheLayout? = nil, experts: ExpertRouting? = nil, license: String? = nil,
+                lookupTableSizeMB: Int? = nil) {
         self.id = id
         self.repoID = repoID
         self.displayName = displayName
@@ -37,6 +40,7 @@ public struct CatalogEntry: Sendable, Equatable {
         self.docTags = false
         self.weightFormat = weightFormat
         self.approximateSizeMB = approximateSizeMB
+        self.lookupTableSizeMB = lookupTableSizeMB
         self.isUncensored = isUncensored
         self.license = license
         self.ggufFilename = ggufFilename
@@ -77,6 +81,7 @@ public struct CatalogEntry: Sendable, Equatable {
         if let maxContextLength { fields.append(("maxContextLength", "\(maxContextLength)")) }
         if let kvLayers { fields.append(("kvLayers", Self.object(kvLayers))) }
         if let experts { fields.append(("experts", Self.object(experts))) }
+        if let lookupTableSizeMB { fields.append(("lookupTableSizeMB", "\(lookupTableSizeMB)")) }
         let body = fields.map { "\(pad)  \"\($0.0)\": \($0.1)" }.joined(separator: ",\n")
         return "\(pad){\n\(body)\n\(pad)}"
     }
@@ -96,6 +101,7 @@ public struct CatalogEntry: Sendable, Equatable {
         if let heads = layout.fullAttentionKVHeads { pairs.append(("fullAttentionKVHeads", heads)) }
         if let width = layout.fullAttentionHeadDim { pairs.append(("fullAttentionHeadDim", width)) }
         if let step = layout.slidingPrefillStep { pairs.append(("slidingPrefillStep", step)) }
+        if let index = layout.indexerBytesPerToken { pairs.append(("indexerBytesPerToken", index)) }
         return "{" + pairs.map { "\"\($0.0)\": \($0.1)" }.joined(separator: ", ") + "}"
     }
 
@@ -179,6 +185,7 @@ public extension CatalogEntry {
             modelCategory: modelCategory, weightFormat: .gguf,
             approximateSizeMB: CompatibilityEvaluator.megabytes(quant.totalBytes), isUncensored: isUncensored,
             ggufFilename: quant.firstPath, numLayers: numLayers, kvHeads: kvHeads, headDim: headDim,
-            maxContextLength: maxContextLength, kvLayers: kvLayers, experts: experts, license: license)
+            maxContextLength: maxContextLength, kvLayers: kvLayers, experts: experts, license: license,
+            lookupTableSizeMB: quant.lookupTableBytes.map(CompatibilityEvaluator.megabytes))
     }
 }

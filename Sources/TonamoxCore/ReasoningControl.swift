@@ -2,8 +2,9 @@ import Foundation
 
 // MARK: - ReasoningOptions
 
-/// How a turn may reason before it answers. Applies to GGUF models (llama.cpp and layer streaming); MLX, Apple
-/// Intelligence and remote models ignore it.
+/// How a turn may reason before it answers. GGUF models (llama.cpp and layer streaming) and MLX text models apply all
+/// of it; MLX vision models apply the template switch and the effort, and add the budget to the reply's token limit
+/// instead of enforcing it. Apple Intelligence and remote models ignore it.
 public struct ReasoningOptions: Sendable, Hashable, Codable {
     public enum ThinkingMode: String, Sendable, Hashable, Codable {
         /// The chat template's own default.
@@ -12,21 +13,29 @@ public struct ReasoningOptions: Sendable, Hashable, Codable {
         /// (``ReasoningCapabilities/canDisableThinking``). Either way, without a budget of its own any block the
         /// model still opens is closed at once, as with a budget of 0.
         case disabled
+        /// Renders the template with `enable_thinking = true` when that changes the prompt
+        /// (``ReasoningCapabilities/canEnableThinking``); otherwise as ``automatic``.
+        case enabled
     }
 
     public var thinking: ThinkingMode
     /// Reasoning tokens allowed before the block is closed for the model, on top of the answer's `maxTokens`; `nil`
     /// gives reasoning no budget of its own, so it counts against `maxTokens` as any other text. Negative counts as 0.
     public var budget: Int?
+    /// The template's `reasoning_effort`. Only a value in ``ReasoningCapabilities/effortValues`` is rendered; any
+    /// other, or `nil`, leaves the template's default.
+    public var effort: String?
 
-    public init(thinking: ThinkingMode = .automatic, budget: Int? = nil) {
+    public init(thinking: ThinkingMode = .automatic, budget: Int? = nil, effort: String? = nil) {
         self.thinking = thinking
         self.budget = budget.map { max(0, $0) }
+        self.effort = effort
     }
 
     /// The template's default and no reasoning budget: the behaviour before reasoning control existed.
     public static let automatic = ReasoningOptions()
     public static let disabled = ReasoningOptions(thinking: .disabled)
+    public static let enabled = ReasoningOptions(thinking: .enabled)
 
     /// Thinking as the template sets it, closed after `tokens` reasoning tokens.
     public static func budgeted(_ tokens: Int) -> ReasoningOptions {
@@ -41,13 +50,25 @@ public struct ReasoningCapabilities: Sendable, Hashable {
     /// Rendering the chat template with `enable_thinking = false` changes the prompt, so
     /// ``ReasoningOptions/ThinkingMode/disabled`` switches thinking off in the template itself.
     public let canDisableThinking: Bool
-    /// The backend closes a reasoning block at its budget. `false` for MLX, Apple Intelligence, remote models and a
-    /// GGUF loaded with tools whose calls are not `<tool_call>` JSON.
+    /// The backend closes a reasoning block at its budget. `false` for MLX vision models, Apple Intelligence, remote
+    /// models and a GGUF loaded with tools whose calls are not `<tool_call>` JSON.
     public let enforcesBudget: Bool
+    /// Rendering the chat template with `enable_thinking = true` changes the prompt, so
+    /// ``ReasoningOptions/ThinkingMode/enabled`` switches thinking on (Gemma 4, whose default is off).
+    public let canEnableThinking: Bool
+    /// The `reasoning_effort` values the template accepts and tells apart (``ChatTemplateReasoning/effortValues``);
+    /// empty when it has no effort control.
+    public let effortValues: [String]
+    /// The value the template renders when no effort is given; `nil` when it matches none of ``effortValues``.
+    public let effortDefault: String?
 
-    public init(canDisableThinking: Bool, enforcesBudget: Bool) {
+    public init(canDisableThinking: Bool, enforcesBudget: Bool, canEnableThinking: Bool = false,
+                effortValues: [String] = [], effortDefault: String? = nil) {
         self.canDisableThinking = canDisableThinking
         self.enforcesBudget = enforcesBudget
+        self.canEnableThinking = canEnableThinking
+        self.effortValues = effortValues
+        self.effortDefault = effortDefault
     }
 
     public static let unsupported = ReasoningCapabilities(canDisableThinking: false, enforcesBudget: false)
@@ -55,7 +76,7 @@ public struct ReasoningCapabilities: Sendable, Hashable {
 
 // MARK: - ReasoningTurn
 
-/// What reasoning control did in the last generation of a GGUF instance.
+/// What reasoning control did in the last generation of a GGUF or MLX instance.
 public struct ReasoningTurn: Sendable, Hashable {
     /// The template was rendered with `enable_thinking = false`.
     public let renderedWithoutThinking: Bool
@@ -165,6 +186,11 @@ struct ReasoningBudgetMeter: Sendable {
     static let budgetMessage = "\n\nConsidering the limited time by the user, I have to give the solution based on the "
         + "thinking directly now."
 
+    /// What a reader is shown for decoded closing text: ``closing(_:budget:first:)`` without the sentence.
+    static func visible(ofForced decoded: String) -> String {
+        decoded.hasPrefix(budgetMessage) ? String(decoded.dropFirst(budgetMessage.count)) : decoded
+    }
+
     /// Only the first close carries the sentence, which the model reads but the reader is not shown. A budget of 0
     /// stands for "no reasoning": the tag follows the opening at once, as a template renders thinking off.
     static func closing(_ tags: String, budget: Int?, first: Bool = true) -> Closing {
@@ -269,13 +295,25 @@ package struct ReasoningPlan: Sendable, Equatable {
     package let budget: Int?
     /// The tag the prompt ends with when rendered this way.
     package let openedTag: String?
+    /// Render with `enable_thinking = true`.
+    package let rendersWithThinking: Bool
+    /// `reasoning_effort` to render; only a value the template accepts.
+    package let effort: String?
 
     package static let automatic = ReasoningPlan(rendersWithoutThinking: false, budget: nil, openedTag: nil)
 
-    package init(rendersWithoutThinking: Bool, budget: Int?, openedTag: String?) {
+    package init(rendersWithoutThinking: Bool, budget: Int?, openedTag: String?, rendersWithThinking: Bool = false,
+                 effort: String? = nil) {
         self.rendersWithoutThinking = rendersWithoutThinking
         self.budget = budget
         self.openedTag = openedTag
+        self.rendersWithThinking = rendersWithThinking && !rendersWithoutThinking
+        self.effort = effort
+    }
+
+    /// `enable_thinking` as the render context gets it; `nil` leaves it undefined.
+    var thinkingSwitch: Bool? {
+        rendersWithoutThinking ? false : rendersWithThinking ? true : nil
     }
 
     /// The total pieces a reply may produce: the answer's `maxTokens`, plus the budget and its forced close.
@@ -289,43 +327,117 @@ package struct ReasoningPlan: Sendable, Equatable {
     /// The same plan with its budget at most `cap`.
     func cappingBudget(at cap: Int) -> ReasoningPlan {
         guard let budget, budget > cap else { return self }
-        return ReasoningPlan(rendersWithoutThinking: rendersWithoutThinking, budget: max(0, cap), openedTag: openedTag)
+        return ReasoningPlan(rendersWithoutThinking: rendersWithoutThinking, budget: max(0, cap), openedTag: openedTag,
+                             rendersWithThinking: rendersWithThinking, effort: effort)
     }
 }
 
-/// What a GGUF chat template allows, read once per load.
+/// What a chat template allows, read once per load: from swift-jinja for GGUF, from the tokenizer's own renderer for
+/// MLX (``MLXReasoningProfile``).
 struct GGUFReasoningProfile: Sendable, Equatable {
+    /// One way of rendering the reasoning variables: `enable_thinking` (`nil` = undefined) and `reasoning_effort`.
+    struct RenderKey: Sendable, Hashable {
+        let thinking: Bool?
+        let effort: String?
+    }
+
     let canDisableThinking: Bool
-    let openedTag: String?
-    let openedTagWithoutThinking: String?
+    let canEnableThinking: Bool
+    let effortValues: [String]
+    let effortDefault: String?
+    /// The effort changes the prompt only with `enable_thinking = true` (DeepSeek-V4).
+    let effortRequiresThinking: Bool
+    /// The tag each way of rendering ends the prompt with; a missing key is no tag.
+    let openedTags: [RenderKey: String]
 
     static let none = GGUFReasoningProfile(canDisableThinking: false, openedTag: nil, openedTagWithoutThinking: nil)
 
-    init(canDisableThinking: Bool, openedTag: String?, openedTagWithoutThinking: String?) {
+    var openedTag: String? { openedTags[RenderKey(thinking: nil, effort: nil)] }
+    var openedTagWithoutThinking: String? {
+        canDisableThinking ? openedTags[RenderKey(thinking: false, effort: nil)] : openedTag
+    }
+
+    init(canDisableThinking: Bool, openedTag: String?, openedTagWithoutThinking: String?,
+         canEnableThinking: Bool = false, openedTagWithThinking: String? = nil) {
+        var tags: [RenderKey: String] = [:]
+        tags[RenderKey(thinking: nil, effort: nil)] = openedTag
+        if canDisableThinking { tags[RenderKey(thinking: false, effort: nil)] = openedTagWithoutThinking }
+        if canEnableThinking { tags[RenderKey(thinking: true, effort: nil)] = openedTagWithThinking }
+        self.init(canDisableThinking: canDisableThinking, canEnableThinking: canEnableThinking, effortValues: [],
+                  effortDefault: nil, effortRequiresThinking: false, openedTags: tags)
+    }
+
+    private init(canDisableThinking: Bool, canEnableThinking: Bool, effortValues: [String], effortDefault: String?,
+                 effortRequiresThinking: Bool, openedTags: [RenderKey: String]) {
         self.canDisableThinking = canDisableThinking
-        self.openedTag = openedTag
-        self.openedTagWithoutThinking = openedTagWithoutThinking
+        self.canEnableThinking = canEnableThinking
+        self.effortValues = effortValues
+        self.effortDefault = effortDefault
+        self.effortRequiresThinking = effortRequiresThinking
+        self.openedTags = openedTags
+    }
+
+    /// Every way of rendering a template that `probed` allows: the switches it reacts to times no effort and each
+    /// effort value.
+    static func renderKeys(_ probed: ChatTemplateReasoning) -> [RenderKey] {
+        let switches: [Bool?] = [nil] + (probed.canDisableThinking ? [false] : [])
+            + (probed.canEnableThinking ? [true] : [])
+        let efforts: [String?] = [nil] + probed.effortValues.map(Optional.some)
+        return switches.flatMap { thinking in efforts.map { RenderKey(thinking: thinking, effort: $0) } }
+    }
+
+    /// A template probed apart from the renderer that produced `openedTags`.
+    init(probed: ChatTemplateReasoning, openedTags: [RenderKey: String]) {
+        self.init(canDisableThinking: probed.canDisableThinking, canEnableThinking: probed.canEnableThinking,
+                  effortValues: probed.effortValues, effortDefault: probed.effortDefault,
+                  effortRequiresThinking: probed.effortRequiresThinking, openedTags: openedTags)
+    }
+
+    /// `<think>` or `<thought>` when a rendered generation prompt ends with that opening tag (DeepSeek-R1 distills,
+    /// Qwen3 thinking builds): the output then starts inside the block and carries only its closing tag.
+    static func tagOpened(byPrompt rendered: String) -> String? {
+        let tail = rendered.trimmingCharacters(in: .whitespacesAndNewlines).suffix(16).lowercased()
+        return ["<think>", "<thought>"].first { tail.hasSuffix($0) }
     }
 
     init(renderer: LlamaPromptRenderer) {
-        let canDisable = renderer.canDisableThinking
-        let opened = renderer.thinking(disabled: false).reasoningTagOpenedByPrompt
-        self.init(canDisableThinking: canDisable, openedTag: opened,
-                  openedTagWithoutThinking: canDisable ? renderer.thinking(disabled: true).reasoningTagOpenedByPrompt
-                      : opened)
+        let probed = ChatTemplateReasoningProbe.probe(renderer: renderer, reportsUnsupported: false)
+        let switches: [Bool?] = [nil] + (renderer.canDisableThinking ? [false] : [])
+            + (renderer.canEnableThinking ? [true] : [])
+        let efforts: [String?] = [nil] + probed.effortValues.map(Optional.some)
+        let keys = switches.flatMap { thinking in efforts.map { RenderKey(thinking: thinking, effort: $0) } }
+        let tags = keys.reduce(into: [RenderKey: String]()) { tags, key in
+            tags[key] = renderer.setting(thinking: key.thinking, effort: key.effort).reasoningTagOpenedByPrompt
+        }
+        self.init(canDisableThinking: renderer.canDisableThinking, canEnableThinking: renderer.canEnableThinking,
+                  effortValues: probed.effortValues, effortDefault: probed.effortDefault,
+                  effortRequiresThinking: probed.effortRequiresThinking, openedTags: tags)
+    }
+
+    func capabilities(enforcesBudget: Bool) -> ReasoningCapabilities {
+        ReasoningCapabilities(canDisableThinking: canDisableThinking, enforcesBudget: enforcesBudget,
+                              canEnableThinking: canEnableThinking, effortValues: effortValues,
+                              effortDefault: effortDefault)
     }
 
     /// Disabled thinking closes any block at once: on a template without the switch, and on one whose model reasons
-    /// anyway.
+    /// anyway. Enabled thinking on a template without the switch is the template's default.
     func plan(for options: ReasoningOptions) -> ReasoningPlan {
-        switch options.thinking {
-        case .automatic:
-            ReasoningPlan(rendersWithoutThinking: false, budget: options.budget, openedTag: openedTag)
-        case .disabled where canDisableThinking:
-            ReasoningPlan(rendersWithoutThinking: true, budget: options.budget ?? 0, openedTag: openedTagWithoutThinking)
-        case .disabled:
-            ReasoningPlan(rendersWithoutThinking: false, budget: 0, openedTag: openedTag)
+        let thinking: Bool? = switch options.thinking {
+        case .automatic: nil
+        case .disabled: canDisableThinking ? false : nil
+        case .enabled: canEnableThinking ? true : nil
         }
+        let effort = options.effort.flatMap { value in
+            effortValues.contains(value) && (!effortRequiresThinking || thinking == true) ? value : nil
+        }
+        let tag = openedTags[RenderKey(thinking: thinking, effort: effort)]
+        let budget = switch options.thinking {
+        case .disabled: thinking == false ? options.budget ?? 0 : 0
+        case .automatic, .enabled: options.budget
+        }
+        return ReasoningPlan(rendersWithoutThinking: thinking == false, budget: budget, openedTag: tag,
+                             rendersWithThinking: thinking == true, effort: effort)
     }
 
     func openedTag(for options: ReasoningOptions) -> String? {

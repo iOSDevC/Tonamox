@@ -89,7 +89,7 @@ struct HFReportForm: View {
         if !result.quantFits.isEmpty {
             let recommended = result.recommendedQuant?.id
             // A blocker other than memory (architecture, adapter) rules out every row, whatever its size.
-            let blocker = result.blockers.first { $0.rule != "fit" }?.title
+            let blocker = result.blockers.first { $0.rule != "fit" }?.localizedTitle(on: result.target)
             Section {
                 ForEach(result.quantFits.sorted { $0.option.totalBytes < $1.option.totalBytes }) { line in
                     QuantRow(line: line, isRecommended: line.id == recommended, blockedReason: blocker)
@@ -107,7 +107,7 @@ struct HFReportForm: View {
             Section(String(localized: "Other files, not versions of the model", bundle: .module)) {
                 ForEach(result.artifact.excludedFiles) { file in
                     LabeledContent {
-                        Text(file.sizeBytes.map(CompatibilityReport.gigabytesText) ?? "")
+                        Text(file.sizeBytes.map(CheckerNumbers.gigabytes) ?? "")
                             .monospacedDigit()
                     } label: {
                         Text(file.path).font(.caption.monospaced())
@@ -132,9 +132,9 @@ struct HFReportForm: View {
 
     private var deviceSection: some View {
         Section(String(localized: "Device", bundle: .module)) {
-            LabeledContent(String(localized: "Device", bundle: .module), value: result.target.displayName)
+            LabeledContent(String(localized: "Device", bundle: .module), value: HFFitText.deviceLabel(result.target))
             LabeledContent(String(localized: "Memory limit", bundle: .module), value: result.target.localizedBudgetText)
-            Text(result.target.source)
+            Text(result.target.localizedSource)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -154,14 +154,25 @@ struct HFReportForm: View {
             if let heads = result.overview.kvHeads { LabeledContent(String(localized: "KV heads", bundle: .module), value: "\(heads)") }
             if let dim = result.overview.headDim { LabeledContent(String(localized: "Head dim", bundle: .module), value: "\(dim)") }
             LabeledContent(String(localized: "Vision weights", bundle: .module), value: result.overview.hasVision ? String(localized: "Yes", bundle: .module) : String(localized: "No", bundle: .module))
-            if let quantization = result.overview.quantization { LabeledContent(String(localized: "Quantization", bundle: .module), value: quantization) }
+            if let quantization = localizedQuantization { LabeledContent(String(localized: "Quantization", bundle: .module), value: quantization) }
         }
+    }
+
+    /// Core's ``ArchitectureFacts/quantization`` (`4-bit`, `12 quants`), translated; a foreign method name as is.
+    private var localizedQuantization: String? {
+        guard let text = result.overview.quantization else { return nil }
+        if result.weightFormat == .gguf {
+            let count = CheckerNumbers.integer(result.quantFits.compactMap(\.option.label).count)
+            return String(localized: "\(count) quants", bundle: .module)
+        }
+        guard text.hasSuffix("-bit"), let bits = Int(text.dropLast(4)) else { return text }
+        return String(localized: "\(CheckerNumbers.integer(bits))-bit", bundle: .module)
     }
 
     @ViewBuilder private var memorySection: some View {
         if let fit = result.weightsFit {
             Section(String(localized: "Memory on \(HFFitText.deviceName(result.target))", bundle: .module)) {
-                if let bytes = result.weightsBytes { LabeledContent(String(localized: "Weights", bundle: .module), value: CompatibilityReport.gigabytesText(bytes)) }
+                if let bytes = result.weightsBytes { LabeledContent(String(localized: "Weights", bundle: .module), value: CheckerNumbers.gigabytes(bytes)) }
                 LabeledContent(String(localized: "Fit", bundle: .module), value: fit.localizedSummary)
                 if let speed = fit.localizedDecodeText {
                     LabeledContent(String(localized: "Decode estimate", bundle: .module), value: speed)
@@ -222,16 +233,17 @@ struct FindingRow: View {
             Label(title, systemImage: item.level.systemImage)
                 .foregroundStyle(tint)
                 .font(.body.weight(item.level == .blocker ? .semibold : .regular))
-            Text(item.detail)
+            Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(item.level.localizedLabel): \(title). \(item.detail)"))
+        .accessibilityLabel(Text(verbatim: "\(item.level.localizedLabel): \(title). \(detail)"))
     }
 
     private var title: String { item.localizedTitle(on: target) }
+    private var detail: String { item.localizedDetail(on: target) }
 
     private var tint: Color {
         switch item.level {

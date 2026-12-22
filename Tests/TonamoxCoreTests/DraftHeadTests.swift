@@ -44,14 +44,101 @@ struct DraftHeadTests {
     @Test(arguments: [
         "dspark-Inkling-2-Mini-Q8_0.gguf", "dspark-Inkling-2-Mini-Q8_0_Old.gguf", "dspark/dspark-Inkling-2-Mini-BF16.gguf",
         "Qwen3-8B-DFlash-Q8_0.gguf", "Qwen3.8-27B-DFlash2-BF16.gguf", "m.speculator.eagle3-F16.gguf", "m-draft-Q8_0.gguf", "mtp-m-Q8_0.gguf", "eagle3-m-F16.gguf",
+        "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-FastMTP-32K.gguf", "m-FastMTP2-Q8_0.gguf", "m-fast-mtp-Q8_0.gguf",
+        "m-Fast_MTP.gguf",
     ])
     func nameMarksADraftHead(path: String) {
         #expect(ModelArtifactClassifier.nameKind(of: path) == .auxiliary(.draftHead))
     }
 
-    @Test(arguments: ["Inkling-2-Mini-AD-IQ1_S.gguf", "Qwen3.8-27B-MTP-Q4_K_M.gguf", "m-drafted-Q4_K_M.gguf"])
+    @Test(arguments: ["Inkling-2-Mini-AD-IQ1_S.gguf", "Qwen3.8-27B-MTP-Q4_K_M.gguf", "m-drafted-Q4_K_M.gguf",
+                      "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-Q4_K_P.gguf", "Breakfast-MTP-Q4_K_M.gguf",
+                      "m-fast-Q4_K_M.gguf", "m-Fast-7B-MTP-Q4_K_M.gguf"])
     func nameDoesNotMarkAModel(path: String) {
         #expect(ModelArtifactClassifier.nameKind(of: path) == nil)
+    }
+
+    // MARK: The HauhauCS FastMTP repo
+
+    @Test func fastMTPSidecarIsNeitherSampledNorOfferedAsAVersion() throws {
+        let snapshot = try Self.hauhauSnapshot()
+        #expect(snapshot.ggufSamplePath == "\(Self.hauhauStem)-IQ2_M.gguf")
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro)
+
+        #expect(report.artifact.kind == .standaloneModel)
+        #expect(report.quantFits.map(\.option.label) == [
+            "IQ2_M", "Q2_K_P", "IQ3_XS", "IQ3_M", "Q3_K_P", "IQ4_XS", "Q4_K_P", "Q5_K_P", "Q6_K_P", "Q8_K_P",
+        ])
+        #expect(report.recommendedQuant == nil)
+        #expect(report.status == .notRunnable)
+        #expect(report.artifact.excludedFiles.first { $0.path.contains("FastMTP") }?.kind == .auxiliary(.draftHead))
+    }
+
+    // MARK: Unlabelled sidecars
+
+    @Test func unlabelledFileFarSmallerThanEveryQuantIsListedButNotRecommended() throws {
+        let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+        var snapshot = Fixture.gguf(header: header, files: [("m-NextN-32K.gguf", 900_000_000),
+                                                            ("m-Q4_K_M.gguf", 22_000_000_000)])
+        snapshot.ggufSamplePath = "m-Q4_K_M.gguf"
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        #expect(report.quantFits.map(\.id) == ["m-NextN-32K.gguf", "m-Q4_K_M.gguf"])
+        #expect(report.recommendedQuant?.id == "m-Q4_K_M.gguf")
+        #expect(report.suggestedEntry?.jsonText().contains("m-Q4_K_M.gguf") == true)
+    }
+
+    @Test func unrecognisedSidecarNeitherMakesTheRepoRunnableNorIsOfferedForDownload() throws {
+        let renamed = Self.hauhauFiles.map { ($0.0.replacingOccurrences(of: "FastMTP-32K.gguf", with: "NextN-32K.gguf"), $0.1) }
+        let listing = HFRepoInfo(repoID: "m/m-GGUF", files: renamed.map { RepoFile(path: $0.0, sizeBytes: $0.1) },
+                                 tags: ["gguf"], pipelineTag: "text-generation", licenseID: "apache-2.0")
+        let snapshot = RepoSnapshot(repoID: "m/m-GGUF", listing: listing,
+                                    ggufMetadata: try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 1).encoded),
+                                    ggufSamplePath: ModelCompatibilityChecker.headerSamplePath(in: listing.files))
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro)
+
+        #expect(report.quantFits.contains { $0.id.hasSuffix("NextN-32K.gguf") })
+        #expect(report.status == .notRunnable)
+        let fit = try #require(report.findings.first { $0.rule == "fit" })
+        #expect(fit.level == .blocker)
+        #expect(fit.detail.contains("The smallest single-file version (IQ2_M)"))
+        #expect(report.smallestQuant?.option.label == "IQ2_M")
+        #expect(QuantFit.downloadChoices(in: report.quantFits).isEmpty)
+    }
+
+    @Test func unlabelledDwarfIsNotTheFallbackWhenEveryQuantIsSplit() throws {
+        let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+        var snapshot = Fixture.gguf(header: header, files: [
+            ("m-NextN-32K.gguf", 900_000_000),
+            ("m-Q4_K_M-00001-of-00002.gguf", 9_000_000_000), ("m-Q4_K_M-00002-of-00002.gguf", 9_000_000_000),
+        ])
+        snapshot.ggufSamplePath = "m-Q4_K_M-00001-of-00002.gguf"
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro)
+
+        #expect(report.status == .notRunnable)
+        #expect(report.findings.first { $0.rule == "fit" }?.level == .blocker)
+    }
+
+    @Test(arguments: [
+        [("m.gguf", Int64(900_000_000))],
+        [("m.gguf", Int64(900_000_000)), ("m-F16.gguf", Int64(1_800_000_000))],
+        [("m-MXFP4.gguf", Int64(12_100_000_000)), ("m-Q8_0.gguf", Int64(12_400_000_000))],
+        [("ggml-model-i2_s.gguf", Int64(1_190_000_000)), ("ggml-model-TQ2_0.gguf", Int64(1_200_000_000))],
+        [("m-Q4_K_M.gguf", Int64(400_000_000)), ("m.gguf", Int64(1_600_000_000))],
+    ])
+    func unlabelledFileIsNotADwarfUnlessFarSmallerThanEveryQuant(files: [(String, Int64)]) {
+        let groups = GGUFQuantGroup.groups(in: files.map { RepoFile(path: $0.0, sizeBytes: $0.1) })
+        #expect(GGUFQuantGroup.unlabelledDwarfs(in: groups).isEmpty)
+    }
+
+    @Test func headerSampleSkipsAnUnlabelledDwarf() {
+        let files = [RepoFile(path: "m-NextN-32K.gguf", sizeBytes: 900_000_000),
+                     RepoFile(path: "m-IQ2_M.gguf", sizeBytes: 10_000_000_000)]
+        #expect(ModelCompatibilityChecker.headerSamplePath(in: files) == "m-IQ2_M.gguf")
     }
 
     // MARK: Headers
@@ -144,6 +231,33 @@ struct DraftHeadTests {
         ("dspark/dspark-Inkling-2-Mini-BF16.gguf", 647_792_800), ("imatrix_unsloth.gguf_file", 45_380_640),
         ("mmproj-BF16.gguf", 641_805_760), ("mmproj-F16.gguf", 639_348_160),
     ]
+
+    static let hauhauStem = "Qwen3.8-27B-Uncensored-HauhauCS-Aggressive"
+
+    /// HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF as the model card and the card listed it
+    /// on 2026-11-30; quant file names rebuilt from the card's labels, sizes in decimal GB.
+    static let hauhauFiles: [(String, Int64)] = [
+        ("\(hauhauStem)-FastMTP-32K.gguf", 903_000_000),
+        ("\(hauhauStem)-IQ2_M.gguf", 10_320_000_000), ("\(hauhauStem)-Q2_K_P.gguf", 10_680_000_000),
+        ("\(hauhauStem)-IQ3_XS.gguf", 12_180_000_000), ("\(hauhauStem)-IQ3_M.gguf", 12_790_000_000),
+        ("\(hauhauStem)-Q3_K_P.gguf", 13_440_000_000), ("\(hauhauStem)-IQ4_XS.gguf", 15_710_000_000),
+        ("\(hauhauStem)-Q4_K_P.gguf", 17_920_000_000), ("\(hauhauStem)-Q5_K_P.gguf", 20_220_000_000),
+        ("\(hauhauStem)-Q6_K_P.gguf", 25_920_000_000), ("\(hauhauStem)-Q8_K_P.gguf", 31_460_000_000),
+        ("mmproj-\(hauhauStem)-BF16.gguf", 930_000_000),
+        ("FastMTP-PROVENANCE.json", 2_000), ("FastMTP-PROVENANCE.json.sig", 100),
+        ("FastMTP-PROVENANCE.pem", 1_000), ("llama.cpp-fastmtp.patch", 40_000), ("SHA256SUMS", 1_500),
+    ]
+
+    static func hauhauSnapshot() throws -> RepoSnapshot {
+        let repoID = "HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF"
+        let listing = HFRepoInfo(repoID: repoID, files: hauhauFiles.map { RepoFile(path: $0.0, sizeBytes: $0.1) },
+                                 tags: ["gguf", "mtp", "speculative-decoding", "fastmtp", "uncensored"],
+                                 pipelineTag: "image-text-to-text", licenseID: "apache-2.0")
+        let sample = ModelCompatibilityChecker.headerSamplePath(in: listing.files)
+        return RepoSnapshot(repoID: repoID, listing: listing,
+                            ggufMetadata: try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 1).encoded),
+                            ggufSamplePath: sample)
+    }
 
     /// The listing plus the header the checker reads from the file it samples.
     static func inklingSnapshot(repoID: String, files: [(String, Int64)]) throws -> RepoSnapshot {

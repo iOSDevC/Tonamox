@@ -109,15 +109,23 @@ struct LlamaPromptRenderer: Sendable {
     /// `nil` renders a role-labelled transcript.
     let template: String?
     let specialTokens: [String: String]
-    let tools: [AnyLLMTool]
-    /// Renders with `enable_thinking = false`; only on a template where that changes the prompt
-    /// (``canDisableThinking``).
-    let rendersWithoutThinking: Bool
+    private(set) var tools: [AnyLLMTool]
+    /// `enable_thinking` in the render context; `nil` leaves it undefined.
+    private(set) var thinkingSwitch: Bool?
+    /// `reasoning_effort` in the render context; `nil` leaves it undefined.
+    private(set) var effort: String?
     /// Rendering one user turn with `enable_thinking = false` gives another prompt than the template's default.
     /// Worked out once, by rendering: a template that only names the variable, in a comment or with a default that is
     /// already off, does not count.
-    let canDisableThinking: Bool
-    private let parsed: Result<Template, any Error>?
+    private(set) var canDisableThinking = false
+    /// As ``canDisableThinking``, for `enable_thinking = true` (Gemma 4, whose default is off).
+    private(set) var canEnableThinking = false
+    /// Applied to `.user` and `.tool` content only: system text, assistant turns and tool-call JSON are the app's or
+    /// the model's own and may carry real special tokens.
+    let untrustedEscaper: GGUFControlTokenEscaper
+    /// Extra context the probe renders with: a fixed clock, variables the app does not drive.
+    private(set) var probeVariables: [String: Value] = [:]
+    private var parsed: Result<Template, any Error>?
 
     enum RenderError: LocalizedError {
         case templateFailed(String)
@@ -129,56 +137,101 @@ struct LlamaPromptRenderer: Sendable {
         }
     }
 
-    init(template: String?, specialTokens: [String: String] = [:], tools: [AnyLLMTool] = []) {
+    init(template: String?, specialTokens: [String: String] = [:], tools: [AnyLLMTool] = [],
+         untrustedEscapes: [String] = []) {
+        // `patched` is not idempotent (it drops a trailing newline): derived renderers copy this one.
         let source = template.map(Self.patched)
-        let parsed = source.map { text in Result<Template, any Error> { try Template(text) } }
-        let probe = LlamaPromptRenderer(patchedTemplate: source, specialTokens: specialTokens, tools: [],
-                                        rendersWithoutThinking: false, canDisableThinking: false, parsed: parsed)
-        self.init(patchedTemplate: source, specialTokens: specialTokens, tools: tools, rendersWithoutThinking: false,
-                  canDisableThinking: probe.switchesThinking, parsed: parsed)
+        self.template = source
+        self.specialTokens = specialTokens
+        self.tools = tools
+        untrustedEscaper = GGUFControlTokenEscaper(tokens: untrustedEscapes)
+        parsed = source.map { text in Result<Template, any Error> { try Template(text) } }
+        let switches = withoutTools.thinkingSwitches
+        canDisableThinking = switches.canDisable
+        canEnableThinking = switches.canEnable
     }
 
     init(metadata: GGUFChatMetadata, tools: [any LLMTool]) {
         self.init(template: metadata.template, specialTokens: metadata.specialTokens,
-                  tools: tools.map { AnyLLMTool($0) })
-    }
-
-    /// `patched` is not idempotent (it drops a trailing newline), so a renderer built from another keeps its source.
-    private init(patchedTemplate: String?, specialTokens: [String: String], tools: [AnyLLMTool],
-                 rendersWithoutThinking: Bool, canDisableThinking: Bool, parsed: Result<Template, any Error>?) {
-        template = patchedTemplate
-        self.specialTokens = specialTokens
-        self.tools = tools
-        self.rendersWithoutThinking = rendersWithoutThinking
-        self.canDisableThinking = canDisableThinking
-        self.parsed = parsed
+                  tools: tools.map { AnyLLMTool($0) }, untrustedEscapes: metadata.untrustedEscapeTexts)
     }
 
     /// Same template and tokens, no tool instructions: what a constrained call sends.
     var withoutTools: LlamaPromptRenderer {
-        tools.isEmpty ? self
-            : LlamaPromptRenderer(patchedTemplate: template, specialTokens: specialTokens, tools: [],
-                                  rendersWithoutThinking: rendersWithoutThinking,
-                                  canDisableThinking: canDisableThinking, parsed: parsed)
+        guard !tools.isEmpty else { return self }
+        var copy = self
+        copy.tools = []
+        return copy
     }
 
-    /// Measured on a tool-free renderer; the text check only skips the two renders.
-    private var switchesThinking: Bool {
-        guard let template, parsed != nil, template.contains("enable_thinking") else { return false }
-        let off = LlamaPromptRenderer(patchedTemplate: template, specialTokens: specialTokens, tools: [],
-                                      rendersWithoutThinking: true, canDisableThinking: true, parsed: parsed)
-        guard let on = try? render([.user("Hi")]), let without = try? off.render([.user("Hi")]) else { return false }
-        return on != without
+    /// The same template and tokens with `tools`; the probe's tools-branch check.
+    func with(tools: [AnyLLMTool]) -> LlamaPromptRenderer {
+        var copy = self
+        copy.tools = tools
+        return copy
+    }
+
+    /// Whether `enable_thinking = false` and `= true` each change one user turn's prompt. Rendered with a fixed clock
+    /// on a tool-free renderer; the text check only skips the renders.
+    private var thinkingSwitches: (canDisable: Bool, canEnable: Bool) {
+        guard let template, parsed != nil, template.contains("enable_thinking") else { return (false, false) }
+        let probe = withFixedClock
+        guard let undefined = try? probe.render([.user("Hi")]) else { return (false, false) }
+        let off = try? probe.setting(thinking: false, effort: nil).render([.user("Hi")])
+        let on = try? probe.setting(thinking: true, effort: nil).render([.user("Hi")])
+        return (off.map { $0 != undefined } ?? false, on.map { $0 != undefined } ?? false)
     }
 
     /// The same renderer with `enable_thinking = false`, or as it is when the template cannot disable thinking.
+    /// `false` leaves the variable undefined.
     func thinking(disabled: Bool) -> LlamaPromptRenderer {
-        let wanted = disabled && canDisableThinking
-        guard wanted != rendersWithoutThinking else { return self }
-        return LlamaPromptRenderer(patchedTemplate: template, specialTokens: specialTokens, tools: tools,
-                                   rendersWithoutThinking: wanted, canDisableThinking: canDisableThinking,
-                                   parsed: parsed)
+        let wanted: Bool? = disabled && canDisableThinking ? false : nil
+        guard wanted != thinkingSwitch else { return self }
+        return setting(thinking: wanted, effort: effort)
     }
+
+    /// The renderer `plan` asks for: each variable only where the template reacts to it.
+    func applying(_ plan: ReasoningPlan) -> LlamaPromptRenderer {
+        let thinking: Bool? = switch plan.thinkingSwitch {
+        case false?: canDisableThinking ? false : nil
+        case true?: canEnableThinking ? true : nil
+        case nil: nil
+        }
+        return setting(thinking: thinking, effort: plan.effort)
+    }
+
+    /// Sets both variables as given, without checking that the template reacts to them.
+    func setting(thinking: Bool?, effort: String?) -> LlamaPromptRenderer {
+        var copy = self
+        copy.thinkingSwitch = thinking
+        copy.effort = effort
+        return copy
+    }
+
+    /// With extra context variables, for the probe.
+    func setting(variables: [String: Value]) -> LlamaPromptRenderer {
+        var copy = self
+        copy.probeVariables.merge(variables) { _, new in new }
+        return copy
+    }
+
+    /// Renders `strftime_now` as one fixed date, so two probe renders never differ by the clock. The Jinja
+    /// environment puts its built-ins over the context, so the call is renamed in a copy of the template instead.
+    var withFixedClock: LlamaPromptRenderer {
+        guard let template, parsed != nil, template.contains("strftime_now") else { return self }
+        var copy = setting(variables: [Self.fixedClockName: Self.fixedClock])
+        let renamed = template.replacingOccurrences(of: "strftime_now", with: Self.fixedClockName)
+        copy.parsed = Result { try Template(renamed) }
+        return copy
+    }
+
+    private static let fixedClockName = "tnx_fixed_clock"
+    private static let fixedClock = Value.function { _, _, _ in .string("01 Jan 2026") }
+
+    /// Renders with `enable_thinking = false`; only on a template where that changes the prompt.
+    var rendersWithoutThinking: Bool { thinkingSwitch == false }
+    /// Renders with `enable_thinking = true`; only on a template where that changes the prompt.
+    var rendersWithThinking: Bool { thinkingSwitch == true }
 
     /// How message content reaches the template. LocalLLMClient picks one per template family.
     enum ContentShape: Equatable {
@@ -222,7 +275,7 @@ struct LlamaPromptRenderer: Sendable {
     /// As ``render(_:)``. After a tool result the tool instructions are sent again only while `toolRoundsRemain`
     /// (another round may still run); on a template without tool support they are the only listing of the tools.
     func render(_ messages: [LlamaChatMessage], toolRoundsRemain: Bool) throws -> String {
-        let normalized = LlamaChatNormalizer.normalize(messages)
+        let normalized = LlamaChatNormalizer.normalize(escapingUntrusted(messages))
         guard let template, parsed != nil else { return Self.transcript(normalized) }
         let compiled = try compiledTemplate()
         let attempts = Self.attempts(for: normalized, template: template)
@@ -234,6 +287,18 @@ struct LlamaPromptRenderer: Sendable {
         }
         return try render(attempts, with: compiled, nativeTools: nativeTools, style: .text,
                           keepsInstructions: toolRoundsRemain)
+    }
+
+    /// User and tool content with the model's special-token texts broken (``untrustedEscaper``); a pasted terminal
+    /// output or a web result could otherwise open a fake system turn.
+    func escapingUntrusted(_ messages: [LlamaChatMessage]) -> [LlamaChatMessage] {
+        guard !untrustedEscaper.isEmpty else { return messages }
+        return messages.map { message in
+            guard message.role == .user || message.role == .tool else { return message }
+            var escaped = message
+            escaped.content = untrustedEscaper.escape(message.content)
+            return escaped
+        }
     }
 
     /// Whether the model is asked to write calls as `<tool_call>{"name": …, "arguments": …}</tool_call>`
@@ -310,7 +375,9 @@ struct LlamaPromptRenderer: Sendable {
         if !tools.isEmpty && nativeTools {
             context["tools"] = try Value(any: tools.map { $0.toOAICompatJSON() })
         }
-        if rendersWithoutThinking { context["enable_thinking"] = .boolean(false) }
+        if let thinkingSwitch { context["enable_thinking"] = .boolean(thinkingSwitch) }
+        if let effort { context["reasoning_effort"] = .string(effort) }
+        context.merge(probeVariables) { _, new in new }
 
         // LocalLLMClient sets these on the environment, which this Jinja ignores; setting them the same way keeps
         // the two renderings identical if that ever changes.
@@ -500,8 +567,7 @@ struct LlamaPromptRenderer: Sendable {
     /// Qwen3 thinking builds): the output then starts inside the block and carries only its closing tag.
     var reasoningTagOpenedByPrompt: String? {
         guard template != nil, let rendered = try? withoutTools.render([.user("Hi")]) else { return nil }
-        let tail = rendered.trimmingCharacters(in: .whitespacesAndNewlines).suffix(16).lowercased()
-        return ["<think>", "<thought>"].first { tail.hasSuffix($0) }
+        return GGUFReasoningProfile.tagOpened(byPrompt: rendered)
     }
 
     // MARK: Fallbacks

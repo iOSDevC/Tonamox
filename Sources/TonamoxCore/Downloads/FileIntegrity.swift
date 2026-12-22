@@ -152,4 +152,11 @@ enum ExtendedAttributes {
             return setxattr(path, name, bytes, bytes.count, 0, 0) == 0
         }
     }
+
+    static func remove(named name: String, from file: URL) {
+        file.withUnsafeFileSystemRepresentation { path in
+            guard let path else { return }
+            removexattr(path, name, 0)
+        }
+    }
 }

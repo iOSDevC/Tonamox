@@ -48,6 +48,29 @@ public enum ModelDeleteRefusal: LocalizedError, Equatable {
     }
 }
 
+/// The center's download as a Live Activity or another system surface shows it.
+public struct ModelDownloadActivity: Equatable, Sendable {
+    public enum Stage: Equatable, Sendable {
+        case downloading
+        case waitingForNetwork
+        case paused
+        case verifying
+        case finished
+        case failed(String)
+        case cancelled
+    }
+
+    /// ``DownloadRecords/key(for:)`` of the file.
+    public let fileKey: String
+    public let modelName: String
+    /// «GGUF» or «MLX».
+    public let format: String
+    public let done: Int64
+    /// 0 until the server reported the size.
+    public let total: Int64
+    public let state: Stage
+}
+
 /// Owns the single running download from the Hugging Face browser, records it, registers it when it finishes and
 /// tells the pickers when files appear or disappear.
 ///
@@ -58,8 +81,13 @@ public enum ModelDeleteRefusal: LocalizedError, Equatable {
 /// it paused, and ``resume(_:)`` continues with HTTP range requests. The background window ending, or iOS
 /// suspending the app, leaves the download paused the same way; one the background window paused continues on its
 /// own when the app is active again, if nothing else downloads by then. The total size of a paused download is
-/// saved, so a relaunch still shows its fraction. This is not a background `URLSession`: nothing transfers while
-/// the app is suspended.
+/// saved, so a relaunch still shows its fraction.
+///
+/// When the app called ``ModelDownloads/enableBackgroundTransfers(sessionIdentifier:)``, a download runs as a
+/// background `URLSession` transfer instead: it keeps going while the app is suspended, a pause keeps the system's
+/// resume data, and a transfer an earlier launch left running is adopted when its first update arrives. An MLX
+/// snapshot is one group of tasks, one per file, that pauses, resumes, cancels and reports progress as one download
+/// under its model's file key.
 @MainActor
 @Observable
 public final class ModelDownloadCenter {
@@ -73,7 +101,21 @@ public final class ModelDownloadCenter {
         didSet { ScreenAwakeCoordinator.shared.setHeld(keepsScreenAwake && isBusy, for: .download) }
     }
     /// Whether a download runs.
-    public var isBusy: Bool { job != nil }
+    public var isBusy: Bool { job != nil || backgroundRuns }
+    /// Whether a background download may use mobile data; it waits for Wi-Fi otherwise. Read when a download starts or
+    /// resumes. Low Data Mode always waits.
+    public var allowsCellularDownloads = false
+    /// The latest state of this center's download, for a Live Activity.
+    public private(set) var activity: ModelDownloadActivity?
+    /// Called on every change of ``activity``, progress included; throttle before passing it to the system.
+    @ObservationIgnored public var activityChanged: (@MainActor (ModelDownloadActivity) -> Void)?
+    /// File keys of the background downloads that exist, running or paused; an MLX snapshot counts once.
+    public var backgroundFileKeys: Set<String> {
+        _ = changes
+        return ModelDownloads.background?.downloadKeys ?? []
+    }
+    /// The running download is a background `URLSession` transfer.
+    private var backgroundRuns = false
 
     private(set) var phases: [String: DownloadPhase] = [:]
     private(set) var activeModelID: String?
@@ -112,6 +154,9 @@ public final class ModelDownloadCenter {
             MainActor.assumeIsolated { self?.resumeIfPausedByExpiry() }
         }
         #endif
+        ModelDownloads.background?.setObserver { [weak self] update in
+            Task { @MainActor in self?.apply(update) }
+        }
     }
 
     /// Re-reads the download records after another app of the group, or this one, changed models: registers what
@@ -140,9 +185,13 @@ public final class ModelDownloadCenter {
     ///   registered, and an unsized one would pass the memory guard (size 0 always fits).
     public func start(_ candidate: Model, records: Bool) {
         let key = DownloadRecords.key(for: candidate)
-        guard job == nil, !claimedKeys.contains(key), !OnDemandDownloads.shared.isDownloading(candidate) else { return }
+        guard !isBusy, !claimedKeys.contains(key), !OnDemandDownloads.shared.isDownloading(candidate) else { return }
         let records = records && candidate.approximateSizeMB > 0
         if records { DownloadRecords.standard.remember(candidate) }
+        if let engine = ModelDownloads.background {
+            startInBackground(candidate, records: records, engine: engine)
+            return
+        }
         pausedByExpiry = nil
         stopRequested = false
         failures[key] = nil
@@ -177,6 +226,126 @@ public final class ModelDownloadCenter {
         }
     }
 
+    // MARK: Background transfers
+
+    private func startInBackground(_ candidate: Model, records: Bool, engine: BackgroundModelDownloads) {
+        let key = DownloadRecords.key(for: candidate)
+        let id = candidate.id
+        pausedByExpiry = nil
+        stopRequested = false
+        failures[key] = nil
+        activeModelID = id
+        activeKey = key
+        backgroundRuns = true
+        let existing = engine.summary(key)
+        let done = existing?.doneBytes ?? ModelDownloads.bytesOnDisk(for: candidate)
+        let total = existing?.totalBytes ?? savedTotals[key] ?? 0
+        phases[id] = .downloading(done: done, total: total)
+        publish(fileKey: key, name: candidate.displayName, format: Self.formatName(candidate.format), done: done,
+                total: total, state: .downloading)
+        let cellular = allowsCellularDownloads
+        Task {
+            do {
+                switch try await engine.start(candidate, allowsCellular: cellular) {
+                case .finished(let url):
+                    if records { DownloadRecords.standard.registerIfDownloaded(candidate) }
+                    finish(id: id, outcome: .finished(url))
+                    publish(fileKey: key, name: candidate.displayName, format: Self.formatName(candidate.format),
+                            done: total, total: total, state: .finished)
+                case .started, .alreadyRunning:
+                    break
+                }
+            } catch {
+                let message = DownloadMessages.text(for: error)
+                failures[key] = message
+                if activeKey == key { finish(id: id, outcome: .failed(message)) }
+                publish(fileKey: key, name: candidate.displayName, format: Self.formatName(candidate.format),
+                        done: done, total: total, state: .failed(message))
+            }
+        }
+    }
+
+    /// Stops and throws away the download of `fileKey`, as the Live Activity's stop button does: a background
+    /// transfer (every file of an MLX snapshot), or this center's foreground one in an app without background
+    /// transfers. Its search record goes too, as with ``cancel(_:)``.
+    public func cancelDownload(fileKey: String) {
+        guard let engine = ModelDownloads.background, engine.summary(fileKey) != nil else {
+            if activeKey == fileKey, job != nil, let candidate = activeStart?.candidate { try? cancel(candidate) }
+            return
+        }
+        if activeKey == fileKey, let active = activeModelID { finish(id: active, outcome: .idle) }
+        engine.cancel(fileKey)
+        for record in DownloadRecords.standard.models where DownloadRecords.key(for: record) == fileKey {
+            DownloadRecords.standard.remove(record)
+        }
+        forgetTotal(fileKey)
+        changes += 1
+    }
+
+    /// Mirrors an engine update into the card state and the activity, adopting a transfer an earlier launch started.
+    private func apply(_ update: BackgroundDownloadUpdate) {
+        let key = update.fileKey
+        let id = update.modelID
+        let adoptable = !isBusy || activeKey == key
+        func show(_ done: Int64, _ total: Int64, _ state: ModelDownloadActivity.Stage) {
+            publish(fileKey: key, name: update.displayName, format: update.format, done: done, total: total,
+                    state: state)
+        }
+        switch update.phase {
+        case .transferring(let done, let total), .waitingForNetwork(let done, let total):
+            // A late progress report must not undo a pause that was already applied.
+            guard ModelDownloads.background?.summary(key)?.stage == .transferring, adoptable else { return }
+            adopt(key: key, id: id)
+            phases[activeModelID ?? id] = .downloading(done: done, total: total)
+            remember(total: total, for: key)
+            if case .waitingForNetwork = update.phase { show(done, total, .waitingForNetwork) } else {
+                show(done, total, .downloading)
+            }
+        case .verifying(let total):
+            guard adoptable else { return }
+            adopt(key: key, id: id)
+            phases[activeModelID ?? id] = .downloading(done: total, total: total)
+            beginBackgroundWindow()
+            show(total, total, .verifying)
+        case .paused(let done, let total):
+            remember(total: total, for: key)
+            if activeKey == key, let active = activeModelID { finish(id: active, outcome: .idle) } else { changes += 1 }
+            show(done, total, .paused)
+        case .finished(let url):
+            if activeKey == key, let active = activeModelID { finish(id: active, outcome: .finished(url)) }
+            forgetTotal(key)
+            reloadSharedState()
+            let total = activity?.fileKey == key ? activity?.total ?? 0 : 0
+            show(total, total, .finished)
+        case .failed(let error):
+            let message = DownloadMessages.text(for: error)
+            failures[key] = message
+            if activeKey == key, let active = activeModelID {
+                finish(id: active, outcome: .failed(message))
+            } else {
+                changes += 1
+            }
+            show(activity?.done ?? 0, activity?.total ?? 0, .failed(message))
+        case .cancelled:
+            if activeKey == key, let active = activeModelID { finish(id: active, outcome: .idle) } else { changes += 1 }
+            show(0, activity?.total ?? 0, .cancelled)
+        }
+    }
+
+    private func adopt(key: String, id: String) {
+        guard activeKey != key else { return }
+        activeKey = key
+        activeModelID = id
+        backgroundRuns = true
+        changes += 1
+    }
+
+    private func remember(total: Int64, for key: String) {
+        guard total > 0, savedTotals[key] != total else { return }
+        savedTotals[key] = total
+        UserDefaults.standard.set(savedTotals, forKey: Self.savedTotalsKey)
+    }
+
     /// Throws away what a cancelled download left; a failure shows on the model instead of keeping the file silently.
     private func discardPartial(of candidate: Model) {
         do {
@@ -206,19 +375,26 @@ public final class ModelDownloadCenter {
         let failure = failures[key]
         let isDownloaded = active == nil && candidate.isDownloaded
         let partial = active == nil && !isDownloaded ? ModelDownloads.bytesOnDisk(for: candidate) : 0
+        let pausedTransfer = ModelDownloads.background?.summary(key).flatMap { $0.stage == .paused ? $0 : nil }
         return ModelDownloadStatus.resolve(active: active, failure: failure, isDownloaded: isDownloaded,
-                                           partialBytes: partial, savedTotal: savedTotals[key])
+                                           partialBytes: partial,
+                                           savedTotal: savedTotals[key] ?? pausedTransfer?.totalBytes,
+                                           pausedTransferBytes: pausedTransfer?.doneBytes)
     }
 
     /// Whether this center's own transfer writes `candidate`'s file, whichever model id started it. Only then do
     /// ``pause()`` and ``cancel(_:)`` stop it; a catalog row's or a placeholder's download is not this center's.
     public func runsDownload(of candidate: Model) -> Bool {
-        job != nil && activeKey == DownloadRecords.key(for: candidate)
+        isBusy && activeKey == DownloadRecords.key(for: candidate)
     }
 
     /// Stops the running download and keeps its `.partial` file for ``resume(_:)``, in this launch or a later one.
     public func pause() {
         pausedByExpiry = nil
+        if backgroundRuns, let key = activeKey, let engine = ModelDownloads.background {
+            Task { await engine.pause(key) }
+            return
+        }
         if job != nil { stopRequested = true }
         job?.cancel()
     }
@@ -235,6 +411,13 @@ public final class ModelDownloadCenter {
     public func cancel(_ candidate: Model) throws {
         let key = DownloadRecords.key(for: candidate)
         if let paused = pausedByExpiry, DownloadRecords.key(for: paused.candidate) == key { pausedByExpiry = nil }
+        if let engine = ModelDownloads.background, engine.summary(key) != nil {
+            // The engine's `.cancelled` arrives later; until then the running download would refuse the delete.
+            if activeKey == key, let active = activeModelID { finish(id: active, outcome: .idle) }
+            engine.cancel(key)
+            if !candidate.isDownloaded { discardPartial(of: candidate) }
+            return
+        }
         if activeKey == key, job != nil {
             discardKey = key
             stopRequested = true
@@ -324,6 +507,8 @@ public final class ModelDownloadCenter {
         guard activeModelID != candidate.id, !isWritingElsewhere(candidate) else {
             throw DownloadInProgressError(name: candidate.displayName)
         }
+        let key = DownloadRecords.key(for: candidate)
+        if let engine = ModelDownloads.background, engine.summary(key)?.stage == .paused { engine.cancel(key) }
         evictAll(sharingFileWith: candidate)
         try ModelDownloads.delete(candidate)
         DownloadRecords.standard.remove(candidate)
@@ -387,6 +572,23 @@ public final class ModelDownloadCenter {
             savedTotals[key] = total
             UserDefaults.standard.set(savedTotals, forKey: Self.savedTotalsKey)
         }
+        if let candidate = activeStart?.candidate {
+            publish(fileKey: DownloadRecords.key(for: candidate), name: candidate.displayName,
+                    format: Self.formatName(candidate.format), done: done, total: total, state: .downloading)
+        }
+    }
+
+    private func publish(fileKey: String, name: String, format: String, done: Int64, total: Int64,
+                         state: ModelDownloadActivity.Stage) {
+        let next = ModelDownloadActivity(fileKey: fileKey, modelName: name, format: format, done: done, total: total,
+                                         state: state)
+        guard next != activity else { return }
+        activity = next
+        activityChanged?(next)
+    }
+
+    private static func formatName(_ format: ModelFormat) -> String {
+        format == .gguf ? "GGUF" : "MLX"
     }
 
     private func forgetTotal(_ key: String) {
@@ -400,6 +602,18 @@ public final class ModelDownloadCenter {
     }
 
     private func finish(id: String, outcome: DownloadPhase) {
+        if !backgroundRuns, let candidate = activeStart?.candidate {
+            let key = DownloadRecords.key(for: candidate)
+            let last = activity?.fileKey == key ? activity : nil
+            let state: ModelDownloadActivity.Stage = switch outcome {
+            case .finished: .finished
+            case .failed(let message): .failed(message)
+            case .idle, .downloading: discardKey == key ? .cancelled : .paused
+            }
+            publish(fileKey: key, name: candidate.displayName, format: Self.formatName(candidate.format),
+                    done: last?.done ?? 0, total: last?.total ?? 0, state: state)
+        }
+        backgroundRuns = false
         if case .finished = outcome, let key = activeKey { forgetTotal(key) }
         if case .failed(let message) = outcome, let key = activeKey { failures[key] = message }
         if case .idle = outcome {} else { pausedByExpiry = nil }
@@ -418,6 +632,8 @@ public final class ModelDownloadCenter {
     private func beginBackgroundWindow() {
         ScreenAwakeCoordinator.shared.setHeld(keepsScreenAwake, for: .download)
         #if canImport(UIKit)
+        // A background transfer reports `.verifying` more than once; a second window would never be ended.
+        guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Model download") { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // MARK: - Plan
 
@@ -200,6 +201,54 @@ public enum ModelDownloads {
         return (file, target.source)
     }
 
+    // MARK: Background transfers
+
+    private static let backgroundEngine = Mutex<BackgroundModelDownloads?>(nil)
+
+    /// The engine ``enableBackgroundTransfers(sessionIdentifier:)`` created; `nil` keeps every download in the
+    /// foreground.
+    package static var background: BackgroundModelDownloads? {
+        backgroundEngine.withLock { $0 }
+    }
+
+    /// Opts this app into background `URLSession` transfers for single-file GGUF downloads and MLX snapshots started
+    /// through TonamoxUI's `ModelDownloadCenter`: they keep going while the app is suspended and survive a relaunch by
+    /// the system. An MLX snapshot runs one task per file and gets its `.complete` marker only after the last file is
+    /// verified and in place. Call it once at launch, before any view, with an identifier unique to the app
+    /// (`<bundle id>.model-downloads`); it recreates the session and picks up the transfers of an earlier launch.
+    /// A second call with another identifier is ignored. Folders and apps that never call this keep the foreground
+    /// path.
+    public static func enableBackgroundTransfers(sessionIdentifier: String) {
+        let created = backgroundEngine.withLock { engine -> BackgroundModelDownloads? in
+            guard engine == nil else { return nil }
+            let made = BackgroundModelDownloads { events in
+                URLBackgroundTransferSession(identifier: sessionIdentifier, events: events)
+            }
+            engine = made
+            identifierBox.withLock { $0 = sessionIdentifier }
+            return made
+        }
+        guard let created else { return }
+        Task { await created.reattach() }
+    }
+
+    /// Hands the completion handler of `application(_:handleEventsForBackgroundURLSession:completionHandler:)` to
+    /// the engine, which calls it on the main queue once the session delivered its events. Returns `false`, without
+    /// calling it, for a session this SDK does not own.
+    @discardableResult
+    public static func handleBackgroundEvents(forSession identifier: String,
+                                              completion: @escaping @Sendable () -> Void) -> Bool {
+        guard let engine = background, identifier == backgroundIdentifier(engine) else { return false }
+        engine.handleEvents(completion: completion)
+        return true
+    }
+
+    private static let identifierBox = Mutex<String?>(nil)
+
+    private static func backgroundIdentifier(_ engine: BackgroundModelDownloads) -> String? {
+        identifierBox.withLock { $0 }
+    }
+
     /// Free space for important data on the volume of ``ModelStorage/rootDirectory``, where every download lands;
     /// `nil` when unknown. ``download(_:auth:progress:)`` requires the remaining bytes plus a 20 % margin.
     public static func availableDiskBytes() -> Int64? {
@@ -223,11 +272,17 @@ public enum ModelDownloads {
     }
 
     /// Runs `body` while holding `destination`'s download lock, taken without waiting. With `emptyFoldersRoot`, then
-    /// removes the folders above `destination` that are left empty, up to that root.
+    /// removes the folders above `destination` that are left empty, up to that root. A background transfer's ticket
+    /// for `destination` or a file inside it, and another app's background marker on it, count as a held lock.
     package static func whileNotDownloading<T>(_ destination: URL,
                                                removingEmptyFoldersUpTo emptyFoldersRoot: URL? = nil,
+                                               backgroundEngine: BackgroundModelDownloads? = background,
                                                _ body: () throws -> T) throws -> T {
         let result: T
+        // The process lock dies with a relaunch while a background transfer keeps writing.
+        if backgroundEngine?.isBusy(destination) == true || BackgroundDownloadMarker.isHeldElsewhere(destination) {
+            throw ModelFilesInUseError(name: destination.lastPathComponent)
+        }
         switch try DownloadFileLock.attempt(for: destination) {
         case .absent:
             return try body()
@@ -374,10 +429,9 @@ public enum ModelDownloads {
             return try await downloadGGUF(model, transfer: transfer, root: root, fallbackRoots: fallbackRoots,
                                           appFolder: appFolder, progress: progress)
         case .mlx:
-            let finished = ([root] + fallbackRoots).lazy
-                .map { snapshotDirectory(repoID: model.repoID, root: $0) }
-                .first { FileManager.default.fileExists(atPath: $0.appendingPathComponent(completeMarker).path) }
-            if let finished { return finished }
+            if let finished = completedSnapshot(repoID: model.repoID, roots: [root] + fallbackRoots) {
+                return finished
+            }
             return try await downloadSnapshot(repoID: model.repoID, patterns: mlxFilePatterns,
                                               revision: snapshotFolder, transfer: transfer, root: root,
                                               progress: progress)
@@ -428,7 +482,7 @@ public enum ModelDownloads {
     }
 
     /// The finished GGUF file in the app downloads folder, else in the first of `roots` that has one.
-    private static func finishedGGUF(_ model: Model, roots: [URL], appFolder: URL? = nil,
+    static func finishedGGUF(_ model: Model, roots: [URL], appFolder: URL? = nil,
                                      progress: @Sendable (Int64, Int64) -> Void) throws -> URL? {
         if let appFolder, let filename = model.ggufFilename,
            let file = AppFolderLayout.existingFile(repoID: model.repoID, filename: filename, in: appFolder),
@@ -462,8 +516,18 @@ public enum ModelDownloads {
         }
     }
 
+    /// The first of `roots` whose snapshot of `repoID` has its `.complete` marker.
+    static func completedSnapshot(repoID: String, roots: [URL]) -> URL? {
+        roots.lazy.map { snapshotDirectory(repoID: repoID, root: $0) }.first(where: isCompleteSnapshot)
+    }
+
+    static func isCompleteSnapshot(_ directory: URL) -> Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(completeMarker).path)
+    }
+
     /// Fetches the matching top-level files into the `snapshots/main` folder and writes `.complete` only after
     /// every file is in place, and only for a weights download (a tokenizer-only call must not mark it loadable).
+    /// Throws ``ModelFilesInUseError`` while a background group, of this app or another, writes the folder.
     static func downloadSnapshot(repoID: String, patterns: [String], revision: String, transfer: HubFileTransfer,
                                  root: URL,
                                  progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
@@ -474,6 +538,10 @@ public enum ModelDownloads {
         return try await DownloadGate.shared.exclusive(directory) { _ in
             // The call this one waited for may have finished the snapshot.
             if FileManager.default.fileExists(atPath: marker.path) { return directory }
+            // A background group writes it while no process may hold the lock.
+            if BackgroundDownloadMarker.isHeldElsewhere(directory) || background?.isBusy(directory) == true {
+                throw ModelFilesInUseError(name: repoID)
+            }
             let files = try await snapshotFiles(repoID: repoID, patterns: patterns, revision: revision,
                                                 transfer: transfer)
             let total = files.map(\.sizeBytes).saturatingSum()

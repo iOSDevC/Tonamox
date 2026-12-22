@@ -50,8 +50,26 @@ final class MLXBackend: InferenceBackend {
     var reusesPromptCache = true {
         didSet { promptCache = MLXPromptCache() }
     }
+    /// The loaded snapshot's chat template, probed once at load; `nil` before it or when no template was found.
+    private var templateReasoning: ChatTemplateReasoning?
+    /// The template a turn with tools renders, which a list-shaped `chat_template` may name `tool_use`.
+    private var toolTemplateReasoning: ChatTemplateReasoning?
+    private var activeTemplateReasoning: ChatTemplateReasoning? {
+        tools.isEmpty ? templateReasoning : toolTemplateReasoning
+    }
+    /// The tags the template opens in the prompt, rendered with the tokenizer at load; `nil` before it and after
+    /// `unload()`.
+    private var reasoningProfile: MLXReasoningProfile?
+    private var activeReasoningProfile: GGUFReasoningProfile? {
+        reasoningProfile?.profile(tools: !tools.isEmpty)
+    }
+    private(set) var lastReasoningTurn: ReasoningTurn?
+    /// A vision model's prefill on a continued cache is unproven, so only text models get a forced close.
+    private var enforcesReasoningBudget: Bool { model.category == .text }
 
     var isLoaded: Bool { modelContainer != nil }
+    var containerForTesting: ModelContainer? { modelContainer }
+    var templateReasoningForTesting: ChatTemplateReasoning? { activeTemplateReasoning }
     var contextWindow: Int? { isLoaded ? parameters.maxKVSize : nil }
     /// Tool names registered for function-calling (empty = none).
     var registeredToolNames: [String] { tools.map(\.name) }
@@ -65,10 +83,19 @@ final class MLXBackend: InferenceBackend {
     /// `nil` sampling takes ``SamplingSettings/defaults(for:)``. Temperature 0 selects MLX's argmax sampler. `tools`
     /// need a text model; ``BackendRouter`` refuses them for the others.
     convenience init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = []) {
-        self.init(model: model, sampling: sampling, tools: tools.map { AnyLLMTool($0) }, weights: nil)
+        self.init(model: model, sampling: sampling, tools: tools.map { AnyLLMTool($0) }, weights: nil,
+                  templateReasoning: nil, toolTemplateReasoning: nil, reasoningProfile: nil)
     }
 
-    private init(model: Model, sampling: SamplingSettings?, tools: [AnyLLMTool], weights: ModelContainer?) {
+    /// An unloaded backend that reports `reasoningProfile` as if a load had rendered it.
+    convenience init(model: Model, templateReasoning: ChatTemplateReasoning?, reasoningProfile: MLXReasoningProfile) {
+        self.init(model: model, sampling: nil, tools: [], weights: nil, templateReasoning: templateReasoning,
+                  toolTemplateReasoning: templateReasoning, reasoningProfile: reasoningProfile)
+    }
+
+    private init(model: Model, sampling: SamplingSettings?, tools: [AnyLLMTool], weights: ModelContainer?,
+                 templateReasoning: ChatTemplateReasoning?, toolTemplateReasoning: ChatTemplateReasoning?,
+                 reasoningProfile: MLXReasoningProfile?) {
         self.model = model
         let settings = sampling ?? .defaults(for: model)
         // Unbounded, the KV cache grows with every token until jetsam; the window makes MLX rotate it instead.
@@ -79,6 +106,9 @@ final class MLXBackend: InferenceBackend {
         self.tools = tools
         self.toolSpecs = tools.map { $0.toOAICompatJSON() }
         self.modelContainer = weights
+        self.templateReasoning = templateReasoning
+        self.toolTemplateReasoning = toolTemplateReasoning
+        self.reasoningProfile = reasoningProfile
     }
 
     /// A backend with `tools` on the weights this one has loaded, so they are not loaded twice; `nil` before load.
@@ -86,7 +116,8 @@ final class MLXBackend: InferenceBackend {
     func sharingWeights(sampling: SamplingSettings, tools: [any LLMTool]) -> MLXBackend? {
         guard let modelContainer else { return nil }
         return MLXBackend(model: model, sampling: sampling, tools: tools.map { AnyLLMTool($0) },
-                          weights: modelContainer)
+                          weights: modelContainer, templateReasoning: templateReasoning,
+                          toolTemplateReasoning: toolTemplateReasoning, reasoningProfile: reasoningProfile)
     }
 
     func sharesWeights(with other: MLXBackend) -> Bool {
@@ -106,7 +137,8 @@ final class MLXBackend: InferenceBackend {
 
         let config = Self.configuration(for: model)
         let downloader = TonamoxHFDownloader()
-        let tokenizer = TonamoxTokenizerLoader()
+        let snapshot = MLXSnapshotRecorder()
+        let tokenizer = TonamoxTokenizerLoader(recorder: snapshot)
 
         switch model.purpose {
         case .text:
@@ -134,8 +166,43 @@ final class MLXBackend: InferenceBackend {
             }
         }
 
+        templateReasoning = snapshot.directory.flatMap(ChatTemplateReasoningProbe.probe(mlxSnapshotAt:))
+        toolTemplateReasoning = snapshot.directory.flatMap {
+            ChatTemplateReasoningProbe.probe(mlxSnapshotAt: $0, withTools: true)
+        }
+        if let modelContainer {
+            reasoningProfile = await Self.reasoningProfile(of: modelContainer, probed: templateReasoning,
+                                                           toolsProbed: toolTemplateReasoning)
+        }
         onProgress("\(model.displayName) ready")
     }
+
+    /// The generation prompt rendered by the tokenizer MLX generates with, for every reasoning key the probe allows.
+    private static func reasoningProfile(of container: ModelContainer, probed: ChatTemplateReasoning?,
+                                         toolsProbed: ChatTemplateReasoning?) async -> MLXReasoningProfile {
+        await container.perform { (context: ModelContext) -> MLXReasoningProfile in
+            MLXReasoningProfile(probed: probed, toolsProbed: toolsProbed, render: promptRenderer(context.tokenizer))
+        }
+    }
+
+    /// The profile's render; the live tests compare it with the prompt the processor builds.
+    nonisolated static func promptRenderer(_ codec: any MLXLMCommon.Tokenizer) -> MLXReasoningProfile.Render {
+        { key, withTools in
+            let ids = try codec.applyChatTemplate(messages: [["role": "user", "content": "Hi"]],
+                                                  tools: withTools ? [probeToolSpec] : nil,
+                                                  additionalContext: MLXReasoningProfile.variables(for: key))
+            return codec.decode(tokenIds: ids, skipSpecialTokens: false)
+        }
+    }
+
+    /// Selects a list template's `tool_use` entry, as a turn with tools does.
+    nonisolated private static let probeToolSpec: [String: any Sendable] = [
+        "type": "function",
+        "function": [
+            "name": "noop", "description": "Does nothing.",
+            "parameters": ["type": "object", "properties": [String: any Sendable]()] as [String: any Sendable],
+        ] as [String: any Sendable],
+    ]
 
     /// Some converted repositories omit a turn terminator from
     /// `generation_config.json`. Keep the exception next to the runtime instead
@@ -203,8 +270,11 @@ final class MLXBackend: InferenceBackend {
         }
 
         nonisolated(unsafe) let unsafeInput = capturedInput
-        let request = MLXDecodeRequest(budget: maxTokens, toolSpecs: nil, earlierText: "",
-                                       reusesCache: image == nil && reusesTextCache)
+        let opened = activeReasoningProfile?.openedTag
+        let request = MLXDecodeRequest(maxPieces: maxTokens, toolSpecs: nil, earlierText: "",
+                                       reusesCache: image == nil && reusesTextCache,
+                                       reasoning: ReasoningPlan(rendersWithoutThinking: false, budget: nil,
+                                                                openedTag: opened))
         return try await reply(container: container, request: request, onToken: onToken) { context in
             try await context.processor.prepare(input: unsafeInput)
         }
@@ -223,6 +293,7 @@ final class MLXBackend: InferenceBackend {
         releases.watched.watch(promptCache)
         modelContainer = nil
         promptCache = MLXPromptCache()
+        reasoningProfile = nil
     }
 
     /// Waits until the weights and KV cache `unload()` dropped are freed, then returns MLX's buffer cache to the
@@ -239,18 +310,25 @@ final class MLXBackend: InferenceBackend {
     private func respond(
         to messages: [[String: any Sendable]],
         maxTokens: Int,
+        reasoning: ReasoningOptions = .automatic,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         guard let container = modelContainer else {
             throw TonamoxError.modelNotLoaded
         }
+        let applied = MLXReasoningContext(options: reasoning, template: activeTemplateReasoning,
+                                          profile: activeReasoningProfile, maxTokens: maxTokens,
+                                          enforcesBudget: enforcesReasoningBudget)
+        let variables = applied.additionalContext
         guard tools.isEmpty else {
-            return try await toolTurn(messages, container: container, maxTokens: maxTokens, onToken: onToken)
+            return try await toolTurn(messages, container: container, applied: applied, variables: variables,
+                                      onToken: onToken)
         }
-        let request = MLXDecodeRequest(budget: maxTokens, toolSpecs: nil, earlierText: "",
-                                       reusesCache: reusesTextCache)
+        let request = MLXDecodeRequest(maxPieces: applied.tokenLimit, toolSpecs: nil, earlierText: "",
+                                       reusesCache: reusesTextCache, reasoning: applied.plan,
+                                       answerTokens: applied.answerTokens)
         return try await reply(container: container, request: request, onToken: onToken) { context in
-            try await context.processor.prepare(input: UserInput(messages: messages))
+            try await context.processor.prepare(input: UserInput(messages: messages, additionalContext: variables))
         }
     }
 
@@ -262,6 +340,7 @@ final class MLXBackend: InferenceBackend {
     ) async throws -> String {
         lastGenerationStats = nil
         lastContextOverflow = nil
+        lastReasoningTurn = nil
         let parameters = self.parameters
         let promptCache = self.promptCache
         let outcome = try await container.perform { (context: ModelContext) async throws -> MLXDecodeOutcome in
@@ -270,37 +349,43 @@ final class MLXBackend: InferenceBackend {
             try Task.checkCancellation()
             let started = ContinuousClock.now
             let input = try await prepare(context)
-            return try MLXDecodeLoop.run(input, request: request, context: context, parameters: parameters,
-                                         promptCache: promptCache, started: started, onToken: onToken)
+            return try await MLXDecodeLoop.run(input, request: request, context: context, parameters: parameters,
+                                               promptCache: promptCache, started: started, onToken: onToken)
         }
         lastGenerationStats = MLXDecodeOutcome.stats(of: [outcome])
         lastContextOverflow = outcome.overflow
+        lastReasoningTurn = outcome.turn
         return outcome.text
     }
 
     // MARK: - Tool loop
 
-    /// Replies and rounds of tool calls, driven by ``ToolLoopDriver`` as on GGUF; every reply shares `maxTokens`.
-    /// Each reply renders the whole conversation again, and the prompt cache prefills only what it does not hold.
+    /// Replies and rounds of tool calls, driven by ``ToolLoopDriver`` as on GGUF; every reply shares the token limit,
+    /// the answer's limit and the reasoning budget. Each reply renders the whole conversation again, and the prompt
+    /// cache prefills only what it does not hold.
     private func toolTurn(
         _ messages: [[String: any Sendable]],
         container: ModelContainer,
-        maxTokens: Int,
+        applied: MLXReasoningContext,
+        variables: [String: any Sendable]?,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         try Task.checkCancellation()
         lastGenerationStats = nil
         lastContextOverflow = nil
         lastToolTurn = nil
+        lastReasoningTurn = nil
         let driver = ToolLoopDriver(tools: tools, context: ToolLoopContext(options: toolLoop, onEvent: onToolEvent))
         var transcript = MLXToolTranscript(base: messages)
         var replies: [MLXDecodeOutcome] = []
         var parsedArguments: [String: ParsedArguments] = [:]
         let summary = try await driver.run(
             reply: {
-                let spent = replies.reduce(0) { $0 + $1.generatedTokens }
-                let reply = try await self.toolReply(over: transcript, container: container, budget: maxTokens - spent,
-                                                     earlierText: replies.map(\.text).joined(), onToken: onToken)
+                let reply = try await self.toolReply(over: transcript, container: container,
+                                                     request: Self.nextRequest(after: replies, applied: applied,
+                                                                               toolSpecs: self.toolSpecs,
+                                                                               reusesCache: self.reusesTextCache),
+                                                     variables: variables, onToken: onToken)
                 transcript.settle(on: reply.shape)
                 replies.append(reply.outcome)
                 guard reply.outcome.finished, !Task.isCancelled else { return nil }
@@ -315,30 +400,44 @@ final class MLXBackend: InferenceBackend {
         )
         lastGenerationStats = MLXDecodeOutcome.stats(of: replies)
         lastContextOverflow = replies.compactMap(\.overflow).last
+        lastReasoningTurn = replies.dropFirst().reduce(replies.first?.turn) { total, reply in
+            total?.adding(reply.turn)
+        }
         lastToolTurn = summary
         return replies.map(\.text).joined()
+    }
+
+    /// The next reply's share of the turn: what earlier replies left of the pieces, the answer and the budget.
+    nonisolated static func nextRequest(after replies: [MLXDecodeOutcome], applied: MLXReasoningContext,
+                                        toolSpecs: [[String: any Sendable]],
+                                        reusesCache: Bool) -> MLXDecodeRequest {
+        let answered = replies.reduce(0) { $0 + $1.turn.answerTokens }
+        return MLXDecodeRequest(maxPieces: applied.tokenLimit - replies.reduce(0) { $0 + $1.pieces },
+                                toolSpecs: toolSpecs, earlierText: replies.map(\.text).joined(),
+                                reusesCache: reusesCache, reasoning: applied.plan,
+                                answerTokens: applied.answerTokens.map { $0 - answered },
+                                reasoningSpent: replies.reduce(0) { $0 + $1.turn.reasoningTokens })
     }
 
     private func toolReply(
         over transcript: MLXToolTranscript,
         container: ModelContainer,
-        budget: Int,
-        earlierText: String,
+        request: MLXDecodeRequest,
+        variables: [String: any Sendable]?,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> MLXToolReply {
         let attempts = transcript.attempts
         let specs = toolSpecs
-        let request = MLXDecodeRequest(budget: budget, toolSpecs: specs, earlierText: earlierText,
-                                       reusesCache: reusesTextCache)
         let parameters = self.parameters
         let promptCache = self.promptCache
         return try await container.perform { (context: ModelContext) async throws -> MLXToolReply in
             try Task.checkCancellation()
             let started = ContinuousClock.now
-            let rendered = try await Self.firstRendering(of: attempts, tools: specs, context: context)
-            let outcome = try MLXDecodeLoop.run(rendered.input, request: request, context: context,
-                                                parameters: parameters, promptCache: promptCache, started: started,
-                                                onToken: onToken)
+            let rendered = try await Self.firstRendering(of: attempts, tools: specs, variables: variables,
+                                                         context: context)
+            let outcome = try await MLXDecodeLoop.run(rendered.input, request: request, context: context,
+                                                      parameters: parameters, promptCache: promptCache,
+                                                      started: started, onToken: onToken)
             return MLXToolReply(shape: rendered.shape, outcome: outcome)
         }
     }
@@ -347,12 +446,14 @@ final class MLXBackend: InferenceBackend {
     nonisolated private static func firstRendering(
         of attempts: [MLXRenderAttempt],
         tools: [[String: any Sendable]],
+        variables: [String: any Sendable]?,
         context: ModelContext
     ) async throws -> (shape: MLXToolTranscript.RoundShape, input: LMInput) {
         var failure: (any Error)?
         for attempt in attempts {
             do {
-                let input = try await context.processor.prepare(input: userInput(attempt.messages, tools: tools))
+                let input = try await context.processor.prepare(input: userInput(attempt.messages, tools: tools,
+                                                                                 variables: variables))
                 return (attempt.shape, input)
             } catch {
                 failure = error
@@ -362,8 +463,9 @@ final class MLXBackend: InferenceBackend {
     }
 
     nonisolated private static func userInput(_ messages: [[String: any Sendable]],
-                                              tools: [[String: any Sendable]]) -> UserInput {
-        UserInput(messages: messages, tools: tools)
+                                              tools: [[String: any Sendable]],
+                                              variables: [String: any Sendable]?) -> UserInput {
+        UserInput(messages: messages, tools: tools, additionalContext: variables)
     }
 
     // MARK: - Helpers
@@ -395,6 +497,34 @@ final class MLXBackend: InferenceBackend {
 }
 
 extension MLXBackend: ToolLoopHost {}
+
+// MARK: - Reasoning control
+
+/// Thinking switch and effort as chat-template variables; a text model's budget closes the block in
+/// ``MLXDecodeLoop``, a vision model's widens the reply's limit (``MLXReasoningContext``).
+extension MLXBackend: ReasoningControlHost {
+    var reasoningSupport: ReasoningCapabilities {
+        guard let profile = activeReasoningProfile else { return .unsupported }
+        return profile.capabilities(enforcesBudget: enforcesReasoningBudget)
+    }
+
+    /// The tag the tokenizer's template ends the prompt with, rendered with `options` at load.
+    func promptOpenedReasoningTag(for options: ReasoningOptions) -> String? {
+        activeReasoningProfile?.plan(for: options).openedTag
+    }
+
+    func generate(prompt: String, systemPrompt: String?, maxTokens: Int, reasoning: ReasoningOptions,
+                  onToken: @escaping @MainActor (String) -> Void) async throws -> String {
+        try await respond(to: Self.messages(prompt: prompt, systemPrompt: systemPrompt), maxTokens: maxTokens,
+                          reasoning: reasoning, onToken: onToken)
+    }
+
+    func generate(messages: [[String: String]], maxTokens: Int, reasoning: ReasoningOptions,
+                  onToken: @escaping @MainActor (String) -> Void) async throws -> String {
+        try await respond(to: messages.map(Self.message), maxTokens: maxTokens, reasoning: reasoning,
+                          onToken: onToken)
+    }
+}
 
 // MARK: - HuggingFace Downloader (MLXLMCommon.Downloader)
 
@@ -809,9 +939,24 @@ struct TonamoxHFDownloader: Downloader {
 
 // MARK: - Tokenizer Loader (MLXLMCommon.TokenizerLoader)
 
+/// The folder a load read its tokenizer from, for the chat-template probe.
+final class MLXSnapshotRecorder: Sendable {
+    private let state = OSAllocatedUnfairLock<URL?>(initialState: nil)
+
+    var directory: URL? { state.withLock { $0 } }
+
+    func record(_ directory: URL) {
+        state.withLock { $0 = directory }
+    }
+}
+
 /// Loads tokenizer via swift-transformers and bridges to MLXLMCommon.Tokenizer.
 struct TonamoxTokenizerLoader: TokenizerLoader {
+    /// Told the folder the tokenizer, and so the chat template, came from.
+    var recorder: MLXSnapshotRecorder?
+
     func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+        recorder?.record(directory)
         let t = try await Tokenizers.AutoTokenizer.from(modelFolder: directory)
         return Bridge(t)
     }
@@ -834,8 +979,44 @@ struct TonamoxTokenizerLoader: TokenizerLoader {
             messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
             additionalContext: [String: any Sendable]?
         ) throws -> [Int] {
-            try t.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            try TonamoxTokenizerLoader.renderingTemplate {
+                try t.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
+            }
         }
+    }
+
+    /// mlx-swift-lm falls back to plain text only on its own `missingChatTemplate`, not on swift-transformers' one.
+    static func renderingTemplate(_ render: () throws -> [Int]) throws -> [Int] {
+        do {
+            return try render()
+        } catch Tokenizers.TokenizerError.missingChatTemplate {
+            throw MLXLMCommon.TokenizerError.missingChatTemplate
+        }
+    }
+}
+
+extension MLXBackend: RuntimeReporting {
+    var runtimeReport: BackendRuntimeReport? {
+        guard isLoaded else { return nil }
+        return Self.runtimeReport(parameters: parameters, foundTemplate: activeTemplateReasoning != nil)
+    }
+
+    /// What `parameters` give; `foundTemplate`: the snapshot's tokenizer config holds a chat template. The template
+    /// text stays inside the tokenizer, so no hash.
+    nonisolated static func runtimeReport(parameters: GenerateParameters, foundTemplate: Bool) -> BackendRuntimeReport {
+        var report = BackendRuntimeReport(backend: BackendKind.mlx.rawValue)
+        report.contextWindow = parameters.maxKVSize
+        report.prefillStep = parameters.prefillStepSize
+        report.kvCacheType = parameters.kvBits.map { "q\($0)" } ?? "unquantized"
+        report.speculative = "none"
+        report.temperature = BackendRuntimeReport.stored(parameters.temperature)
+        report.topP = BackendRuntimeReport.stored(parameters.topP)
+        report.topK = parameters.topK
+        report.minP = BackendRuntimeReport.stored(parameters.minP)
+        report.repeatPenalty = parameters.repetitionPenalty.map(BackendRuntimeReport.stored)
+        report.repeatLastN = parameters.repetitionPenalty == nil ? nil : parameters.repetitionContextSize
+        report.chatTemplateSource = foundTemplate ? "tokenizerConfig" : nil
+        return report
     }
 }
 

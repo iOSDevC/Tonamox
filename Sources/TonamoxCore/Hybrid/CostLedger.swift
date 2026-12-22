@@ -46,9 +46,35 @@ public final class CostLedger: ObservableObject {
         public let costUSD: Decimal?
         /// compressed / original token ratio (nil when no compression ran).
         public let compressionRatio: Double?
+        /// The USD cost the provider reported (``TokenUsage/providerCost``); when set it is `costUSD`.
+        public let reportedCostUSD: Decimal?
+        /// The DIEM the provider reported (Venice); not part of `costUSD`.
+        public let reportedCostDiem: Decimal?
 
         /// `true` when `costUSD` was priced from `estimatedUsage`.
         public var isEstimated: Bool { usage == nil && estimatedUsage != nil }
+
+        /// Where `costUSD` came from, derived from the stored fields so it cannot disagree with them.
+        public var costOrigin: CostSource {
+            if isLocalNetwork { return .localNetwork }
+            if reportedCostUSD != nil { return .reported }
+            guard costUSD != nil else { return .unknown }
+            return isEstimated ? .estimate : .priceTable
+        }
+    }
+
+    /// Where a record's cost came from.
+    public enum CostSource: Sendable, Hashable {
+        /// The provider reported it in the response.
+        case reported
+        /// This ledger's price table times the reported usage.
+        case priceTable
+        /// The price table times an estimate (no usage arrived).
+        case estimate
+        /// The user's own machine: always 0.
+        case localNetwork
+        /// No price, or neither usage nor estimate.
+        case unknown
     }
 
     @Published public private(set) var records: [Record] = []
@@ -67,6 +93,14 @@ public final class CostLedger: ObservableObject {
         sessionRecords.reduce(Decimal(0)) { $0 + ($1.costUSD ?? 0) }
     }
 
+    /// ``sessionCostUSD`` for one provider id only.
+    public func sessionCostUSD(provider: String) -> Decimal {
+        sessionRecords.reduce(Decimal(0)) { $0 + ($1.provider == provider ? ($1.costUSD ?? 0) : 0) }
+    }
+
+    /// Changes on every ``startNewSession()``, so a once-per-session notice can tell sessions apart.
+    @Published public private(set) var sessionID = UUID()
+
     /// Records since the session started.
     public var sessionRecordCount: Int { sessionRecords.count }
 
@@ -84,10 +118,12 @@ public final class CostLedger: ObservableObject {
     /// `sessionCostUSD`, `unpricedRecordCount` and `sessionRecordCount` restart at zero.
     public func startNewSession() {
         sessionStart = records.count
+        sessionID = UUID()
     }
 
-    /// Appends a record. `estimatedUsage` is priced only when `usage` is nil, and the record is then flagged
-    /// ``Record/isEstimated``.
+    /// Appends a record and returns it. `estimatedUsage` is priced only when `usage` is nil, and the record is then
+    /// flagged ``Record/isEstimated``. A cost the provider reported in `usage` wins over the price table.
+    @discardableResult
     public func record(
         provider: String,
         model: String? = nil,
@@ -95,13 +131,16 @@ public final class CostLedger: ObservableObject {
         estimatedUsage: TokenUsage? = nil,
         origin: RemoteTarget.Origin,
         compressionRatio: Double?
-    ) {
+    ) -> Record {
         let isLocal = if case .localNetwork = origin { true } else { false }
         let estimate = usage == nil ? estimatedUsage : nil
-        records.append(Record(
+        let reported = isLocal ? nil : usage?.providerCost
+        let entry = Record(
             provider: provider, model: model, isLocalNetwork: isLocal, usage: usage, estimatedUsage: estimate,
-            costUSD: cost(provider: provider, model: model, usage: usage ?? estimate, origin: origin),
-            compressionRatio: compressionRatio))
+            costUSD: reported?.usd ?? cost(provider: provider, model: model, usage: usage ?? estimate, origin: origin),
+            compressionRatio: compressionRatio, reportedCostUSD: reported?.usd, reportedCostDiem: reported?.diem)
+        records.append(entry)
+        return entry
     }
 
     // MARK: - Pricing
@@ -117,7 +156,7 @@ public final class CostLedger: ObservableObject {
     /// with ``setPrice(_:provider:model:)``. Other models stay unpriced, not guessed.
     private nonisolated static let defaultPrices: [PriceKey: TokenPrice] = [
         PriceKey(provider: CloudAccount.anthropic, model: RemoteTarget.defaultAnthropicModel):
-            TokenPrice(inputUSDPerMillion: 3, outputUSDPerMillion: 15),
+            TokenPrice(inputUSDPerMillion: 2, outputUSDPerMillion: 10),
         PriceKey(provider: CloudAccount.openAI, model: RemoteTarget.defaultOpenAIModel):
             TokenPrice(inputUSDPerMillion: 2.5, outputUSDPerMillion: 10),
     ]

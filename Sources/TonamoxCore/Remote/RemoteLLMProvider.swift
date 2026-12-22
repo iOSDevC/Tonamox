@@ -66,6 +66,40 @@ public struct RemoteImage: Sendable, Hashable {
     public var dataURL: String { "data:\(mediaType);base64," + data.base64EncodedString() }
 }
 
+/// The reasoning a remote request asks for. Each bundled provider writes it in its own dialect and sends nothing for
+/// a model or server it has no documented mapping for. `nil` fields keep the model's default.
+public struct RemoteReasoning: Sendable, Hashable {
+    /// `true` turns thinking on, `false` off; nil leaves the model's default.
+    public var thinking: Bool?
+    /// The provider's effort value (`low`, `medium`, `high`, …), sent as given; nil leaves the model's default.
+    public var effort: String?
+
+    public init(thinking: Bool? = nil, effort: String? = nil) {
+        self.thinking = thinking
+        self.effort = effort
+    }
+
+    /// Output tokens to add to `maxTokens` so thinking does not eat the answer: 0 with thinking off or effort `none`,
+    /// 1024 for `minimal`/`low`, 4096 for `medium`, 8192 for anything higher, unknown or the model's default.
+    /// Add it before building the payload, so the cost cap prices the same `maxTokens` that is sent.
+    public var outputAllowance: Int {
+        if thinking == false { return 0 }
+        switch effort {
+        case "none": return 0
+        case "minimal", "low": return 1024
+        case "medium": return 4096
+        default: return 8192
+        }
+    }
+
+    /// Part of ``ResponseCache`` keys; lengths keep an effort from colliding with the separator.
+    var cacheKeyPart: String {
+        let think = thinking.map { $0 ? "1" : "0" } ?? "-"
+        let level = effort.map { "\($0.utf8.count):\($0)" } ?? "-"
+        return "r\(think)\(level)"
+    }
+}
+
 /// A remote generation request. `messages` reuses TonamoxCore's `[[String: String]]`
 /// shape (keys `role` / `content`), which maps 1:1 to both OpenAI and Anthropic bodies.
 public struct RemoteRequest: Sendable {
@@ -76,6 +110,8 @@ public struct RemoteRequest: Sendable {
     public let temperature: Float
     /// Attached to the last user message; nil sends text only.
     public let image: RemoteImage?
+    /// nil sends no reasoning field (the provider's own default, if it has one).
+    public let reasoning: RemoteReasoning?
 
     public init(
         model: String,
@@ -83,7 +119,8 @@ public struct RemoteRequest: Sendable {
         messages: [[String: String]],
         maxTokens: Int = 1024,
         temperature: Float = 0.7,
-        image: RemoteImage? = nil
+        image: RemoteImage? = nil,
+        reasoning: RemoteReasoning? = nil
     ) {
         self.model = model
         self.system = system
@@ -91,6 +128,7 @@ public struct RemoteRequest: Sendable {
         self.maxTokens = maxTokens
         self.temperature = temperature
         self.image = image
+        self.reasoning = reasoning
     }
 
     /// `messages` as JSON objects, the last user message's content replaced by `content(text, image)` when an
@@ -119,13 +157,57 @@ public enum RemoteEvent: Sendable {
 public struct TokenUsage: Sendable, Hashable {
     public let inputTokens: Int
     public let outputTokens: Int
+    /// Input tokens the server took from its prompt cache (OpenAI `prompt_tokens_details.cached_tokens`), included in
+    /// ``inputTokens``; `nil` when the server does not report it.
+    public let cachedInputTokens: Int?
+    /// Input tokens written to the prompt cache (Anthropic `cache_creation_input_tokens`), included in
+    /// ``inputTokens``; `nil` when not reported.
+    public let cacheWriteInputTokens: Int?
+    /// Reasoning ("thinking") tokens, included in ``outputTokens``; `nil` when not reported.
+    public let reasoningTokens: Int?
+    /// The cost the provider reported for this call (Venice); `nil` when it reports none.
+    public let providerCost: ReportedCost?
+    /// Status and allow-listed headers of the response this usage came with. Lost when a call ends without usage.
+    /// Transport metadata: not part of `==` or the hash, so usages that count the same stay equal.
+    public let responseInfo: RemoteResponseInfo?
 
-    public init(inputTokens: Int, outputTokens: Int) {
+    public init(
+        inputTokens: Int, outputTokens: Int, cachedInputTokens: Int? = nil, cacheWriteInputTokens: Int? = nil,
+        reasoningTokens: Int? = nil, providerCost: ReportedCost? = nil, responseInfo: RemoteResponseInfo? = nil
+    ) {
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
+        self.cachedInputTokens = cachedInputTokens
+        self.cacheWriteInputTokens = cacheWriteInputTokens
+        self.reasoningTokens = reasoningTokens
+        self.providerCost = providerCost
+        self.responseInfo = responseInfo
     }
 
     public var totalTokens: Int { inputTokens + outputTokens }
+
+    public static func == (lhs: TokenUsage, rhs: TokenUsage) -> Bool {
+        lhs.inputTokens == rhs.inputTokens && lhs.outputTokens == rhs.outputTokens
+            && lhs.cachedInputTokens == rhs.cachedInputTokens && lhs.cacheWriteInputTokens == rhs.cacheWriteInputTokens
+            && lhs.reasoningTokens == rhs.reasoningTokens && lhs.providerCost == rhs.providerCost
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(inputTokens)
+        hasher.combine(outputTokens)
+        hasher.combine(cachedInputTokens)
+        hasher.combine(cacheWriteInputTokens)
+        hasher.combine(reasoningTokens)
+        hasher.combine(providerCost)
+    }
+
+    /// A copy with the response info and, when given, the reported cost attached.
+    func attaching(_ info: RemoteResponseInfo?, cost: ReportedCost? = nil) -> TokenUsage {
+        TokenUsage(
+            inputTokens: inputTokens, outputTokens: outputTokens, cachedInputTokens: cachedInputTokens,
+            cacheWriteInputTokens: cacheWriteInputTokens, reasoningTokens: reasoningTokens,
+            providerCost: cost ?? providerCost, responseInfo: info ?? responseInfo)
+    }
 }
 
 // MARK: - RemoteTarget
@@ -166,7 +248,7 @@ extension RemoteTarget {
     /// Default model of the hosted OpenAI target.
     public static let defaultOpenAIModel = "gpt-4o"
     /// Default model of the Anthropic target.
-    public static let defaultAnthropicModel = "claude-sonnet-4-5"
+    public static let defaultAnthropicModel = "claude-sonnet-5-5"
     /// Default model of the Gemini target.
     public static let defaultGeminiModel = "gemini-3.5-flash-lite"
 

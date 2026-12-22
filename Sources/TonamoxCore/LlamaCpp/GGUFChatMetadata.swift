@@ -12,6 +12,9 @@ struct GGUFChatMetadata: Sendable, Equatable {
     /// Texts of the tokens llama.cpp's tokenizer splits on before anything else (control, user-defined and unknown
     /// types), in vocabulary order; empty when the file has no token types.
     var controlTokenTexts: [String] = []
+    /// What ``GGUFControlTokenEscaper`` breaks in untrusted user and tool content: every control-type text plus the
+    /// unknown and user-defined texts the template itself writes; whitespace-only texts excluded.
+    var untrustedEscapeTexts: [String] = []
 
     enum ReadError: LocalizedError, Equatable {
         case notGGUF
@@ -126,8 +129,22 @@ struct GGUFChatMetadata: Sendable, Equatable {
 
         let texts = try tokenTexts(at: [0, ids.bos, ids.eos, ids.sep, ids.pad], in: tokenList, cursor: cursor)
         let template = strings["tokenizer.chat_template"].flatMap { $0.isEmpty ? nil : $0 }
+        let typed = try controlTexts(in: tokenList, types: tokenTypes, cursor: cursor)
         return GGUFChatMetadata(template: template, specialTokens: specialTokens(ids: ids) { texts[$0] ?? "" },
-                                controlTokenTexts: try controlTexts(in: tokenList, types: tokenTypes, cursor: cursor))
+                                controlTokenTexts: typed.map(\.text),
+                                untrustedEscapeTexts: escapeTexts(typed, template: template))
+    }
+
+    /// llama.cpp's `LLAMA_TOKEN_TYPE_CONTROL`.
+    static let controlType = 3
+
+    /// Control texts always; unknown and user-defined ones only when the template writes them, since a GGUF can mark
+    /// thousands of ordinary pieces user-defined.
+    static func escapeTexts(_ typed: [(text: String, type: Int)], template: String?) -> [String] {
+        typed.filter { entry in
+            guard !entry.text.allSatisfy(\.isWhitespace) else { return false }
+            return entry.type == controlType || template?.contains(entry.text) == true
+        }.map(\.text)
     }
 
     /// llama.cpp's `LLAMA_TOKEN_TYPE_UNKNOWN`, `_CONTROL` and `_USER_DEFINED`: the types its tokenizer matches as
@@ -136,17 +153,18 @@ struct GGUFChatMetadata: Sendable, Equatable {
 
     private static func controlTexts(in list: (offset: Int, count: Int)?,
                                      types: (offset: Int, count: Int, type: GGUFValueType)?,
-                                     cursor: MetadataCursor) throws -> [String] {
+                                     cursor: MetadataCursor) throws -> [(text: String, type: Int)] {
         guard let list, let types, types.count == list.count, let width = types.type.byteWidth else { return [] }
         var reader = cursor
         reader.offset = list.offset
         var kinds = cursor
-        var texts: [String] = []
+        var texts: [(text: String, type: Int)] = []
         for id in 0..<list.count {
             kinds.offset = types.offset + id * width
-            if controlTypes.contains(try kinds.integer(of: types.type)) {
+            let kind = try kinds.integer(of: types.type)
+            if controlTypes.contains(kind) {
                 let text = try reader.string()
-                if !text.isEmpty { texts.append(text) }
+                if !text.isEmpty { texts.append((text, kind)) }
             } else {
                 try reader.skipValue(of: .string)
             }

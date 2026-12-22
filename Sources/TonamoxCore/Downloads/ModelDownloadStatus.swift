@@ -50,13 +50,17 @@ public enum ModelDownloadStatus: Equatable, Sendable {
     }
 
     /// The status from what the downloader and the disk say. `active` is the running transfer's progress, `failure`
-    /// the message of this launch's last failed attempt.
+    /// the message of this launch's last failed attempt. `pausedTransferBytes` is what a paused background transfer
+    /// holds, partial plus the system's temp file; a paused transfer is paused even before its partial has a byte.
     public static func resolve(active: (done: Int64, total: Int64)?, failure: String?, isDownloaded: Bool,
-                               partialBytes: Int64, savedTotal: Int64?) -> ModelDownloadStatus {
+                               partialBytes: Int64, savedTotal: Int64?,
+                               pausedTransferBytes: Int64? = nil) -> ModelDownloadStatus {
         if let active { return .downloading(done: active.done, total: active.total) }
         if isDownloaded { return .downloaded }
         if let failure { return .failed(message: failure, partialBytes: partialBytes) }
-        if partialBytes > 0 { return .paused(done: partialBytes, total: savedTotal.flatMap { $0 > 0 ? $0 : nil }) }
+        let total = savedTotal.flatMap { $0 > 0 ? $0 : nil }
+        if let pausedTransferBytes { return .paused(done: max(partialBytes, pausedTransferBytes), total: total) }
+        if partialBytes > 0 { return .paused(done: partialBytes, total: total) }
         return .notDownloaded
     }
 

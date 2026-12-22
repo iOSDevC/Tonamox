@@ -101,6 +101,42 @@ final class GGUFHeaderTests: XCTestCase {
         XCTAssertEqual(header.headDimension, 128, "no key_length → embedding_length / head_count")
     }
 
+    // MARK: - Split files
+
+    func testReadsSplitKeysAsUInt16() throws {
+        var file = GGUFBytes(tensorCount: 911)
+        file.key("split.no", .uint16) { $0.int(UInt16(1)) }
+        file.key("split.count", .uint16) { $0.int(UInt16(2)) }
+        file.key("split.tensors.count", .int32) { $0.int(Int32(912)) }
+
+        let header = try GGUFHeaderParser.parse(file.encoded)
+        let single = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+
+        XCTAssertEqual(header.splitIndex, 1)
+        XCTAssertEqual(header.splitCount, 2)
+        XCTAssertEqual(header.splitTensorCount, 912)
+        XCTAssertNil(single.splitIndex)
+        XCTAssertNil(single.splitCount)
+        XCTAssertNil(single.splitTensorCount)
+    }
+
+    func testLookupTableOnlyPart() throws {
+        func header(_ names: [String], readsTensorTable: Bool = true) throws -> GGUFHeader {
+            var file = GGUFBytes(tensorCount: UInt64(names.count))
+            file.key("split.no", .uint16) { $0.int(UInt16(1)) }
+            for (name, offset) in zip(names, stride(from: UInt64(0), to: .max, by: 32)) {
+                file.tensor(name, offset: offset)
+            }
+            return try GGUFHeaderParser.parse(file.encoded, readsTensorTable: readsTensorTable)
+        }
+        let table = "per_layer_token_embd.weight"
+
+        XCTAssertTrue(try header([table]).isLookupTableOnly)
+        XCTAssertFalse(try header([table, "output.weight"]).isLookupTableOnly)
+        XCTAssertFalse(try header(["token_embd.weight"]).isLookupTableOnly)
+        XCTAssertFalse(try header([table], readsTensorTable: false).isLookupTableOnly, "the table was not parsed")
+    }
+
     // MARK: - Truncation and bad input
 
     func testTruncatedHeaderIsIncompleteInsteadOfThrowing() throws {

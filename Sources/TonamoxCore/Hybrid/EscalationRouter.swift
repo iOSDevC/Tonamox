@@ -60,6 +60,9 @@ public struct RoutingInput: Sendable {
     public var sessionSpentUSD: Decimal
     /// Session records whose cost is unknown; above zero, `sessionSpentUSD` is only a lower bound.
     public var unpricedRecordCount: Int
+    /// The request carries untrusted content (web results, pasted terminal output): it is never sent without
+    /// asking, not even to the LAN under `.autoWithConsentMemory`.
+    public var isTainted: Bool
 
     public init(
         policy: EscalationPolicy,
@@ -72,7 +75,8 @@ public struct RoutingInput: Sendable {
         domain: Model.Domain? = nil,
         projectedCostUSD: Decimal? = nil,
         sessionSpentUSD: Decimal = 0,
-        unpricedRecordCount: Int = 0
+        unpricedRecordCount: Int = 0,
+        isTainted: Bool = false
     ) {
         self.policy = policy
         self.hasCandidateTarget = hasCandidateTarget
@@ -85,6 +89,7 @@ public struct RoutingInput: Sendable {
         self.projectedCostUSD = projectedCostUSD
         self.sessionSpentUSD = sessionSpentUSD
         self.unpricedRecordCount = unpricedRecordCount
+        self.isTainted = isTainted
     }
 }
 
@@ -103,7 +108,8 @@ public enum EscalationRouter {
         let reason: EscalationReason?
         if input.localAnswer == nil {
             // R4 — size overflow (pre-attempt): skip the doomed local call.
-            reason = input.promptTokens > Int(0.9 * Double(input.localContextWindow)) ? .sizeOverflow : nil
+            reason = overflows(promptTokens: input.promptTokens, localContextWindow: input.localContextWindow)
+                ? .sizeOverflow : nil
         } else {
             // R5/R6 — post-attempt uncertainty, biased by sensitive domains.
             reason = isLowConfidence(input.localAnswer!, domain: input.domain) ? .lowConfidence : nil
@@ -119,8 +125,8 @@ public enum EscalationRouter {
         case .askEachTime:
             return .offer(reason: reason)
         case .autoWithConsentMemory:
-            // Auto only for the user's own LAN box; cloud always asks per conversation.
-            return input.candidateIsCloud ? .offer(reason: reason) : .escalate(reason: reason)
+            // Auto only for the user's own LAN box and an untainted request; cloud always asks per conversation.
+            return input.candidateIsCloud || input.isTainted ? .offer(reason: reason) : .escalate(reason: reason)
         }
     }
 
@@ -147,8 +153,8 @@ public enum EscalationRouter {
     /// 1. mode `.off` refuses; 2. a cloud target without `allowCloud` refuses; 3. a cloud target offline refuses;
     /// 4. a priced request that would cross `costCapUSDPerSession` refuses (the cap is enforced, not offered);
     /// 5. a cloud target that is unpriced, or a session with unpriced records, asks with `.costUnknown`;
-    /// 6. otherwise `.askEachTime` asks with `.userRequested`, and `.autoWithConsentMemory` asks for cloud and
-    ///    sends to the LAN.
+    /// 6. otherwise `.askEachTime` asks with `.userRequested`, and `.autoWithConsentMemory` asks for cloud or a
+    ///    tainted request and sends an untainted one to the LAN.
     public static func decideUserRequested(_ input: RoutingInput) -> UserRequestedDecision {
         let policy = input.policy
         guard policy.mode != .off else { return .refuse(.policyOff) }
@@ -169,11 +175,16 @@ public enum EscalationRouter {
         case .askEachTime:
             return .ask(reason: .userRequested)
         case .autoWithConsentMemory:
-            return input.candidateIsCloud ? .ask(reason: .userRequested) : .send
+            return input.candidateIsCloud || input.isTainted ? .ask(reason: .userRequested) : .send
         }
     }
 
     // MARK: - Heuristics
+
+    /// R4: the prompt takes more than 90 % of the local window.
+    static func overflows(promptTokens: Int, localContextWindow: Int) -> Bool {
+        promptTokens > Int(0.9 * Double(localContextWindow))
+    }
 
     static func isLowConfidence(_ answer: String, domain: Model.Domain?) -> Bool {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)

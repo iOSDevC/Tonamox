@@ -115,33 +115,36 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         XCTAssertEqual(engine.lastReusedBytes, 0, "a cancelled turn leaves nothing to reuse")
     }
 
-    /// A turn that trims more of the oldest history than the turn before changes its prompt's start, so it cannot
-    /// extend the cache; one that drops the same exchanges again still can.
-    func testWindowTrimmingFallsBackToAFullPrefill() async throws {
+    /// A turn that trims more of the oldest history than the turn before changes its prompt after the system turn, so
+    /// it keeps at most the part both prompts share (feat-052 resume); one that drops the same exchanges again
+    /// extends the cache. Either way the cache must then hold as many tokens as the full prefill's.
+    func testWindowTrimmingKeepsOnlyTheSharedPrefix() async throws {
         let reusing = try await makeEngine(context: 1024)
         let baseline = try await makeEngine(context: 1024, reuses: false)
         var history: [LlamaChatMessage] = [.system(Self.system)]
         var reusedTurns = 0
         var trimmedTurns = 0
-        var dropped = 0
         var diverged: [Int] = []
+        var trimmedApart: [Int] = []
         for turn in 0..<22 {
             history.append(.user(Self.questions[turn % Self.questions.count] + Self.padding))
-            let fresh = try await baseline.respond(to: history, maxTokens: 48, shouldStop: nil) { _ in }
-            let reply = try await reusing.respond(to: history, maxTokens: 48, shouldStop: nil) { _ in }
+            let fresh = try await measuredTurn(history, on: baseline, maxTokens: 48)
+            let reply = try await measuredTurn(history, on: reusing, maxTokens: 48)
             XCTAssertFalse(reply.text.isEmpty, "turn \(turn + 1) returned nothing")
-            let droppedNow = history.count - reply.history.count
-            if droppedNow > 0 { trimmedTurns += 1 }
-            let reused = reusing.lastReusedBytes > 0
-            if reused { reusedTurns += 1 }
-            XCTAssertFalse(droppedNow > dropped && reused, "turn \(turn + 1) trimmed further and still reused")
-            dropped = droppedNow
+            if history.count > reply.history.count { trimmedTurns += 1 }
+            if reply.wasReused { reusedTurns += 1 }
+            // A cut at the wrong KV position keeps a token too many or too few.
+            if reply.prompt == fresh.prompt {
+                XCTAssertEqual(reply.promptTokens, fresh.promptTokens, "turn \(turn + 1): the cache holds the prompt")
+            } else {
+                trimmedApart.append(turn + 1)
+            }
             if reply.text != fresh.text { diverged.append(turn + 1) }
             // Both continue from the same history, so a divergence does not carry over.
             history.append(.assistant(fresh.text))
         }
         print("22 turns at 1024: \(reusedTurns) reused, \(trimmedTurns) trimmed, "
-              + "replies that differ from the full prefill: \(diverged)")
+              + "replies that differ from the full prefill: \(diverged), trimmed differently: \(trimmedApart)")
         XCTAssertGreaterThan(trimmedTurns, 0, "the history never outgrew 1024 tokens, so trimming went untested")
         XCTAssertGreaterThan(reusedTurns, 0)
         XCTAssertEqual(reusing.rebuildCount, 0, "no turn needed a new context")
@@ -152,7 +155,7 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
     /// only come from llama.cpp computing the reply's cache one token at a time instead of in one batch.
     func testAReusedPromptTokenizesLikeTheWholePrompt() async throws {
         try await assertReusedPromptsTokenizeLikeWholePrompts(context: 2048, maxTokens: 96, padding: "", turns: 6)
-        // The first prompts of testWindowTrimmingFallsBackToAFullPrefill, whose turn 5 can reply differently.
+        // The first prompts of testWindowTrimmingKeepsOnlyTheSharedPrefix, whose turn 5 can reply differently.
         try await assertReusedPromptsTokenizeLikeWholePrompts(context: 1024, maxTokens: 48, padding: Self.padding,
                                                               turns: 5)
     }
@@ -183,6 +186,50 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
             held = (prompt + reply.text, whole + replyTokens)
             history.append(.assistant(reply.text))
         }
+    }
+
+    /// Regenerating a reply cuts the cache at the reply's generation prompt, which the first prefill decoded as a
+    /// segment of its own: same tokens, same batches, so at temperature 0 the same reply.
+    func testRegeneratingAReplyResumesAndRepeatsItTokenForToken() async throws {
+        let engine = try await makeEngine(context: 2048)
+        var history: [LlamaChatMessage] = [.system(Self.system), .user(Self.questions[0])]
+        let first = try await measuredTurn(history, on: engine, maxTokens: 96)
+        history += [.assistant(first.text), .user(Self.questions[1])]
+        let original = try await measuredTurn(history, on: engine, maxTokens: 96)
+        guard !first.cut, !original.cut, original.wasReused else {
+            throw XCTSkip("a reply was cut or the template rewrote it, so the second turn was not resumed")
+        }
+        let again = try await measuredTurn(history, on: engine, maxTokens: 96)
+        XCTAssertTrue(again.wasReused)
+        XCTAssertLessThan(engine.lastReusedBytes, again.prompt.utf8.count, "the cut fell inside the prompt")
+        XCTAssertEqual(again.promptTokens, original.promptTokens, "the cache holds the same prompt")
+        XCTAssertEqual(again.text, original.text)
+    }
+
+    /// Editing the newest user message cuts the cache where that message's turn starts. Against an engine that only
+    /// ever saw the edited message, the cache and the batches are the same, so the replies match token for token.
+    func testEditingTheLastMessageMatchesAnEngineThatNeverSawTheOriginal() async throws {
+        let editing = try await makeEngine(context: 2048)
+        let reference = try await makeEngine(context: 2048)
+        var history: [LlamaChatMessage] = [.system(Self.system), .user(Self.questions[0])]
+        let first = try await measuredTurn(history, on: editing, maxTokens: 96)
+        let referenceFirst = try await measuredTurn(history, on: reference, maxTokens: 96)
+        XCTAssertEqual(referenceFirst.text, first.text)
+        history.append(.assistant(first.text))
+        let original = try await measuredTurn(history + [.user(Self.questions[1])], on: editing, maxTokens: 96)
+        guard !first.cut, !original.cut, original.wasReused else {
+            throw XCTSkip("a reply was cut or the template rewrote it, so the edit has nothing to resume")
+        }
+
+        let edited = history + [.user(Self.questions[2])]
+        let resumed = try await measuredTurn(edited, on: editing, maxTokens: 96)
+        let resumedKept = editing.lastReusedBytes
+        let direct = try await measuredTurn(edited, on: reference, maxTokens: 96)
+        XCTAssertTrue(direct.wasReused, "the reference extended its first turn")
+        XCTAssertTrue(resumed.wasReused, "the edit kept the cache up to the edited turn")
+        XCTAssertGreaterThanOrEqual(resumedKept, reference.lastReusedBytes, "it kept at least the first turn")
+        XCTAssertEqual(resumed.promptTokens, direct.promptTokens)
+        XCTAssertEqual(resumed.text, direct.text)
     }
 
     func testToolRoundsReuseTheCacheWhileRoundsRemain() async throws {
@@ -217,15 +264,20 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         let expected = turn.rounds < options.maxToolRounds ? turn.rounds : turn.rounds - 1
         XCTAssertEqual(reusing.reusedPrefills, expected)
         XCTAssertEqual(baseline.reusedPrefills, 0)
+        XCTAssertEqual(reused.value.reusedBytes, reusing.lastReusedBytes, "the last round's reuse reaches the reply")
+        XCTAssertEqual(fresh.value.reusedBytes, 0)
     }
 
     // MARK: - Measuring
 
     private struct Turn {
         let text: String
+        let prompt: String
+        let history: [LlamaChatMessage]
         let elapsed: Duration
         let firstPiece: Duration
-        /// Tokens in the KV cache once the prompt was decoded, and how many of them this turn decoded.
+        /// Tokens in the KV cache once the prompt was decoded, and how many of them this turn decoded: after a cut
+        /// resume the cache first dropped tokens, so the count comes from the decoded text, not the positions.
         let promptTokens: Int
         let decodedTokens: Int
         let wasReused: Bool
@@ -260,12 +312,11 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         Row(index: index, full: full, reused: reused)
     }
 
-    /// Token counts come from the KV position: after a turn that ended by itself it holds the prompt and one token
-    /// per piece.
+    /// The prompt's token count comes from the KV position: after a turn that ended by itself it holds the prompt and
+    /// one token per piece.
     private func measuredTurn(_ history: [LlamaChatMessage], on engine: LlamaTurnEngine,
                               maxTokens: Int) async throws -> Turn {
         try await engine.waitForDecoder()
-        let before = Int(try XCTUnwrap(engine.contextForTesting?.position))
         let clock = ContinuousClock()
         let start = clock.now
         var first: Duration?
@@ -276,13 +327,17 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         }
         let elapsed = clock.now - start
         try await engine.waitForDecoder()
-        let after = Int(try XCTUnwrap(engine.contextForTesting?.position))
+        let context = try XCTUnwrap(engine.contextForTesting)
+        let after = Int(context.position)
         let reused = engine.lastReusedBytes > 0
+        XCTAssertEqual(reply.reusedBytes, engine.lastReusedBytes, "the prefill's reuse reaches the reply")
         let cut = pieces >= maxTokens
         // A cut leaves its last token queued, not in the cache.
         let prompt = after - pieces + (cut ? 1 : 0)
-        return Turn(text: reply.text, elapsed: elapsed, firstPiece: first ?? elapsed, promptTokens: prompt,
-                    decodedTokens: reused ? prompt - before : prompt, wasReused: reused, cut: cut)
+        let decoded = reused ? Self.tokens(of: reply.prefilled ?? "", in: context).count : prompt
+        return Turn(text: reply.text, prompt: reply.prompt, history: reply.history, elapsed: elapsed,
+                    firstPiece: first ?? elapsed, promptTokens: prompt, decodedTokens: decoded, wasReused: reused,
+                    cut: cut)
     }
 
     private static func cachedTokens(in context: LocalLLMClientLlama.Context) -> Int {

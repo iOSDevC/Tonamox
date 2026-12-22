@@ -66,4 +66,31 @@ import Testing
         #expect(fit.fit == .versionsFit(fitting: 1, total: 2))
         #expect(fit.detail.contains("1 only by layer streaming, which is off on iPhone and iPad."), "\(fit.detail)")
     }
+
+    @Test func theDetailDropsOnlyTheLayerStreamingNoteSoTheInterfaceCanTranslateIt() throws {
+        let report = CompatibilityEvaluator.evaluate(Self.snapshot([("m-Q4_K_M.gguf", 8000 * Self.mebibyte)]),
+                                                     on: .iPhone17Pro)
+        let fit = try #require(report.blockers.first { $0.rule == "fit" })
+
+        #expect(fit.detail.hasSuffix(CompatibilityEvaluator.layerStreamingOffNote))
+        #expect(!fit.detailWithoutLayerStreamingNote.contains("layer streaming"))
+        #expect(fit.detailWithoutLayerStreamingNote + " " + CompatibilityEvaluator.layerStreamingOffNote == fit.detail)
+        let other = CompatibilityFinding(rule: "fit", level: .blocker, title: "t",
+                                         detail: "x " + CompatibilityEvaluator.layerStreamingOffNote, fit: .tooLarge)
+        #expect(other.detailWithoutLayerStreamingNote == other.detail)
+    }
+
+    @Test(arguments: [
+        ("this-device", "This device (iPhone)", TargetOS.iOS, AppleDeviceFamily?.some(.iPhone)),
+        ("this-device", "This device (iPad)", .iOS, .iPad),
+        ("this-device", "This device (MacBook Pro de Ana)", .macOS, .mac),
+        ("this-device", "This device (Apple Device)", .iOS, nil),
+        ("iphone-17-pro", "iPhone 17 Pro (12 GB)", .iOS, nil),
+    ])
+    func theMeasuredFamilyIgnoresTheHostNameAndPresetClasses(id: String, name: String, platform: TargetOS,
+                                                             expected: AppleDeviceFamily?) {
+        let preset = DevicePreset(id: id, displayName: name, platform: platform, totalMemoryGB: 8, budgetGB: 6,
+                                  isMeasured: true, source: "Test preset.")
+        #expect(preset.measuredFamily == expected)
+    }
 }

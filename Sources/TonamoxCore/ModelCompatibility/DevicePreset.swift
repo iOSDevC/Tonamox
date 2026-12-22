@@ -23,6 +23,41 @@ public enum TargetOS: String, Sendable, Codable, CaseIterable {
     public var allowsLayerStreaming: Bool { self == .macOS }
 }
 
+/// What kind of Apple device the running one is, so an interface can say "this iPhone" without the host name.
+public enum AppleDeviceFamily: String, Sendable, CaseIterable {
+    case iPhone
+    case iPad
+    case mac
+}
+
+/// Where a preset's memory budget comes from, so an interface can word ``DevicePreset/source`` and
+/// ``DevicePreset/displayName`` in its own language.
+public enum BudgetBasis: Sendable, Hashable {
+    /// Measured now: memory this process can still allocate (``HardwareProfile/availableMemoryGB``).
+    case availableMemory
+    /// Measured now: the Mac's Metal `recommendedMaxWorkingSetSize`.
+    case metalWorkingSet
+    /// Measured now: the iOS app's memory limit.
+    case appMemoryLimit
+    /// iOS reported no memory limit, so a share of RAM is assumed.
+    case assumedShareOfRAM
+    /// One of the fixed ``DevicePreset/classes``.
+    case fixedClass(DeviceClass)
+    /// A preset built by the caller; only ``DevicePreset/source`` says where its budget comes from.
+    case unspecified
+}
+
+/// The fixed device classes, one per ``DevicePreset/classes`` entry.
+public enum DeviceClass: String, Sendable, Hashable, CaseIterable {
+    case iPhone4GB = "iphone-4gb"
+    case iPhone6GB = "iphone-6gb"
+    case iPhone8GB = "iphone-8gb"
+    case iPhone17Pro = "iphone-17-pro"
+    case mac16GB = "mac-16gb"
+    case mac32GB = "mac-32gb"
+    case mac64GB = "mac-64gb"
+}
+
 /// A device to judge a model against: this one (measured now) or a class of iPhone / Mac.
 ///
 /// `budgetGB` is the memory an app may fill with weights + KV cache. Only ``thisDevice(profile:)`` and the
@@ -37,9 +72,11 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     /// Where ``budgetGB`` comes from.
     public let source: String
     public let bandwidthGBs: Double?
+    /// What ``source`` says, as a value.
+    public let basis: BudgetBasis
 
     public init(id: String, displayName: String, platform: TargetOS, totalMemoryGB: Double, budgetGB: Double,
-                isMeasured: Bool, source: String, bandwidthGBs: Double? = nil) {
+                isMeasured: Bool, source: String, bandwidthGBs: Double? = nil, basis: BudgetBasis = .unspecified) {
         self.id = id
         self.displayName = displayName
         self.platform = platform
@@ -48,6 +85,17 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
         self.isMeasured = isMeasured
         self.source = source
         self.bandwidthGBs = bandwidthGBs
+        self.basis = basis
+    }
+
+    /// The family of the measured device; `nil` for a preset class or a name that does not tell.
+    /// `UIDevice.name` is the generic "iPhone" / "iPad" since iOS 16; a Mac's host name never matters.
+    public var measuredFamily: AppleDeviceFamily? {
+        guard id == Self.thisDeviceID else { return nil }
+        if platform == .macOS { return .mac }
+        if displayName.contains("iPad") { return .iPad }
+        if displayName.contains("iPhone") { return .iPhone }
+        return nil
     }
 
     /// The profile ``HardwareAnalyzer`` consumes.
@@ -74,26 +122,35 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
         let platform = TargetOS.current
         let measured = profile ?? .current()
         var budget = measured.availableMemoryGB
-        var source = "Measured now by HardwareProfile: memory this process can still allocate."
+        var basis = BudgetBasis.availableMemory
         #if os(macOS)
         let isMeasured = true
         // Free + inactive pages swing with other apps and ignore compression; the Metal limit does not.
         if profile == nil, let limit = metalWorkingSetGB {
             budget = limit
-            source = "Measured now: Metal recommendedMaxWorkingSetSize, the memory the GPU may keep resident."
+            basis = .metalWorkingSet
         }
         #else
         let isMeasured = profile != nil || HardwareProfile.memoryLimitBytes() != nil
-        if profile == nil {
-            source = isMeasured
-                ? "Measured now: this app's memory limit, os_proc_available_memory() + phys_footprint, capped at 74% of RAM."
-                : "Estimate: iOS reported the memory limit as unknown, so 60% of RAM is assumed."
-        }
+        if profile == nil { basis = isMeasured ? .appMemoryLimit : .assumedShareOfRAM }
         #endif
         return DevicePreset(
             id: thisDeviceID, displayName: "This device (\(measured.deviceName))", platform: platform,
-            totalMemoryGB: measured.totalMemoryGB, budgetGB: budget, isMeasured: isMeasured, source: source,
-            bandwidthGBs: measured.memoryBandwidthGBs)
+            totalMemoryGB: measured.totalMemoryGB, budgetGB: budget, isMeasured: isMeasured,
+            source: measuredSource(basis), bandwidthGBs: measured.memoryBandwidthGBs, basis: basis)
+    }
+
+    private static func measuredSource(_ basis: BudgetBasis) -> String {
+        switch basis {
+        case .metalWorkingSet:
+            "Measured now: Metal recommendedMaxWorkingSetSize, the memory the GPU may keep resident."
+        case .appMemoryLimit:
+            "Measured now: this app's memory limit, os_proc_available_memory() + phys_footprint, capped at 74% of RAM."
+        case .assumedShareOfRAM:
+            "Estimate: iOS reported the memory limit as unknown, so 60% of RAM is assumed."
+        case .availableMemory, .fixedClass, .unspecified:
+            "Measured now by HardwareProfile: memory this process can still allocate."
+        }
     }
 
     #if os(macOS)
@@ -107,29 +164,34 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     public static let iPhone4GB = DevicePreset(
         id: "iphone-4gb", displayName: "iPhone, 4 GB class (iPhone 12 / 13)", platform: .iOS,
         totalMemoryGB: 4, budgetGB: 2098.0 / 1024, isMeasured: false,
-        source: "Estimate: third-party jetsam measurement, ActiveHard 2098 MB on an iPhone 12.")
+        source: "Estimate: third-party jetsam measurement, ActiveHard 2098 MB on an iPhone 12.",
+        basis: .fixedClass(.iPhone4GB))
 
     public static let iPhone6GB = DevicePreset(
         id: "iphone-6gb", displayName: "iPhone, 6 GB class (iPhone 12 Pro – 15)", platform: .iOS,
         totalMemoryGB: 6, budgetGB: 3.0, isMeasured: false,
-        source: "Estimate: Tonamox memory guide, ~3 GB with the increased-memory-limit entitlement.")
+        source: "Estimate: Tonamox memory guide, ~3 GB with the increased-memory-limit entitlement.",
+        basis: .fixedClass(.iPhone6GB))
 
     public static let iPhone8GB = DevicePreset(
         id: "iphone-8gb", displayName: "iPhone, 8 GB class (iPhone 15 Pro – 17)", platform: .iOS,
         totalMemoryGB: 8, budgetGB: 4.5, isMeasured: false,
-        source: "Estimate: Tonamox memory guide, ~4.5 GB with the increased-memory-limit entitlement.")
+        source: "Estimate: Tonamox memory guide, ~4.5 GB with the increased-memory-limit entitlement.",
+        basis: .fixedClass(.iPhone8GB))
 
     public static let iPhone17Pro = DevicePreset(
         id: "iphone-17-pro", displayName: "iPhone 17 Pro (12 GB)", platform: .iOS,
         totalMemoryGB: 12, budgetGB: 6.4, isMeasured: false,
         source: "Estimate: third-party report, ~6.4 GB only with both memory entitlements "
-            + "(increased-memory-limit + extended-virtual-addressing).")
+            + "(increased-memory-limit + extended-virtual-addressing).",
+        basis: .fixedClass(.iPhone17Pro))
 
     public static let mac16GB = DevicePreset(
         id: "mac-16gb", displayName: "Mac, 16 GB", platform: .macOS,
         totalMemoryGB: 16, budgetGB: 16.0 * 2 / 3, isMeasured: false,
         source: "Estimate: default Metal working set ≈ 2/3 of RAM on Macs up to 36 GB "
-            + "(recommendedMaxWorkingSetSize as reported in llama.cpp load logs).")
+            + "(recommendedMaxWorkingSetSize as reported in llama.cpp load logs).",
+        basis: .fixedClass(.mac16GB))
 
     public static let mac32GB = DevicePreset(
         id: "mac-32gb", displayName: "Mac, 32 GB (M1 Pro)", platform: .macOS,
@@ -137,13 +199,14 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
         source: "Measured on one M1 Pro 32 GB whose iogpu.wired_limit_mb is set to 20480 by a local LaunchDaemon; "
             + "Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's "
             + "default was not measured (≈2/3 of RAM by the 16 GB rule).",
-        bandwidthGBs: 200)
+        bandwidthGBs: 200, basis: .fixedClass(.mac32GB))
 
     public static let mac64GB = DevicePreset(
         id: "mac-64gb", displayName: "Mac, 64 GB", platform: .macOS,
         totalMemoryGB: 64, budgetGB: 48, isMeasured: false,
         source: "Estimate: default Metal working set ≈ 3/4 of RAM on Macs above 36 GB "
-            + "(recommendedMaxWorkingSetSize as reported in llama.cpp load logs).")
+            + "(recommendedMaxWorkingSetSize as reported in llama.cpp load logs).",
+        basis: .fixedClass(.mac64GB))
 
     /// Fixed presets, phones first.
     public static let classes: [DevicePreset] = [

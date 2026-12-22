@@ -170,6 +170,41 @@ struct HubFileTransfer: Sendable {
         }
     }
 
+    // MARK: Background location
+
+    static let maxRedirects = 5
+
+    /// The URL a background task downloads `url` from. HEADs with the token while the host is Hugging Face's and
+    /// follows no redirect itself, so the token never leaves `huggingface.co` / `hf.co`; returns the first URL that is
+    /// not redirected or not on a Hugging Face host (the CDN). A background session follows redirects without asking
+    /// the app, so its task gets this URL and no token.
+    func resolvedLocation(of url: URL, repoID: String, path: String) async throws -> URL {
+        var current = url
+        for _ in 0..<Self.maxRedirects {
+            guard let host = current.host()?.lowercased(), HuggingFaceRepo.isHuggingFaceHost(host) else {
+                return current
+            }
+            var request = auth.request(for: current)
+            request.httpMethod = "HEAD"
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            let (_, response) = try await session.data(for: request, delegate: NoRedirectDelegate.shared)
+            guard let http = response as? HTTPURLResponse else { throw ModelDownloadError.http(status: 0) }
+            guard (300..<400).contains(http.statusCode) else {
+                if let failure = ModelDownloadError(response: http, request: request, repoID: repoID, path: path) {
+                    throw failure
+                }
+                return current
+            }
+            guard let location = http.value(forHTTPHeaderField: "Location"),
+                  let next = URL(string: location, relativeTo: current)?.absoluteURL,
+                  next.scheme?.lowercased() == "https" else {
+                throw ModelDownloadError.http(status: http.statusCode)
+            }
+            current = next
+        }
+        throw ModelDownloadError.unsupported("Hugging Face redirected \(path) too many times.")
+    }
+
     // MARK: Transfer
 
     /// Downloads `url` into `destination`, resuming from `<destination>.partial`. `progress` receives the

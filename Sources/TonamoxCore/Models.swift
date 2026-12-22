@@ -228,6 +228,15 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// as `nil`.
     public private(set) var thinkingByDefault: Bool? = nil
 
+    /// Megabytes of ``approximateSizeMB`` that llama.cpp reads from storage row by row instead of loading: a per-layer
+    /// embedding table over 4 GiB. `nil` = none. Absent in JSON decodes as `nil`. See ``weightsInMemoryMB``.
+    public internal(set) var lookupTableSizeMB: Int? = nil
+
+    /// The context window a caller chose for this load, in tokens; `nil` lets the backend size it from memory
+    /// (``HardwareAnalyzer/automaticContextWindow(for:profile:availableGB:)``). GGUF only; clamped at load by
+    /// ``HardwareAnalyzer/chosenContextWindow(_:for:)``. Set it with ``withContextWindow(_:)``.
+    public private(set) var contextWindowOverride: Int? = nil
+
     // MARK: - Computed properties
 
     /// Backward-compatible raw value — returns the HF repository path.
@@ -421,6 +430,30 @@ public extension Model {
     /// Whether this is a user-supplied model (remote download URL or in-place local file) vs a curated catalog entry.
     var isUserSupplied: Bool { downloadURL != nil || localFileURL != nil }
 
+    /// This model loaded with a `tokens` context window; `nil` or a non-positive value goes back to the backend's
+    /// own sizing. ``ModelManager`` caches each window separately and replaces the old one on the next load.
+    func withContextWindow(_ tokens: Int?) -> Model {
+        var copy = self
+        copy.contextWindowOverride = tokens.flatMap { $0 > 0 ? $0 : nil }
+        return copy
+    }
+
+    /// This in-place file with the sizing of `entry`, the catalogue model it was downloaded as: size, layers, KV
+    /// shape, experts and context ceiling. Id, file, name and sampling stay this model's, so caches and records keyed
+    /// by the local id keep working. Only for `entry`'s own file: another quant would carry the wrong figures.
+    func loadedInPlace(from entry: Model) -> Model {
+        var sized = Model(
+            id: id, repoID: repoID, displayName: displayName, category: category, domain: domain, docTags: docTags,
+            format: format, approximateSizeMB: entry.approximateSizeMB, isUncensored: isUncensored, license: license,
+            ggufFilename: ggufFilename, defaultDocumentPrompt: defaultDocumentPrompt, numLayers: entry.numLayers,
+            kvHeads: entry.kvHeads, headDim: entry.headDim, kvLayers: entry.kvLayers, experts: entry.experts,
+            maxContextLength: entry.maxContextLength, downloadURL: downloadURL, localFileURL: localFileURL,
+            recommendedTemperature: recommendedTemperature, recommendedTopP: recommendedTopP,
+            thinkingByDefault: thinkingByDefault, contextWindowOverride: contextWindowOverride)
+        sized.lookupTableSizeMB = entry.lookupTableSizeMB
+        return sized
+    }
+
     /// Synthesize a user-supplied GGUF ``Model``, filling the many fixed metadata defaults in one place.
     private static func custom(id: String, repoID: String, displayName: String, filename: String,
                                downloadURL: URL?, localFileURL: URL?) -> Model {
@@ -466,10 +499,19 @@ public extension Model {
     static let abliterated_qwen35_4b_gguf = ModelRegistry.shared.model(id: "abliterated_qwen35_4b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let heretic_qwen35_4b_mlx = ModelRegistry.shared.model(id: "heretic_qwen35_4b_mlx") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let heretic_gemma4_e2b_gguf = ModelRegistry.shared.model(id: "heretic_gemma4_e2b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let muse_glimmer_1_5_30b_gguf = ModelRegistry.shared.model(id: "muse_glimmer_1_5_30b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let gemma4_e4b_netops_gguf = ModelRegistry.shared.model(id: "gemma4_e4b_netops_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let inkling2_mini_gguf = ModelRegistry.shared.model(id: "inkling2_mini_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let prem_1b_sql_gguf = ModelRegistry.shared.model(id: "prem_1b_sql_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
     static let medgemma_1_5_4b = ModelRegistry.shared.model(id: "medgemma_1_5_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_0_8b = ModelRegistry.shared.model(id: "qwen35_0_8b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let qwen35_9b_gguf = ModelRegistry.shared.model(id: "qwen35_9b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let gemma4_e4b_gguf = ModelRegistry.shared.model(id: "gemma4_e4b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let ministral3_3b_gguf = ModelRegistry.shared.model(id: "ministral3_3b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let granite4_2_8b_gguf = ModelRegistry.shared.model(id: "granite4_2_8b_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let lfm2_5_230m_gguf = ModelRegistry.shared.model(id: "lfm2_5_230m_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let lfm2_5_350m_gguf = ModelRegistry.shared.model(id: "lfm2_5_350m_gguf") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
+    static let nemotron3_nano_4b = ModelRegistry.shared.model(id: "nemotron3_nano_4b") ?? ModelRegistry.shared.models.first(where: { $0.format == .gguf })!
 
     // MARK: Removed from the catalog on 2026-11-26
 
@@ -487,8 +529,6 @@ public extension Model {
     static var llama3_2_1b: Model { fatalError("unavailable") }
     @available(*, unavailable, renamed: "qwen35_2b_slim_text", message: "Removed from the bundled catalog on 2026-11-26.")
     static var llama3_2_3b: Model { fatalError("unavailable") }
-    @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
-    static var qwen35_0_8b: Model { fatalError("unavailable") }
     @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")
     static var smolvlm_500m: Model { fatalError("unavailable") }
     @available(*, unavailable, renamed: "qwen35_2b", message: "Removed from the bundled catalog on 2026-11-26.")

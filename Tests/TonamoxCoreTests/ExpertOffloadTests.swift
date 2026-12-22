@@ -164,6 +164,10 @@ final class ExpertOffloadTests: XCTestCase {
                      downloadURL: nil, localFileURL: nil)
     }
 
+    private func fastProfile(_ availableGB: Double) -> HardwareProfile {
+        HardwareProfile(totalMemoryGB: 64, availableMemoryGB: availableGB, deviceName: "test", memoryBandwidthGBs: 100)
+    }
+
     private func profile(_ availableGB: Double) -> HardwareProfile {
         HardwareProfile(totalMemoryGB: 12, availableMemoryGB: availableGB, deviceName: "test")
     }
@@ -225,6 +229,22 @@ final class ExpertOffloadTests: XCTestCase {
                                                                       maxContext: 512), availableGB: 64), 512)
     }
 
+    func testChosenWindowSizesTheOffloadPlanAndIsRefusedPastTheBudget() throws {
+        let model = moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234)
+        let roomy = try XCTUnwrap(HardwareAnalyzer.assess(model.withContextWindow(8192), profile: profile(6.4))
+            .expertOffload)
+        XCTAssertEqual(roomy.contextLength, 8192)
+        XCTAssertEqual(roomy.cacheGB, model.estimatedKVCacheGB(contextLength: 8192), accuracy: 0.001)
+
+        let tight = profile(2.6)
+        XCTAssertEqual(HardwareAnalyzer.assess(model, profile: tight).fitLevel, .marginal, "precondition")
+        let chosen = HardwareAnalyzer.assess(model.withContextWindow(8192), profile: tight)
+        XCTAssertNotNil(chosen.expertOffload, "the route stays expert offload")
+        XCTAssertEqual(chosen.fitLevel, .tooLarge)
+        XCTAssertFalse(HardwareAnalyzer.chosenContextWindowFits(model.withContextWindow(8192), profile: tight))
+        XCTAssertTrue(HardwareAnalyzer.chosenContextWindowFits(model.withContextWindow(2048), profile: tight))
+    }
+
     // MARK: - Routing
 
     @MainActor
@@ -281,6 +301,172 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertEqual(backend.experts, .cpu)
         XCTAssertEqual(try XCTUnwrap(BackendRouter.selectBackend(for: local, profile: profile(64)) as? LlamaCppBackend)
                        .experts, .gpu, "a file that fits whole keeps today's load")
+    }
+
+    // MARK: - Lookup table (feat-079)
+
+    func testTableOverFourGiBLeavesTheResidentBytes() throws {
+        let folder = try SparseGGUFFolder()
+        let table = (Qwen4Fixture.table, Qwen4Fixture.tableBytes)
+        let part = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights + [table])
+        let local = try XCTUnwrap(Model.from(.localFile(try folder.write(part, as: "q-Q4_0.gguf"))))
+
+        let sized = try XCTUnwrap(local.withLocalExpertFootprint())
+
+        XCTAssertEqual(sized.lookupTableSizeMB, 10_956)
+        XCTAssertEqual(sized.experts?.offloadResidentSizeMB, 2560)
+        XCTAssertEqual(sized.experts?.expertSizeMB, 9216)
+        XCTAssertEqual(sized.approximateSizeMB, Int(part.fileSize >> 20), "the size shown stays the whole file")
+        XCTAssertEqual(Double(sized.weightsInMemoryMB), 11.7 * 1024, accuracy: 2)
+    }
+
+    func testSplitFileIsSizedPerPart() throws {
+        let folder = try SparseGGUFFolder()
+        let parts = try Qwen4Fixture.set()
+
+        let sized = try XCTUnwrap(folder.model(of: parts).withLocalHeaderMetadata())
+
+        XCTAssertEqual(sized.approximateSizeMB, Int((parts[0].fileSize + parts[1].fileSize) >> 20))
+        XCTAssertEqual(sized.lookupTableSizeMB, 10_956)
+        XCTAssertEqual(sized.experts?.expertSizeMB, 9216, "the last tensor of part 1 ends with part 1")
+        XCTAssertEqual(sized.experts?.offloadResidentSizeMB, 2560)
+        XCTAssertEqual(sized.kvLayers?.indexerBytesPerToken, 5120)
+    }
+
+    func testQwen4ShapeFitsAMacAndOffloadsOnAnIPhone() throws {
+        let folder = try SparseGGUFFolder()
+        let sized = try XCTUnwrap(folder.model(of: Qwen4Fixture.set()).withLocalHeaderMetadata())
+
+        let mac = HardwareAnalyzer.assess(sized, profile: profile(20))
+        let phone = HardwareAnalyzer.assess(sized, profile: profile(6.4))
+
+        XCTAssertNil(mac.expertOffload)
+        XCTAssertEqual(mac.fitLevel, .good)
+        XCTAssertEqual(mac.requiredMemoryGB, 12.01, accuracy: 0.01)
+        let plan = try XCTUnwrap(phone.expertOffload)
+        XCTAssertEqual(plan.residentGB, 2.5 + 0.5 + 0.11, accuracy: 0.01, "weights, framework and KV")
+        XCTAssertNotEqual(phone.fitLevel, .tooLarge)
+    }
+
+    func testModelRebuildersKeepTheTable() throws {
+        let folder = try SparseGGUFFolder()
+        let dense = try Qwen4Fixture.set(experts: false)
+        let local = try folder.model(of: dense)
+        let sized = try XCTUnwrap(local.withLocalHeaderMetadata())
+        XCTAssertEqual(sized.lookupTableSizeMB, 10_956)
+        XCTAssertEqual(local.loadedInPlace(from: sized).lookupTableSizeMB, 10_956)
+        XCTAssertEqual(sized.withContextWindow(4096).lookupTableSizeMB, 10_956)
+
+        let mixture = try folder.model(of: Qwen4Fixture.set())
+        XCTAssertEqual(mixture.withLocalExpertFootprint()?.lookupTableSizeMB, 10_956)
+    }
+
+    func testHeaderMetadataReportsATableThatIsTheOnlyChange() throws {
+        // Without a trained context the ceiling stays nil, so the second call reads the header again.
+        let first = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights, split: (0, 2), experts: false,
+                                          contextLength: false)
+        let local = try SparseGGUFFolder()
+        var sized = try XCTUnwrap(local.model(of: [first, Qwen4Fixture.set()[1]]).withLocalHeaderMetadata())
+        XCTAssertNil(sized.withLocalHeaderMetadata(), "precondition: nothing else changes")
+
+        sized.lookupTableSizeMB = nil
+
+        XCTAssertEqual(sized.withLocalHeaderMetadata()?.lookupTableSizeMB, 10_956)
+    }
+
+    func testEveryEstimateLeavesTheTableOut() throws {
+        func model(gib: Int64, tableGiB: Int64?, routing: ExpertRouting? = nil) -> Model {
+            CompatibilityEvaluator.sizingModel(format: .gguf, bytes: gib << 30, layers: 40, kvHeads: 2, headDim: 256,
+                                               experts: routing, lookupTableBytes: tableGiB.map { $0 << 30 })
+        }
+        let dense = (model(gib: 22, tableGiB: 10), model(gib: 12, tableGiB: nil))
+        let routing = ExpertRouting(routedExperts: 256, expertsPerToken: 8, activeSizeMB: 3053, expertSizeMB: 9216,
+                                    offloadResidentSizeMB: 2560)
+        let mixture = (model(gib: 22, tableGiB: 10, routing: routing), model(gib: 12, tableGiB: nil, routing: routing))
+
+        for (tabled, plain) in [dense, mixture] {
+            XCTAssertEqual(tabled.estimatedStreamingMemoryGB, plain.estimatedStreamingMemoryGB)
+            for gigabytes in [4.5, 6.4, 14, 20, 48] {
+                let device = fastProfile(gigabytes)
+                let found = HardwareAnalyzer.assess(tabled, profile: device)
+                let expected = HardwareAnalyzer.assess(plain, profile: device)
+                XCTAssertEqual(found.fitLevel, expected.fitLevel, "\(gigabytes)")
+                XCTAssertEqual(found.requiredMemoryGB, expected.requiredMemoryGB, "\(gigabytes)")
+                XCTAssertEqual(found.expertOffload, expected.expertOffload, "\(gigabytes)")
+                XCTAssertEqual(HardwareAnalyzer.decodeTokensPerSecondRange(for: tabled, profile: device),
+                               HardwareAnalyzer.decodeTokensPerSecondRange(for: plain, profile: device))
+                XCTAssertEqual(HardwareAnalyzer.recommendedContextWindow(for: tabled, availableGB: gigabytes),
+                               HardwareAnalyzer.recommendedContextWindow(for: plain, availableGB: gigabytes))
+            }
+        }
+    }
+
+    func testATableNotSmallerThanTheDownloadIsIgnored() throws {
+        func inMemory(_ table: Int64?) -> Int {
+            CompatibilityEvaluator.sizingModel(format: .gguf, bytes: 1000 << 20, layers: 1, kvHeads: 1, headDim: 1,
+                                               lookupTableBytes: table).weightsInMemoryMB
+        }
+        XCTAssertEqual(inMemory(nil), 1000)
+        XCTAssertEqual(inMemory(400 << 20), 600)
+        XCTAssertEqual(inMemory(1000 << 20), 1000)
+        XCTAssertEqual(inMemory(.max), 1000)
+        XCTAssertEqual(inMemory(-(5 << 20)), 1000)
+
+        func groupInMemory(_ table: Int64?) -> Int64 {
+            GGUFQuantGroup(paths: ["q.gguf"], label: nil, totalBytes: 1000, lookupTableBytes: table).bytesInMemory
+        }
+        XCTAssertEqual([nil, 400, 1000, .max, .min].map(groupInMemory), [1000, 600, 1000, 1000, 1000])
+    }
+
+    func testAWholeFileWithAPartNameIgnoresTheFileBesideIt() throws {
+        let folder = try SparseGGUFFolder()
+        let whole = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights)
+        let local = try folder.model(of: [whole, Qwen4Fixture.set()[1]])
+
+        let sized = try XCTUnwrap(local.withLocalHeaderMetadata())
+
+        XCTAssertEqual(sized.approximateSizeMB, Int(whole.fileSize >> 20))
+        XCTAssertNil(sized.lookupTableSizeMB)
+        XCTAssertEqual(sized.experts?.expertSizeMB, 9216)
+    }
+
+    func testReplacingQuantTakesTheNewQuantsTable() throws {
+        let entry = CatalogEntry(id: "m_q4_0_gguf", repoID: "o/m", displayName: "M (Q4_0 GGUF)", modelCategory: .text,
+                                 weightFormat: .gguf, approximateSizeMB: 20_000, isUncensored: false,
+                                 ggufFilename: "m-Q4_0.gguf", numLayers: 4, kvHeads: 2,
+                                 headDim: 8, maxContextLength: 4096, lookupTableSizeMB: 9000)
+        func quant(table: Int64?) -> GGUFQuantGroup {
+            GGUFQuantGroup(paths: ["m-Q8_0.gguf"], label: "Q8_0", totalBytes: 30_000 << 20, lookupTableBytes: table)
+        }
+
+        let tabled = try XCTUnwrap(entry.replacingQuant(quant(table: 12_000 << 20)))
+
+        XCTAssertEqual(tabled.lookupTableSizeMB, 12_000)
+        XCTAssertEqual(tabled.decodedModel()?.lookupTableSizeMB, 12_000)
+        XCTAssertNil(try XCTUnwrap(entry.replacingQuant(quant(table: nil))).lookupTableSizeMB)
+    }
+
+    func testTableOfExactlyFourGiBStillCounts() throws {
+        let folder = try SparseGGUFFolder()
+        let table = (Qwen4Fixture.table, 4 * Qwen4Fixture.gibibyte)
+        let part = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights + [table])
+        let local = try XCTUnwrap(Model.from(.localFile(try folder.write(part, as: "q-Q4_0.gguf"))))
+
+        let sized = try XCTUnwrap(local.withLocalExpertFootprint())
+
+        XCTAssertEqual(sized.experts?.offloadResidentSizeMB, 2560 + 4096)
+        XCTAssertEqual(sized.estimatedRuntimeMemoryGB - sized.estimatedKVCacheGB(contextLength: 2048) - 0.2, 15.7,
+                       accuracy: 0.01)
+    }
+
+    func testTheSameModelWithoutTheFieldIsTooLarge() throws {
+        let routing = ExpertRouting(routedExperts: 256, expertsPerToken: 8, activeSizeMB: 3053, expertSizeMB: 9216,
+                                    offloadResidentSizeMB: 2560)
+        let model = CompatibilityEvaluator.sizingModel(format: .gguf, bytes: Int64(22.4 * 1_073_741_824), layers: 41,
+                                                       kvHeads: 2, headDim: 256, experts: routing)
+
+        XCTAssertEqual(HardwareAnalyzer.assess(model, profile: profile(6.4)).fitLevel, .tooLarge)
+        XCTAssertNotNil(HardwareAnalyzer.assess(model, profile: profile(20)).expertOffload, "past the Mac's GPU budget")
     }
 }
 

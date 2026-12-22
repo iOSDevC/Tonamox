@@ -48,38 +48,63 @@ public struct CompatibilityFinding: Sendable, Equatable, Identifiable {
     /// The rule that produced it (e.g. `mlx.weight-prefixes`).
     public let rule: String
     public let level: FindingSeverity
+    /// English; an interface in another language words ``fact`` instead.
     public let title: String
-    /// The evidence: which file, key or pinned source line decides it.
+    /// The evidence: which file, key or pinned source line decides it. English, like ``title``.
     public let detail: String
     /// What the title says, for findings of the `fit` rule; `nil` for every other rule.
     public let fit: FitVerdict?
+    /// The values ``title`` and ``detail`` are worded from; `nil` for findings built from text only (another
+    /// module's rules).
+    public let fact: FindingFact?
 
-    public init(rule: String, level: FindingSeverity, title: String, detail: String, fit: FitVerdict? = nil) {
+    public init(rule: String, level: FindingSeverity, title: String, detail: String, fit: FitVerdict? = nil,
+                fact: FindingFact? = nil) {
         self.rule = rule
         self.level = level
         self.title = title
         self.detail = detail
         self.fit = fit
+        self.fact = fact
+    }
+
+    /// A finding worded from `fact` in English for `target`; ``fit`` is the fact's ``FindingFact/fitVerdict``.
+    public init(rule: String, level: FindingSeverity, fact: FindingFact, on target: DevicePreset) {
+        self.init(rule: rule, level: level, title: fact.englishTitle(on: target), detail: fact.englishDetail(on: target),
+                  fit: fact.fitVerdict, fact: fact)
     }
 
     public var id: String { "\(rule)|\(title)" }
+
+    /// ``detail`` without the English layer-streaming note the checker appends to ``FitVerdict/layerStreamingOff``,
+    /// so an interface can append its own translation.
+    public var detailWithoutLayerStreamingNote: String {
+        let note = " " + CompatibilityEvaluator.layerStreamingOffNote
+        guard fit == .layerStreamingOff, detail.hasSuffix(note) else { return detail }
+        return String(detail.dropLast(note.count))
+    }
+
+    /// The same finding stamped with another rule id.
+    func stamped(_ rule: String) -> CompatibilityFinding {
+        CompatibilityFinding(rule: rule, level: level, title: title, detail: detail, fit: fit, fact: fact)
+    }
 
     static func blocker(_ rule: String, _ title: String, _ detail: String) -> CompatibilityFinding {
         CompatibilityFinding(rule: rule, level: .blocker, title: title, detail: detail)
     }
 
-    static func caveat(_ rule: String, _ title: String, _ detail: String) -> CompatibilityFinding {
-        CompatibilityFinding(rule: rule, level: .caveat, title: title, detail: detail)
-    }
-
-    static func info(_ rule: String, _ title: String, _ detail: String) -> CompatibilityFinding {
-        CompatibilityFinding(rule: rule, level: .info, title: title, detail: detail)
-    }
-
     // Without a rule id: ``CompatibilityRule/findings(for:)`` stamps it.
-    static func blocker(_ title: String, _ detail: String) -> CompatibilityFinding { blocker("", title, detail) }
-    static func caveat(_ title: String, _ detail: String) -> CompatibilityFinding { caveat("", title, detail) }
-    static func info(_ title: String, _ detail: String) -> CompatibilityFinding { info("", title, detail) }
+    static func blocker(_ fact: FindingFact, on target: DevicePreset) -> CompatibilityFinding {
+        CompatibilityFinding(rule: "", level: .blocker, fact: fact, on: target)
+    }
+
+    static func caveat(_ fact: FindingFact, on target: DevicePreset) -> CompatibilityFinding {
+        CompatibilityFinding(rule: "", level: .caveat, fact: fact, on: target)
+    }
+
+    static func info(_ fact: FindingFact, on target: DevicePreset) -> CompatibilityFinding {
+        CompatibilityFinding(rule: "", level: .info, fact: fact, on: target)
+    }
 }
 
 /// The overall answer for one repository on one device.

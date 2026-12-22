@@ -91,23 +91,16 @@ public struct HardwareProfile: Sendable {
     /// `nil` on iOS (no reliable public source) and for chips we don't know.
     static func detectMemoryBandwidthGBs() -> Double? {
         #if os(macOS)
-        guard let brand = sysctlString("machdep.cpu.brand_string") else { return nil }
+        guard let brand = DeviceIdentity.sysctlString("machdep.cpu.brand_string") else { return nil }
         return bandwidthTable.first { brand.contains($0.chip) }?.gbs
         #else
         return nil
         #endif
     }
 
-    #if os(macOS)
-    private static func sysctlString(_ name: String) -> String? {
-        var size = 0
-        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
-        var buffer = [UInt8](repeating: 0, count: size)
-        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
-        if let nul = buffer.firstIndex(of: 0) { buffer.removeSubrange(nul...) }
-        return String(decoding: buffer, as: UTF8.self)
-    }
-    #endif
+
+    /// Replaces the OS query for the current task (tests pin a reading; two live readings never match).
+    @TaskLocal package static var availableMemoryReaderOverride: (@Sendable () -> Int?)?
 
     /// Bytes the process may still allocate, or `nil` when the platform cannot tell us.
     ///
@@ -118,7 +111,10 @@ public struct HardwareProfile: Sendable {
     /// free at the exact moment the app was about to be jetsammed, so every pressure check built on
     /// it read "plenty of room" precisely when it should have fired. Callers decide what unknown
     /// means for them — safety-critical ones must assume the worst.
+    ///
+    /// Answers from ``availableMemoryReaderOverride`` when one is bound for the current task.
     public nonisolated static func availableMemoryBytes() -> Int? {
+        if let availableMemoryReaderOverride { return availableMemoryReaderOverride() }
         #if os(iOS) || os(tvOS) || os(watchOS) || os(visionOS)
         let available = os_proc_available_memory()
         return available > 0 ? Int(available) : nil
@@ -309,13 +305,20 @@ public extension Model {
 
     /// Estimated runtime memory in GB for **monolithic** (full-load) inference.
     ///
-    /// Formula: model weights + framework overhead + GQA-aware KV cache estimate.
+    /// Formula: model weights (``weightsInMemoryMB``) + framework overhead + GQA-aware KV cache estimate
+    /// at ``admissionContextLength``.
     /// For GGUF models this uses llama.cpp overhead (~200 MB); for MLX it uses ~500 MB.
     var estimatedRuntimeMemoryGB: Double {
-        let weightsGB = Double(approximateSizeMB) / 1024.0
+        let weightsGB = Double(weightsInMemoryMB) / 1024.0
         let overheadGB = format == .gguf ? 0.2 : 0.5
-        let kvCacheGB = estimatedKVCacheGB(contextLength: 2048)
+        let kvCacheGB = estimatedKVCacheGB(contextLength: admissionContextLength)
         return weightsGB + overheadGB + kvCacheGB
+    }
+
+    /// The window memory admission counts: a GGUF's chosen window as the llama.cpp backend applies it, else 2,048.
+    var admissionContextLength: Int {
+        guard format == .gguf, let chosen = contextWindowOverride else { return 2048 }
+        return HardwareAnalyzer.chosenContextWindow(chosen, for: self)
     }
 
     /// Estimated runtime memory in GB for **layer-streaming** inference.
@@ -334,9 +337,16 @@ public extension Model {
     /// Estimated size of a single transformer layer in GB.
     /// Approximation: total weights / num_layers (assumes ~95% of weights are in layers).
     var estimatedPerLayerGB: Double {
-        let weightsGB = Double(approximateSizeMB) / 1024.0
+        let weightsGB = Double(weightsInMemoryMB) / 1024.0
         let layers = Double(max(numLayers, 1))
         return (weightsGB * 0.95) / layers
+    }
+
+    /// KV cache and recurrent state at `contextLength`, in MiB; `nil` without KV metadata, where
+    /// ``estimatedKVCacheGB(contextLength:)`` would only guess.
+    public func estimatedKVCacheMB(contextLength: Int) -> Int? {
+        guard kvHeads > 0, headDim > 0 else { return nil }
+        return Int((estimatedKVCacheGB(contextLength: contextLength) * 1024).rounded())
     }
 
     /// GQA-aware KV cache estimate in GB, per layer type when ``kvLayers`` is known.
@@ -498,15 +508,58 @@ public enum HardwareAnalyzer {
         return min(affordable, supported)
     }
 
+    /// The largest window this platform sizes or accepts: 32,768 tokens on a Mac, 8,192 elsewhere.
+    #if os(macOS)
+    public static let platformContextCeiling = 32_768
+    #else
+    public static let platformContextCeiling = 8192
+    #endif
+
+    /// The largest window a caller may choose for `model`: ``platformContextCeiling``, never past
+    /// ``Model/maxContextLength``.
+    public static func contextWindowCeiling(for model: Model) -> Int {
+        guard let supported = model.maxContextLength, supported > 0 else { return platformContextCeiling }
+        return min(platformContextCeiling, supported)
+    }
+
+    /// `tokens` as the llama.cpp backend applies a chosen window: at least 512 and at most
+    /// ``contextWindowCeiling(for:)``. Memory is not checked; a window past what is free can end the app.
+    public static func chosenContextWindow(_ tokens: Int, for model: Model) -> Int {
+        min(max(tokens, 512), contextWindowCeiling(for: model))
+    }
+
+    /// Whether `model`'s chosen window (``Model/contextWindowOverride``) fits in `profile`: `false` only when the
+    /// model fits without it but its cache would make it ``ModelFitLevel/tooLarge`` or push it to layer streaming,
+    /// which ignores the window. Size a user-supplied file from its header first.
+    public static func chosenContextWindowFits(_ model: Model, profile: HardwareProfile) -> Bool {
+        guard model.format == .gguf, model.contextWindowOverride != nil else { return true }
+        let resident: Set<ModelFitLevel> = [.excellent, .good, .marginal]
+        guard resident.contains(assess(model.withContextWindow(nil), profile: profile).fitLevel) else { return true }
+        return resident.contains(assess(model, profile: profile).fitLevel)
+    }
+
+    /// The window the llama.cpp backend gives `model` with no chosen window: ``offloadContextWindow(for:availableGB:)``
+    /// when it would run with its experts on the CPU here, else ``recommendedContextWindow(for:availableGB:)``.
+    /// Reads no file, so a model without KV metadata gets the fallback tier here even when its header has some.
+    public static func automaticContextWindow(
+        for model: Model,
+        profile: HardwareProfile = .current(),
+        availableGB: Double? = nil
+    ) -> Int {
+        guard model.format == .gguf, assess(model, profile: profile).expertOffload != nil else {
+            return recommendedContextWindow(for: model, availableGB: availableGB)
+        }
+        return offloadContextWindow(for: model, availableGB: availableGB)
+    }
+
     private static func memoryBasedContextWindow(
         for model: Model,
         availableGB: Double?
     ) -> Int {
+        let ceiling = platformContextCeiling
         #if os(macOS)
-        let ceiling  = 32_768
         let fallback = HardwareProfile.current().totalMemoryGB >= 32 ? 8192 : 4096
         #else
-        let ceiling  = 8192
         let fallback = HardwareProfile.current().totalMemoryGB >= 8 ? 2048 : 1024
         #endif
 
@@ -517,7 +570,7 @@ public enum HardwareAnalyzer {
         let available = availableGB
             ?? HardwareProfile.availableMemoryBytes().map { Double($0) / 1_073_741_824 }
             ?? HardwareProfile.current().availableMemoryGB
-        let weightsGB = Double(model.approximateSizeMB) / 1024.0
+        let weightsGB = Double(model.weightsInMemoryMB) / 1024.0
         let reserveGB = 0.4                       // framework overhead + safety margin
         let freeForKV = available - weightsGB - reserveGB
         guard freeForKV > 0.05 else { return 1024 }
@@ -542,9 +595,9 @@ public enum HardwareAnalyzer {
 
     /// Metal compute buffers with expert offload, in GB. A guess: the real size depends on the vocabulary and the
     /// physical batch, and is not measured on a device.
-    static let offloadComputeBufferGB = 0.3
+    public static let offloadComputeBufferGB = 0.3
     /// llama.cpp context and framework overhead with expert offload, in GB.
-    static let offloadOverheadGB = 0.2
+    public static let offloadOverheadGB = 0.2
     /// Share of the budget the resident part may take.
     static let offloadBudgetShare = 0.8
     /// Contexts expert offload picks from: the reference app runs Inkling 2 Mini at 1,024 tokens.
@@ -557,16 +610,18 @@ public enum HardwareAnalyzer {
         guard model.format == .gguf, availableGB > 0, let routing = model.experts,
               let expertsMB = routing.expertSizeMB, expertsMB > 0,
               let residentMB = routing.offloadResidentSizeMB, residentMB >= 0 else { return nil }
-        let weightsGB = Double(model.approximateSizeMB) / 1024
+        let weightsGB = Double(model.weightsInMemoryMB) / 1024
         let residentWeightsGB = Double(residentMB) / 1024
         guard weightsGB <= 3 * availableGB,
               let context = offloadContext(for: model, residentWeightsGB: residentWeightsGB,
                                            availableGB: availableGB) else { return nil }
-        let cacheGB = model.estimatedKVCacheGB(contextLength: context)
+        // The route is judged at the automatic window; a chosen window is what gets allocated, so it is what counts.
+        let window = model.contextWindowOverride.map { chosenContextWindow($0, for: model) } ?? context
+        let cacheGB = model.estimatedKVCacheGB(contextLength: window)
         return ExpertOffloadPlan(
             residentGB: residentWeightsGB + cacheGB + offloadComputeBufferGB + offloadOverheadGB,
             residentWeightsGB: residentWeightsGB, mappedExpertsGB: Double(expertsMB) / 1024, cacheGB: cacheGB,
-            contextLength: context)
+            contextLength: window)
     }
 
     /// Context window with the routed experts mapped from the file: the largest of 1,024 to 2,048 tokens (512-token
@@ -597,6 +652,8 @@ public enum HardwareAnalyzer {
     ///
     /// For GGUF models that don't fit in RAM, checks whether expert offload (a mixture of experts with a measured
     /// footprint, ``ModelCompatibility/expertOffload``), then layer-streaming, is viable before marking as `tooLarge`.
+    /// A lookup table read from storage (``Model/lookupTableSizeMB``) is left out, and its cost is not modelled: its
+    /// pages compete with offloaded experts for the page cache, and prompt speed then depends on storage.
     public static func assess(
         _ model: Model,
         profile: HardwareProfile = .current()
@@ -628,11 +685,12 @@ public enum HardwareAnalyzer {
             if allowsExpertOffload, let plan = expertOffloadPlan(for: model, availableGB: available) {
                 offload = plan
                 required = plan.residentGB
-                fitLevel = .marginal
+                // Only a chosen window can push the resident part past the budget the automatic one stays under.
+                fitLevel = plan.residentGB < offloadBudgetShare * available ? .marginal : .tooLarge
             // Doesn't fit monolithically. Layer streaming (mmap) can still run it — but only
             // inside a usable envelope. Two gates, both must hold.
             } else if model.format == .gguf {
-                let weightsGB = Double(model.approximateSizeMB) / 1024.0
+                let weightsGB = Double(model.weightsInMemoryMB) / 1024.0
                 let workingSetFits = available > 0 && model.estimatedStreamingMemoryGB < available
 
                 // The working-set check is NOT the real limit: with mmap the resident set is a
@@ -703,7 +761,7 @@ public enum HardwareAnalyzer {
     ) -> ClosedRange<Double>? {
         guard let bandwidth = profile.memoryBandwidthGBs, bandwidth > 0 else { return nil }
         let active = model.experts.map(\.activeSizeMB).flatMap { $0 > 0 ? $0 : nil }
-        let streamedGB = Double(active ?? model.approximateSizeMB) / 1024.0
+        let streamedGB = Double(active ?? model.weightsInMemoryMB) / 1024.0
         guard streamedGB > 0 else { return nil }
         let bound = 1 / (streamedGB / (bandwidth * bandwidthEfficiency) + perTokenOverhead)
         guard active != nil else { return bound...bound }

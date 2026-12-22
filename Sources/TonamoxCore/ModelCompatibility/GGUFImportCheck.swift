@@ -69,7 +69,7 @@ public enum GGUFImportCheck {
         if let rejection = rejection(forFileName: fileName) { return .failure(rejection) }
         let header: GGUFHeader
         do {
-            header = try GGUFHeaderParser.parse(headerBytes)
+            header = try GGUFHeaderParser.parse(headerBytes, readsTensorTable: true)
         } catch GGUFHeaderParser.ParseError.notGGUF {
             return .failure(.notGGUF)
         } catch GGUFHeaderParser.ParseError.unsupportedVersion(let version) {

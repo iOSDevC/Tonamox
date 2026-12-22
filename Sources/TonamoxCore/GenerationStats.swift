@@ -36,8 +36,9 @@ public struct GenerationStats: Sendable, Hashable {
     /// The backend that ran the generation.
     public let backend: BackendKind
     public let source: Provenance
-    /// Tokens prefilled for this generation: the whole prompt, or only its new part when a backend kept its KV
-    /// cache; with llama.cpp tool rounds, the last round's. Exact only for ``Provenance/runtime``.
+    /// The prompt's tokens. MLX and servers: the whole prompt, ``cachedPromptTokens`` included. llama.cpp: only the
+    /// part it prefilled (with tool rounds, the last round's), since it cannot count the reused part. Exact only for
+    /// ``Provenance/runtime``.
     public let promptTokens: Int
     /// Tokens generated, not counting the stop token.
     public let generatedTokens: Int
@@ -48,6 +49,16 @@ public struct GenerationStats: Sendable, Hashable {
     public let timeToFirstToken: TimeInterval
     /// From the first generated token to the last.
     public let decodeTime: TimeInterval
+    /// Prompt tokens taken from the KV cache instead of prefilled. MLX: exact. llama.cpp: `0` after a full prefill,
+    /// `nil` when it reused part of the prompt (see ``cachedPromptBytes``). With tool rounds, the last reply's.
+    /// `nil` when the backend does not say.
+    public let cachedPromptTokens: Int?
+    /// UTF-8 bytes at the start of the rendered prompt that llama.cpp's KV cache already held; exact. With tool
+    /// rounds, the last round's. `nil` for other backends and for tool formats that run on LocalLLMClient's client.
+    public let cachedPromptBytes: Int?
+    /// How regular the decode was: inter-token intervals and peak versus sustained decode rate. `nil` for
+    /// ``Provenance/estimated`` (streamed pieces are not tokens there) and for backends that do not time each token.
+    public let decodeIntervals: DecodeIntervalStats?
 
     public init(
         backend: BackendKind,
@@ -56,7 +67,10 @@ public struct GenerationStats: Sendable, Hashable {
         generatedTokens: Int,
         promptTime: TimeInterval,
         timeToFirstToken: TimeInterval,
-        decodeTime: TimeInterval
+        decodeTime: TimeInterval,
+        cachedPromptTokens: Int? = nil,
+        cachedPromptBytes: Int? = nil,
+        decodeIntervals: DecodeIntervalStats? = nil
     ) {
         self.backend = backend
         self.source = source
@@ -65,6 +79,9 @@ public struct GenerationStats: Sendable, Hashable {
         self.promptTime = promptTime
         self.timeToFirstToken = timeToFirstToken
         self.decodeTime = decodeTime
+        self.cachedPromptTokens = cachedPromptTokens
+        self.cachedPromptBytes = cachedPromptBytes
+        self.decodeIntervals = decodeIntervals
     }
 
     /// Tokens after the first, divided by ``decodeTime``. The first token belongs to prefill, so counting it
@@ -74,11 +91,18 @@ public struct GenerationStats: Sendable, Hashable {
         return Double(generatedTokens - 1) / decodeTime
     }
 
-    /// ``promptTokens`` divided by ``promptTime``. Estimated unless ``source`` is ``Provenance/runtime``. On an MLX
-    /// prompt-cache hit ``promptTime`` covers only the prefilled tokens, so this overstates prefill speed.
+    /// Prompt tokens actually prefilled: ``promptTokens`` minus ``cachedPromptTokens`` when known. llama.cpp's
+    /// ``promptTokens`` already leaves the reused part out.
+    public var evaluatedPromptTokens: Int {
+        max(0, promptTokens - (cachedPromptTokens ?? 0))
+    }
+
+    /// ``evaluatedPromptTokens`` divided by ``promptTime``: reused tokens never count. Estimated unless ``source`` is
+    /// ``Provenance/runtime``. `nil` when nothing was prefilled. A turn with tool rounds understates it: the tokens
+    /// are the last reply's, the time spans more (MLX: every reply's prefill; llama.cpp: the first round's).
     public var prefillTokensPerSecond: Double? {
-        guard promptTokens > 0, promptTime > 0 else { return nil }
-        return Double(promptTokens) / promptTime
+        guard evaluatedPromptTokens > 0, promptTime > 0 else { return nil }
+        return Double(evaluatedPromptTokens) / promptTime
     }
 
     /// Rough token count for text the backend cannot tokenize for us.
@@ -100,25 +124,142 @@ extension GenerationStats.Provenance {
     }
 }
 
+// MARK: - DecodeIntervalStats
+
+/// The distribution of the gaps between consecutive generated tokens (inter-token latency, ITL, also called time per
+/// output token) and the decode rate it implies.
+public struct DecodeIntervalStats: Sendable, Hashable {
+    /// Intervals measured: one less than the tokens timed.
+    public let sampleCount: Int
+    /// Median inter-token interval, nearest rank.
+    public let p50Interval: TimeInterval
+    /// 95th percentile inter-token interval, nearest rank.
+    public let p95Interval: TimeInterval
+    /// Tokens in the best 1 s window of the decode. `nil` when the timed intervals add up to less than 1 s.
+    public let peakTokensPerSecond: Double?
+    /// Intervals divided by their total time: the same rate as ``GenerationStats/decodeTokensPerSecond`` when nothing
+    /// was truncated. `nil` when the total is zero.
+    public let sustainedTokensPerSecond: Double?
+    /// The buffer filled up: the stats cover only the first intervals of the decode.
+    public let isTruncated: Bool
+
+    public init(sampleCount: Int, p50Interval: TimeInterval, p95Interval: TimeInterval,
+                peakTokensPerSecond: Double?, sustainedTokensPerSecond: Double?, isTruncated: Bool) {
+        self.sampleCount = sampleCount
+        self.p50Interval = p50Interval
+        self.p95Interval = p95Interval
+        self.peakTokensPerSecond = peakTokensPerSecond
+        self.sustainedTokensPerSecond = sustainedTokensPerSecond
+        self.isTruncated = isTruncated
+    }
+
+    /// Length of the window behind ``peakTokensPerSecond``.
+    public static let peakWindow: TimeInterval = 1
+
+    /// Stats of `intervals`, in decode order. `nil` below two intervals.
+    public static func make(intervals: [TimeInterval], truncated: Bool) -> DecodeIntervalStats? {
+        guard intervals.count >= 2 else { return nil }
+        let sorted = intervals.sorted()
+        let total = intervals.reduce(0, +)
+        return DecodeIntervalStats(
+            sampleCount: intervals.count,
+            p50Interval: nearestRank(50, in: sorted),
+            p95Interval: nearestRank(95, in: sorted),
+            peakTokensPerSecond: total < peakWindow ? nil : bestWindowCount(intervals) / peakWindow,
+            sustainedTokensPerSecond: total > 0 ? Double(intervals.count) / total : nil,
+            isTruncated: truncated)
+    }
+
+    private static func nearestRank(_ percent: Int, in sorted: [TimeInterval]) -> TimeInterval {
+        let rank = (percent * sorted.count + 99) / 100
+        return sorted[min(sorted.count, max(1, rank)) - 1]
+    }
+
+    /// Most intervals whose summed span fits in ``peakWindow``, by a two-pointer sweep.
+    private static func bestWindowCount(_ intervals: [TimeInterval]) -> Double {
+        // Tolerates float drift so ten 0.1 s intervals still fit in 1 s.
+        let limit = peakWindow + 1e-9
+        var best = 0
+        var lower = 0
+        var span: TimeInterval = 0
+        for upper in intervals.indices {
+            span += intervals[upper]
+            while span > limit, lower <= upper {
+                span -= intervals[lower]
+                lower += 1
+            }
+            best = max(best, upper - lower + 1)
+        }
+        return Double(best)
+    }
+}
+
+// MARK: - InterTokenIntervals
+
+/// Gaps between consecutive tokens, bounded so a runaway reply cannot grow it without limit.
+struct InterTokenIntervals: Sendable {
+    static let capacity = 4096
+
+    private(set) var values: [TimeInterval] = []
+    private(set) var truncated = false
+    private var previous: ContinuousClock.Instant?
+
+    /// A token arrived at `instant`; the first one only starts the clock.
+    mutating func record(_ instant: ContinuousClock.Instant) {
+        if let previous { append(GenerationStats.seconds(instant - previous)) }
+        previous = instant
+    }
+
+    mutating func append(_ interval: TimeInterval) {
+        guard values.count < Self.capacity else {
+            truncated = true
+            return
+        }
+        values.append(interval)
+    }
+
+    /// Appends another reply's intervals; the gap between the two replies is not an interval.
+    mutating func append(contentsOf other: InterTokenIntervals) {
+        let room = Self.capacity - values.count
+        values.append(contentsOf: other.values.prefix(max(0, room)))
+        truncated = truncated || other.truncated || other.values.count > room
+    }
+
+    var stats: DecodeIntervalStats? {
+        DecodeIntervalStats.make(intervals: values, truncated: truncated)
+    }
+}
+
 // MARK: - StreamMeter
 
 /// Times a token stream with a monotonic clock. Call ``recordPiece()`` once per streamed piece.
 struct StreamMeter {
-    private let start = ContinuousClock.now
+    private let start: ContinuousClock.Instant
     private var firstPiece: ContinuousClock.Instant?
     private var lastPiece: ContinuousClock.Instant?
+    private var intervals = InterTokenIntervals()
     private(set) var pieces = 0
 
+    init(start: ContinuousClock.Instant = .now) {
+        self.start = start
+    }
+
     mutating func recordPiece() {
-        let now = ContinuousClock.now
-        if firstPiece == nil { firstPiece = now }
-        lastPiece = now
+        recordPiece(at: .now)
+    }
+
+    mutating func recordPiece(at instant: ContinuousClock.Instant) {
+        if firstPiece == nil { firstPiece = instant }
+        lastPiece = instant
+        intervals.record(instant)
         pieces += 1
     }
 
     /// `.measured` counts the pieces; `.estimated` counts `output` by length. A stream with no pieces
-    /// reports its whole duration as time to first token.
-    func stats(backend: BackendKind, source: GenerationStats.Provenance, prompt: String, output: String) -> GenerationStats {
+    /// reports its whole duration as time to first token. `reusedPromptBytes` is llama.cpp's reuse report: `0` is a
+    /// full prefill (no cached tokens), more than `0` leaves the token count unknown.
+    func stats(backend: BackendKind, source: GenerationStats.Provenance, prompt: String, output: String,
+               reusedPromptBytes: Int? = nil) -> GenerationStats {
         let ttft = GenerationStats.seconds((firstPiece ?? ContinuousClock.now) - start)
         let decode = firstPiece.flatMap { first in lastPiece.map { GenerationStats.seconds($0 - first) } } ?? 0
         let generated = source == .estimated ? GenerationStats.estimatedTokens(in: output) : pieces
@@ -129,7 +270,10 @@ struct StreamMeter {
             generatedTokens: generated,
             promptTime: ttft,
             timeToFirstToken: ttft,
-            decodeTime: decode
+            decodeTime: decode,
+            cachedPromptTokens: reusedPromptBytes == 0 ? 0 : nil,
+            cachedPromptBytes: reusedPromptBytes,
+            decodeIntervals: source == .estimated ? nil : intervals.stats
         )
     }
 }

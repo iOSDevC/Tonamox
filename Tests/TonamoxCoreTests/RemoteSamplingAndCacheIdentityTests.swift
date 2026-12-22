@@ -61,6 +61,27 @@ final class RemoteSamplingAndCacheIdentityTests: XCTestCase {
         XCTAssertEqual(provider.temperatures(), [0.2, 0.7])
     }
 
+    func testBypassedCallNeitherStoresNorReadsTheCache() async throws {
+        let provider = CapturingProvider()
+        let target = RemoteTarget(provider: provider, modelID: "m", contextLength: 8192, origin: .cloud)
+        let escalator = HybridEscalator(ledger: CostLedger())
+        let payload = escalator.preparePayload(for: target, context: "", question: "q \(UUID().uuidString)")
+
+        let bypassed = try await escalator.escalate(payload, to: target, usesResponseCache: false)
+        XCTAssertFalse(bypassed.fromCache)
+        XCTAssertNil(ResponseCache.shared.lookup(
+            provider: target.provider.cacheIdentity, model: "m", payload: payload), "a bypassed answer is not stored")
+
+        let cold = try await escalator.escalate(payload, to: target)
+        let warm = try await escalator.escalate(payload, to: target)
+        XCTAssertFalse(cold.fromCache)
+        XCTAssertTrue(warm.fromCache, "the default path still stores and answers from the cache")
+
+        let bypassedAgain = try await escalator.escalate(payload, to: target, usesResponseCache: false)
+        XCTAssertFalse(bypassedAgain.fromCache, "a bypassed call never answers from the cache")
+        XCTAssertEqual(provider.temperatures().count, 3, "only the warm call skipped the provider")
+    }
+
     func testSameProviderIDAtAnotherAddressIsNotAnsweredFromTheCache() async throws {
         let escalator = HybridEscalator(ledger: CostLedger())
         let question = "q \(UUID().uuidString)"

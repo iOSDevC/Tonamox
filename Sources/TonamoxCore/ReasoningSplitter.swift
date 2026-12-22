@@ -18,12 +18,34 @@ import Foundation
 ///   ``isReasoningUnterminated`` and the answer stays empty.
 /// - Whitespace before and between blocks and before the answer is dropped: ASCII whitespace, U+00A0, U+200B,
 ///   U+3000 and a byte order mark. Block text and the answer's end are kept as written.
+/// - Channel format (Inkling): a turn is a run of `<|message_model|><|content_thinking|>…<|end_message|>` and
+///   `<|message_model|><|content_text|>…<|end_message|>` parts. Leading `<|message_model|>` and `<|end_message|>`
+///   markers are skipped like whitespace. `<|content_thinking|>` opens a block that `<|end_message|>`,
+///   `<|content_text|>` or `<|message_model|>` ends; `<|content_text|>` starts the answer. Once a reply uses these
+///   markers, the answer drops every `<|message_model|>`, `<|content_text|>` and `<|end_message|>`, keeps the text
+///   after a final `<|end_message|>` (as any text after an answer is kept), and a later `<|content_thinking|>` part
+///   is reasoning, not answer. A part that never ends is unterminated reasoning; after an answer part, that answer
+///   is kept. Markers the model copies as text (from a quoted page, say) count the same.
+/// - Harmony (gpt-oss): a turn is a run of `<|channel|>NAME<|message|>…<|end|>` messages, each optionally preceded
+///   by `<|start|>ROLE`. Channel `final` is answer; any other channel (`analysis`, `commentary`) is reasoning, which
+///   `<|end|>`, `<|return|>`, `<|call|>` or the next `<|start|>`/`<|channel|>` ends. A `<|start|>` header with no
+///   channel is answer. Once a reply uses these markers, the answer drops every Harmony marker and header.
+/// - Muse (Glimmer, Spark): Harmony's markers with a recipient instead of a channel,
+///   `<|start|>assistant to=NAME<|message|>…<|eom|>`, the turn ending in `<|eot|>`. A `<|start|>` header that ends
+///   at `<|message|>` and names `to=self` is reasoning; any other recipient is answer. The template's generation
+///   prompt is `<|start|>assistant`, so output that opens with whitespace and then a lowercase `to=` (the parser's
+///   ` to=self`) is read as that header.
+/// - Gemma: a leading `<|channel>` opens a block that `<channel|>` closes; a channel name `thought` right after the
+///   opening is not reasoning text. Text after the block is a plain answer.
 ///
 /// When the prompt itself ends with the opening tag, feed that tag first (``Tonamox/promptOpenedReasoningTag``), so
 /// the output starts inside the block.
 ///
-/// Streaming holds back at most the bytes that could still begin a tag (nine), so a tag split across chunks never
-/// shows up as answer or reasoning text; ``finish()`` releases them.
+/// Streaming holds back at most the bytes that could still begin a tag or marker (nineteen), so one split across
+/// chunks never shows up as answer or reasoning text; ``finish()`` releases them. A Harmony header is the exception:
+/// it is held whole until its `<|message|>` says which channel follows. A header longer than
+/// ``maxHarmonyHeaderLength`` bytes or holding a line break is not a header: it is answer text, opener included. One
+/// the stream ends in is dropped, unless answer text or a non-Harmony block came before it; then it is answer text.
 public struct ReasoningSplitter: Sendable {
     /// What one ``consume(_:)`` or ``finish()`` call adds.
     public enum Piece: Sendable, Equatable {
@@ -41,6 +63,20 @@ public struct ReasoningSplitter: Sendable {
         case leading
         /// `depth` counts nested opening tags of the block's own name.
         case reasoning(open: [UInt8], close: [UInt8], depth: Int)
+        /// A `<|content_thinking|>` part.
+        case channelReasoning
+        /// An answer in the channel format: its markers are dropped.
+        case channelAnswer
+        /// A Harmony header up to `<|message|>`; `role` is a `<|start|>` header, where `<|channel|>` may still follow.
+        case harmonyHeader(role: Bool)
+        /// A Harmony message on a channel other than `final`.
+        case harmonyReasoning
+        /// A Harmony answer: its markers and headers are dropped.
+        case harmonyAnswer
+        /// Right after Gemma's `<|channel>`, where the channel name may still follow.
+        case gemmaName
+        /// Inside a Gemma `<|channel>` block.
+        case gemmaReasoning
         /// An answer that did not start with a block: a lone closing tag may still turn it into reasoning.
         case openAnswer
         /// Plain text to the end.
@@ -60,22 +96,51 @@ public struct ReasoningSplitter: Sendable {
 
     private var state = Phase.leading
     private var held: [UInt8] = []
+    private var usesChannels = false
+    private var usesHarmony = false
+    private var sawHarmonyMessage = false
+    /// The open Harmony header's bytes consumed so far, openers included: released as answer if it is not a header.
+    private var openHeader: [UInt8] = []
+
+    /// Only whitespace has been read, so a `to=` continues the `<|start|>assistant` a Muse prompt ends with. The
+    /// whitespace is required so that an answer starting with "t" is not held back.
+    private var acceptsRecipientLead: Bool {
+        sawLeadingWhitespace && !usesHarmony && !usesChannels && blockCount == 0 && answer.isEmpty
+    }
+    private var sawLeadingWhitespace = false
+
+    /// Longest Harmony header, openers included, before it counts as answer text.
+    package static let maxHarmonyHeaderLength = 128
 
     public init() {}
 
     /// At least one leading block was seen.
     public var hasReasoning: Bool { blockCount > 0 }
 
+    /// A block or a marker format was seen, so no later closing tag can retract the answer.
+    package var isAnswerSettled: Bool { hasReasoning || usesChannels || usesHarmony }
+
     /// The text being received is reasoning: a block is open and not yet closed.
     public var isInsideReasoning: Bool {
-        if case .reasoning = state { return true }
-        return false
+        switch state {
+        case .reasoning, .channelReasoning, .harmonyReasoning, .gemmaName, .gemmaReasoning: true
+        case .leading, .channelAnswer, .harmonyHeader, .harmonyAnswer, .openAnswer, .answer: false
+        }
     }
 
-    /// The closing tags that would end the open block, one per nesting level; `nil` outside a block.
+    /// The closing tags that would end the open block, one per nesting level; `nil` outside a block. In the channel
+    /// format, the markers that end the thinking part and open the answer. `nil` in Harmony and Gemma blocks: their
+    /// markers are special tokens that decoding them as text may not reproduce, so a budget cannot force them.
     package var closingTagsOfOpenBlock: String? {
-        guard case .reasoning(_, let close, let depth) = state else { return nil }
-        return String(repeating: String(decoding: close, as: UTF8.self), count: depth + 1)
+        switch state {
+        case .reasoning(_, let close, let depth):
+            String(repeating: String(decoding: close, as: UTF8.self), count: depth + 1)
+        case .channelReasoning:
+            String(decoding: ReasoningTag.Channel.forcedClose, as: UTF8.self)
+        case .leading, .channelAnswer, .harmonyHeader, .harmonyReasoning, .harmonyAnswer, .gemmaName, .gemmaReasoning,
+             .openAnswer, .answer:
+            nil
+        }
     }
 
     /// The end of the last chunk may be the start of a tag, kept until the next chunk says.
@@ -115,9 +180,16 @@ public struct ReasoningSplitter: Sendable {
         var pieces: [Piece] = []
         let rest = held[...]
         held = []
-        if case .reasoning = state {
+        if isInsideReasoning {
             isReasoningUnterminated = true
             appendReasoning(rest, into: &pieces)
+        } else if case .harmonyHeader = state {
+            // A header cut off at the start names a channel; one after answer text or a <think> block is text, and
+            // so is an answer that merely starts with `to=`.
+            if !answer.isEmpty || hasReasoning && !sawHarmonyMessage || openHeader == ReasoningTag.Harmony.recipient {
+                appendAnswer((openHeader + rest)[...], into: &pieces)
+            }
+            openHeader = []
         } else {
             appendAnswer(rest, into: &pieces)
         }
@@ -135,6 +207,20 @@ public struct ReasoningSplitter: Sendable {
         case .reasoning(let open, let close, let depth):
             return stepReasoning(bytes, from: start, tag: ReasoningTag.Pair(open: open, close: close), depth: depth,
                                  into: &pieces)
+        case .channelReasoning:
+            return stepChannelReasoning(bytes, from: start, into: &pieces)
+        case .channelAnswer:
+            return stepChannelAnswer(bytes, from: start, into: &pieces)
+        case .harmonyHeader(let role):
+            return stepHarmonyHeader(bytes, from: start, role: role, into: &pieces)
+        case .harmonyReasoning:
+            return stepHarmonyReasoning(bytes, from: start, into: &pieces)
+        case .harmonyAnswer:
+            return stepHarmonyAnswer(bytes, from: start, into: &pieces)
+        case .gemmaName:
+            return stepGemmaName(bytes, from: start)
+        case .gemmaReasoning:
+            return stepGemmaReasoning(bytes, from: start, into: &pieces)
         case .openAnswer:
             return stepOpenAnswer(bytes, from: start, into: &pieces)
         case .answer:
@@ -145,19 +231,185 @@ public struct ReasoningSplitter: Sendable {
 
     private mutating func stepLeading(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
         let index = start + ReasoningTag.skippableLength(bytes, from: start)
+        if index > start { sawLeadingWhitespace = true }
         guard index < bytes.count else { return nil }
         if let tag = ReasoningTag.openings.first(where: { ReasoningTag.matches($0.open, in: bytes, at: index) }) {
-            if !reasoning.isEmpty { appendReasoning("\n\n", into: &pieces) }
-            blockCount += 1
+            openBlock(into: &pieces)
             state = .reasoning(open: tag.open, close: tag.close, depth: 0)
             return index + tag.open.count
         }
-        if ReasoningTag.openings.contains(where: { ReasoningTag.isProperPrefix(bytes[index...], of: $0.open) }) {
+        if let marker = ReasoningTag.Channel.all.first(where: { ReasoningTag.matches($0, in: bytes, at: index) }) {
+            usesChannels = true
+            if marker == ReasoningTag.Channel.thinking {
+                openBlock(into: &pieces)
+                state = .channelReasoning
+            } else if marker == ReasoningTag.Channel.text {
+                state = .channelAnswer
+            }
+            return index + marker.count
+        }
+        if acceptsRecipientLead, bytes[index...].starts(with: ReasoningTag.Harmony.recipient) {
+            usesHarmony = true
+            openHeader = ReasoningTag.Harmony.recipient
+            state = .harmonyHeader(role: true)
+            return index + ReasoningTag.Harmony.recipient.count
+        }
+        if let marker = ReasoningTag.Harmony.openers.first(where: { ReasoningTag.matches($0, in: bytes, at: index) }) {
+            usesHarmony = true
+            openHeader = marker
+            state = .harmonyHeader(role: marker == ReasoningTag.Harmony.start)
+            return index + marker.count
+        }
+        if usesHarmony,
+           let marker = ReasoningTag.Harmony.messageEnds.first(where: { ReasoningTag.matches($0, in: bytes, at: index) }) {
+            return index + marker.count
+        }
+        if ReasoningTag.matches(ReasoningTag.Gemma.open, in: bytes, at: index) {
+            openBlock(into: &pieces)
+            state = .gemmaName
+            return index + ReasoningTag.Gemma.open.count
+        }
+        if ReasoningTag.leadingTokens.contains(where: { ReasoningTag.isProperPrefix(bytes[index...], of: $0) })
+            || acceptsRecipientLead && ReasoningTag.Harmony.recipient.starts(with: bytes[index...]) {
             held = Array(bytes[index...])
             return nil
         }
-        state = hasReasoning ? .answer : .openAnswer
+        state = usesChannels ? .channelAnswer : usesHarmony ? .harmonyAnswer : hasReasoning ? .answer : .openAnswer
         return index
+    }
+
+    private mutating func openBlock(into pieces: inout [Piece]) {
+        if !reasoning.isEmpty { appendReasoning("\n\n", into: &pieces) }
+        blockCount += 1
+    }
+
+    /// `<|end_message|>` is consumed; a marker that starts the next part is left for ``stepLeading``.
+    private mutating func stepChannelReasoning(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
+        let ends = ReasoningTag.Channel.reasoningEnds
+        if let found = ReasoningTag.firstMatch(of: ends, in: bytes, from: start) {
+            appendReasoning(bytes[start..<found.position], into: &pieces)
+            state = .leading
+            return found.token == ReasoningTag.Channel.end ? found.position + found.token.count : found.position
+        }
+        let keep = ReasoningTag.heldSuffixLength(bytes, from: start, tokens: ends)
+        appendReasoning(bytes[start..<(bytes.count - keep)], into: &pieces)
+        held = Array(bytes[(bytes.count - keep)...])
+        return nil
+    }
+
+    private mutating func stepChannelAnswer(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
+        let from = answer.isEmpty ? start + ReasoningTag.skippableLength(bytes, from: start) : start
+        guard from < bytes.count else { return nil }
+        let markers = ReasoningTag.Channel.all
+        guard let found = ReasoningTag.firstMatch(of: markers, in: bytes, from: from) else {
+            let keep = ReasoningTag.heldSuffixLength(bytes, from: from, tokens: markers)
+            appendAnswer(bytes[from..<(bytes.count - keep)], into: &pieces)
+            held = Array(bytes[(bytes.count - keep)...])
+            return nil
+        }
+        appendAnswer(bytes[from..<found.position], into: &pieces)
+        if found.token == ReasoningTag.Channel.thinking {
+            openBlock(into: &pieces)
+            state = .channelReasoning
+        }
+        return found.position + found.token.count
+    }
+
+    private mutating func stepHarmonyHeader(_ bytes: [UInt8], from start: Int, role: Bool,
+                                            into pieces: inout [Piece]) -> Int? {
+        let harmony = ReasoningTag.Harmony.self
+        let ends = role ? [harmony.channel, harmony.message] : [harmony.message]
+        let found = ReasoningTag.firstMatch(of: ends, in: bytes, from: start)
+        let nameEnd = found?.position ?? bytes.count - ReasoningTag.heldSuffixLength(bytes, from: start, tokens: ends)
+        let name = bytes[start..<nameEnd]
+        if openHeader.count + name.count > Self.maxHarmonyHeaderLength || name.contains(ReasoningTag.lineFeed) {
+            appendAnswer(openHeader[...], into: &pieces)
+            openHeader = []
+            state = .harmonyAnswer
+            return start
+        }
+        guard let found else {
+            held = Array(bytes[start...])
+            return nil
+        }
+        if found.token == harmony.channel {
+            openHeader += bytes[start..<(found.position + found.token.count)]
+            state = .harmonyHeader(role: false)
+            return found.position + found.token.count
+        }
+        let recipient = harmony.recipient(in: openHeader + name)
+        openHeader = []
+        sawHarmonyMessage = true
+        if role, recipient.map(harmony.isSelf) == true {
+            openBlock(into: &pieces)
+            state = .harmonyReasoning
+        } else if role || harmony.isFinal(name) {
+            state = .harmonyAnswer
+        } else {
+            openBlock(into: &pieces)
+            state = .harmonyReasoning
+        }
+        return found.position + found.token.count
+    }
+
+    /// A message end is consumed; a header that starts the next message is left for ``stepLeading``.
+    private mutating func stepHarmonyReasoning(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
+        let ends = ReasoningTag.Harmony.messageEnds + ReasoningTag.Harmony.openers
+        if let found = ReasoningTag.firstMatch(of: ends, in: bytes, from: start) {
+            appendReasoning(bytes[start..<found.position], into: &pieces)
+            state = .leading
+            let consumed = ReasoningTag.Harmony.messageEnds.contains(found.token)
+            return consumed ? found.position + found.token.count : found.position
+        }
+        let keep = ReasoningTag.heldSuffixLength(bytes, from: start, tokens: ends)
+        appendReasoning(bytes[start..<(bytes.count - keep)], into: &pieces)
+        held = Array(bytes[(bytes.count - keep)...])
+        return nil
+    }
+
+    private mutating func stepHarmonyAnswer(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
+        let from = answer.isEmpty ? start + ReasoningTag.skippableLength(bytes, from: start) : start
+        guard from < bytes.count else { return nil }
+        let markers = ReasoningTag.Harmony.all
+        guard let found = ReasoningTag.firstMatch(of: markers, in: bytes, from: from) else {
+            let keep = ReasoningTag.heldSuffixLength(bytes, from: from, tokens: markers)
+            appendAnswer(bytes[from..<(bytes.count - keep)], into: &pieces)
+            held = Array(bytes[(bytes.count - keep)...])
+            return nil
+        }
+        appendAnswer(bytes[from..<found.position], into: &pieces)
+        if ReasoningTag.Harmony.openers.contains(found.token) {
+            openHeader = found.token
+            state = .harmonyHeader(role: found.token == ReasoningTag.Harmony.start)
+        }
+        return found.position + found.token.count
+    }
+
+    private mutating func stepGemmaName(_ bytes: [UInt8], from start: Int) -> Int? {
+        let name = ReasoningTag.Gemma.name
+        if ReasoningTag.matches(name, in: bytes, at: start) {
+            state = .gemmaReasoning
+            return start + name.count
+        }
+        if ReasoningTag.isProperPrefix(bytes[start...], of: name) {
+            held = Array(bytes[start...])
+            return nil
+        }
+        state = .gemmaReasoning
+        return start
+    }
+
+    private mutating func stepGemmaReasoning(_ bytes: [UInt8], from start: Int, into pieces: inout [Piece]) -> Int? {
+        let close = [ReasoningTag.Gemma.close]
+        if let found = ReasoningTag.firstMatch(of: close, in: bytes, from: start) {
+            appendReasoning(bytes[start..<found.position], into: &pieces)
+            state = .leading
+            return found.position + found.token.count
+        }
+        let keep = ReasoningTag.heldSuffixLength(bytes, from: start, tokens: close)
+        appendReasoning(bytes[start..<(bytes.count - keep)], into: &pieces)
+        held = Array(bytes[(bytes.count - keep)...])
+        return nil
     }
 
     private mutating func stepReasoning(_ bytes: [UInt8], from start: Int, tag: ReasoningTag.Pair, depth: Int,
@@ -237,7 +489,61 @@ private enum ReasoningTag {
         Pair(open: Array("<\(name)>".utf8), close: Array("</\(name)>".utf8))
     }
     static let closings: [[UInt8]] = openings.map(\.close)
+    static let leadingTokens: [[UInt8]] = openings.map(\.open) + Channel.all + Harmony.all + [Gemma.open]
+
+    /// Inkling's (Thinking Machines) turn markers, as llama.cpp's `inkling` chat parser reads them.
+    enum Channel {
+        static let header = Array("<|message_model|>".utf8)
+        static let thinking = Array("<|content_thinking|>".utf8)
+        static let text = Array("<|content_text|>".utf8)
+        static let end = Array("<|end_message|>".utf8)
+        static let all = [header, thinking, text, end]
+        static let reasoningEnds = [end, text, header]
+        static let forcedClose = end + header + text
+    }
+
+    /// OpenAI's Harmony format (gpt-oss), and Muse's variant of it (`<|eom|>`, `<|eot|>`, `to=` recipients).
+    enum Harmony {
+        static let start = Array("<|start|>".utf8)
+        static let channel = Array("<|channel|>".utf8)
+        static let message = Array("<|message|>".utf8)
+        static let recipient = Array("to=".utf8)
+        static let openers = [start, channel]
+        static let messageEnds = [Array("<|end|>".utf8), Array("<|return|>".utf8), Array("<|call|>".utf8),
+                                  Array("<|eom|>".utf8), Array("<|eot|>".utf8)]
+        static let all = openers + [message] + messageEnds
+        private static let final = Array("final".utf8)
+        private static let selfName = Array("self".utf8)
+
+        /// The name after the header's first `to=`, up to a space or `<`.
+        static func recipient(in header: [UInt8]) -> ArraySlice<UInt8>? {
+            guard let index = header.indices.first(where: { ReasoningTag.matches(recipient, in: header, at: $0) })
+            else { return nil }
+            return header[(index + recipient.count)...].prefix {
+                !ReasoningTag.isWhitespace($0) && $0 != ReasoningTag.openAngle
+            }
+        }
+
+        static func isSelf(_ name: ArraySlice<UInt8>) -> Bool {
+            name.count == selfName.count && zip(name, selfName).allSatisfy { ReasoningTag.lowered($0) == $1 }
+        }
+
+        /// The channel name, up to a space or `<|constrain|>`, is `final`.
+        static func isFinal(_ header: ArraySlice<UInt8>) -> Bool {
+            let trimmed = header.drop { ReasoningTag.isWhitespace($0) }
+            let name = trimmed.prefix { !ReasoningTag.isWhitespace($0) && $0 != ReasoningTag.openAngle }
+            return name.count == final.count && zip(name, final).allSatisfy { ReasoningTag.lowered($0) == $1 }
+        }
+    }
+
+    /// Gemma's thinking channel.
+    enum Gemma {
+        static let open = Array("<|channel>".utf8)
+        static let close = Array("<channel|>".utf8)
+        static let name = Array("thought".utf8)
+    }
     static let openAngle = UInt8(ascii: "<")
+    static let lineFeed = UInt8(ascii: "\n")
     /// U+00A0, U+200B, U+3000 and U+FEFF: tokenizers emit them before a tag.
     static let wideSpaces: [[UInt8]] = [[0xC2, 0xA0], [0xE2, 0x80, 0x8B], [0xE3, 0x80, 0x80], [0xEF, 0xBB, 0xBF]]
 
@@ -260,7 +566,7 @@ private enum ReasoningTag {
         return index - start
     }
 
-    private static func lowered(_ byte: UInt8) -> UInt8 {
+    static func lowered(_ byte: UInt8) -> UInt8 {
         (0x41...0x5A).contains(byte) ? byte | 0x20 : byte
     }
 

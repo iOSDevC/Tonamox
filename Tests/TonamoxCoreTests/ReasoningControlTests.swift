@@ -73,6 +73,18 @@ struct ReasoningTemplateTests {
         #expect(profile.openedTag(for: .automatic) == "<think>")
     }
 
+    @Test func openedTagWithoutThinkingIsNilWhenThinkingOffClosesTheBlock() {
+        let switchable = GGUFReasoningProfile(renderer: LlamaPromptRenderer(template: Self.switchable))
+        #expect(switchable.openedTag == "<think>")
+        #expect(switchable.openedTagWithoutThinking == nil)
+
+        let opening = Self.chatML.replacingOccurrences(of: "'<|im_start|>assistant\\n'",
+                                                       with: "'<|im_start|>assistant\\n<think>\\n'")
+        let withoutSwitch = GGUFReasoningProfile(renderer: LlamaPromptRenderer(template: opening))
+        #expect(withoutSwitch.openedTagWithoutThinking == withoutSwitch.openedTag)
+        #expect(withoutSwitch.openedTag != nil)
+    }
+
     @Test func disabledThinkingWithoutTheSwitchClosesAnyBlockAtOnce() {
         let opening = Self.chatML.replacingOccurrences(of: "'<|im_start|>assistant\\n'",
                                                        with: "'<|im_start|>assistant\\n<think>\\n'")
@@ -260,6 +272,20 @@ struct ReasoningBudgetTests {
 
         #expect(emitted == ["<think>", "</think>\n\n", "7", "5", "4"])
         #expect(!outcome.turn.wasCut)
+    }
+
+    @Test func inklingThinkingIsCutIntoATextPart() async throws {
+        var source = ListedSource(reasoning: ["<|message_model|>", "<|content_thinking|>", "a", "b", "c", "d"])
+        var emitted: [String] = []
+        let outcome = try await BudgetedDecode.run(&source, plan: Self.plan(budget: 3, opened: nil), maxTokens: 100,
+                                                   answerTokens: 50) { emitted.append($0) }
+
+        #expect(source.forcedAfter == 4)
+        #expect(emitted[4] == "\n<|end_message|><|message_model|><|content_text|>\n\n")
+        #expect(outcome.turn.wasCut)
+        let split = ReasoningSplitter.split(emitted.joined())
+        #expect(split.reasoning == "ab\n")
+        #expect(split.answer == "7")
     }
 
     @Test func withoutABudgetNothingIsForcedAndMaxTokensCuts() async throws {

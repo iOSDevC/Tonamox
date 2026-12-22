@@ -123,6 +123,18 @@ public struct GGUFHeader: Sendable, Equatable {
     public var expertCount: Int? { architectureInteger("expert_count") }
     /// Experts each token is routed to (`expert_used_count`).
     public var expertUsedCount: Int? { architectureInteger("expert_used_count") }
+    /// `split.no`: this file's 0-based position in a split GGUF.
+    public var splitIndex: Int? { metadata["split.no"]?.integer }
+    /// `split.count`: how many files the GGUF is split into.
+    public var splitCount: Int? { metadata["split.count"]?.integer }
+    /// `split.tensors.count`: tensors in all the parts together.
+    public var splitTensorCount: Int? { metadata["split.tensors.count"]?.integer }
+
+    /// The per-layer embedding table, which llama.cpp can read from storage row by row.
+    static let lookupTableTensor = "per_layer_token_embd.weight"
+
+    /// Whether this file holds the per-layer embedding table and nothing else; `false` without a parsed ``tensors``.
+    public var isLookupTableOnly: Bool { tensors?.records.map(\.name) == [Self.lookupTableTensor] }
 
     /// llama.cpp's looped-core cache slots (`inkling2_loop`: `loop.start`, `loop.end`, `loop.count`): slot `i`
     /// reuses the weights of block `i` below the block count, then the core blocks pass after pass. `nil` without

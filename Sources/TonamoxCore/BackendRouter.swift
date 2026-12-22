@@ -62,13 +62,15 @@ public enum BackendRouter {
         case .gguf:
             // Runs on the simulator too: llama.xcframework ships an ios-arm64_x86_64-simulator
             // slice and upstream sets n_gpu_layers = 0 there, so it falls back to CPU inference.
+            // Routing reads the entry as given; only the window of the llama.cpp backend uses the file's header
+            // (`withLocalHeaderMetadata`), so a user-supplied file is no longer sized by the fallback tier.
             switch experts {
             case .cpu, .cpuFirstLayers:
-                return LlamaCppBackend(model: model.withLocalExpertFootprint() ?? model, sampling: sampling,
-                                       tools: tools, experts: experts)
+                return LlamaCppBackend(model: headerSized(model.withLocalExpertFootprint() ?? model),
+                                       sampling: sampling, tools: tools, experts: experts)
             case .automatic:
                 if let sized = expertOffloadModel(model, profile: profile) {
-                    return LlamaCppBackend(model: sized, sampling: sampling, tools: tools, experts: .cpu)
+                    return LlamaCppBackend(model: headerSized(sized), sampling: sampling, tools: tools, experts: .cpu)
                 }
             case .gpu:
                 break
@@ -78,7 +80,7 @@ public enum BackendRouter {
             switch assessment.fitLevel {
             case .excellent, .good, .marginal:
                 // Model fits in RAM — use standard llama.cpp load
-                return LlamaCppBackend(model: model, sampling: sampling, tools: tools)
+                return LlamaCppBackend(model: headerSized(model), sampling: sampling, tools: tools)
 
             case .streamingRequired:
                 // Model too large for monolithic load — use layer streaming
@@ -92,6 +94,10 @@ public enum BackendRouter {
                 return LlamaCppBackend(model: model, sampling: sampling, tools: tools)
             }
         }
+    }
+
+    nonisolated static func headerSized(_ model: Model) -> Model {
+        model.withLocalHeaderMetadata() ?? model
     }
 
     /// `model` (or, when it carries no expert footprint, the same model sized from its file on disk) when it fits

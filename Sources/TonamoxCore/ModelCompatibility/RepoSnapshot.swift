@@ -226,15 +226,28 @@ public enum FetchedResource: String, Sendable, CaseIterable {
 
 /// Why a resource could not be read.
 public struct FetchProblem: Sendable, Equatable {
+    /// The checker's own failure cases, so a UI can word them; `message` stays the English rendering.
+    public enum Reason: Sendable, Equatable {
+        /// An HTTP status (see `statusCode`), or text Core did not write (the system's error).
+        case other
+        case noResponse
+        case invalidRepositoryID(String)
+        case unexpectedListing
+        case notSafetensorsHeader(path: String)
+        case unreadableSafetensorsHeader(path: String)
+    }
+
     public let subject: FetchedResource
     /// HTTP status, or `nil` for a transport / parse failure.
     public let statusCode: Int?
     public let message: String
+    public let reason: Reason
 
-    public init(subject: FetchedResource, statusCode: Int?, message: String) {
+    public init(subject: FetchedResource, statusCode: Int?, message: String, reason: Reason = .other) {
         self.subject = subject
         self.statusCode = statusCode
         self.message = message
+        self.reason = reason
     }
 
     public var needsToken: Bool { statusCode == 401 || statusCode == 403 }
@@ -262,6 +275,8 @@ public struct RepoSnapshot: Sendable {
     /// GGUF files whose header showed a draft-head architecture although their name did not say so; the checker
     /// then read another file's header for ``ggufMetadata``.
     public var draftHeadPaths: [String]
+    /// Size of the per-layer embedding table that fills a split's last part alone, by ``GGUFQuantGroup/id``.
+    public var lookupTableBytes: [String: Int64]
     /// Exact size of every weight tensor (from `data_offsets`), read only for a mixture of experts.
     public var tensorBytes: [String: Int64]?
     public var problems: [FetchProblem]
@@ -271,7 +286,7 @@ public struct RepoSnapshot: Sendable {
                 weightMetadata: [String: String]? = nil,
                 extraTensorCounts: [String: Int] = [:], ggufMetadata: GGUFHeader? = nil,
                 ggufSamplePath: String? = nil, tensorBytes: [String: Int64]? = nil, problems: [FetchProblem] = [],
-                draftHeadPaths: [String] = []) {
+                draftHeadPaths: [String] = [], lookupTableBytes: [String: Int64] = [:]) {
         self.repoID = repoID
         self.listing = listing
         self.configuration = configuration
@@ -282,6 +297,7 @@ public struct RepoSnapshot: Sendable {
         self.ggufMetadata = ggufMetadata
         self.ggufSamplePath = ggufSamplePath
         self.draftHeadPaths = draftHeadPaths
+        self.lookupTableBytes = lookupTableBytes
         self.tensorBytes = tensorBytes
         self.problems = problems
     }

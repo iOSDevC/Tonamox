@@ -7,7 +7,11 @@ enum SSELineStream {
 
     /// POST `request` and stream response lines. Throws ``TonamoxError/remoteFailed``
     /// on a non-2xx status (with a snippet of the error body); a redirect is not followed and fails the same way.
-    static func lines(for request: URLRequest, session: URLSession) -> AsyncThrowingStream<String, Error> {
+    /// `onResponse` gets the allow-listed status and headers before the status check and before the first line.
+    static func lines(
+        for request: URLRequest, session: URLSession,
+        onResponse: @escaping @Sendable (RemoteResponseInfo) -> Void = { _ in }
+    ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -15,6 +19,7 @@ enum SSELineStream {
                     guard let http = response as? HTTPURLResponse else {
                         throw TonamoxError.remoteFailed(-1, "No HTTP response")
                     }
+                    onResponse(RemoteResponseInfo(http))
                     guard (200..<300).contains(http.statusCode) else {
                         var body = ""
                         for try await line in bytes.lines {

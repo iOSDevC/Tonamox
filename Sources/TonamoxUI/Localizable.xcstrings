@@ -1,6 +1,36 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ are not in model.safetensors.index.json. Tonamox's downloader fetches every top-level file and mlx-swift-lm's `loadWeights` merges every *.safetensors in the snapshot, so their tensors reach `update(parameters:verify: [.all])` unhandled and it throws." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no están en model.safetensors.index.json. El descargador de Tonamox baja todos los archivos de la raíz y `loadWeights` de mlx-swift-lm junta todos los *.safetensors de la copia, así que sus tensores llegan sin mapear a `update(parameters:verify: [.all])` y lanza un error."
+          }
+        }
+      }
+    },
+    "%@ are not mapped for `%@`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no están mapeados para `%2$@`."
+          }
+        }
+      }
+    },
+    "%@ are referenced but not in the repo." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ figuran en el índice pero no están en el repositorio."
+          }
+        }
+      }
+    },
     "%@ Delete the partial file and retry." : {
       "localizations" : {
         "es" : {
@@ -11,12 +41,202 @@
         }
       }
     },
+    "%@ draft heads ignored" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cabezas de borrador ignoradas"
+          }
+        }
+      }
+    },
     "%@ GB (measured)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ GB (medido)"
+          }
+        }
+      }
+    },
+    "%@ is being downloaded right now, here or in another Tonamox app. Try again when that download ends." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se está descargando ahora, aquí o en otra app de Tonamox. Vuelve a intentarlo cuando termine esa descarga."
+          }
+        }
+      }
+    },
+    "%@ is not in model.safetensors.index.json. Tonamox's downloader fetches every top-level file and mlx-swift-lm's `loadWeights` merges every *.safetensors in the snapshot, so their tensors reach `update(parameters:verify: [.all])` unhandled and it throws." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en model.safetensors.index.json. El descargador de Tonamox baja todos los archivos de la raíz y `loadWeights` de mlx-swift-lm junta todos los *.safetensors de la copia, así que sus tensores llegan sin mapear a `update(parameters:verify: [.all])` y lanza un error."
+          }
+        }
+      }
+    },
+    "%@ is referenced but not in the repo." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ figura en el índice pero no está en el repositorio."
+          }
+        }
+      }
+    },
+    "%@ keep a fixed %@ MB state" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ guardan un estado fijo de %2$@ MB"
+          }
+        }
+      }
+    },
+    "%@ keep the last %@ tokens (up to %@ while the prompt is prefilled %@ tokens at a time)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ guardan los últimos %2$@ tokens (hasta %3$@ mientras el prompt se procesa en bloques de %4$@ tokens)"
+          }
+        }
+      }
+    },
+    "%@ keep the last %@ tokens once decoding starts; the runtime prefills the whole prompt in one pass, so until then they hold all of it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ guardan los últimos %2$@ tokens una vez que empieza la generación; el motor procesa todo el prompt de una vez, así que hasta entonces lo guardan entero"
+          }
+        }
+      }
+    },
+    "%@ keys from %@; GGUF v%@, %@ tensors." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ claves de %2$@; GGUF v%3$@, %4$@ tensores."
+          }
+        }
+      }
+    },
+    "%@ of %@ layers keep the whole context" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@ capas guardan todo el contexto"
+          }
+        }
+      }
+    },
+    "%@ of %@ single-file versions load fully" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@ versiones de un solo archivo cargan enteras"
+          }
+        }
+      }
+    },
+    "%@ of %@ versions load fully" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@ versiones cargan enteras"
+          }
+        }
+      }
+    },
+    "%@ on %@ — before any conversion." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ en %2$@, antes de cualquier conversión."
+          }
+        }
+      }
+    },
+    "%@ only by layer streaming, which is off on iPhone and iPad" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo cargando por capas, que está desactivado en iPhone y iPad"
+          }
+        }
+      }
+    },
+    "%@ only by streaming" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo cargando por capas"
+          }
+        }
+      }
+    },
+    "%@ only with expert offload" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ solo dejando los expertos en el almacenamiento"
+          }
+        }
+      }
+    },
+    "%@ quants" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cuantizaciones"
+          }
+        }
+      }
+    },
+    "%@ reuse an earlier layer's cache" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ reutilizan la caché de una capa anterior"
+          }
+        }
+      }
+    },
+    "%@ split quants unusable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cuantizaciones divididas no se pueden usar"
+          }
+        }
+      }
+    },
+    "%@ suggests an adapter, but no file header could confirm it. An adapter cannot be loaded on its own and Tonamox does not apply adapters; a merged model works. The versions below are listed as model files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indicio de adaptador: %@; ninguna cabecera de archivo lo pudo confirmar. Un adaptador no se puede cargar solo y Tonamox no aplica adaptadores; un modelo fusionado sí funciona. Las versiones de abajo se muestran como archivos de modelo."
           }
         }
       }
@@ -121,16 +341,6 @@
         }
       }
     },
-    "%@ · %.1f of %.1f GB" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$.1f de %3$.1f GB"
-          }
-        }
-      }
-    },
     "%@ · %@" : {
       "localizations" : {
         "es" : {
@@ -151,12 +361,62 @@
         }
       }
     },
+    "%@ · %@ of %@ GB" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@ de %3$@ GB"
+          }
+        }
+      }
+    },
+    "%@-bit" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bits"
+          }
+        }
+      }
+    },
+    "%@-bit MLX quantization" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuantización MLX de %@ bits"
+          }
+        }
+      }
+    },
+    "%@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@."
+          }
+        }
+      }
+    },
     "%@. %@. %@. Gated repository." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@. %2$@. %3$@. Repositorio con acceso restringido."
+          }
+        }
+      }
+    },
+    "%@. Architecture `%@` comes from Hugging Face's own summary." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. La arquitectura `%2$@` viene del propio resumen de Hugging Face."
           }
         }
       }
@@ -170,6 +430,129 @@
           }
         }
       }
+    },
+    "%@. Save a Hugging Face token (Keychain `download.huggingface`) and retry." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Guarda un token de Hugging Face (llavero, `download.huggingface`) y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "%@. Tonamox's GGUF path downloads one file and skips `-0000N-of-0000M` parts (HuggingFaceRepo.isShard)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. La ruta GGUF de Tonamox descarga un solo archivo y omite las partes `-0000N-of-0000M` (HuggingFaceRepo.isShard)."
+          }
+        }
+      }
+    },
+    "%@: %@ on %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@ en %3$@."
+          }
+        }
+      }
+    },
+    "%@: `%@` is registered only in LLMTypeRegistry, and its pinned text model has no such modules. In mlx-swift-lm %@ only the gemma4 and qwen3_5 LLM sanitizers drop towers (both types load through VLMModelFactory here), so `update(parameters:verify: [.all])` throws `unhandledKeys`. Look for a text-only (`-lm-`) conversion." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: `%2$@` solo está registrado en LLMTypeRegistry, y su modelo de texto fijado no tiene esos módulos. En mlx-swift-lm %3$@ solo los sanitizers LLM de gemma4 y qwen3_5 descartan torres (aquí ambos tipos cargan con VLMModelFactory), así que `update(parameters:verify: [.all])` lanza `unhandledKeys`. Busca una conversión solo de texto (`-lm-`)."
+          }
+        }
+      }
+    },
+    "%@: HTTP %@ — gated or private, a Hugging Face token is required" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: HTTP %2$@; acceso restringido o privado, hace falta un token de Hugging Face"
+          }
+        }
+      }
+    },
+    "%@: no HTTP response" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: sin respuesta HTTP"
+          }
+        }
+      }
+    },
+    "%@: not a safetensors header" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: no es una cabecera safetensors"
+          }
+        }
+      }
+    },
+    "%@: not found (HTTP 404)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: no encontrado (HTTP 404)"
+          }
+        }
+      }
+    },
+    "%@: not model weights Tonamox can load on their own, so they are not counted as versions." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: no son pesos de modelo que Tonamox pueda cargar por sí solos, así que no cuentan como versiones."
+          }
+        }
+      }
+    },
+    "%@: resident ≈ %@ of %@ GB (%@ GB of non-expert weights, %@ GB of KV cache and state at %@ tokens, %@ GB of buffers); the routed experts (≈ %@ GB) stay mapped from flash and are read per token. Context capped at %@ tokens. Decode is slower and depends on the storage; prompt processing runs the experts on the CPU. Not measured on a device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: residente ≈ %2$@ de %3$@ GB (%4$@ GB de pesos que no son expertos, %5$@ GB de caché KV y estado con %6$@ tokens, %7$@ GB de búferes); los expertos enrutados (≈ %8$@ GB) quedan mapeados desde el almacenamiento y se leen en cada token. Contexto limitado a %9$@ tokens. La generación es más lenta y depende del almacenamiento; el procesamiento del prompt ejecuta los expertos en la CPU. Sin medir en un dispositivo."
+          }
+        }
+      }
+    },
+    "%@: speculative-decoding draft weights for a target model. Tonamox does not run speculative decoding, so they are not offered as versions." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: pesos de borrador de decodificación especulativa para un modelo principal. Tonamox no ejecuta decodificación especulativa, así que no se ofrecen como versiones."
+          }
+        }
+      }
+    },
+    "%@: unreadable safetensors header" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: cabecera safetensors ilegible"
+          }
+        }
+      }
+    },
+    "%lld" : {
+      "shouldTranslate" : false
     },
     "%lld hidden: they would not run here" : {
       "localizations" : {
@@ -341,6 +724,139 @@
         }
       }
     },
+    "%lld%%" : {
+      "shouldTranslate" : false
+    },
+    "(%@ tensors)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(%@ tensores)"
+          }
+        }
+      }
+    },
+    "1 split quant unusable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 cuantización dividida no se puede usar"
+          }
+        }
+      }
+    },
+    "`%@` is a registered VLM type and the weights hold a vision tower (%@); loads through VLMModelFactory." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`%1$@` es un tipo VLM registrado y los pesos incluyen una torre de visión (%2$@); carga con VLMModelFactory."
+          }
+        }
+      }
+    },
+    "`%@` is not a chat model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`%@` no es un modelo de chat"
+          }
+        }
+      }
+    },
+    "`%@` is registered only as a VLM, and the weights hold no vision tower, so verification throws." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`%@` solo está registrado como VLM y los pesos no incluyen torre de visión, así que la verificación lanza un error."
+          }
+        }
+      }
+    },
+    "`%@`: the catalog downloader keeps the subfolder under the repo folder, and the app folder stores it by file name." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`%@`: el descargador del catálogo conserva la subcarpeta dentro de la carpeta del repositorio, y la carpeta de la app lo guarda por nombre de archivo."
+          }
+        }
+      }
+    },
+    "`BaseConfiguration` requires `model_type`; decoding throws without it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`BaseConfiguration` exige `model_type`; sin él, la decodificación lanza un error."
+          }
+        }
+      }
+    },
+    "`clip` is an mmproj projector, not a language model." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`clip` es un proyector mmproj, no un modelo de lenguaje."
+          }
+        }
+      }
+    },
+    "`initializeRope` `fatalError`s when a longrope config lacks any of %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`initializeRope` hace `fatalError` cuando a una configuración longrope le falta alguno de %@."
+          }
+        }
+      }
+    },
+    "`text_config.model_type` `%@` is registered, but the factories dispatch on the top-level key." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`text_config.model_type` `%@` está registrado, pero las factorías deciden por la clave de primer nivel."
+          }
+        }
+      }
+    },
+    "A catalog entry caps it with `maxContextLength` %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una entrada del catálogo lo limita con `maxContextLength` %@."
+          }
+        }
+      }
+    },
+    "a diffusion language model — llama.cpp flags it `llm_arch_is_diffusion` and generates it only through its diffusion example, not the autoregressive loop LocalLLMClient drives" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un modelo de lenguaje por difusión: llama.cpp lo marca con `llm_arch_is_diffusion` y solo lo genera con su ejemplo de difusión, no con el bucle autorregresivo que usa LocalLLMClient"
+          }
+        }
+      }
+    },
+    "a looped core gives %@ cache slots over %@ blocks" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un núcleo en bucle da %1$@ espacios de caché sobre %2$@ bloques"
+          }
+        }
+      }
+    },
     "A Mac could run it by layer streaming, much slower; Tonamox keeps that off on iPhone and iPad." : {
       "localizations" : {
         "es" : {
@@ -361,12 +877,82 @@
         }
       }
     },
+    "A merged model's GGUF header says `general.type` = `model`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cabecera GGUF de un modelo fusionado dice `general.type` = `model`."
+          }
+        }
+      }
+    },
+    "A signal" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "una señal"
+          }
+        }
+      }
+    },
+    "a speculative-decoding draft head that runs only next to its target model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "una cabeza de borrador de decodificación especulativa que solo funciona junto a su modelo principal"
+          }
+        }
+      }
+    },
+    "a speech-to-speech backbone (Moshi, Hibiki) whose input rows mtmd builds from audio frames, not a chat model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "una base de voz a voz (Moshi, Hibiki) cuyas filas de entrada construye mtmd a partir de fotogramas de audio, no un modelo de chat"
+          }
+        }
+      }
+    },
+    "a text-to-speech model, not a chat model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un modelo de texto a voz, no un modelo de chat"
+          }
+        }
+      }
+    },
+    "A token reads ≈%@ GB of the weights (non-expert tensors plus %@/%@ of the experts)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada token lee ≈%1$@ GB de los pesos (los tensores que no son expertos más %2$@/%3$@ de los expertos)."
+          }
+        }
+      }
+    },
     "Accept the license on huggingface.co" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aceptar la licencia en huggingface.co"
+          }
+        }
+      }
+    },
+    "Accept the terms on huggingface.co and save a token in the Keychain (`download.huggingface`) before downloading." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acepta las condiciones en huggingface.co y guarda un token en el llavero (`download.huggingface`) antes de descargar."
           }
         }
       }
@@ -391,6 +977,16 @@
         }
       }
     },
+    "Adapter files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "archivos de adaptador"
+          }
+        }
+      }
+    },
     "Adapter, not a model" : {
       "localizations" : {
         "es" : {
@@ -407,6 +1003,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Añadir un token"
+          }
+        }
+      }
+    },
+    "An adapter modifies a base model (`%@`) and cannot be loaded on its own; Tonamox does not apply adapters." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un adaptador modifica un modelo base (`%@`) y no se puede cargar solo; Tonamox no aplica adaptadores."
+          }
+        }
+      }
+    },
+    "An adapter modifies a base model and cannot be loaded on its own; Tonamox does not apply adapters." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un adaptador modifica un modelo base y no se puede cargar solo; Tonamox no aplica adaptadores."
+          }
+        }
+      }
+    },
+    "an audio-token decoder used by text-to-speech pipelines, not a chat model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un decodificador de tokens de audio que usan los pipelines de texto a voz, no un modelo de chat"
+          }
+        }
+      }
+    },
+    "an embedding model by name (`%@`)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un modelo de embeddings por su nombre (`%@`)"
+          }
+        }
+      }
+    },
+    "an encoder / embedding model — it produces vectors, not text" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un modelo codificador o de embeddings: produce vectores, no texto"
+          }
+        }
+      }
+    },
+    "an encoder-decoder model — it needs `llama_encode`, which LocalLLMClient never calls" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un modelo codificador-decodificador: necesita `llama_encode`, que LocalLLMClient nunca llama"
           }
         }
       }
@@ -451,6 +1107,46 @@
         }
       }
     },
+    "architecture %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "arquitectura %@"
+          }
+        }
+      }
+    },
+    "Architecture `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquitectura `%@`"
+          }
+        }
+      }
+    },
+    "Architecture `%@` is unknown to llama.cpp %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "llama.cpp %2$@ no conoce la arquitectura `%1$@`"
+          }
+        }
+      }
+    },
+    "Architecture `%@` needs llama.cpp %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La arquitectura `%1$@` necesita llama.cpp %2$@"
+          }
+        }
+      }
+    },
     "Architecture, header read, licence and the evidence behind the answer above." : {
       "localizations" : {
         "es" : {
@@ -487,6 +1183,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Asistente: %@"
+          }
+        }
+      }
+    },
+    "At %@ tokens: %@ MB (%@ MB if every layer kept it)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con %1$@ tokens: %2$@ MB (%3$@ MB si todas las capas lo guardaran)."
+          }
+        }
+      }
+    },
+    "At %@ tokens: %@ MB (%@ MB with every layer at %@)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con %1$@ tokens: %2$@ MB (%3$@ MB con todas las capas a %4$@)."
+          }
+        }
+      }
+    },
+    "At %@ tokens: %@ MB at the prefill peak, %@ MB once decoding starts (%@ MB if every layer kept it)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con %1$@ tokens: %2$@ MB en el pico del procesamiento del prompt, %3$@ MB una vez que empieza la generación (%4$@ MB si todas las capas lo guardaran)."
+          }
+        }
+      }
+    },
+    "At %@ tokens: %@ MB." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con %1$@ tokens: %2$@ MB."
           }
         }
       }
@@ -541,6 +1277,126 @@
         }
       }
     },
+    "Community / RAIL-style terms; read them before shipping (%@)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condiciones de comunidad o tipo RAIL; léelas antes de distribuirlo (%@)."
+          }
+        }
+      }
+    },
+    "Community / RAIL-style terms; read them before shipping." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condiciones de comunidad o tipo RAIL; léelas antes de distribuirlo."
+          }
+        }
+      }
+    },
+    "config.json declares `quant_method: %@`; mlx-swift-lm only reads its own affine quantization." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "config.json declara `quant_method: %@`; mlx-swift-lm solo lee su propia cuantización afín."
+          }
+        }
+      }
+    },
+    "config.json has no model_type" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "config.json no tiene model_type"
+          }
+        }
+      }
+    },
+    "config.json unreadable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer config.json"
+          }
+        }
+      }
+    },
+    "Could not list the tensors; the category is inferred from config.json." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron listar los tensores; la categoría se deduce de config.json."
+          }
+        }
+      }
+    },
+    "Could not reach Hugging Face" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con Hugging Face"
+          }
+        }
+      }
+    },
+    "Custom license (no name given)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia propia (sin nombre)"
+          }
+        }
+      }
+    },
+    "Custom license `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia propia `%@`"
+          }
+        }
+      }
+    },
+    "Decided by %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo decidió: %@."
+          }
+        }
+      }
+    },
+    "Decode %@ on %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generación de %1$@ en %2$@."
+          }
+        }
+      }
+    },
+    "Decode is much slower than a full load." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La generación es mucho más lenta que con el modelo cargado entero."
+          }
+        }
+      }
+    },
     "Discard download" : {
       "localizations" : {
         "es" : {
@@ -561,12 +1417,1545 @@
         }
       }
     },
+    "Draft head ignored" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabeza de borrador ignorada"
+          }
+        }
+      }
+    },
+    "encoder model type `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tipo de modelo codificador `%@`"
+          }
+        }
+      }
+    },
+    "Estimate: default Metal working set ≈ 2/3 of RAM on Macs up to 36 GB (recommendedMaxWorkingSetSize as reported in llama.cpp load logs)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: el working set de Metal por omisión es ≈ 2/3 de la RAM en Macs de hasta 36 GB (recommendedMaxWorkingSetSize según los registros de carga de llama.cpp)."
+          }
+        }
+      }
+    },
+    "Estimate: default Metal working set ≈ 3/4 of RAM on Macs above 36 GB (recommendedMaxWorkingSetSize as reported in llama.cpp load logs)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: el working set de Metal por omisión es ≈ 3/4 de la RAM en Macs de más de 36 GB (recommendedMaxWorkingSetSize según los registros de carga de llama.cpp)."
+          }
+        }
+      }
+    },
+    "Estimate: iOS reported the memory limit as unknown, so 60% of RAM is assumed." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: iOS no informó del límite de memoria, así que se supone el 60% de la RAM."
+          }
+        }
+      }
+    },
+    "Estimate: third-party jetsam measurement, ActiveHard 2098 MB on an iPhone 12." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: medición de jetsam de terceros, ActiveHard de 2098 MB en un iPhone 12."
+          }
+        }
+      }
+    },
+    "Estimate: third-party report, ~6.4 GB only with both memory entitlements (increased-memory-limit + extended-virtual-addressing)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: informe de terceros, ~6,4 GB solo con los dos entitlements de memoria (increased-memory-limit + extended-virtual-addressing)."
+          }
+        }
+      }
+    },
+    "Estimate: Tonamox memory guide, ~3 GB with the increased-memory-limit entitlement." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: guía de memoria de Tonamox, ~3 GB con el entitlement increased-memory-limit."
+          }
+        }
+      }
+    },
+    "Estimate: Tonamox memory guide, ~4.5 GB with the increased-memory-limit entitlement." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimación: guía de memoria de Tonamox, ~4,5 GB con el entitlement increased-memory-limit."
+          }
+        }
+      }
+    },
+    "Even the smallest version, %@, needs %@ GB: %@ GB over the %@ GB limit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluso la versión más pequeña, %1$@, necesita %2$@ GB: %3$@ GB más que el límite de %4$@ GB."
+          }
+        }
+      }
+    },
+    "Every GGUF here is auxiliary (%@): it helps a model but is not one, so there is nothing to chat with." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los GGUF de aquí son auxiliares (%@): ayudan a un modelo pero no lo son, así que no hay nada con qué chatear."
+          }
+        }
+      }
+    },
+    "Every quant is split into parts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las cuantizaciones están divididas en partes"
+          }
+        }
+      }
+    },
+    "Expert offload · %@ of %@ GB (+%@ GB mapped)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expertos en almacenamiento · %1$@ de %2$@ GB (+%3$@ GB mapeados)"
+          }
+        }
+      }
+    },
+    "Extra safetensors outside the weight map" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safetensors de más fuera del mapa de pesos"
+          }
+        }
+      }
+    },
+    "File or repo name" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nombre del archivo o del repositorio"
+          }
+        }
+      }
+    },
+    "Files not offered as versions" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivos que no se ofrecen como versiones"
+          }
+        }
+      }
+    },
+    "From `quantization` in config.json." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Según `quantization` en config.json."
+          }
+        }
+      }
+    },
+    "From the model card." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Según la ficha del modelo."
+          }
+        }
+      }
+    },
+    "Gated repository (%@)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repositorio con acceso restringido (%@)"
+          }
+        }
+      }
+    },
+    "GGUF adapter keys" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "claves adapter del GGUF"
+          }
+        }
+      }
+    },
+    "GGUF general.architecture" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "general.architecture del GGUF"
+          }
+        }
+      }
+    },
+    "GGUF general.type" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "general.type del GGUF"
+          }
+        }
+      }
+    },
+    "GGUF header" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cabecera GGUF"
+          }
+        }
+      }
+    },
+    "GGUF header unreadable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la cabecera GGUF"
+          }
+        }
+      }
+    },
+    "GGUF weights" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesos GGUF"
+          }
+        }
+      }
+    },
+    "Header partly read" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabecera leída en parte"
+          }
+        }
+      }
+    },
+    "Header read" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cabecera leída"
+          }
+        }
+      }
+    },
+    "hf_…" : {
+      "shouldTranslate" : false
+    },
+    "Hugging Face tags" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etiquetas de Hugging Face"
+          }
+        }
+      }
+    },
+    "Image-generation pipeline" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pipeline de generación de imágenes"
+          }
+        }
+      }
+    },
+    "iPhone 17 Pro (12 GB)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 17 Pro (12 GB)"
+          }
+        }
+      }
+    },
+    "iPhone, 4 GB class (iPhone 12 / 13)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone de 4 GB (iPhone 12 / 13)"
+          }
+        }
+      }
+    },
+    "iPhone, 6 GB class (iPhone 12 Pro – 15)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone de 6 GB (iPhone 12 Pro – 15)"
+          }
+        }
+      }
+    },
+    "iPhone, 8 GB class (iPhone 15 Pro – 17)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone de 8 GB (iPhone 15 Pro – 17)"
+          }
+        }
+      }
+    },
+    "It carries %@, which RoPEUtils requires." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluye %@, que RoPEUtils exige."
+          }
+        }
+      }
+    },
+    "It classifies, embeds or fills masks — %@. Tonamox's runtimes chat with text generators only." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clasifica, genera embeddings o rellena máscaras: %@. Los motores de Tonamox solo chatean con generadores de texto."
+          }
+        }
+      }
+    },
+    "It is %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es %@."
+          }
+        }
+      }
+    },
+    "It is not in `LLM_ARCH_NAMES` of llama.cpp %@ (src/llama-arch.cpp), so loading fails." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No está en `LLM_ARCH_NAMES` de llama.cpp %@ (src/llama-arch.cpp), así que la carga falla."
+          }
+        }
+      }
+    },
+    "It is quantized with `%@`, which MLX does not read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está cuantizado con `%@`, que MLX no lee."
+          }
+        }
+      }
+    },
+    "KV cache grows on %@ of %@ layers" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La caché KV crece en %1$@ de %2$@ capas"
+          }
+        }
+      }
+    },
+    "KV cache grows on %@ of %@ layers once decoding starts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La caché KV crece en %1$@ de %2$@ capas una vez que empieza la generación"
+          }
+        }
+      }
+    },
+    "KV cache: %@ global and %@ sliding-window layers" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caché KV: %1$@ capas globales y %2$@ de ventana deslizante"
+          }
+        }
+      }
+    },
+    "License `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia `%@`"
+          }
+        }
+      }
+    },
+    "License `%@` has use restrictions" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La licencia `%@` tiene restricciones de uso"
+          }
+        }
+      }
+    },
+    "Listed in llama.cpp %@ (src/llama-arch.cpp)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aparece en llama.cpp %@ (src/llama-arch.cpp)."
+          }
+        }
+      }
+    },
+    "llama.cpp %@ (%@) %@; Tonamox pins %@ via LocalLLMClient, whose loader rejects an unknown architecture." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "llama.cpp %1$@ (%2$@): %3$@; Tonamox fija %4$@ mediante LocalLLMClient, cuyo cargador rechaza una arquitectura desconocida."
+          }
+        }
+      }
+    },
+    "llama.cpp sizes every cached layer for the whole context: %@ global at %@, %@ sliding-window at %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "llama.cpp reserva cada capa en caché para todo el contexto: %1$@ globales de %2$@, %3$@ de ventana deslizante de %4$@"
+          }
+        }
+      }
+    },
+    "LlamaConfiguration (MLXLLM/Models/Llama.swift) requires `factor` and a type of linear / dynamic / llama3, and `initializeRope` then `fatalError`s on `dynamic`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LlamaConfiguration (MLXLLM/Models/Llama.swift) exige `factor` y un tipo linear / dynamic / llama3, y luego `initializeRope` hace `fatalError` con `dynamic`."
+          }
+        }
+      }
+    },
+    "LLMTypeRegistry / VLMTypeRegistry in mlx-swift-lm %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LLMTypeRegistry / VLMTypeRegistry en mlx-swift-lm %@."
+          }
+        }
+      }
+    },
+    "Loaded by llama.cpp %@ through LocalLLMClient." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los carga llama.cpp %@ mediante LocalLLMClient."
+          }
+        }
+      }
+    },
+    "Loads through LLMModelFactory." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carga con LLMModelFactory."
+          }
+        }
+      }
+    },
+    "longrope is missing %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A longrope le falta %@"
+          }
+        }
+      }
+    },
+    "longrope rope_scaling is complete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rope_scaling longrope está completo"
+          }
+        }
+      }
+    },
+    "Look for a merged GGUF of `%@` instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca en su lugar un GGUF fusionado de `%@`."
+          }
+        }
+      }
+    },
+    "Look for a merged GGUF of the base model instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca en su lugar un GGUF fusionado del modelo base."
+          }
+        }
+      }
+    },
+    "LoRA tensor names" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nombres de tensores LoRA"
+          }
+        }
+      }
+    },
+    "Mac, 16 GB" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac de 16 GB"
+          }
+        }
+      }
+    },
+    "Mac, 32 GB (M1 Pro)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac de 32 GB (M1 Pro)"
+          }
+        }
+      }
+    },
+    "Mac, 64 GB" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac de 64 GB"
+          }
+        }
+      }
+    },
+    "Measured now by HardwareProfile: memory this process can still allocate." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medido ahora con HardwareProfile: la memoria que este proceso aún puede reservar."
+          }
+        }
+      }
+    },
+    "Measured now: Metal recommendedMaxWorkingSetSize, the memory the GPU may keep resident." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medido ahora: recommendedMaxWorkingSetSize de Metal, la memoria que la GPU puede mantener residente."
+          }
+        }
+      }
+    },
+    "Measured now: this app's memory limit, os_proc_available_memory() + phys_footprint, capped at 74% of RAM." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medido ahora: el límite de memoria de esta app, os_proc_available_memory() + phys_footprint, con un tope del 74% de la RAM."
+          }
+        }
+      }
+    },
+    "Measured on one M1 Pro 32 GB whose iogpu.wired_limit_mb is set to 20480 by a local LaunchDaemon; Metal recommendedMaxWorkingSetSize follows it (20480 MiB, 2026-09-29). A stock 32 GB Mac's default was not measured (≈2/3 of RAM by the 16 GB rule)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medido en un M1 Pro de 32 GB cuyo iogpu.wired_limit_mb fija en 20480 un LaunchDaemon local; recommendedMaxWorkingSetSize de Metal lo sigue (20480 MiB, 2026-09-29). No se midió el valor por omisión de un Mac de 32 GB sin cambios (≈2/3 de la RAM según la regla de 16 GB)."
+          }
+        }
+      }
+    },
+    "mflux support not verified" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compatibilidad con mflux sin verificar"
+          }
+        }
+      }
+    },
+    "Might be an adapter (LoRA)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podría ser un adaptador (LoRA)"
+          }
+        }
+      }
+    },
+    "Mixture of experts: %@ of %@ per token" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mezcla de expertos: %1$@ de %2$@ por token"
+          }
+        }
+      }
+    },
+    "MLX weights" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesos MLX"
+          }
+        }
+      }
+    },
+    "mlx-swift-lm 3.31.3: the qwen3_5 LLM sanitize (MLXLLM/Models/Qwen35.swift) drops `vision_tower.*` / `model.visual.*`, filters `mtp.` and prefixes the rest with `language_model.`; the VLM sanitize (MLXVLM/Models/Qwen35.swift) only renames `model.visual` → `vision_tower`. Any other prefix stays unmatched and `update(parameters:verify: [.all])` throws." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mlx-swift-lm 3.31.3: el sanitize LLM de qwen3_5 (MLXLLM/Models/Qwen35.swift) descarta `vision_tower.*` / `model.visual.*`, filtra `mtp.` y antepone `language_model.` al resto; el sanitize VLM (MLXVLM/Models/Qwen35.swift) solo renombra `model.visual` → `vision_tower`. Cualquier otro prefijo queda sin mapear y `update(parameters:verify: [.all])` lanza un error."
+          }
+        }
+      }
+    },
+    "mlx-swift-lm 3.31.3: the VLM `sanitize(weights:metadata:)` (MLXVLM/Models/Qwen35.swift) returns weights whose safetensors `__metadata__.format` is `mlx` unchanged, and the model's only children are `vision_tower` and `language_model`, so any other prefix fails `update(parameters:verify: [.all])`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mlx-swift-lm 3.31.3: el `sanitize(weights:metadata:)` VLM (MLXVLM/Models/Qwen35.swift) devuelve sin cambios los pesos cuyo `__metadata__.format` de safetensors es `mlx`, y los únicos hijos del modelo son `vision_tower` y `language_model`, así que cualquier otro prefijo falla en `update(parameters:verify: [.all])`."
+          }
+        }
+      }
+    },
+    "mlx-swift-lm reads `model_type` from config.json before anything else." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mlx-swift-lm lee `model_type` de config.json antes que nada."
+          }
+        }
+      }
+    },
+    "MLXLMCommon/RoPEUtils.swift `initializeRope` handles %@ and calls `fatalError(\"Unsupported RoPE type\")` for anything else." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`initializeRope` de MLXLMCommon/RoPEUtils.swift admite %@ y llama a `fatalError(\"Unsupported RoPE type\")` con cualquier otro."
+          }
+        }
+      }
+    },
+    "model.safetensors.index.json references %@, which the repo does not ship. mlx-swift-lm never reads the index (`loadWeights` loads every *.safetensors), so the checker used the shipped files' headers instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "model.safetensors.index.json hace referencia a %@, que el repositorio no trae. mlx-swift-lm nunca lee el índice (`loadWeights` carga todos los *.safetensors), así que el comprobador usó las cabeceras de los archivos que sí vienen."
+          }
+        }
+      }
+    },
+    "model_type `%@` is not supported" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "model_type `%@` no es compatible"
+          }
+        }
+      }
+    },
+    "model_type `%@` is registered (%@)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "model_type `%1$@` está registrado (%2$@)"
+          }
+        }
+      }
+    },
+    "Needs %@ GB of memory · limit %@ GB" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita %1$@ GB de memoria · límite %2$@ GB"
+          }
+        }
+      }
+    },
+    "Neither LLMTypeRegistry nor VLMTypeRegistry in mlx-swift-lm %@ has `%@`, so `createModel` throws `unsupportedModelType`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni LLMTypeRegistry ni VLMTypeRegistry de mlx-swift-lm %1$@ tienen `%2$@`, así que `createModel` lanza `unsupportedModelType`."
+          }
+        }
+      }
+    },
+    "Neither tokenizer.json, tokenizer.model nor tokenizer_config.json is in the repo root." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni tokenizer.json, ni tokenizer.model, ni tokenizer_config.json están en la raíz del repositorio."
+          }
+        }
+      }
+    },
+    "No config.json" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin config.json"
+          }
+        }
+      }
+    },
+    "No license declared" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin licencia declarada"
+          }
+        }
+      }
+    },
+    "No MLX or GGUF weights" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin pesos MLX ni GGUF"
+          }
+        }
+      }
+    },
+    "No model file, only a %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin archivo de modelo, solo %@"
+          }
+        }
+      }
+    },
+    "No response." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin respuesta."
+          }
+        }
+      }
+    },
+    "No tokenizer files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin archivos de tokenizador"
+          }
+        }
+      }
+    },
+    "Non-commercial license `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia no comercial `%@`"
+          }
+        }
+      }
+    },
+    "Non-MLX quantizer `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuantizador no MLX `%@`"
+          }
+        }
+      }
+    },
+    "Not a generative model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es un modelo generativo"
+          }
+        }
+      }
+    },
+    "Not a Hugging Face repository id: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es un identificador de repositorio de Hugging Face: %@"
+          }
+        }
+      }
+    },
+    "Not a standalone model: an adapter (LoRA)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es un modelo independiente: es un adaptador (LoRA)"
+          }
+        }
+      }
+    },
+    "Not an MLX conversion" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es una conversión MLX"
+          }
+        }
+      }
+    },
+    "Not for commercial apps." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No apto para apps comerciales."
+          }
+        }
+      }
+    },
+    "On iPhone, TonamoxImageGen runs Core ML Stable Diffusion 1.x/2.x folders that CoreMLDiffusionInspector accepts; other diffusion repos are not supported." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En iPhone, TonamoxImageGen ejecuta carpetas Core ML de Stable Diffusion 1.x/2.x que acepta CoreMLDiffusionInspector; otros repositorios de difusión no son compatibles."
+          }
+        }
+      }
+    },
+    "Only a vision projector" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo un proyector de visión"
+          }
+        }
+      }
+    },
+    "Only the name says so." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo lo dice el nombre."
+          }
+        }
+      }
+    },
+    "Only the name says so: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo lo dice el nombre: %@."
+          }
+        }
+      }
+    },
+    "pipeline `%@`" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pipeline `%@`"
+          }
+        }
+      }
+    },
+    "Pipeline `%@`: not an LLM. Tonamox runs FLUX through TonamoxImageGen (mflux)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pipeline `%@`: no es un LLM. Tonamox ejecuta FLUX con TonamoxImageGen (mflux)."
+          }
+        }
+      }
+    },
+    "plus %@ KB of attention index keys per token" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "más %@ KB de claves del índice de atención por token"
+          }
+        }
+      }
+    },
+    "plus %@ MB of convolution state" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "más %@ MB de estado de convolución"
+          }
+        }
+      }
+    },
+    "Probably an adapter (LoRA), not a standalone model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probablemente un adaptador (LoRA), no un modelo independiente"
+          }
+        }
+      }
+    },
+    "Prompt plus answer past %@ tokens degrades or fails; a catalog entry caps it with `maxContextLength`." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si prompt y respuesta pasan de %@ tokens, la calidad baja o falla; una entrada del catálogo lo limita con `maxContextLength`."
+          }
+        }
+      }
+    },
+    "Read %@ of %@ keys from the start of %@ (the rest is tokenizer data); GGUF v%@, %@ tensors." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se leyeron %1$@ de %2$@ claves del inicio de %3$@ (el resto son datos del tokenizador); GGUF v%4$@, %5$@ tensores."
+          }
+        }
+      }
+    },
+    "Read its terms before shipping (%@)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee sus condiciones antes de distribuirlo (%@)."
+          }
+        }
+      }
+    },
+    "Read its terms before shipping." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lee sus condiciones antes de distribuirlo."
+          }
+        }
+      }
+    },
+    "Recommended version %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión recomendada %@"
+          }
+        }
+      }
+    },
+    "Repo also ships GGUF files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El repositorio también trae archivos GGUF"
+          }
+        }
+      }
+    },
+    "Repository is private or needs a token" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El repositorio es privado o necesita un token"
+          }
+        }
+      }
+    },
+    "repository listing" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "listado del repositorio"
+          }
+        }
+      }
+    },
+    "Repository not found" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repositorio no encontrado"
+          }
+        }
+      }
+    },
+    "rope_scaling `%@` crashes the app" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rope_scaling `%@` cierra la app"
+          }
+        }
+      }
+    },
+    "rope_scaling `%@` is rejected" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rope_scaling `%@` se rechaza"
+          }
+        }
+      }
+    },
+    "Runs in TonamoxImageGen, not the chat runtimes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funciona en TonamoxImageGen, no en los motores de chat"
+          }
+        }
+      }
+    },
+    "safetensors header" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cabecera safetensors"
+          }
+        }
+      }
+    },
+    "Safetensors with MLX quantization or the `mlx` tag — loaded by mlx-swift-lm %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safetensors con cuantización MLX o la etiqueta `mlx`; los carga mlx-swift-lm %@."
+          }
+        }
+      }
+    },
+    "Safetensors without MLX quantization or the `mlx` tag (%@ of safetensors)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safetensors sin cuantización MLX ni la etiqueta `mlx` (%@ de safetensors)."
+          }
+        }
+      }
+    },
+    "Safetensors without MLX quantization or the `mlx` tag." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safetensors sin cuantización MLX ni la etiqueta `mlx`."
+          }
+        }
+      }
+    },
+    "Short trained context: %@ tokens" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contexto de entrenamiento corto: %@ tokens"
+          }
+        }
+      }
+    },
+    "Stale weight index" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Índice de pesos desactualizado"
+          }
+        }
+      }
+    },
+    "Suggested quant sits in a subfolder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cuantización sugerida está en una subcarpeta"
+          }
+        }
+      }
+    },
+    "tags %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "etiquetas %@"
+          }
+        }
+      }
+    },
+    "Text model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo de texto"
+          }
+        }
+      }
+    },
+    "The checker sizes the pipeline (peak ≈ 2.2× the weights) but does not check that mflux knows it; mflux runs FLUX.1 schnell / dev and fine-tunes of them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El comprobador calcula el tamaño del pipeline (pico ≈ 2,2× los pesos), pero no comprueba que mflux lo conozca; mflux ejecuta FLUX.1 schnell / dev y sus ajustes finos."
+          }
+        }
+      }
+    },
     "The download stopped, but its partial file could not be deleted: %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La descarga se detuvo, pero no se pudo borrar su archivo parcial: %@"
+          }
+        }
+      }
+    },
+    "The model card declares no license; you may not have the right to ship it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ficha del modelo no declara licencia; puede que no tengas derecho a distribuirlo."
+          }
+        }
+      }
+    },
+    "The range stays uncalibrated until a MoE is measured." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El rango seguirá sin calibrar hasta que se mida un MoE."
+          }
+        }
+      }
+    },
+    "The repo ships %@. Tonamox loads MLX safetensors (mlx-swift-lm) and GGUF (llama.cpp)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El repositorio trae %@. Tonamox carga safetensors MLX (mlx-swift-lm) y GGUF (llama.cpp)."
+          }
+        }
+      }
+    },
+    "The repo ships an mmproj file; Tonamox's GGUF path loads the language model only (text in, text out)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El repositorio trae un archivo mmproj; la ruta GGUF de Tonamox solo carga el modelo de lenguaje (entra texto, sale texto)."
+          }
+        }
+      }
+    },
+    "The repo ships no weight files. Tonamox loads MLX safetensors (mlx-swift-lm) and GGUF (llama.cpp)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El repositorio no trae archivos de pesos. Tonamox carga safetensors MLX (mlx-swift-lm) y GGUF (llama.cpp)."
+          }
+        }
+      }
+    },
+    "the sample file" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el archivo de muestra"
+          }
+        }
+      }
+    },
+    "The smallest single-file version (%@) needs ≈%@; the budget is %@. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión de un solo archivo más pequeña (%1$@) necesita ≈%2$@; el límite es %3$@. %4$@"
+          }
+        }
+      }
+    },
+    "The smallest version (%@) needs ≈%@; the budget is %@. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión más pequeña (%1$@) necesita ≈%2$@; el límite es %3$@. %4$@"
+          }
+        }
+      }
+    },
+    "The weight map references subfolder files; Tonamox's downloader lists only top-level files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mapa de pesos hace referencia a archivos de subcarpetas; el descargador de Tonamox solo lista los de la raíz."
+          }
+        }
+      }
+    },
+    "The weights" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los pesos"
+          }
+        }
+      }
+    },
+    "This device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo"
+          }
+        }
+      }
+    },
+    "this device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "este dispositivo"
+          }
+        }
+      }
+    },
+    "This iPad" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPad"
+          }
+        }
+      }
+    },
+    "this iPad" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "este iPad"
+          }
+        }
+      }
+    },
+    "This iPhone" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone"
+          }
+        }
+      }
+    },
+    "this iPhone" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "este iPhone"
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac"
+          }
+        }
+      }
+    },
+    "this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "este Mac"
+          }
+        }
+      }
+    },
+    "This repo is an adapter (LoRA) that modifies a base model (`%@`). It cannot be loaded on its own, and Tonamox does not apply adapters." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este repositorio es un adaptador (LoRA) que modifica un modelo base (`%@`). No se puede cargar solo, y Tonamox no aplica adaptadores."
+          }
+        }
+      }
+    },
+    "This repo is an adapter (LoRA) that modifies a base model. It cannot be loaded on its own, and Tonamox does not apply adapters." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este repositorio es un adaptador (LoRA) que modifica un modelo base. No se puede cargar solo, y Tonamox no aplica adaptadores."
+          }
+        }
+      }
+    },
+    "Tonamox's catalog loads MLX conversions and GGUF only; look for an mlx-community or GGUF build of this model." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El catálogo de Tonamox solo carga conversiones MLX y GGUF; busca una versión de mlx-community o GGUF de este modelo."
+          }
+        }
+      }
+    },
+    "Tonamox's MLX downloader fetches every top-level file, so the GGUF files download too." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El descargador MLX de Tonamox baja todos los archivos de la raíz, así que los GGUF también se descargan."
+          }
+        }
+      }
+    },
+    "Trained context %@ tokens" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contexto de entrenamiento de %@ tokens"
+          }
+        }
+      }
+    },
+    "Under 20 % headroom." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menos del 20 % de margen."
+          }
+        }
+      }
+    },
+    "Unexpected repository listing format" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El listado del repositorio tiene un formato inesperado"
+          }
+        }
+      }
+    },
+    "Vision model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo de visión"
+          }
+        }
+      }
+    },
+    "Vision or audio towers will not load" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las torres de visión o audio no se cargarán"
+          }
+        }
+      }
+    },
+    "Vision projector ignored" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyector de visión ignorado"
+          }
+        }
+      }
+    },
+    "Vision weights not verified" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesos de visión sin verificar"
+          }
+        }
+      }
+    },
+    "VLM type without vision weights" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipo VLM sin pesos de visión"
+          }
+        }
+      }
+    },
+    "Weight map points at missing files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El mapa de pesos apunta a archivos que faltan"
+          }
+        }
+      }
+    },
+    "Weights in a subfolder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesos en una subcarpeta"
+          }
+        }
+      }
+    },
+    "Weights under %@ will not load" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los pesos bajo %@ no se cargarán"
           }
         }
       }
@@ -1051,16 +3440,6 @@
         }
       }
     },
-    "Even the smallest version, %@, needs %.1f GB: %.1f GB over the %.1f GB limit." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incluso la versión más pequeña, %1$@, necesita %2$.1f GB: %3$.1f GB más que el límite de %4$.1f GB."
-          }
-        }
-      }
-    },
     "Excellent" : {
       "localizations" : {
         "es" : {
@@ -1517,16 +3896,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo hace falta para repositorios restringidos o privados: primero acepta la licencia en la página del repositorio y luego crea un token de lectura. Las descargas GGUF y MLX y la comprobación de compatibilidad lo envían solo a huggingface.co. Se guarda en el llavero de este dispositivo y nunca se sincroniza. Las apps que comparten el almacenamiento de Tonamox mediante un App Group leen el mismo token. La búsqueda sigue siendo anónima, así que los repositorios privados no aparecen en los resultados."
-          }
-        }
-      }
-    },
-    "Needs %.1f GB of memory · limit %.1f GB" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesita %1$.1f GB de memoria · límite %2$.1f GB"
           }
         }
       }
@@ -2883,16 +5252,6 @@
         }
       }
     },
-    "this %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "este %@"
-          }
-        }
-      }
-    },
     "too large now" : {
       "localizations" : {
         "es" : {
@@ -2943,15 +5302,18 @@
         }
       }
     },
-    "~%.0f–%.0f tok/s (uncalibrated MoE range)" : {
+    "~%@–%@ tok/s (uncalibrated MoE range)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "~%.0f–%.0f tok/s (rango MoE sin calibrar)"
+            "value" : "~%1$@–%2$@ tok/s (rango MoE sin calibrar)"
           }
         }
       }
+    },
+    "·" : {
+      "shouldTranslate" : false
     },
     "≈%@ GB (estimate)" : {
       "localizations" : {

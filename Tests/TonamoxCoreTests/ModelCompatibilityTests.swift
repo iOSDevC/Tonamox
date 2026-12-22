@@ -243,7 +243,7 @@ extension ModelCompatibilityTests {
         let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 1).encoded)
         let report = CompatibilityEvaluator.evaluate(Fixture.gguf(header: header), on: mac)
 
-        XCTAssertTrue(report.status.isRunnable, "b12655 includes the b9180 NextN fix (PR #22673)")
+        XCTAssertTrue(report.status.isRunnable, "b13580 includes the b9180 NextN fix (PR #22673)")
         XCTAssertEqual(report.blockers, [])
         XCTAssertEqual(report.quantFits.count, 2)
     }
@@ -265,7 +265,7 @@ extension ModelCompatibilityTests {
     func testUnknownArchitectureBlocks() {
         let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: "not-an-arch"), on: mac)
         let blocker = report.blockers.first { $0.rule == "gguf.architecture" }
-        XCTAssertEqual(blocker?.title, "Architecture `not-an-arch` is unknown to llama.cpp b12655")
+        XCTAssertEqual(blocker?.title, "Architecture `not-an-arch` is unknown to llama.cpp b13580")
     }
 
     func testLaterArchitectureMilestoneBlocksWithItsBuild() throws {
@@ -276,9 +276,9 @@ extension ModelCompatibilityTests {
         XCTAssertEqual(findings.count, 1)
         XCTAssertEqual(blocker.level, .blocker)
         XCTAssertEqual(blocker.title, "Architecture `futurearch` needs llama.cpp b99999")
-        XCTAssertTrue(blocker.detail.contains("Tonamox pins b12655"), blocker.detail)
+        XCTAssertTrue(blocker.detail.contains("Tonamox pins b13580"), blocker.detail)
         XCTAssertEqual(CompatibilityRules.ggufArchitectureFindings("futurearch").first?.title,
-                       "Architecture `futurearch` is unknown to llama.cpp b12655")
+                       "Architecture `futurearch` is unknown to llama.cpp b13580")
     }
 
     func testQwen4ExpIsKnownSinceTheB12407Bump() {
@@ -290,6 +290,27 @@ extension ModelCompatibilityTests {
         for architecture in ["inkling2_loop", "zaya1", "domynedge"] {
             let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
             XCTAssertFalse(report.blockers.contains { $0.rule == "gguf.architecture" }, architecture)
+        }
+    }
+
+    func testB12974ChatArchitecturesAreKnown() {
+        for architecture in ["minicpm5_moe", "hy_v4_flash", "raon1", "ergo"] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
+            XCTAssertFalse(report.blockers.contains { $0.rule == "gguf.architecture" }, architecture)
+        }
+    }
+
+    func testB13580ChatArchitecturesAreKnown() {
+        for architecture in ["aion", "quark", "nemochonk", "bienenelfe1", "muse-glimmer"] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
+            XCTAssertFalse(report.blockers.contains { $0.rule == "gguf.architecture" }, architecture)
+        }
+    }
+
+    func testB13580SpeechDecoderAndDecisionModelAreNotChatModels() {
+        for architecture in ["cohere_asr_v2", "clef2"] {
+            let report = CompatibilityEvaluator.evaluate(Fixture.gguf(architecture: architecture), on: mac)
+            XCTAssertEqual(report.blockers.first?.title, "`\(architecture)` is not a chat model", architecture)
         }
     }
 
@@ -326,6 +347,88 @@ extension ModelCompatibilityTests {
         XCTAssertEqual(split?.option.label, "Q4_K_M")
         XCTAssertEqual(splitReport.status, .notRunnable)
         XCTAssertTrue(splitReport.blockers.contains { $0.rule == "gguf.shards" })
+    }
+
+    func testALonePartOfTwoIsNotUsable() throws {
+        for part in ["q-Q4_K_M-00001-of-00002.gguf", "q-Q4_K_M-00002-of-00002.gguf"] {
+            let snapshot = Fixture.gguf(architecture: "qwen2", files: [(part, 3_900_000_000)])
+
+            let report = CompatibilityEvaluator.evaluate(snapshot, on: mac)
+
+            let quant = try XCTUnwrap(report.quantFits.first)
+            XCTAssertTrue(quant.option.isSplit, part)
+            XCTAssertFalse(quant.option.isComplete, part)
+            XCTAssertFalse(quant.isUsable, part)
+            XCTAssertEqual(quant.option.label, "Q4_K_M")
+            XCTAssertEqual(report.status, .notRunnable)
+            XCTAssertNil(report.suggestedEntry)
+            XCTAssertTrue(QuantFit.downloadChoices(in: report.quantFits).isEmpty)
+        }
+    }
+
+    func testAPartWithoutSizeMakesTheGroupIncomplete() throws {
+        func group(_ files: [(String, Int64?)]) throws -> GGUFQuantGroup {
+            let groups = GGUFQuantGroup.groups(in: files.map { RepoFile(path: $0.0, sizeBytes: $0.1) })
+            XCTAssertEqual(groups.count, 1)
+            return try XCTUnwrap(groups.first)
+        }
+        let first = "sub/q--x-Q4_0-00001-of-00002.gguf"
+        let second = "sub/q--x-Q4_0-00002-of-00002.gguf"
+
+        let sized = try group([(second, 700), (first, 3900)])
+        XCTAssertTrue(sized.isComplete)
+        XCTAssertTrue(sized.isSplit)
+        XCTAssertEqual(sized.paths, [first, second])
+        XCTAssertEqual(sized.totalBytes, 4600)
+        XCTAssertNil(sized.lookupTableBytes)
+        XCTAssertFalse(try group([(first, 3900), (second, nil)]).isComplete)
+        XCTAssertTrue(try group([("q-Q4_0.gguf", nil)]).isComplete, "a single file is always whole")
+    }
+
+    func testCompleteSplitIsStillNotUsable() throws {
+        let snapshot = Fixture.gguf(architecture: "qwen2", files: [
+            ("q-Q4_0-00001-of-00002.gguf", 3_900_000_000), ("q-Q4_0-00002-of-00002.gguf", 700_000_000),
+        ])
+
+        let quant = try XCTUnwrap(CompatibilityEvaluator.evaluate(snapshot, on: mac).quantFits.first)
+
+        XCTAssertTrue(quant.option.isComplete)
+        XCTAssertFalse(quant.isUsable)
+    }
+
+    func testSplitsWithDifferentTotalsAreSeparateGroups() {
+        let files = [
+            ("q-Q4_0-00001-of-00002.gguf", 10), ("q-Q4_0-00002-of-00002.gguf", 20),
+            ("q-Q4_0-00001-of-00003.gguf", 100), ("q-Q4_0-00002-of-00003.gguf", 200),
+        ].map { RepoFile(path: $0.0, sizeBytes: Int64($0.1)) }
+
+        let groups = GGUFQuantGroup.groups(in: files)
+
+        XCTAssertEqual(groups.map(\.totalBytes), [30, 300])
+        XCTAssertEqual(groups.map(\.isComplete), [true, false])
+        XCTAssertEqual(groups.map(\.paths.count), [2, 2])
+    }
+
+    func testAStrayPartDoesNotJoinTheSet() {
+        let files = [
+            ("q-Q4_0-00001-of-00002.gguf", 10), ("q-Q4_0-00002-of-00002.gguf", 20),
+            ("q-Q4_0-00003-of-00002.gguf", 400),
+        ].map { RepoFile(path: $0.0, sizeBytes: Int64($0.1)) }
+
+        let groups = GGUFQuantGroup.groups(in: files)
+
+        XCTAssertEqual(groups.map(\.totalBytes), [30, 400])
+        XCTAssertEqual(groups.map(\.isComplete), [true, false])
+        XCTAssertEqual(groups.map(\.isSplit), [true, true])
+    }
+
+    func testOneOfOneIsNotUsable() throws {
+        let snapshot = Fixture.gguf(architecture: "qwen2", files: [("sub/q-Q4_K_M-00001-of-00001.gguf", 3_900_000_000)])
+
+        let quant = try XCTUnwrap(CompatibilityEvaluator.evaluate(snapshot, on: mac).quantFits.first)
+
+        XCTAssertFalse(quant.isUsable)
+        XCTAssertFalse(quant.option.isComplete)
     }
 
     // MARK: - Fit per device
@@ -714,6 +817,53 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
         XCTAssertTrue(stubs.requests(for: "model-00001-of-00001.safetensors").isEmpty, "weights are never fetched")
     }
 
+    func testInvalidRepositoryIDCarriesATypedReason() async {
+        let snapshot = await stubbedChecker.snapshot(of: "not a repo")
+
+        XCTAssertEqual(snapshot.problems.map(\.reason), [.invalidRepositoryID("not a repo")])
+        XCTAssertTrue(stubs.requests(for: "huggingface.co").isEmpty)
+    }
+
+    func testUnparsableListingCarriesATypedReason() async {
+        let repo = "stub/captive-portal"
+        stubs.serve("api/models/\(repo)?blobs=true", Data("<html>sign in</html>".utf8))
+
+        let snapshot = await stubbedChecker.snapshot(of: repo)
+
+        XCTAssertEqual(snapshot.problems.map(\.reason), [.unexpectedListing])
+        XCTAssertEqual(snapshot.problems.first?.message, "Unexpected repository listing format")
+    }
+
+    func testBadSafetensorsHeadersCarryTypedReasons() async {
+        let cases: [(String, Data, FetchProblem.Reason)] = [
+            ("stub/zero-length", Data(count: 64), .notSafetensorsHeader(path: "model.safetensors")),
+            ("stub/bad-json", Data([4, 0, 0, 0, 0, 0, 0, 0]) + Data("{{{{".utf8),
+             .unreadableSafetensorsHeader(path: "model.safetensors")),
+        ]
+        for (repo, bytes, reason) in cases {
+            stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+                ("config.json", 900), ("model.safetensors", 4_000_000_000),
+            ], tags: ["mlx"]))
+            stubs.serve("\(repo)/resolve/main/config.json", Data(#"{"model_type": "qwen3"}"#.utf8))
+            stubs.serve("\(repo)/resolve/main/model.safetensors", bytes)
+
+            let snapshot = await stubbedChecker.snapshot(of: repo)
+
+            XCTAssertTrue(snapshot.problems.contains { $0.subject == .safetensorsHeader && $0.reason == reason },
+                          "\(repo): \(snapshot.problems)")
+        }
+    }
+
+    func testNonHTTPResponseCarriesATypedReason() throws {
+        let url = try XCTUnwrap(URL(string: "https://huggingface.co/x"))
+        let response = URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil)
+
+        let problem = ModelCompatibilityChecker.problem(for: response, subject: .config)
+
+        XCTAssertEqual(problem?.reason, .noResponse)
+        XCTAssertEqual(problem?.message, "config.json: no HTTP response")
+    }
+
     func testReadsAGGUFHeaderThroughARangeRequest() async throws {
         let repo = "stub/qwen35-gguf"
         stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
@@ -790,6 +940,108 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
 
         XCTAssertTrue(stubs.requests(for: "m-Q4_K_M.gguf").isEmpty)
         XCTAssertEqual(report.overview.layers, 65)
+    }
+
+    func testRequestedPartTwoReadsPartOneHeader() async throws {
+        let repo = "stub/split-gguf"
+        stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+            ("m-Q2_K.gguf", 3_000_000_000), ("m-Q8_0-00001-of-00002.gguf", 5_000_000_000),
+            ("m-Q8_0-00002-of-00002.gguf", 3_500_000_000), ("m-F16-00002-of-00002.gguf", 9_000_000_000),
+        ], tags: ["gguf"]))
+        stubs.serve("\(repo)/resolve/main/m-Q8_0-00001-of-00002.gguf", GGUFBytes.qwen35(nextn: 0).encoded)
+
+        let snapshot = await stubbedChecker.snapshot(of: repo, ggufFile: "m-Q8_0-00002-of-00002.gguf")
+
+        XCTAssertEqual(snapshot.ggufSamplePath, "m-Q8_0-00001-of-00002.gguf")
+        XCTAssertEqual(snapshot.ggufMetadata?.blockCount, 65)
+        XCTAssertTrue(stubs.requests(for: "m-Q8_0-00002-of-00002.gguf").isEmpty)
+        let files = try XCTUnwrap(snapshot.listing?.files)
+        XCTAssertEqual(ModelCompatibilityChecker.headerSamplePath(in: files, requested: "m-F16-00002-of-00002.gguf"),
+                       "m-F16-00002-of-00002.gguf", "part 1 is not listed")
+    }
+
+    private func serveQwen4(_ repo: String, architecture: String = "qwen4exp", listedTable: Int64? = nil) throws {
+        let parts = try Qwen4Fixture.set(architecture: architecture)
+        let sizes = [Int64(parts[0].fileSize), listedTable ?? Int64(parts[1].fileSize)]
+        stubs.serve("api/models/\(repo)?blobs=true",
+                    StubHub.listing(repo, files: Array(zip(Qwen4Fixture.partNames, sizes)), tags: ["gguf"]))
+        let padding = Data(count: 100_000)
+        for (name, part) in zip(Qwen4Fixture.partNames, parts) {
+            stubs.serve("\(repo)/resolve/main/\(name)", part.bytes + padding)
+        }
+    }
+
+    func testSplitTableIsReadFromTheLastPart() async throws {
+        let repo = "stub/qwen4"
+        try serveQwen4(repo)
+
+        let report = await stubbedChecker.check(repo, on: .mac64GB)
+
+        let quant = try XCTUnwrap(report.quantFits.first)
+        XCTAssertEqual(quant.option.lookupTableBytes, Int64(Qwen4Fixture.tableBytes))
+        XCTAssertEqual(try XCTUnwrap(quant.memory).requiredGB, 12.01, accuracy: 0.05)
+        XCTAssertFalse(quant.isUsable, "step 4 opens complete splits")
+    }
+
+    func testSuggestedEntryOfASingleFileKeepsTheTable() throws {
+        let table = (Qwen4Fixture.table, Qwen4Fixture.tableBytes)
+        let part = try Qwen4Fixture.part(tensors: Qwen4Fixture.weights + [table])
+        let snapshot = Fixture.gguf(header: try part.header(), files: [("q-Q4_0.gguf", Int64(part.fileSize))])
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        let entry = try XCTUnwrap(report.suggestedEntry)
+        XCTAssertEqual(entry.lookupTableSizeMB, 10_957)
+        XCTAssertEqual(entry.experts?.offloadResidentSizeMB, 2560)
+        let model = try XCTUnwrap(entry.decodedModel())
+        XCTAssertEqual(model.kvLayers?.indexerBytesPerToken, 5120)
+        XCTAssertEqual(HardwareAnalyzer.assess(model, profile: DevicePreset.mac32GB.memoryProfile).requiredMemoryGB,
+                       try XCTUnwrap(report.quantFits.first?.memory).requiredGB, accuracy: 0.01)
+        let onPhone = CompatibilityEvaluator.evaluate(snapshot, on: .iPhone17Pro).quantFits.first?.memory
+        XCTAssertEqual(try XCTUnwrap(onPhone?.expertOffload).residentWeightsGB, 2.5, accuracy: 0.01)
+    }
+
+    func testTableLargerThanItsPartCountsInFull() throws {
+        let parts = try Qwen4Fixture.set()
+        let names = Qwen4Fixture.partNames
+        let sizes = parts.map { Int64($0.fileSize) }
+        var snapshot = Fixture.gguf(header: try parts[0].header(), files: Array(zip(names, sizes)))
+        for table in [sizes[1] + 1, .max] {
+            snapshot.lookupTableBytes = [names[0]: table]
+
+            let quant = try XCTUnwrap(CompatibilityEvaluator.evaluate(snapshot, on: .mac64GB).quantFits.first)
+
+            XCTAssertNil(quant.option.lookupTableBytes)
+            XCTAssertGreaterThan(try XCTUnwrap(quant.memory).requiredGB, 22.4)
+        }
+    }
+
+    func testGemma3nTableCountsInFull() async throws {
+        let repo = "stub/gemma3n-split"
+        try serveQwen4(repo, architecture: "gemma3n")
+        let folder = try SparseGGUFFolder()
+        let local = try folder.model(of: Qwen4Fixture.set(architecture: "gemma3n"))
+
+        let report = await stubbedChecker.check(repo, on: .mac64GB)
+
+        XCTAssertNil(report.quantFits.first?.option.lookupTableBytes)
+        XCTAssertGreaterThan(try XCTUnwrap(report.quantFits.first?.memory).requiredGB, 22.4)
+        let sized = try XCTUnwrap(local.withLocalHeaderMetadata())
+        XCTAssertNil(sized.lookupTableSizeMB)
+        XCTAssertEqual(sized.experts?.offloadResidentSizeMB, 2560 + 10_957, "loaded in full, so it stays resident")
+    }
+
+    func testUnreadableLastPartCountsInFull() async throws {
+        let repo = "stub/qwen4-no-part-2"
+        try serveQwen4(repo)
+        stubs.serve("\(repo)/resolve/main/\(Qwen4Fixture.partNames[1])", Data(), status: 500)
+
+        let report = await stubbedChecker.check(repo, on: .mac64GB)
+
+        let fit = try XCTUnwrap(report.quantFits.first?.memory)
+        XCTAssertGreaterThan(fit.requiredGB, 22.4)
+        XCTAssertEqual(stubs.requests(for: Qwen4Fixture.partNames[1]).count, 1)
+        XCTAssertNil(report.findings.first { $0.detail.contains("500") }, "the probe is optional")
     }
 
     func testStaleIndexReadsTheShippedFileHeader() async throws {

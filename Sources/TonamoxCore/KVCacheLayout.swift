@@ -36,10 +36,13 @@ public struct KVCacheLayout: Sendable, Equatable, Codable {
     /// (Gemma 3 and the sliding-window VLMs in mlx-swift-lm 3.31.3), so the layer holds the whole prompt until the
     /// first decoded token, and when it is unknown.
     public let slidingPrefillStep: Int?
+    /// Bytes per token of the attention index keys llama.cpp caches beside K and V, summed over the layers that have
+    /// them (`qwen4exp`); `nil` = none.
+    public let indexerBytesPerToken: Int?
 
     public init(fullAttentionLayers: Int, slidingLayers: Int = 0, slidingWindow: Int = 0, recurrentLayers: Int = 0,
                 recurrentStateBytes: Int = 0, fullAttentionKVHeads: Int? = nil, fullAttentionHeadDim: Int? = nil,
-                slidingPrefillStep: Int? = nil) {
+                slidingPrefillStep: Int? = nil, indexerBytesPerToken: Int? = nil) {
         self.fullAttentionLayers = fullAttentionLayers
         self.slidingLayers = slidingLayers
         self.slidingWindow = slidingWindow
@@ -48,11 +51,12 @@ public struct KVCacheLayout: Sendable, Equatable, Codable {
         self.fullAttentionKVHeads = fullAttentionKVHeads
         self.fullAttentionHeadDim = fullAttentionHeadDim
         self.slidingPrefillStep = slidingPrefillStep
+        self.indexerBytesPerToken = indexerBytesPerToken
     }
 
     private enum CodingKeys: String, CodingKey {
         case fullAttentionLayers, slidingLayers, slidingWindow, recurrentLayers, recurrentStateBytes
-        case fullAttentionKVHeads, fullAttentionHeadDim, slidingPrefillStep
+        case fullAttentionKVHeads, fullAttentionHeadDim, slidingPrefillStep, indexerBytesPerToken
     }
 
     // One malformed entry must not fail the whole catalog decode, so missing counts read as 0.
@@ -66,15 +70,16 @@ public struct KVCacheLayout: Sendable, Equatable, Codable {
         fullAttentionKVHeads = try container.decodeIfPresent(Int.self, forKey: .fullAttentionKVHeads)
         fullAttentionHeadDim = try container.decodeIfPresent(Int.self, forKey: .fullAttentionHeadDim)
         slidingPrefillStep = try container.decodeIfPresent(Int.self, forKey: .slidingPrefillStep)
+        indexerBytesPerToken = try container.decodeIfPresent(Int.self, forKey: .indexerBytesPerToken)
     }
 
     /// Layers that hold any cache.
     public var cachedLayers: Int { fullAttentionLayers + slidingLayers + recurrentLayers }
 
     /// Peak bytes the caches hold for a `contextLength`-token prompt: K and V at 2 bytes per element (fp16 / bf16),
-    /// so `4 × heads × headDim` per token per attention layer, plus the fixed recurrent state. Sliding layers count
-    /// at their prefill peak (``slidingPrefillStep``); with no window they count as full attention. Double, because
-    /// the inputs can come from untrusted files.
+    /// so `4 × heads × headDim` per token per attention layer, plus ``indexerBytesPerToken`` and the fixed state.
+    /// Sliding layers count at their prefill peak (``slidingPrefillStep``); with no window they count as full
+    /// attention. Double, because the inputs can come from untrusted files.
     public func cacheBytes(contextLength: Int, kvHeads: Int, headDim: Int) -> Double {
         bytes(contextLength: contextLength, kvHeads: kvHeads, headDim: headDim, slidingTokens: slidingPeak)
     }
@@ -98,6 +103,7 @@ public struct KVCacheLayout: Sendable, Equatable, Codable {
         let slidingWidth = 4 * Double(kvHeads) * Double(headDim)
         return Double(max(fullAttentionLayers, 0)) * fullWidth * context
             + Double(max(slidingLayers, 0)) * slidingWidth * slidingTokens(context)
+            + Double(max(indexerBytesPerToken ?? 0, 0)) * context
             + Double(max(recurrentStateBytes, 0))
     }
 }

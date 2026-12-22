@@ -113,18 +113,18 @@ struct HFSearchDetailsSheet: View {
                     if search.devices.count > 1 {
                         Picker(String(localized: "Device", bundle: .module), selection: $search.deviceID) {
                             ForEach(search.devices) { target in
-                                Text(verbatim: "\(target.displayName) · \(target.localizedBudgetText)").tag(target.id)
+                                Text(verbatim: "\(HFFitText.deviceLabel(target)) · \(target.localizedBudgetText)").tag(target.id)
                             }
                         }
                         .accessibilityHint(Text("Judges every result against this device's memory budget",
                                                 bundle: .module))
                     } else {
-                        LabeledContent(search.currentTarget.displayName,
+                        LabeledContent(HFFitText.deviceLabel(search.currentTarget),
                                        value: search.currentTarget.localizedBudgetText)
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(search.currentTarget.source)
+                        Text(search.currentTarget.localizedSource)
                         if let filter = search.pipelineFilter {
                             let tags = filter.pipelineTags.sorted().joined(separator: ", ")
                             Text(filter.admitsUndeclared

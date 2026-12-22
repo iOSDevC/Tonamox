@@ -283,10 +283,11 @@ public final class Tonamox {
     /// `true` when the instance was loaded with tools; the local server refuses to serve such an instance.
     package var isToolEnabled: Bool { engine.toolsEnabled }
 
-    /// `<think>` or `<thought>` when the loaded GGUF's chat template ends every prompt with that opening tag, so the
-    /// output starts inside a reasoning block and carries only its closing tag. Feed it to a ``ReasoningSplitter``
-    /// before the output. `nil` before a load, when the template opens no block, and for MLX and remote models,
-    /// which are not inspected. Rendered with ``reasoning``; see ``promptOpenedReasoningTag(for:)``.
+    /// `<think>` or `<thought>` when the loaded GGUF's or MLX model's chat template ends every prompt with that opening
+    /// tag, so the output starts inside a reasoning block and carries only its closing tag. Feed it to a
+    /// ``ReasoningSplitter`` before the output. `nil` before a load, when the template opens no block, and for Apple
+    /// Intelligence and remote models, which are not inspected. Rendered with ``reasoning``; see
+    /// ``promptOpenedReasoningTag(for:)``.
     public var promptOpenedReasoningTag: String? {
         engine.promptOpenedReasoningTag(for: engine.reasoning)
     }
@@ -306,7 +307,7 @@ public final class Tonamox {
     }
 
     /// What the loaded backend can do with ``ReasoningOptions``; ``ReasoningCapabilities/unsupported`` before a load and
-    /// for MLX, Apple Intelligence and remote models.
+    /// for Apple Intelligence and remote models.
     public var reasoningSupport: ReasoningCapabilities { engine.reasoningSupport }
 
     /// What reasoning control did in the last generation; `nil` before the first, after one that threw, after a

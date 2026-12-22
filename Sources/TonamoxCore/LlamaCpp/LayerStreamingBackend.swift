@@ -64,6 +64,7 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         // In-place user file, else the download (storage root first, then a copy left in Caches).
         let ggufURL = model.resolvedFileURL ?? model.cacheDirectory.appendingPathComponent(filename)
 
+        if let problem = model.ggufLoadProblem() { throw TonamoxError.invalidResponse(problem) }
         guard FileManager.default.fileExists(atPath: ggufURL.path) else {
             throw TonamoxError.invalidResponse(
                 "GGUF file not found. Download \(model.displayName) first."
@@ -137,8 +138,7 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
 
     var reasoningSupport: ReasoningCapabilities {
         guard let engine else { return .unsupported }
-        return ReasoningCapabilities(canDisableThinking: reasoningProfile.canDisableThinking,
-                                enforcesBudget: engine is LlamaTurnEngine)
+        return reasoningProfile.capabilities(enforcesBudget: engine is LlamaTurnEngine)
     }
 
     func promptOpenedReasoningTag(for options: ReasoningOptions) -> String? {

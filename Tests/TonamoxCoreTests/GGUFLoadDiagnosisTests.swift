@@ -19,7 +19,7 @@ final class GGUFLoadDiagnosisTests: XCTestCase {
         let blockers = GGUFLoadDiagnosis.blockers(for: header, path: file.lastPathComponent)
 
         XCTAssertEqual(blockers.map(\.rule), ["gguf.architecture"])
-        XCTAssertTrue(blockers[0].title.contains("b12655"), blockers[0].title)
+        XCTAssertTrue(blockers[0].title.contains("b13580"), blockers[0].title)
     }
 
     func testHeaderCutByTheReadLimitStillExplains() throws {
@@ -89,7 +89,7 @@ final class GGUFLoadDiagnosisTests: XCTestCase {
         let explained = try XCTUnwrap(error as? IncompatibleGGUFError, "got \(String(describing: error))")
         XCTAssertEqual(explained.blockers.map(\.rule), ["gguf.architecture"])
         let message = explained.localizedDescription
-        for expected in ["Future-27B-Q4_K_M.gguf", "futurearch", "b12655", Self.loadFailure] {
+        for expected in ["Future-27B-Q4_K_M.gguf", "futurearch", "b13580", Self.loadFailure] {
             XCTAssertTrue(message.contains(expected), "\(expected) missing from: \(message)")
         }
     }

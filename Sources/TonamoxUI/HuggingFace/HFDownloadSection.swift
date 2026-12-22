@@ -46,12 +46,8 @@ struct HFDownloadSection: View {
 
     private var isGGUF: Bool { suggestion.weightFormat == .gguf }
 
-    /// Single-file, top-level quants that are not rated too large; shards and subfolders cannot load.
-    private var quantChoices: [QuantFit] {
-        result.quantFits.filter {
-            $0.isUsable && $0.memory.rating != .tooLarge && $0.isTopLevel
-        }
-    }
+    /// Shards and subfolders cannot load; the sidecar check needs the whole list, so it runs before the filter.
+    private var quantChoices: [QuantFit] { QuantFit.downloadChoices(in: result.quantFits) }
 
     private var defaultQuantID: String? {
         let suggested = quantChoices.first { $0.option.firstPath == suggestion.ggufFilename }

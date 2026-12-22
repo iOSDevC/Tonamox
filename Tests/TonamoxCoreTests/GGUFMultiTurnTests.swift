@@ -62,8 +62,8 @@ final class GGUFMultiTurnTests: XCTestCase {
         XCTAssertEqual(engine.rebuildCount, 0, "no turn needed a new context")
     }
 
-    /// A turn whose prompt does not extend what the cache holds (each probe here) starts from an empty cache.
-    func testATurnThatDoesNotExtendTheCacheStartsFromAnEmptyKVCacheAndBatch() async throws {
+    /// A turn after a cut reply (the last probe here) starts from an empty cache, whatever the turns before held.
+    func testATurnAfterACutReplyStartsFromAnEmptyKVCacheAndBatch() async throws {
         let engine = try await makeEngine(context: 2048)
         let fresh = try await promptLength(of: Self.probe, on: engine)
 

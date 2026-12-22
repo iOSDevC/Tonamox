@@ -123,7 +123,8 @@ extension KVCacheLayout {
         KVCacheLayout(fullAttentionLayers: fullAttentionLayers, slidingLayers: slidingLayers,
                       slidingWindow: slidingWindow, recurrentLayers: recurrentLayers,
                       recurrentStateBytes: recurrentStateBytes, fullAttentionKVHeads: fullAttentionKVHeads,
-                      fullAttentionHeadDim: fullAttentionHeadDim, slidingPrefillStep: nil)
+                      fullAttentionHeadDim: fullAttentionHeadDim, slidingPrefillStep: nil,
+                      indexerBytesPerToken: indexerBytesPerToken)
     }
 
     /// One entry per decoder layer.
@@ -239,10 +240,14 @@ extension KVCacheLayout {
     /// Sliding layers take `attention.key_length_swa` as their width and global layers `attention.key_length`;
     /// `attention.head_count_kv` may list heads per layer. Both kinds are sized for the whole context (`swa_full`).
     /// The last `attention.shared_kv_layers` layers reuse an earlier cache (`n_layer_kv_from_start`).
+    /// `qwen4exp` has its own rule: ``qwen4CacheShape(_:blocks:heads:width:)``.
     static func derive(gguf header: GGUFHeader) -> GGUFCacheShape? {
         guard let architecture = header.architecture,
               let blocks = header.blockCount, (1...maxLayers).contains(blocks),
               let fullWidth = header.headDimension, let fullHeads = header.headCountKV else { return nil }
+        if architecture == "qwen4exp" {
+            return qwen4CacheShape(header, blocks: blocks, heads: fullHeads, width: fullWidth)
+        }
         // A looped core (`inkling2_loop`) gives every pass its own cache slot over the same block's weights.
         let slots = header.loopSlotBlocks ?? Array(0..<blocks)
         let layers = slots.count
@@ -302,6 +307,56 @@ extension KVCacheLayout {
               let keyWidth = header.keyLength ?? header.headDimension, (1...maxDimension).contains(keyWidth),
               let widestHeads = heads.max(), (1...maxDimension).contains(widestHeads) else { return nil }
         return (2 * widestHeads * keyWidth + 2 * width) * (cache - 1) * 4
+    }
+
+    /// Qwen4's hybrid cache as llama.cpp b13580 sizes it (`n_embd_r`, `n_embd_s`, `ple_conv_state`): the NextN blocks
+    /// at the end get none. Read from its source, not compared with a real load.
+    private static func qwen4CacheShape(_ header: GGUFHeader, blocks: Int, heads: Int, width: Int) -> GGUFCacheShape? {
+        func value(_ key: String, upTo limit: Int = maxDimension) -> Int? {
+            RuleInput.plausible(header.architectureInteger(key), upTo: limit)
+        }
+        let trunk = blocks - max(header.nextnPredictLayers ?? 0, 0)
+        guard trunk > 0, (1...maxDimension).contains(heads), (1...maxDimension).contains(width),
+              let recurrent = qwen4RecurrentFlags(header, blocks: blocks)?.prefix(trunk).filter({ $0 }).count,
+              let kernel = value("ssm.conv_kernel", upTo: 64), let inner = value("ssm.inner_size"),
+              let state = value("ssm.state_size"), let groups = value("ssm.group_count"),
+              let indexWidth = value("attention.indexer.key_length"),
+              let indexRows = qwen4IndexRows(header, blocks: blocks),
+              let history = qwen4HistoryValues(header) else { return nil }
+        let perLayer = (kernel - 1) * (inner + 2 * groups * state) + state * inner
+        let attention = trunk - recurrent
+        let layout = KVCacheLayout(
+            fullAttentionLayers: attention, recurrentLayers: recurrent,
+            recurrentStateBytes: (recurrent * perLayer + history) * 4,
+            indexerBytesPerToken: attention * indexWidth * indexRows * 2)
+        return GGUFCacheShape(layout: layout, kvHeads: heads, headDim: width)
+    }
+
+    /// Per block, whether it is recurrent: the header's flags, else every block but each `full_attention_interval`-th.
+    private static func qwen4RecurrentFlags(_ header: GGUFHeader, blocks: Int) -> [Bool]? {
+        if let listed = header.metadata["qwen4exp.attention.recurrent_layers"] {
+            return perLayer(listed, blocks)?.map { $0 != 0 }
+        }
+        let interval = header.architectureInteger("full_attention_interval") ?? 4
+        guard (1...maxLayers).contains(interval) else { return nil }
+        return (1...blocks).map { $0 % interval != 0 }
+    }
+
+    /// Keys cached per token by the attention index: the raw one, and the pooled one when any block compresses.
+    private static func qwen4IndexRows(_ header: GGUFHeader, blocks: Int) -> Int? {
+        guard let ratios = header.metadata["qwen4exp.attention.compress_ratios"] else { return 1 }
+        let largest = if case .array = ratios { perLayer(ratios, blocks)?.max() } else { ratios.integer }
+        return largest.map { $0 > 0 ? 2 : 1 }
+    }
+
+    /// Values in the n-gram convolution history of the one block that has it; 0 without `ple.layers`.
+    private static func qwen4HistoryValues(_ header: GGUFHeader) -> Int? {
+        guard case .array(let listed)? = header.metadata["qwen4exp.ple.layers"], listed.count > 0 else { return 0 }
+        guard let kernel = RuleInput.plausible(header.architectureInteger("ple.conv_kernel"), upTo: 64),
+              let grams = RuleInput.plausible(header.architectureInteger("ple.ngram_size"), upTo: 64),
+              let streams = RuleInput.plausible(header.architectureInteger("hyper_connection.count"), upTo: 64),
+              let width = RuleInput.plausible(header.embeddingLength, upTo: maxDimension) else { return nil }
+        return (kernel - 1) * grams * streams * width
     }
 
     /// One integer per layer (flags as 0 / 1), when the array is complete; the parser keeps only its first elements.

@@ -13,13 +13,18 @@ public struct BenchmarkWorkload: Codable, Sendable, Hashable, Identifiable {
     public let userPrompt: String
     /// Token budget, unless ``BenchmarkSettings/maxTokensOverride`` replaces it.
     public let maxTokens: Int
+    /// User turns sent after ``userPrompt``, each with the conversation so far, the model's own replies included. Each
+    /// turn gets the same token budget. Empty for a single-turn workload.
+    public let followUps: [String]
 
-    public init(id: String, title: String, systemPrompt: String, userPrompt: String, maxTokens: Int) {
+    public init(id: String, title: String, systemPrompt: String, userPrompt: String, maxTokens: Int,
+                followUps: [String] = []) {
         self.id = id
         self.title = title
         self.systemPrompt = systemPrompt
         self.userPrompt = userPrompt
         self.maxTokens = maxTokens
+        self.followUps = followUps
     }
 
     /// A short conversational question.
@@ -52,8 +57,34 @@ public struct BenchmarkWorkload: Codable, Sendable, Hashable, Identifiable {
             + "covering the most important results and risks, in your own words.\n\n" + AnnualReview.text,
         maxTokens: 256)
 
+    /// Three turns of one conversation, to show prompt-cache reuse: every turn after the first resends the history, so
+    /// an engine that kept its KV cache prefills only the new part. Opt-in: not in ``all``.
+    public static let conversation = BenchmarkWorkload(
+        id: "conversation",
+        title: "Three-turn conversation",
+        systemPrompt: "You are a helpful assistant. Answer clearly in one short paragraph.",
+        userPrompt: "I want to start running. What should my first two weeks look like?",
+        maxTokens: 128,
+        followUps: [
+            "My knees sometimes ache after long walks. What should I change in that plan?",
+            "Summarize the adjusted plan as a short checklist.",
+        ])
+
     /// ``chat``, ``code`` and ``longDocument``, in that order.
     public static let all: [BenchmarkWorkload] = [.chat, .code, .longDocument]
+}
+
+extension BenchmarkWorkload {
+    /// A workload written before ``followUps`` existed decodes as single-turn.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try container.decode(String.self, forKey: .id),
+                  title: try container.decode(String.self, forKey: .title),
+                  systemPrompt: try container.decode(String.self, forKey: .systemPrompt),
+                  userPrompt: try container.decode(String.self, forKey: .userPrompt),
+                  maxTokens: try container.decode(Int.self, forKey: .maxTokens),
+                  followUps: try container.decodeIfPresent([String].self, forKey: .followUps) ?? [])
+    }
 }
 
 // MARK: - AnnualReview

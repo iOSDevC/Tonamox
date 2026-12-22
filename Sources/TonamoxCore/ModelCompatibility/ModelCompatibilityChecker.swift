@@ -28,6 +28,9 @@ public struct ModelCompatibilityChecker: Sendable {
     /// Shards whose headers are read to size a mixture of experts' tensors; larger repos keep the dense estimate.
     static let maxExpertHeaders = 64
     static let safetensorsProbeBytes = 256 << 10
+    /// Split quants whose last part is read for a lookup table, smallest first; the rest count in full.
+    static let maxLookupTableReads = 16
+    static let lookupTableProbeBytes = 64 << 10
     /// The default ``ggufHeaderBytes``; also what is read from a local GGUF that llama.cpp failed to load.
     public static let defaultGGUFHeaderBytes = 4 << 20
     /// The default ``expertTableBytes``.
@@ -57,7 +60,8 @@ public struct ModelCompatibilityChecker: Sendable {
     public func snapshot(of repo: String, ggufFile: String? = nil) async -> RepoSnapshot {
         guard let repoID = Self.repoID(from: repo), let listingURL = Self.listingURL(repoID) else {
             return RepoSnapshot(repoID: repo, problems: [
-                FetchProblem(subject: .repository, statusCode: nil, message: "Not a Hugging Face repository id: \(repo)"),
+                FetchProblem(subject: .repository, statusCode: nil, message: "Not a Hugging Face repository id: \(repo)",
+                             reason: .invalidRepositoryID(repo)),
             ])
         }
         var snapshot = RepoSnapshot(repoID: repoID)
@@ -71,7 +75,8 @@ public struct ModelCompatibilityChecker: Sendable {
         }
         guard let listing = HFRepoInfo.parse(listingData) else {
             snapshot.problems.append(FetchProblem(subject: .repository, statusCode: nil,
-                                                  message: "Unexpected repository listing format"))
+                                                  message: "Unexpected repository listing format",
+                                                  reason: .unexpectedListing))
             return snapshot
         }
         snapshot.listing = listing
@@ -99,6 +104,7 @@ public struct ModelCompatibilityChecker: Sendable {
         snapshot.ggufSamplePath = sample
         if ggufFile == nil { await skipDraftHeadSample(&snapshot, repoID: repoID, files: listing.files, problems: &problems) }
         await readExpertTable(&snapshot, repoID: repoID)
+        snapshot.lookupTableBytes = await lookupTableBytes(snapshot, repoID: repoID)
         snapshot.singleFileHeader = Self.unwrap(await shipped, into: &problems)
         snapshot.weightMetadata = Self.unwrap(await shard, into: &problems)?.metadata
         if let weightMap = snapshot.liveWeightMap {
@@ -155,6 +161,33 @@ public struct ModelCompatibilityChecker: Sendable {
         }
     }
 
+    /// The lookup table's size in each complete split whose last part holds nothing else, by group id. Reads only
+    /// parts large enough to matter, for an architecture whose table llama.cpp leaves in the file.
+    private func lookupTableBytes(_ snapshot: RepoSnapshot, repoID: String) async -> [String: Int64] {
+        guard let files = snapshot.listing?.files, let architecture = snapshot.ggufMetadata?.architecture,
+              PinnedRuntimes.llamaCppLazyTableArchitectures.contains(architecture) else { return [:] }
+        let sizes = Dictionary(files.map { ($0.path, $0.sizeBytes ?? 0) }, uniquingKeysWith: { first, _ in first })
+        let parts = GGUFQuantGroup.groups(in: files).filter { $0.isSplit && $0.isComplete }
+            .compactMap { group in group.paths.last.map { (id: group.id, path: $0, size: sizes[$0] ?? 0) } }
+            .filter { $0.size > PinnedRuntimes.llamaCppLazyTableThreshold }
+            .prefix(Self.maxLookupTableReads)
+        return await withTaskGroup(of: (String, Int64?).self) { group in
+            for part in parts {
+                group.addTask { await (part.id, lookupTableBytes(repoID: repoID, path: part.path, size: part.size)) }
+            }
+            return await group.reduce(into: [:]) { tables, item in tables[item.0] = item.1 }
+        }
+    }
+
+    private func lookupTableBytes(repoID: String, path: String, size: Int64) async -> Int64? {
+        guard let url = Self.fileURL(repoID, path: path),
+              case .success(let data) = await readPrefix(url, byteCount: Self.lookupTableProbeBytes,
+                                                         subject: .ggufHeader),
+              let header = try? GGUFHeaderParser.parse(data, readsTensorTable: true), header.isLookupTableOnly
+        else { return nil }
+        return header.tensors?.tensorBytes(fileSize: UInt64(size))?[GGUFHeader.lookupTableTensor]
+    }
+
     /// Every loaded tensor's size, for a mixture of experts' decode estimate. Reuses the shipped-file headers when
     /// they already cover every loaded file. `nil` (keep the dense estimate) when any header cannot be read.
     private func expertTensorBytes(repoID: String, snapshot: RepoSnapshot, shipped: [String]) async -> [String: Int64]? {
@@ -167,10 +200,15 @@ public struct ModelCompatibilityChecker: Sendable {
         return header.tensorBytes
     }
 
-    /// The GGUF whose header is read: `requested` when listed, else a model candidate. Name-marked adapters,
-    /// projectors and draft heads are read only when nothing else is, so their header can confirm or clear the name.
+    /// The GGUF whose header is read: `requested` (or its set's part 1) when listed, else a model candidate.
+    /// Name-marked adapters, projectors and draft heads are read only when nothing else is, so their header can
+    /// confirm or clear the name.
     static func headerSamplePath(in files: [RepoFile], requested: String? = nil) -> String? {
-        if let requested, files.contains(where: { $0.path == requested }) { return requested }
+        if let requested, files.contains(where: { $0.path == requested }) {
+            // Only part 1 of a split carries the model's metadata.
+            let first = GGUFSplitName(requested)?.firstPart
+            return files.first { $0.path == first }?.path ?? requested
+        }
         let candidates = files.filter { ModelArtifactClassifier.nameKind(of: $0.path) == nil }
         // An importance matrix has no layers: it is the last file worth reading.
         let named = files.filter { ModelArtifactClassifier.nameKind(of: $0.path) != .auxiliary(.importanceMatrix) }
@@ -181,7 +219,8 @@ public struct ModelCompatibilityChecker: Sendable {
     /// Subfolders hold auxiliary GGUFs (MTP draft heads, other variants) that the downloader never fetches, so a
     /// whole top-level quant describes the model first.
     static func headerSample(in groups: [GGUFQuantGroup]) -> String? {
-        let whole = groups.filter { !$0.isSplit }
+        let dwarfs = GGUFQuantGroup.unlabelledDwarfs(in: groups)
+        let whole = groups.filter { !$0.isSplit && !dwarfs.contains($0.id) }
         return (whole.first { !$0.firstPath.contains("/") } ?? whole.first ?? groups.first)?.firstPath
     }
 
@@ -250,7 +289,8 @@ public struct ModelCompatibilityChecker: Sendable {
         case .success(let data): probe = data
         }
         guard let needed = SafetensorsHeader.requiredByteCount(prefix: probe) else {
-            return .failure(FetchProblem(subject: .safetensorsHeader, statusCode: nil, message: "\(path): not a safetensors header"))
+            return .failure(FetchProblem(subject: .safetensorsHeader, statusCode: nil, message: "\(path): not a safetensors header",
+                                         reason: .notSafetensorsHeader(path: path)))
         }
         var full = probe
         if needed > probe.count {
@@ -260,7 +300,8 @@ public struct ModelCompatibilityChecker: Sendable {
             }
         }
         guard let header = SafetensorsHeader.parse(full) else {
-            return .failure(FetchProblem(subject: .safetensorsHeader, statusCode: nil, message: "\(path): unreadable safetensors header"))
+            return .failure(FetchProblem(subject: .safetensorsHeader, statusCode: nil, message: "\(path): unreadable safetensors header",
+                                         reason: .unreadableSafetensorsHeader(path: path)))
         }
         return .success(header)
     }
@@ -347,17 +388,18 @@ public struct ModelCompatibilityChecker: Sendable {
 
     static func problem(for response: URLResponse, subject: FetchedResource) -> FetchProblem? {
         guard let http = response as? HTTPURLResponse else {
-            return FetchProblem(subject: subject, statusCode: nil, message: "\(subject.rawValue): no HTTP response")
+            return FetchProblem(subject: subject, statusCode: nil, message: "\(subject.rawValue): no HTTP response",
+                                reason: .noResponse)
         }
         let code = http.statusCode
-        let reason: String
+        let text: String
         switch HuggingFaceRepo.RepoError(status: code) {
         case nil: return nil
-        case .authRequired?: reason = "HTTP \(code) — gated or private, a Hugging Face token is required"
-        case .notFound?: reason = "not found (HTTP 404)"
-        default: reason = "HTTP \(code)"
+        case .authRequired?: text = "HTTP \(code) — gated or private, a Hugging Face token is required"
+        case .notFound?: text = "not found (HTTP 404)"
+        default: text = "HTTP \(code)"
         }
-        return FetchProblem(subject: subject, statusCode: code, message: "\(subject.rawValue): \(reason)")
+        return FetchProblem(subject: subject, statusCode: code, message: "\(subject.rawValue): \(text)")
     }
 }
 

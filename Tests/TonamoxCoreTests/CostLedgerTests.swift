@@ -12,7 +12,7 @@ final class CostLedgerTests: XCTestCase {
         let ledger = CostLedger()
         XCTAssertEqual(
             ledger.price(provider: "cloud.anthropic", model: RemoteTarget.defaultAnthropicModel),
-            TokenPrice(inputUSDPerMillion: 3, outputUSDPerMillion: 15))
+            TokenPrice(inputUSDPerMillion: 2, outputUSDPerMillion: 10))
         XCTAssertEqual(
             ledger.price(provider: "cloud.openai", model: RemoteTarget.defaultOpenAIModel),
             TokenPrice(inputUSDPerMillion: 2.5, outputUSDPerMillion: 10))
@@ -58,10 +58,10 @@ final class CostLedgerTests: XCTestCase {
         ledger.record(
             provider: "cloud.anthropic", model: RemoteTarget.defaultAnthropicModel,
             usage: TokenUsage(inputTokens: 1000, outputTokens: 1000), origin: .cloud, compressionRatio: nil)
-        XCTAssertEqual(ledger.records.last?.costUSD, Decimal(string: "0.018"))
+        XCTAssertEqual(ledger.records.last?.costUSD, Decimal(string: "0.012"))
         XCTAssertEqual(ledger.records.last?.model, RemoteTarget.defaultAnthropicModel)
         XCTAssertEqual(ledger.records.last?.isLocalNetwork, false)
-        XCTAssertEqual(ledger.sessionCostUSD, Decimal(string: "0.018"))
+        XCTAssertEqual(ledger.sessionCostUSD, Decimal(string: "0.012"))
         XCTAssertEqual(ledger.unpricedRecordCount, 0)
     }
 

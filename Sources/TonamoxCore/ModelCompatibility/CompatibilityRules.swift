@@ -27,6 +27,7 @@ struct RuleInput: Sendable {
         let excluded = Set(classified.excludedFiles.map(\.path))
         artifact = classified
         quantGroups = GGUFQuantGroup.groups(in: (snapshot.listing?.files ?? []).filter { !excluded.contains($0.path) })
+            .map { $0.withLookupTable(Self.lookupTableBytes(of: $0, in: snapshot)) }
         ggufCache = weightFormat == .gguf ? snapshot.ggufMetadata.flatMap(KVCacheLayout.derive(gguf:)) : nil
         let sampleSize = snapshot.ggufSamplePath.flatMap { path in
             snapshot.listing?.files.first { $0.path == path }?.sizeBytes
@@ -45,6 +46,19 @@ struct RuleInput: Sendable {
         artifact = .standaloneModel
         ggufCache = KVCacheLayout.derive(gguf: header)
         ggufExperts = nil
+    }
+
+    /// The table of a split's last part, or of the sampled file. `nil`, counting it in full, when the group's own size
+    /// is not known exactly.
+    private static func lookupTableBytes(of group: GGUFQuantGroup, in snapshot: RepoSnapshot) -> Int64? {
+        guard let header = snapshot.ggufMetadata, group.isComplete, group.totalBytes < .max else { return nil }
+        func size(of path: String?) -> Int64? { snapshot.listing?.files.first { $0.path == path }?.sizeBytes }
+        if let table = snapshot.lookupTableBytes[group.id], let holder = size(of: group.paths.last) {
+            return GGUFLookupTable.bytesLeftInFile(table, architecture: header.architecture, holderBytes: holder)
+        }
+        guard let sample = snapshot.ggufSamplePath, group.paths.contains(sample), let holder = size(of: sample),
+              holder > 0 else { return nil }
+        return header.lookupTableBytes(fileSize: UInt64(holder))
     }
 
     var listing: HFRepoInfo? { source.listing }
@@ -136,7 +150,7 @@ struct RuleInput: Sendable {
     var moeRouting: ExpertRouting? {
         if weightFormat == .gguf {
             let group = source.ggufSamplePath.flatMap { path in quantGroups.first { $0.paths.contains(path) } }
-            return ggufExperts?.routing(totalBytes: group?.totalBytes)
+            return ggufExperts?.routing(bytesInMemory: group?.bytesInMemory)
         }
         guard weightFormat == .mlx, let experts = settings?.routedExperts, let perToken = settings?.expertsPerToken,
               let bytes = source.tensorBytes, !bytes.isEmpty else { return nil }
@@ -170,15 +184,17 @@ struct GGUFExpertSample: Sendable, Equatable {
         guard let experts = header.expertCount, experts > 1, let used = header.expertUsedCount,
               let fileBytes, fileBytes > 0,
               let sizes = header.tensors?.tensorBytes(fileSize: UInt64(fileBytes)),
-              let measured = ExpertFootprint.measure(tensorBytes: sizes) else { return nil }
+              let measured = ExpertFootprint.measure(
+                tensorBytes: sizes, lookupTableBytes: header.lookupTableBytes(fileSize: UInt64(fileBytes)) ?? 0)
+        else { return nil }
         footprint = measured
         routedExperts = experts
         expertsPerToken = used
     }
 
-    /// Routing for a quant of `totalBytes`; `nil` = the sample itself.
-    func routing(totalBytes: Int64?) -> ExpertRouting? {
-        footprint.routing(routedExperts: routedExperts, expertsPerToken: expertsPerToken, scaledBytes: totalBytes)
+    /// Routing for a quant with these ``GGUFQuantGroup/bytesInMemory``; `nil` = the sample itself.
+    func routing(bytesInMemory: Int64?) -> ExpertRouting? {
+        footprint.routing(routedExperts: routedExperts, expertsPerToken: expertsPerToken, scaledBytes: bytesInMemory)
     }
 }
 
@@ -192,7 +208,7 @@ public struct CompatibilityRule: Sendable {
 
     /// The rule's findings, each stamped with ``id``.
     func findings(for input: RuleInput) -> [CompatibilityFinding] {
-        evaluate(input).map { CompatibilityFinding(rule: id, level: $0.level, title: $0.title, detail: $0.detail) }
+        evaluate(input).map { $0.stamped(id) }
     }
 }
 
@@ -281,34 +297,26 @@ public enum CompatibilityRules {
     static let formatRule = CompatibilityRule(
         id: "format", summary: "MLX safetensors or GGUF; anything else is not loadable"
     ) { input in
-        let weightBytes = input.safetensorsBytes.map { " (\(gigabytes($0)) of safetensors)" } ?? ""
+        let target = input.target
         switch input.weightFormat {
         case .mlx:
-            var found = [CompatibilityFinding.info("MLX weights",
-                "Safetensors with MLX quantization or the `mlx` tag — loaded by mlx-swift-lm \(PinnedRuntimes.mlxSwiftLMVersion).")]
+            var found = [CompatibilityFinding.info(.mlxWeights(runtime: PinnedRuntimes.mlxSwiftLMVersion), on: target)]
             if input.files.contains(where: { $0.isGGUF && $0.isTopLevel }) {
-                found.append(.caveat("Repo also ships GGUF files",
-                    "Tonamox's MLX downloader fetches every top-level file, so the GGUF files download too."))
+                found.append(.caveat(.alsoShipsGGUF, on: target))
             }
             return found
         case .gguf:
-            return [.info("GGUF weights",
-                "Loaded by llama.cpp \(PinnedRuntimes.llamaCppBuild) through LocalLLMClient.")]
+            return [.info(.ggufWeights(build: PinnedRuntimes.llamaCppBuild), on: target)]
         case .imageGeneration:
-            return [.info("Image-generation pipeline",
-                "Pipeline `\(input.listing?.pipelineTag ?? "diffusers")`: not an LLM. Tonamox runs FLUX through TonamoxImageGen (mflux).")]
+            return [.info(.imageGenerationPipeline(pipeline: input.listing?.pipelineTag ?? "diffusers"), on: target)]
         case .unconvertedSafetensors:
-            let quant = input.settings?.foreignQuantMethod.map { " It is quantized with `\($0)`, which MLX does not read." } ?? ""
-            return [.blocker("Not an MLX conversion",
-                "Safetensors without MLX quantization or the `mlx` tag\(weightBytes).\(quant) Tonamox's catalog "
-                + "loads MLX conversions and GGUF only; look for an mlx-community or GGUF build of this model.")]
+            return [.blocker(.notMLXConversion(safetensorsBytes: input.safetensorsBytes,
+                                               quantMethod: input.settings?.foreignQuantMethod), on: target)]
         case .noWeights:
             let kinds = Set(input.files.map { ($0.path as NSString).pathExtension.lowercased() })
                 .intersection(["bin", "pt", "pth", "ckpt", "onnx", "h5", "msgpack", "mlmodel", "mlpackage", "tflite"])
                 .sorted()
-            let shipped = kinds.isEmpty ? "no weight files" : kinds.map { ".\($0)" }.joined(separator: ", ")
-            return [.blocker("No MLX or GGUF weights",
-                "The repo ships \(shipped). Tonamox loads MLX safetensors (mlx-swift-lm) and GGUF (llama.cpp).")]
+            return [.blocker(.noLoadableWeights(extensions: kinds), on: target)]
         case .unknown:
             return []
         }
@@ -319,30 +327,26 @@ public enum CompatibilityRules {
     static let generativeRule = CompatibilityRule(
         id: "generative", summary: "Pipeline, head and model type must generate text"
     ) { input in
-        var reasons: [String] = []
+        var reasons: [NonGenerativeReason] = []
         if let pipeline = input.listing?.pipelineTag, nonGenerativePipelines.contains(pipeline) {
-            reasons.append("pipeline `\(pipeline)`")
+            reasons.append(.pipeline(pipeline))
         }
         let heads = (input.settings?.architectures ?? []).filter { name in
             nonGenerativeArchitectureSuffixes.contains { name.hasSuffix($0) }
         }
-        if !heads.isEmpty { reasons.append("architecture \(heads.map { "`\($0)`" }.joined(separator: ", "))") }
+        if !heads.isEmpty { reasons.append(.architectures(heads)) }
         if let type = input.modelType, encoderModelTypes.contains(type) {
-            reasons.append("encoder model type `\(type)`")
+            reasons.append(.encoderModelType(type))
         }
         let tags = input.listing?.tags ?? []
         let embeddingMarks = embeddingTags.intersection(tags).sorted()
-        if !embeddingMarks.isEmpty {
-            reasons.append("tags \(embeddingMarks.map { "`\($0)`" }.joined(separator: ", "))")
-        }
+        if !embeddingMarks.isEmpty { reasons.append(.embeddingTags(embeddingMarks)) }
         let names = [input.source.repoID] + tags.filter { $0.hasPrefix("base_model:") }
         if let named = names.first(where: { $0.lowercased().contains("embedding") }) {
-            reasons.append("an embedding model by name (`\(named)`)")
+            reasons.append(.embeddingName(named))
         }
         guard !reasons.isEmpty else { return [] }
-        return [.blocker("Not a generative model",
-            "It classifies, embeds or fills masks — \(reasons.joined(separator: "; ")). "
-            + "Tonamox's runtimes chat with text generators only.")]
+        return [.blocker(.notGenerative(reasons), on: input.target)]
     }
 }
 
@@ -354,25 +358,15 @@ extension CompatibilityRules {
         id: "mlx.config", summary: "An MLX repo needs a readable config.json with model_type"
     ) { input in
         guard input.weightFormat == .mlx else { return [] }
+        let target = input.target
         if let problem = input.source.problem(for: .config) {
-            let hint = problem.needsToken ? " Save a Hugging Face token (Keychain `download.huggingface`) and retry." : ""
-            return [.caveat("config.json unreadable", "\(problem.message).\(hint)")]
+            return [.caveat(.configUnreadable(problem), on: target)]
         }
-        guard let config = input.settings else {
-            return [.blocker("No config.json", "mlx-swift-lm reads `model_type` from config.json before anything else.")]
-        }
+        guard let config = input.settings else { return [.blocker(.noConfig, on: target)] }
         var found: [CompatibilityFinding] = []
-        if config.modelType == nil {
-            found.append(.blocker("config.json has no model_type",
-                "`BaseConfiguration` requires `model_type`; decoding throws without it."))
-        }
-        if let method = config.foreignQuantMethod {
-            found.append(.caveat("Non-MLX quantizer `\(method)`",
-                "config.json declares `quant_method: \(method)`; mlx-swift-lm only reads its own affine quantization."))
-        }
-        if let bits = config.quantizationBits {
-            found.append(.info("\(bits)-bit MLX quantization", "From `quantization` in config.json."))
-        }
+        if config.modelType == nil { found.append(.blocker(.noModelType, on: target)) }
+        if let method = config.foreignQuantMethod { found.append(.caveat(.foreignQuantizer(method: method), on: target)) }
+        if let bits = config.quantizationBits { found.append(.info(.mlxQuantization(bits: bits), on: target)) }
         return found
     }
 
@@ -385,17 +379,13 @@ extension CompatibilityRules {
         let isVLM = PinnedRuntimes.mlxVLMModelTypes.contains(type)
         let version = PinnedRuntimes.mlxSwiftLMVersion
         if isLLM || isVLM {
-            let routes = [isLLM ? "LLM" : nil, isVLM ? "VLM" : nil].compactMap { $0 }.joined(separator: " + ")
-            return [.info("model_type `\(type)` is registered (\(routes))",
-                "LLMTypeRegistry / VLMTypeRegistry in mlx-swift-lm \(version).")]
+            return [.info(.modelTypeRegistered(modelType: type, llm: isLLM, vlm: isVLM, runtime: version), on: input.target)]
         }
-        var detail = "Neither LLMTypeRegistry nor VLMTypeRegistry in mlx-swift-lm \(version) has `\(type)`, so "
-            + "`createModel` throws `unsupportedModelType`."
-        if let text = input.settings?.textModelType,
-           PinnedRuntimes.mlxLLMModelTypes.contains(text) || PinnedRuntimes.mlxVLMModelTypes.contains(text) {
-            detail += " `text_config.model_type` `\(text)` is registered, but the factories dispatch on the top-level key."
+        let text = input.settings?.textModelType.flatMap {
+            PinnedRuntimes.mlxLLMModelTypes.contains($0) || PinnedRuntimes.mlxVLMModelTypes.contains($0) ? $0 : nil
         }
-        return [.blocker("model_type `\(type)` is not supported", detail)]
+        return [.blocker(.modelTypeUnsupported(modelType: type, runtime: version, registeredTextType: text),
+                         on: input.target)]
     }
 
     static let weightPrefixRule = CompatibilityRule(
@@ -409,9 +399,10 @@ extension CompatibilityRules {
         let unhandled = input.tensorPrefixes.filter { !handled.contains($0.key) }
             .sorted { $0.key < $1.key }
         guard !unhandled.isEmpty else { return [] }
-        let list = unhandled.map { "`\($0.key).*` (\($0.value) tensors)" }.joined(separator: ", ")
-        return [.blocker("Weights under \(unhandled.map { "`\($0.key).`" }.joined(separator: ", ")) will not load",
-            "\(list) are not mapped for `\(type)`. \(preconverted ? mapping.mlxFormatEvidence : mapping.evidence)")]
+        let prefixes = unhandled.map { TensorPrefixCount(name: $0.key, tensors: $0.value) }
+        return [.blocker(.unmappedWeightPrefixes(prefixes, modelType: type,
+                                                 evidence: preconverted ? mapping.mlxFormatEvidence : mapping.evidence),
+                         on: input.target)]
     }
 
     /// True when the first shard's `__metadata__` could change the prefix verdict of a sharded repo, so the
@@ -434,14 +425,11 @@ extension CompatibilityRules {
         let towers = input.present(visionTensorPrefixes + auxiliaryTowerPrefixes)
         guard !towers.isEmpty else { return [] }
         let names = input.tensorNames ?? []
-        let list = towers.map { prefix in
-            "`\(prefix).*` (\(names.filter { $0.hasPrefix(prefix + ".") }.count) tensors)"
-        }.joined(separator: ", ")
-        return [.blocker("Vision or audio towers will not load",
-            "\(list): `\(type)` is registered only in LLMTypeRegistry, and its pinned text model has no such modules. "
-            + "In mlx-swift-lm \(PinnedRuntimes.mlxSwiftLMVersion) only the gemma4 and qwen3_5 LLM sanitizers drop "
-            + "towers (both types load through VLMModelFactory here), so `update(parameters:verify: [.all])` throws "
-            + "`unhandledKeys`. Look for a text-only (`-lm-`) conversion.")]
+        let counts = towers.map { prefix in
+            TensorPrefixCount(name: prefix, tensors: names.filter { $0.hasPrefix(prefix + ".") }.count)
+        }
+        return [.blocker(.unloadableTowers(counts, modelType: type, runtime: PinnedRuntimes.mlxSwiftLMVersion),
+                         on: input.target)]
     }
 
     static let extraSafetensorsRule = CompatibilityRule(
@@ -449,33 +437,24 @@ extension CompatibilityRules {
     ) { input in
         guard input.weightFormat == .mlx, let weightMap = input.source.weightMap else { return [] }
         let referenced = Set(weightMap.values)
+        let target = input.target
         if input.source.isWeightMapStale {
-            return [.caveat("Stale weight index",
-                "model.safetensors.index.json references \(referenced.sorted().prefix(3).joined(separator: ", ")), which "
-                + "the repo does not ship. mlx-swift-lm never reads the index (`loadWeights` loads every *.safetensors), "
-                + "so the checker used the shipped files' headers instead.")]
+            return [.caveat(.staleWeightIndex(referenced: Array(referenced.sorted().prefix(3))), on: target)]
         }
         let present = Set(input.files.map(\.path))
         var found: [CompatibilityFinding] = []
         let extras = input.files.filter { $0.isSafetensors && $0.isTopLevel && !referenced.contains($0.path) }
         if !extras.isEmpty {
             let counts = input.source.extraTensorCounts
-            let names = extras.map { file in
-                "`\(file.path)`" + (counts[file.path].map { " (\($0) tensors)" } ?? "")
-            }.joined(separator: ", ")
-            found.append(.blocker("Extra safetensors outside the weight map",
-                "\(names) \(extras.count == 1 ? "is" : "are") not in model.safetensors.index.json. Tonamox's downloader "
-                + "fetches every top-level file and mlx-swift-lm's `loadWeights` merges every *.safetensors in the "
-                + "snapshot, so their tensors reach `update(parameters:verify: [.all])` unhandled and it throws."))
+            let files = extras.map { TensorPrefixCount(name: $0.path, tensors: counts[$0.path]) }
+            found.append(.blocker(.extraSafetensors(files), on: target))
         }
         let missing = referenced.subtracting(present).sorted()
         if !missing.isEmpty {
-            found.append(.blocker("Weight map points at missing files",
-                "\(missing.prefix(5).joined(separator: ", ")) \(missing.count == 1 ? "is" : "are") referenced but not in the repo."))
+            found.append(.blocker(.weightMapMissingFiles(shown: Array(missing.prefix(5)), total: missing.count), on: target))
         }
         if referenced.contains(where: { $0.contains("/") }) {
-            found.append(.blocker("Weights in a subfolder",
-                "The weight map references subfolder files; Tonamox's downloader lists only top-level files."))
+            found.append(.blocker(.weightsInSubfolder, on: target))
         }
         return found
     }
@@ -489,17 +468,13 @@ extension CompatibilityRules {
         guard isLLM || isVLM else { return [] }
         switch (input.hasVisionTensors, isVLM, isLLM) {
         case (true?, true, _):
-            let towers = input.visionTowers.map { "`\($0)`" }.joined(separator: ", ")
-            return [.info("Vision model",
-                "`\(type)` is a registered VLM type and the weights hold a vision tower (\(towers)); loads through VLMModelFactory.")]
+            return [.info(.visionModel(modelType: type, towers: input.visionTowers), on: input.target)]
         case (false?, true, false):
-            return [.blocker("VLM type without vision weights",
-                "`\(type)` is registered only as a VLM, and the weights hold no vision tower, so verification throws.")]
+            return [.blocker(.visionTypeWithoutVisionWeights(modelType: type), on: input.target)]
         case (nil, true, _):
-            return [.caveat("Vision weights not verified",
-                "Could not list the tensors; the category is inferred from config.json.")]
+            return [.caveat(.visionWeightsUnverified, on: input.target)]
         case (_, false, _), (false?, true, true):
-            return [.info("Text model", "Loads through LLMModelFactory.")]
+            return [.info(.textModel, on: input.target)]
         }
     }
 
@@ -511,27 +486,22 @@ extension CompatibilityRules {
               config.ropeSource == "rope_scaling" || ropeParametersModelTypes.contains(type) else { return [] }
         if type == "llama" || type == "mistral" {
             guard config.ropeKeys.contains("factor"), ["linear", "llama3"].contains(rope) else {
-                return [.blocker("rope_scaling `\(rope)` is rejected",
-                    "LlamaConfiguration (MLXLLM/Models/Llama.swift) requires `factor` and a type of linear / dynamic / "
-                    + "llama3, and `initializeRope` then `fatalError`s on `dynamic`.")]
+                return [.blocker(.ropeRejected(ropeType: rope), on: input.target)]
             }
             return []
         }
         guard PinnedRuntimes.mlxRopeModelTypes.contains(type) else { return [] }
         guard PinnedRuntimes.mlxRopeTypes.contains(rope) else {
-            return [.blocker("rope_scaling `\(rope)` crashes the app",
-                "MLXLMCommon/RoPEUtils.swift `initializeRope` handles \(PinnedRuntimes.mlxRopeTypes.sorted().joined(separator: ", ")) "
-                + "and calls `fatalError(\"Unsupported RoPE type\")` for anything else.")]
+            return [.blocker(.ropeUnsupported(ropeType: rope, supported: PinnedRuntimes.mlxRopeTypes.sorted()),
+                             on: input.target)]
         }
         if rope == "longrope" {
             let required = ["original_max_position_embeddings", "short_factor", "long_factor"]
             let missing = required.filter { !config.ropeKeys.contains($0) }
             guard missing.isEmpty else {
-                return [.blocker("longrope is missing \(missing.joined(separator: ", "))",
-                    "`initializeRope` `fatalError`s when a longrope config lacks any of \(required.joined(separator: ", ")).")]
+                return [.blocker(.longropeIncomplete(missing: missing, required: required), on: input.target)]
             }
-            return [.info("longrope rope_scaling is complete",
-                "It carries \(required.joined(separator: ", ")), which RoPEUtils requires.")]
+            return [.info(.longropeComplete(required: required), on: input.target)]
         }
         return []
     }
@@ -542,8 +512,7 @@ extension CompatibilityRules {
         guard input.weightFormat == .mlx else { return [] }
         let names = Set(input.files.filter(\.isTopLevel).map(\.path))
         guard names.isDisjoint(with: ["tokenizer.json", "tokenizer.model", "tokenizer_config.json"]) else { return [] }
-        return [.caveat("No tokenizer files",
-            "Neither tokenizer.json, tokenizer.model nor tokenizer_config.json is in the repo root.")]
+        return [.caveat(.noTokenizer, on: input.target)]
     }
 }
 
@@ -555,31 +524,27 @@ extension CompatibilityRules {
         id: "gguf.architecture", summary: "general.architecture must be known to the pinned llama.cpp"
     ) { input in
         guard input.weightFormat == .gguf, let arch = input.ggufArchitecture else { return [] }
-        return ggufArchitectureFindings(arch)
+        return ggufArchitectureFindings(arch, target: input.target)
     }
 
     /// `later` is a parameter so tests can cover the milestone branch while the pinned table is empty.
     static func ggufArchitectureFindings(
-        _ arch: String, later laterArchitectures: [String: LlamaCppMilestone] = PinnedRuntimes.laterLlamaCppArchitectures
+        _ arch: String, target: DevicePreset = .mac32GB,
+        later laterArchitectures: [String: LlamaCppMilestone] = PinnedRuntimes.laterLlamaCppArchitectures
     ) -> [CompatibilityFinding] {
         let build = PinnedRuntimes.llamaCppBuild
         if let later = laterArchitectures[arch] {
-            return [.blocker("Architecture `\(arch)` needs llama.cpp \(later.build)",
-                "llama.cpp \(later.build) (\(later.date)) \(later.change); Tonamox pins \(build) via LocalLLMClient, "
-                + "whose loader rejects an unknown architecture.")]
+            return [.blocker(.architectureNeedsLaterBuild(architecture: arch, build: later.build, date: later.date,
+                                                          change: later.change, pinned: build), on: target)]
         }
-        if arch == "clip" {
-            return [.blocker("Only a vision projector",
-                "`clip` is an mmproj projector, not a language model.")]
-        }
+        if arch == "clip" { return [.blocker(.visionProjectorOnly, on: target)] }
         guard PinnedRuntimes.llamaCppArchitectures.contains(arch) else {
-            return [.blocker("Architecture `\(arch)` is unknown to llama.cpp \(build)",
-                "It is not in `LLM_ARCH_NAMES` of llama.cpp \(build) (src/llama-arch.cpp), so loading fails.")]
+            return [.blocker(.architectureUnknown(architecture: arch, build: build), on: target)]
         }
         if let reason = PinnedRuntimes.llamaCppNonChatArchitectures[arch] {
-            return [.blocker("`\(arch)` is not a chat model", "It is \(reason).")]
+            return [.blocker(.notChatArchitecture(architecture: arch, reason: reason), on: target)]
         }
-        return [.info("Architecture `\(arch)`", "Listed in llama.cpp \(build) (src/llama-arch.cpp).")]
+        return [.info(.architectureKnown(architecture: arch, build: build), on: target)]
     }
 
     static let ggufShardRule = CompatibilityRule(
@@ -588,12 +553,11 @@ extension CompatibilityRules {
         guard input.weightFormat == .gguf else { return [] }
         let split = input.quantGroups.filter(\.isSplit)
         guard !split.isEmpty else { return [] }
-        let labels = split.map { $0.label ?? $0.firstPath }.joined(separator: ", ")
-        let why = "Tonamox's GGUF path downloads one file and skips `-0000N-of-0000M` parts (HuggingFaceRepo.isShard)."
+        let labels = split.map { $0.label ?? $0.firstPath }
         if split.count == input.quantGroups.count {
-            return [.blocker("Every quant is split into parts", "\(labels). \(why)")]
+            return [.blocker(.everyQuantSplit(labels: labels), on: input.target)]
         }
-        return [.caveat("\(split.count) split quant\(split.count == 1 ? "" : "s") unusable", "\(labels). \(why)")]
+        return [.caveat(.splitQuantsUnusable(labels: labels), on: input.target)]
     }
 
     static let ggufHeaderRule = CompatibilityRule(
@@ -601,26 +565,25 @@ extension CompatibilityRules {
     ) { input in
         guard input.weightFormat == .gguf else { return [] }
         if let problem = input.source.problem(for: .ggufHeader) {
-            let fallback = input.listing?.ggufArchitecture.map { " Architecture `\($0)` comes from Hugging Face's own summary." } ?? ""
-            return [.caveat("GGUF header unreadable", "\(problem.message).\(fallback)")]
+            return [.caveat(.ggufHeaderUnreadable(problem, listedArchitecture: input.listing?.ggufArchitecture),
+                            on: input.target)]
         }
         guard let header = input.ggufMetadata else { return [] }
-        let sample = input.source.ggufSamplePath ?? "the sample file"
+        let sample = input.source.ggufSamplePath
         guard header.isComplete else {
-            return [.info("Header partly read",
-                "Read \(header.metadata.count) of \(header.declaredKeyCount) keys from the start of `\(sample)` "
-                + "(the rest is tokenizer data); GGUF v\(header.version), \(header.tensorCount) tensors.")]
+            return [.info(.ggufHeaderPartial(keysRead: header.metadata.count, keysDeclared: header.declaredKeyCount,
+                                             sample: sample, version: header.version, tensors: header.tensorCount),
+                          on: input.target)]
         }
-        return [.info("Header read",
-            "\(header.metadata.count) keys from `\(sample)`; GGUF v\(header.version), \(header.tensorCount) tensors.")]
+        return [.info(.ggufHeaderRead(keys: header.metadata.count, sample: sample, version: header.version,
+                                      tensors: header.tensorCount), on: input.target)]
     }
 
     static let ggufProjectorRule = CompatibilityRule(
         id: "gguf.projector", summary: "mmproj projectors are not used"
     ) { input in
         guard input.weightFormat == .gguf, input.files.contains(where: { $0.isGGUF && $0.isProjector }) else { return [] }
-        return [.info("Vision projector ignored",
-            "The repo ships an mmproj file; Tonamox's GGUF path loads the language model only (text in, text out).")]
+        return [.info(.projectorIgnored, on: input.target)]
     }
 }
 
@@ -633,14 +596,8 @@ extension CompatibilityRules {
         summary: "Diffusion repos: Core ML Stable Diffusion through TonamoxImageGen's inspector; FLUX via mflux on macOS"
     ) { input in
         guard input.weightFormat == .imageGeneration else { return [] }
-        guard input.target.platform == .macOS else {
-            return [.blocker("Runs in TonamoxImageGen, not the chat runtimes",
-                "On iPhone, TonamoxImageGen runs Core ML Stable Diffusion 1.x/2.x folders that CoreMLDiffusionInspector "
-                + "accepts; other diffusion repos are not supported.")]
-        }
-        return [.caveat("mflux support not verified",
-            "The checker sizes the pipeline (peak ≈ 2.2× the weights) but does not check that mflux knows it; "
-            + "mflux runs FLUX.1 schnell / dev and fine-tunes of them.")]
+        guard input.target.platform == .macOS else { return [.blocker(.imageGenerationNotOnIPhone, on: input.target)] }
+        return [.caveat(.mfluxUnverified, on: input.target)]
     }
 
     // MARK: License & context
@@ -649,27 +606,22 @@ extension CompatibilityRules {
         id: "license", summary: "Gating, missing and restrictive licenses"
     ) { input in
         guard let listing = input.listing else { return [] }
+        let target = input.target
         var found: [CompatibilityFinding] = []
-        if let mode = listing.gatedMode {
-            found.append(.caveat("Gated repository (\(mode))",
-                "Accept the terms on huggingface.co and save a token in the Keychain (`download.huggingface`) before downloading."))
-        }
+        if let mode = listing.gatedMode { found.append(.caveat(.gated(mode: mode), on: target)) }
         guard let license = listing.licenseID?.lowercased() else {
-            found.append(.caveat("No license declared",
-                "The model card declares no license; you may not have the right to ship it."))
+            found.append(.caveat(.noLicense, on: target))
             return found
         }
-        let link = listing.licenseLink.map { " (\(absoluteLicenseLink($0, repoID: listing.repoID)))" } ?? ""
+        let link = listing.licenseLink.map { absoluteLicenseLink($0, repoID: listing.repoID) }
         if license.contains("-nc") || license.contains("noncommercial") || license.contains("non-commercial") {
-            found.append(.caveat("Non-commercial license `\(license)`", "Not for commercial apps."))
+            found.append(.caveat(.nonCommercialLicense(id: license), on: target))
         } else if license == "other" {
-            let name = listing.licenseName.map { "`\($0)`" } ?? "(no name given)"
-            found.append(.caveat("Custom license \(name)", "Read its terms before shipping\(link)."))
+            found.append(.caveat(.customLicense(name: listing.licenseName, link: link), on: target))
         } else if restrictedLicenses.contains(license) {
-            found.append(.caveat("License `\(license)` has use restrictions",
-                "Community / RAIL-style terms; read them before shipping\(link)."))
+            found.append(.caveat(.restrictedLicense(id: license, link: link), on: target))
         } else {
-            found.append(.info("License `\(license)`", "From the model card."))
+            found.append(.info(.license(id: license), on: target))
         }
         return found
     }
@@ -678,18 +630,11 @@ extension CompatibilityRules {
         id: "context", summary: "Short trained contexts become maxContextLength"
     ) { input in
         guard let context = input.trainedContext, context < CatalogEntry.contextCeiling else { return [] }
-        if context < 4096 {
-            return [.caveat("Short trained context: \(context) tokens",
-                "Prompt plus answer past \(context) tokens degrades or fails; a catalog entry caps it with `maxContextLength`.")]
-        }
-        return [.info("Trained context \(context) tokens", "A catalog entry caps it with `maxContextLength` \(context).")]
+        if context < 4096 { return [.caveat(.shortContext(tokens: context), on: input.target)] }
+        return [.info(.trainedContext(tokens: context), on: input.target)]
     }
 
     // MARK: Helpers
-
-    static func gigabytes(_ bytes: Int64) -> String {
-        CompatibilityReport.gigabytesText(bytes)
-    }
 
     /// Model cards often give `license_link: LICENSE`; resolve it against the repo so it can be opened.
     static func absoluteLicenseLink(_ link: String, repoID: String) -> String {

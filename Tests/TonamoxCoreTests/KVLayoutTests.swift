@@ -215,6 +215,74 @@ final class KVLayoutTests: XCTestCase {
         XCTAssertTrue(finding.detail.contains("3072 MB at the prefill peak, 832 MB once decoding starts"), finding.detail)
     }
 
+    // MARK: - Qwen4 (qwen4exp)
+
+    func testQwen4ExpCacheBytes() throws {
+        let shape = try XCTUnwrap(KVCacheLayout.derive(gguf: Qwen4Fixture.header()))
+
+        XCTAssertEqual(shape.layout, KVCacheLayout(fullAttentionLayers: 10, recurrentLayers: 30,
+                                                   recurrentStateBytes: 66_158_592, indexerBytesPerToken: 5120))
+        XCTAssertEqual(shape.kvHeads, 2)
+        XCTAssertEqual(shape.headDim, 256)
+        XCTAssertEqual(shape.layout.cacheBytes(contextLength: 1000, kvHeads: 2, headDim: 256), 25_600_000 + 66_158_592)
+        let decoded = try JSONDecoder().decode(KVCacheLayout.self, from: JSONEncoder().encode(shape.layout))
+        XCTAssertEqual(decoded, shape.layout)
+        XCTAssertEqual(shape.layout.prefilledInOnePass().indexerBytesPerToken, 5120)
+    }
+
+    func testQwen4ExpUsesTheIntervalWithoutTheArray() throws {
+        let interval = try XCTUnwrap(KVCacheLayout.derive(gguf: Qwen4Fixture.header(
+            dropping: ["attention.recurrent_layers"], setting: ["full_attention_interval": 8])))
+        let byDefault = try XCTUnwrap(KVCacheLayout.derive(gguf: Qwen4Fixture.header(
+            dropping: ["attention.recurrent_layers", "full_attention_interval"])))
+
+        XCTAssertEqual(interval.layout.fullAttentionLayers, 5)
+        XCTAssertEqual(interval.layout.recurrentLayers, 35)
+        XCTAssertEqual(byDefault.layout.fullAttentionLayers, 10)
+    }
+
+    func testQwen4ExpWithoutCompressRatiosHasNoPooledKey() throws {
+        let header = try Qwen4Fixture.header(dropping: ["attention.compress_ratios"])
+        let shape = try XCTUnwrap(KVCacheLayout.derive(gguf: header))
+        XCTAssertEqual(shape.layout.indexerBytesPerToken, 2560)
+    }
+
+    func testQwen4ExpWithAMissingOrImplausibleKeyIsNil() throws {
+        XCTAssertNotNil(KVCacheLayout.derive(gguf: try Qwen4Fixture.header()), "precondition: every key is there")
+        for key in ["ssm.conv_kernel", "ssm.state_size", "ssm.inner_size", "ssm.group_count",
+                    "attention.indexer.key_length", "ple.conv_kernel", "ple.ngram_size", "hyper_connection.count"] {
+            XCTAssertNil(KVCacheLayout.derive(gguf: try Qwen4Fixture.header(dropping: [key])), key)
+            XCTAssertNil(KVCacheLayout.derive(gguf: try Qwen4Fixture.header(setting: [key: .max])), key)
+        }
+    }
+
+    func testQwen4ExpFindingNamesTheIndexKeys() throws {
+        let snapshot = Fixture.gguf(header: try Qwen4Fixture.header(), files: [("q-Q4_0.gguf", 12_600_000_000)])
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+        let detail = try XCTUnwrap(report.findings.first { $0.rule == "kv" }?.detail)
+        let expected = "30 keep a fixed 63.1 MB state, plus 5.0 KB of attention index keys per token"
+        XCTAssertTrue(detail.contains(expected), detail)
+    }
+
+    func testOtherRecurrentArchitecturesStayNil() throws {
+        for architecture in ["qwen35moe", "qwen3next", "nemotron_h_moe", "jamba", "granitehybrid", "kimi-linear"] {
+            XCTAssertNil(KVCacheLayout.derive(gguf: try Qwen4Fixture.header(architecture: architecture)), architecture)
+        }
+    }
+
+    func testLayoutJSONWithoutIndexerIsUnchanged() throws {
+        let text = #"{"fullAttentionKVHeads":1,"fullAttentionLayers":10,"recurrentLayers":30,"recurrentStateBytes":7,"#
+            + #""slidingLayers":0,"slidingWindow":0}"#
+        let layout = try JSONDecoder().decode(KVCacheLayout.self, from: Data(text.utf8))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+
+        XCTAssertEqual(layout, KVCacheLayout(fullAttentionLayers: 10, recurrentLayers: 30, recurrentStateBytes: 7,
+                                             fullAttentionKVHeads: 1))
+        XCTAssertEqual(String(decoding: try encoder.encode(layout), as: UTF8.self), text)
+        XCTAssertEqual(layout.cacheBytes(contextLength: 100, kvHeads: 2, headDim: 8), 10 * 4 * 8 * 100 + 7)
+    }
+
     // MARK: - Context window
 
     func testHybridModelEarnsALargerWindowThanTheSameModelSizedUniformly() throws {

@@ -9,7 +9,7 @@ final class LFM3CompatibilityTests: XCTestCase {
     private static let fileBytes: Int64 = 1_132_208_000
 
     func testLFM3IsAKnownChatArchitectureOfThePinnedLlamaCpp() {
-        XCTAssertEqual(PinnedRuntimes.llamaCppBuild, "b12655")
+        XCTAssertEqual(PinnedRuntimes.llamaCppBuild, "b13580")
         XCTAssertTrue(PinnedRuntimes.llamaCppArchitectures.contains("lfm3"))
         XCTAssertNil(PinnedRuntimes.llamaCppNonChatArchitectures["lfm3"])
         XCTAssertNil(PinnedRuntimes.laterLlamaCppArchitectures["lfm3"])

@@ -124,6 +124,128 @@ final class GenerationStatsTests: XCTestCase {
     func testConformerWithoutStatsCompilesAndReportsNil() {
         XCTAssertNil(LegacyBackend().lastGenerationStats)
     }
+
+    // MARK: - Decode intervals
+
+    func testIntervalPercentilesUseNearestRank() throws {
+        let intervals: [TimeInterval] = [0.05, 0.01, 0.04, 0.02, 0.03, 0.06, 0.07, 0.08, 0.09, 0.10]
+        let result = try XCTUnwrap(DecodeIntervalStats.make(intervals: intervals, truncated: false))
+        XCTAssertEqual(result.sampleCount, 10)
+        XCTAssertEqual(result.p50Interval, 0.05, accuracy: 1e-12)
+        XCTAssertEqual(result.p95Interval, 0.10, accuracy: 1e-12)
+        XCTAssertFalse(result.isTruncated)
+    }
+
+    func testIntervalStatsNeedTwoIntervals() {
+        XCTAssertNil(DecodeIntervalStats.make(intervals: [], truncated: false))
+        XCTAssertNil(DecodeIntervalStats.make(intervals: [0.1], truncated: false))
+    }
+
+    func testPeakWindowOfABurstIsAboveSustained() throws {
+        let burst = Array(repeating: 0.05 as TimeInterval, count: 20) + Array(repeating: 0.5, count: 4)
+        let result = try XCTUnwrap(DecodeIntervalStats.make(intervals: burst, truncated: false))
+        XCTAssertEqual(try XCTUnwrap(result.peakTokensPerSecond), 20, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(result.sustainedTokensPerSecond), 8, accuracy: 1e-9)
+    }
+
+    func testPeakIsNilWhenDecodeLastsUnderOneSecond() throws {
+        let result = try XCTUnwrap(DecodeIntervalStats.make(intervals: [0.1, 0.1, 0.1], truncated: false))
+        XCTAssertNil(result.peakTokensPerSecond)
+        XCTAssertEqual(try XCTUnwrap(result.sustainedTokensPerSecond), 10, accuracy: 1e-9)
+    }
+
+    func testEvenIntervalsGiveEqualPeakAndSustained() throws {
+        let result = try XCTUnwrap(DecodeIntervalStats.make(intervals: Array(repeating: 0.1, count: 20),
+                                                            truncated: false))
+        XCTAssertEqual(try XCTUnwrap(result.peakTokensPerSecond), 10, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(result.sustainedTokensPerSecond), 10, accuracy: 1e-9)
+    }
+
+    func testMeasuredStreamFillsIntervalsWithOneLessThanPieces() throws {
+        let meter = meterWithPieces(5, every: .milliseconds(100))
+        let measured = try XCTUnwrap(meter.stats(backend: .llamaCpp, source: .measured, prompt: "p", output: "o")
+            .decodeIntervals)
+        XCTAssertEqual(measured.sampleCount, 4)
+        XCTAssertEqual(measured.p50Interval, 0.1, accuracy: 1e-9)
+    }
+
+    func testEstimatedStreamHasNoIntervals() {
+        let meter = meterWithPieces(5, every: .milliseconds(100))
+        XCTAssertNil(meter.stats(backend: .llamaCpp, source: .estimated, prompt: "p", output: "o").decodeIntervals)
+    }
+
+    func testIntervalBufferStopsAtItsCapAndSaysSo() throws {
+        let meter = meterWithPieces(InterTokenIntervals.capacity + 10, every: .milliseconds(1))
+        let measured = try XCTUnwrap(meter.stats(backend: .llamaCpp, source: .measured, prompt: "p", output: "o")
+            .decodeIntervals)
+        XCTAssertEqual(measured.sampleCount, InterTokenIntervals.capacity)
+        XCTAssertTrue(measured.isTruncated)
+    }
+
+    func testMergingRepliesSkipsTheGapBetweenThemAndKeepsTheCap() {
+        var first = InterTokenIntervals()
+        first.append(0.1)
+        first.append(0.2)
+        var second = InterTokenIntervals()
+        second.append(0.3)
+        var merged = InterTokenIntervals()
+        merged.append(contentsOf: first)
+        merged.append(contentsOf: second)
+        XCTAssertEqual(merged.values, [0.1, 0.2, 0.3])
+        XCTAssertFalse(merged.truncated)
+
+        var full = InterTokenIntervals()
+        full.append(contentsOf: intervals(count: InterTokenIntervals.capacity - 1))
+        full.append(contentsOf: first)
+        XCTAssertEqual(full.values.count, InterTokenIntervals.capacity)
+        XCTAssertTrue(full.truncated)
+    }
+
+    func testStatsBuiltWithoutIntervalsReportNil() {
+        XCTAssertNil(stats().decodeIntervals)
+    }
+
+    func testMeasuredTurnTimesPiecesWhenTheyWereDecodedNotWhenTheyArrived() async throws {
+        let engine = DecodeTimedTurnEngine(pieces: 5, every: .milliseconds(40))
+        let reply = try await engine.measuredTurn([.user("hi")], maxTokens: 8, backend: .llamaCpp,
+                                                  source: .measured) { _ in }
+        let measured = try XCTUnwrap(reply.stats.decodeIntervals)
+        XCTAssertEqual(measured.sampleCount, 4)
+        XCTAssertEqual(measured.p50Interval, 0.04, accuracy: 1e-9)
+        XCTAssertEqual(measured.p95Interval, 0.04, accuracy: 1e-9)
+    }
+
+    #if canImport(MLXLLM)
+    func testMLXTurnStatsJoinTheRepliesIntervals() throws {
+        let first = mlxOutcome(intervals: [0.1, 0.1])
+        let last = mlxOutcome(intervals: [0.2])
+        let measured = try XCTUnwrap(MLXDecodeOutcome.stats(of: [first, last])?.decodeIntervals)
+        XCTAssertEqual(measured.sampleCount, 3)
+        XCTAssertEqual(measured.p95Interval, 0.2, accuracy: 1e-12)
+    }
+
+    private func mlxOutcome(intervals timings: [TimeInterval]) -> MLXDecodeOutcome {
+        var buffer = InterTokenIntervals()
+        timings.forEach { buffer.append($0) }
+        return MLXDecodeOutcome(text: "x", calls: [], generatedTokens: timings.count + 1,
+                                pieces: timings.count + 1, finished: true,
+                                promptTokens: 4, reusedTokens: 0, promptTime: 0.1, timeToFirstToken: 0.1,
+                                decodeTime: timings.reduce(0, +), overflow: nil, intervals: buffer)
+    }
+    #endif
+
+    private func meterWithPieces(_ count: Int, every step: Duration) -> StreamMeter {
+        let start = ContinuousClock.now
+        var meter = StreamMeter(start: start)
+        (1...count).map { start + step * $0 }.forEach { meter.recordPiece(at: $0) }
+        return meter
+    }
+
+    private func intervals(count: Int) -> InterTokenIntervals {
+        var buffer = InterTokenIntervals()
+        Array(repeating: 0.01, count: count).forEach { buffer.append($0) }
+        return buffer
+    }
 }
 
 // MARK: - Fixtures
@@ -174,5 +296,35 @@ private struct SilentProvider: RemoteLLMProvider {
 
     func stream(_ request: RemoteRequest) -> AsyncThrowingStream<RemoteEvent, Error> {
         AsyncThrowingStream { $0.finish() }
+    }
+}
+
+/// Hands every piece to `onPiece` at once but reports decode instants `every` apart, as a decoder that ran ahead of
+/// a stalled main actor would.
+@MainActor
+private final class DecodeTimedTurnEngine: GGUFTurnEngine {
+    let renderer = LlamaPromptRenderer(template: nil)
+    let lastHistory: [LlamaChatMessage] = []
+    let rebuildCount = 0
+    let isIdle = true
+    let modelResources: AnyObject? = nil
+    private(set) var pieceDecodedAt: ContinuousClock.Instant?
+    private let pieces: Int
+    private let every: Duration
+
+    init(pieces: Int, every: Duration) {
+        self.pieces = pieces
+        self.every = every
+    }
+
+    func respond(to messages: [LlamaChatMessage], maxTokens: Int, reasoning: ReasoningPlan,
+                 toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
+                 onPiece: (String) -> Void) async throws -> GGUFTurnReply {
+        let base = ContinuousClock.now
+        for index in 0..<pieces {
+            pieceDecodedAt = base.advanced(by: every * index)
+            onPiece("x")
+        }
+        return GGUFTurnReply(text: String(repeating: "x", count: pieces), prompt: "hi", history: messages)
     }
 }

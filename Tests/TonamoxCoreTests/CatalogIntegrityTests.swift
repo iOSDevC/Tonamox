@@ -68,6 +68,41 @@ final class CatalogIntegrityTests: XCTestCase {
         XCTAssertLessThan(Model.qwen35_2b_ocr.approximateSizeMB, 3_000)
     }
 
+    func testEntriesWithoutATableEncodeTheSameJSON() throws {
+        let entry = CatalogEntry(
+            id: "m_q4_0_gguf", repoID: "o/m", displayName: "M", modelCategory: .text, weightFormat: .gguf,
+            approximateSizeMB: 700, isUncensored: false, ggufFilename: "m-Q4_0.gguf", numLayers: 4, kvHeads: 2,
+            headDim: 8, maxContextLength: 4096, kvLayers: KVCacheLayout(fullAttentionLayers: 4))
+        XCTAssertEqual(entry.jsonText(), """
+            {
+              "id": "m_q4_0_gguf",
+              "repoID": "o/m",
+              "displayName": "M",
+              "category": "text",
+              "docTags": false,
+              "format": "gguf",
+              "approximateSizeMB": 700,
+              "isUncensored": false,
+              "ggufFilename": "m-Q4_0.gguf",
+              "defaultDocumentPrompt": null,
+              "numLayers": 4,
+              "kvHeads": 2,
+              "headDim": 8,
+              "maxContextLength": 4096,
+              "kvLayers": {"fullAttentionLayers": 4, "slidingLayers": 0, "slidingWindow": 0, "recurrentLayers": 0, \
+            "recurrentStateBytes": 0}
+            }
+            """)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let model = try XCTUnwrap(entry.decodedModel())
+        XCTAssertEqual(String(decoding: try encoder.encode(model), as: UTF8.self),
+                       #"{"approximateSizeMB":700,"category":"text","displayName":"M","docTags":false,"format":"gguf","#
+                           + #""ggufFilename":"m-Q4_0.gguf","headDim":8,"id":"m_q4_0_gguf","isUncensored":false,"#
+                           + #""kvHeads":2,"kvLayers":{"fullAttentionLayers":4,"recurrentLayers":0,"recurrentStateBytes":0,"#
+                           + #""slidingLayers":0,"slidingWindow":0},"maxContextLength":4096,"numLayers":4,"repoID":"o\/m"}"#)
+    }
+
     func testDomainCandidatesUseTheirVerifiedBackendsAndArtifacts() throws {
         let medGemma15 = try XCTUnwrap(ModelRegistry.shared.model(id: "medgemma_1_5_4b"))
         XCTAssertEqual(medGemma15.repoID, "mlx-community/medgemma-1.5-4b-it-4bit")
@@ -104,6 +139,80 @@ final class CatalogIntegrityTests: XCTestCase {
         let receiptOCR = try XCTUnwrap(ModelRegistry.shared.model(id: "qwen35_2b_ocr"))
         XCTAssertEqual(receiptOCR.domain, .ocr)
         XCTAssertEqual(receiptOCR.category, .visionSpecialized)
+    }
+
+    func testSmallModelsAddedOn20261130ResolveWithTheirFiles() throws {
+        let constants: [(Model, String, ModelFormat)] = [
+            (.qwen35_0_8b, "qwen35_0_8b", .mlx), (.qwen35_9b_gguf, "qwen35_9b_gguf", .gguf),
+            (.gemma4_e4b_gguf, "gemma4_e4b_gguf", .gguf), (.ministral3_3b_gguf, "ministral3_3b_gguf", .gguf),
+            (.granite4_2_8b_gguf, "granite4_2_8b_gguf", .gguf), (.lfm2_5_230m_gguf, "lfm2_5_230m_gguf", .gguf),
+            (.lfm2_5_350m_gguf, "lfm2_5_350m_gguf", .gguf), (.nemotron3_nano_4b, "nemotron3_nano_4b", .mlx),
+        ]
+        #if canImport(MLXLLM)
+        let expected = constants
+        #else
+        let expected = constants.filter { $0.2 == .gguf }
+        #endif
+        for (model, id, format) in expected {
+            XCTAssertEqual(model.id, id)
+            XCTAssertEqual(model.format, format, id)
+            XCTAssertEqual(model.ggufFilename == nil, format == .mlx, id)
+        }
+        XCTAssertEqual(Model.qwen35_9b_gguf.ggufFilename, "Qwen3.5-9B-Q3_K_M.gguf")
+        XCTAssertEqual(Model.lfm2_5_230m_gguf.domain, .agents)
+        XCTAssertNil(Model.lfm2_5_350m_gguf.domain)
+        XCTAssertEqual(Model.ministral3_3b_gguf.recommendedTemperature, 0.1)
+        XCTAssertNil(Model.ministral3_3b_gguf.recommendedTopP)
+        XCTAssertNil(Model.ministral3_3b_gguf.thinkingByDefault)
+        XCTAssertEqual(try XCTUnwrap(Model.qwen35_9b_gguf.kvLayers).recurrentLayers, 24)
+        #if canImport(MLXLLM)
+        XCTAssertEqual(Model.qwen35_0_8b.category, .vision)
+        XCTAssertEqual(try XCTUnwrap(Model.nemotron3_nano_4b.kvLayers).recurrentStateBytes, 42_513_408)
+        #endif
+    }
+
+    func testMuseGlimmerAddedOn20261221ResolvesToItsIQ2XXSFile() throws {
+        let muse = Model.muse_glimmer_1_5_30b_gguf
+        XCTAssertEqual(muse.id, "muse_glimmer_1_5_30b_gguf")
+        XCTAssertEqual(muse.repoID, "aimlapi/Muse-Glimmer-1.5-30B-Uncensored-GGUF")
+        XCTAssertEqual(muse.format, .gguf)
+        XCTAssertEqual(muse.category, .text)
+        XCTAssertEqual(muse.ggufFilename, "Muse-Glimmer-1.5-30B-Uncensored-IQ2_XXS.gguf")
+        XCTAssertEqual(muse.approximateSizeMB, 7_587)
+        XCTAssertEqual(muse.license, "apache-2.0")
+        XCTAssertEqual(muse.maxContextLength, 1_048_576)
+        XCTAssertEqual(muse.recommendedTemperature, 1.0)
+        XCTAssertEqual(muse.recommendedTopP, 0.95)
+        XCTAssertEqual(muse.thinkingByDefault, true)
+        XCTAssertNil(muse.domain)
+        XCTAssertNil(muse.experts)
+        let kv = try XCTUnwrap(muse.kvLayers)
+        XCTAssertEqual(kv.fullAttentionLayers + kv.slidingLayers, muse.numLayers)
+        XCTAssertEqual(kv.slidingLayers, 39)
+        // llama.cpp's default swa_full sizes the 2048-token sliding layers for the whole context.
+        XCTAssertEqual(kv.slidingWindow, 0)
+        XCTAssertEqual(muse.estimatedKVCacheGB(contextLength: 8192), 52.0 * 2 * 2 * 128 * 2 * 8192 / 1_073_741_824,
+                       accuracy: 1e-9)
+
+        XCTAssertTrue(muse.isUncensored)
+        XCTAssertTrue(Model.uncensoredModels.contains(muse))
+        XCTAssertFalse(Model.textModels.contains(muse))
+        XCTAssertFalse(Model.ggufModels.contains(muse))
+    }
+
+    /// 7.4 GiB of weights: past every iPhone budget, where layer streaming is off; fine on the Mac presets.
+    func testMuseGlimmerFitPerDevicePreset() {
+        let expected: [String: ModelFitLevel] = [
+            "iphone-4gb": .tooLarge, "iphone-6gb": .tooLarge, "iphone-8gb": .tooLarge, "iphone-17-pro": .tooLarge,
+            "mac-16gb": .good, "mac-32gb": .excellent, "mac-64gb": .excellent,
+        ]
+        for preset in DevicePreset.classes {
+            let fit = HardwareAnalyzer.assess(.muse_glimmer_1_5_30b_gguf, profile: preset.memoryProfile).fitLevel
+            XCTAssertEqual(fit.on(preset.platform), expected[preset.id], preset.id)
+        }
+        XCTAssertEqual(HardwareAnalyzer.assess(.muse_glimmer_1_5_30b_gguf,
+                                               profile: DevicePreset.iPhone17Pro.memoryProfile).fitLevel,
+                       .streamingRequired)
     }
 
     #if canImport(MLXLLM)

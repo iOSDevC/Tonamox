@@ -13,6 +13,7 @@ import AppKit
 final class RemoteBackend: InferenceBackend {
     let target: RemoteTarget
     private let temperature: Float
+    private let reasoning: RemoteReasoning?
 
     /// Usage the provider reported for the last generation, even one that later failed (for the cost ledger).
     private(set) var lastUsage: TokenUsage?
@@ -22,9 +23,12 @@ final class RemoteBackend: InferenceBackend {
     /// What remote generation samples at when the caller passes no temperature.
     nonisolated static let defaultTemperature: Float = 0.7
 
-    init(target: RemoteTarget, temperature: Float = RemoteBackend.defaultTemperature) {
+    init(
+        target: RemoteTarget, temperature: Float = RemoteBackend.defaultTemperature, reasoning: RemoteReasoning? = nil
+    ) {
         self.target = target
         self.temperature = temperature
+        self.reasoning = reasoning
     }
 
     var isLoaded: Bool { true }
@@ -154,7 +158,7 @@ final class RemoteBackend: InferenceBackend {
         didReceiveOutput = false
         let request = RemoteRequest(
             model: target.modelID, system: system, messages: messages,
-            maxTokens: maxTokens, temperature: temperature, image: image)
+            maxTokens: maxTokens, temperature: temperature, image: image, reasoning: reasoning)
         var full = ""
         for try await event in target.provider.stream(request) {
             try Task.checkCancellation()

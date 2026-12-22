@@ -69,6 +69,21 @@ final class JetsamSafetyTests: XCTestCase {
 
     /// All three former copies must now agree, because they are one function.
     func testAllCallersShareOneSource() {
-        XCTAssertEqual(MemoryBudgetManager.availableMemoryBytes(), HardwareProfile.availableMemoryBytes())
+        let pinned = 123_456_789
+        HardwareProfile.$availableMemoryReaderOverride.withValue({ pinned }) {
+            XCTAssertEqual(HardwareProfile.availableMemoryBytes(), pinned)
+            XCTAssertEqual(MemoryBudgetManager.availableMemoryBytes(), pinned,
+                           "a caller that asks the OS itself would not see the pinned reading")
+        }
+    }
+
+    @MainActor
+    func testUnknownReadingFromTheSharedSourceTripsTheLiveGuards() {
+        HardwareProfile.$availableMemoryReaderOverride.withValue({ nil }) {
+            XCTAssertNil(MemoryBudgetManager.availableMemoryBytes())
+            let manager = MemoryBudgetManager(safetyMarginMB: 250)
+            XCTAssertTrue(manager.isUnderPressure)
+            XCTAssertFalse(manager.canAllocate(bytes: 1024))
+        }
     }
 }

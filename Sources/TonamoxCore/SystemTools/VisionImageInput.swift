@@ -14,7 +14,11 @@ enum VisionImageInput {
     /// `nil` when `data` is not a decodable image.
     static func handler(forImageData data: Data) -> VNImageRequestHandler? {
         guard let decoded = decode(data) else { return nil }
-        return VNImageRequestHandler(cgImage: decoded.image, orientation: decoded.orientation, options: [:])
+        return handler(for: decoded.image, orientation: decoded.orientation)
+    }
+
+    static func handler(for image: CGImage, orientation: CGImagePropertyOrientation) -> VNImageRequestHandler {
+        VNImageRequestHandler(cgImage: image, orientation: orientation, options: [:])
     }
 
     /// First frame of PNG/JPEG/HEIC/… bytes plus its EXIF orientation (`.up` when absent).

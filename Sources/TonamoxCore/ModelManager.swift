@@ -70,12 +70,21 @@ public final class ModelManager: ObservableObject {
 
     // MARK: - Private storage
 
-    /// One cache slot per model, sampling and expert placement: a GGUF's sampler and tensor placement are fixed
-    /// when it loads.
-    private struct InstanceKey: Hashable {
+    /// One cache slot per model, sampling, expert placement and chosen window: a GGUF's sampler, tensor placement
+    /// and context are fixed when it loads.
+    struct InstanceKey: Hashable {
         let base: Model
         let sampling: SamplingSettings
         var experts: GGUFExpertPlacement = .automatic
+        /// `Model ==` compares ids only, so the chosen window needs its own field.
+        let window: Int?
+
+        init(base: Model, sampling: SamplingSettings, experts: GGUFExpertPlacement = .automatic) {
+            self.base = base
+            self.sampling = sampling
+            self.experts = experts
+            self.window = base.contextWindowOverride
+        }
     }
 
     private var cache:    [InstanceKey: Tonamox] = [:]
@@ -322,12 +331,15 @@ public final class ModelManager: ObservableObject {
     }
 
     /// Whether the model is loaded with the sampling ``load(_:tools:temperature:topP:experts:onProgress:)`` resolves
-    /// for `temperature` and `topP` (`nil`: the backend default), at any expert placement.
+    /// for `temperature` and `topP` (`nil`: the backend default) and with `model`'s chosen window, at any expert
+    /// placement.
     public func isLoaded(_ model: Model, temperature: Float?, topP: Float? = nil) -> Bool {
         guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: topP, for: model) else {
             return false
         }
-        return cache.keys.contains { $0.base == model && $0.sampling == sampling }
+        return cache.keys.contains {
+            $0.base == model && $0.sampling == sampling && $0.window == model.contextWindowOverride
+        }
     }
 
     /// Whether a cached instance or an in-flight load reads the GGUF at `file`, under any model id. Instances a
@@ -357,12 +369,33 @@ public final class ModelManager: ObservableObject {
         if let shared = try await toolInstanceOnLoadedWeights(model, sampling: sampling, tools: tools) {
             return shared
         }
+        if tools.isEmpty, cachesInstance {
+            // A newly chosen window replaces the cached copy, or a still-loading one, of the same file.
+            for key in cache.keys where key.base == model && key.window != model.contextWindowOverride {
+                evict(key)
+            }
+            for (key, task) in inFlight where key.base == model && key.window != model.contextWindowOverride {
+                task.cancel()
+                inFlight[key] = nil
+            }
+        }
         // Refuse a model that can't fit even with streaming — BEFORE downloading gigabytes or
         // risking a jetsam kill mid-load. HardwareAnalyzer only *flags* .tooLarge; this is where
-        // it's enforced, together with the models already resident.
+        // it's enforced, together with the models already resident. Sized like the router does, so a user-supplied
+        // GGUF counts its weights and the cache of its chosen window instead of a flat guess.
+        let profile = HardwareProfile.current()
+        let sized = BackendRouter.headerSized(model)
+        guard HardwareAnalyzer.chosenContextWindowFits(sized, profile: profile) else {
+            let msg = "\(model.displayName) does not fit in memory with a "
+                + "\(sized.admissionContextLength)-token context window. Choose a smaller window."
+            settle(model, otherwise: .failed(msg))
+            throw TonamoxError.modelTooLarge(msg)
+        }
         let residents = lruOrder.filter { cache[$0] != nil }
+        let residentModels = Self.profileIsMemoryLimit ? residents.map { BackendRouter.headerSized($0.base) }
+                                                       : residents.map(\.base)
         guard let evictions = Self.evictionsBeforeLoading(
-            model, residents: residents.map(\.base), budget: memoryBudget, profile: .current(),
+            sized, residents: residentModels, budget: memoryBudget, profile: profile,
             residentsCountAgainstProfile: Self.profileIsMemoryLimit
         ) else {
             let msg = "\(model.displayName) needs more memory than this device has, even with streaming."
@@ -397,6 +430,11 @@ public final class ModelManager: ObservableObject {
             // GGUF function-calling.
             let instance = Tonamox(model: model, sampling: sampling, tools: tools, experts: experts)
             try await instance.engine.load(onProgress: engineProgress)
+            // A load superseded (another window) or cancelled after its last suspension must not stay resident.
+            if Task.isCancelled {
+                instance.engine.unload()
+                throw CancellationError()
+            }
 
             // Only plain (tool-less) instances are cached; tool-enabled and uncached ones are caller-owned.
             if tools.isEmpty, cachesInstance {
@@ -407,7 +445,10 @@ public final class ModelManager: ObservableObject {
             states[model] = .ready
             return instance
         } catch is CancellationError {
-            settle(model, otherwise: .idle)   // user cancelled the download/load — not a failure
+            // A load that superseded this one reports its own progress.
+            if !inFlight.keys.contains(where: { $0.base == model }) {
+                settle(model, otherwise: .idle)   // user cancelled the download/load — not a failure
+            }
             throw CancellationError()
         } catch {
             settle(model, otherwise: .failed(error.localizedDescription))

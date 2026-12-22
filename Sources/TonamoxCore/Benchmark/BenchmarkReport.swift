@@ -6,6 +6,9 @@ extension GenerationStats.Provenance: Codable {}
 
 /// What an ``EngineBenchmark`` measured: one ``BenchmarkCandidateResult`` per candidate, in the order they ran.
 public struct BenchmarkReport: Codable, Sendable, Hashable {
+    /// 2 since cache figures exist: a `nil` ``BenchmarkRun/cachedPromptTokens`` means the engine did not say. A report
+    /// written before (version 1) never measured them.
+    public let formatVersion: Int
     public let settings: BenchmarkSettings
     /// The workloads every candidate ran, prompts included, so a report says exactly what was asked.
     public let workloads: [BenchmarkWorkload]
@@ -88,9 +91,25 @@ public struct BenchmarkReport: Codable, Sendable, Hashable {
                     isReference: index == reference, temperature: settings.temperature)
             }
         }
-        return BenchmarkReport(settings: settings, workloads: workloads,
+        return BenchmarkReport(formatVersion: currentFormatVersion, settings: settings, workloads: workloads,
                                runMarkerFormat: BenchmarkPrompt.runMarkerFormat, candidates: compared,
                                startedAt: startedAt, finishedAt: Date(), wasCancelled: wasCancelled)
+    }
+}
+
+extension BenchmarkReport {
+    static let currentFormatVersion = 2
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try container.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
+        settings = try container.decode(BenchmarkSettings.self, forKey: .settings)
+        workloads = try container.decode([BenchmarkWorkload].self, forKey: .workloads)
+        runMarkerFormat = try container.decode(String.self, forKey: .runMarkerFormat)
+        candidates = try container.decode([BenchmarkCandidateResult].self, forKey: .candidates)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        finishedAt = try container.decode(Date.self, forKey: .finishedAt)
+        wasCancelled = try container.decode(Bool.self, forKey: .wasCancelled)
     }
 }
 
@@ -217,6 +236,13 @@ public struct BenchmarkWorkloadResult: Codable, Sendable, Hashable {
     public let decodeTokensPerSecond: BenchmarkMetric?
     public let generatedTokens: BenchmarkMetric?
     public let promptTokens: BenchmarkMetric?
+    /// ``BenchmarkRun/cachedPromptTokens`` over the runs that know it; `nil` when none does.
+    public let cachedPromptTokens: BenchmarkMetric?
+    /// ``BenchmarkRun/cachedPromptBytes`` over the runs that know it (llama.cpp in process); `nil` when none does.
+    public let cachedPromptBytes: BenchmarkMetric?
+    /// The measured runs' later turns, one summary per turn from turn 2; empty for a single-turn workload. The
+    /// metrics above cover the opening turn only.
+    public let followUpTurns: [BenchmarkTurnSummary]
     /// The least exact provenance among the measured runs; `nil` without them.
     public let source: GenerationStats.Provenance?
     /// Peak memory during the measured runs; `nil` for servers, and when no measured run started.
@@ -238,10 +264,64 @@ public struct BenchmarkWorkloadResult: Codable, Sendable, Hashable {
         self.decodeTokensPerSecond = BenchmarkMetric(runs.compactMap(\.decodeTokensPerSecond))
         self.generatedTokens = BenchmarkMetric(runs.map { Double($0.generatedTokens) })
         self.promptTokens = BenchmarkMetric(runs.map { Double($0.promptTokens) })
+        self.cachedPromptTokens = BenchmarkMetric(runs.compactMap(\.cachedPromptTokens).map(Double.init))
+        self.cachedPromptBytes = BenchmarkMetric(runs.compactMap(\.cachedPromptBytes).map(Double.init))
+        self.followUpTurns = BenchmarkTurnSummary.followUps(of: runs)
         self.source = GenerationStats.Provenance.leastExact(runs.map(\.source))
         self.peakMemory = peakMemory
         self.failure = failure
         self.agreement = .unavailable
+    }
+}
+
+extension BenchmarkWorkloadResult {
+    /// A result written before cache figures existed decodes with them unknown.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        workloadID = try container.decode(String.self, forKey: .workloadID)
+        runs = try container.decode([BenchmarkRun].self, forKey: .runs)
+        warmUpRuns = try container.decode([BenchmarkRun].self, forKey: .warmUpRuns)
+        timeToFirstToken = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .timeToFirstToken)
+        prefillTokensPerSecond = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .prefillTokensPerSecond)
+        decodeTokensPerSecond = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .decodeTokensPerSecond)
+        generatedTokens = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .generatedTokens)
+        promptTokens = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .promptTokens)
+        cachedPromptTokens = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .cachedPromptTokens)
+        cachedPromptBytes = try container.decodeIfPresent(BenchmarkMetric.self, forKey: .cachedPromptBytes)
+        followUpTurns = try container.decodeIfPresent([BenchmarkTurnSummary].self, forKey: .followUpTurns) ?? []
+        source = try container.decodeIfPresent(GenerationStats.Provenance.self, forKey: .source)
+        peakMemory = try container.decodeIfPresent(BenchmarkMemory.self, forKey: .peakMemory)
+        failure = try container.decodeIfPresent(String.self, forKey: .failure)
+        agreement = try container.decode(OutputAgreement.self, forKey: .agreement)
+    }
+}
+
+// MARK: - BenchmarkTurnSummary
+
+/// One later turn of a multi-turn workload (``BenchmarkWorkload/followUps``) over the measured runs.
+public struct BenchmarkTurnSummary: Codable, Sendable, Hashable {
+    /// 1-based: 2 is the first follow-up.
+    public let turn: Int
+    public let timeToFirstToken: BenchmarkMetric?
+    public let prefillTokensPerSecond: BenchmarkMetric?
+    public let cachedPromptTokens: BenchmarkMetric?
+    public let cachedPromptBytes: BenchmarkMetric?
+
+    init(turn: Int, runs: [BenchmarkRun]) {
+        self.turn = turn
+        timeToFirstToken = BenchmarkMetric(runs.map(\.timeToFirstToken))
+        prefillTokensPerSecond = BenchmarkMetric(runs.compactMap(\.prefillTokensPerSecond))
+        cachedPromptTokens = BenchmarkMetric(runs.compactMap(\.cachedPromptTokens).map(Double.init))
+        cachedPromptBytes = BenchmarkMetric(runs.compactMap(\.cachedPromptBytes).map(Double.init))
+    }
+
+    /// One summary per follow-up index any run reached.
+    static func followUps(of runs: [BenchmarkRun]) -> [BenchmarkTurnSummary] {
+        let turns = runs.map(\.followUps.count).max() ?? 0
+        return (0..<turns).map { index in
+            let reached = runs.filter { $0.followUps.count > index }.map { $0.followUps[index] }
+            return BenchmarkTurnSummary(turn: index + 2, runs: reached)
+        }
     }
 }
 
@@ -257,7 +337,8 @@ extension GenerationStats.Provenance {
 // MARK: - BenchmarkRun
 
 /// One generation: timings, token counts and the text it produced. Encoded with ``decodeTokensPerSecond`` and
-/// ``prefillTokensPerSecond`` too, which decoding recomputes.
+/// ``prefillTokensPerSecond`` too, which decoding recomputes. Unknown cache figures and empty ``followUps`` are left
+/// out of the JSON.
 public struct BenchmarkRun: Codable, Sendable, Hashable {
     public let timeToFirstToken: TimeInterval
     /// Prefill time; equals ``timeToFirstToken`` unless the runtime times prefill itself (MLX).
@@ -272,6 +353,34 @@ public struct BenchmarkRun: Codable, Sendable, Hashable {
     /// The generated text. A server's reasoning deltas lead it inside `<think>…</think>`, as in-process engines
     /// stream them.
     public let output: String
+    /// ``GenerationStats/cachedPromptTokens``, or a server's `prompt_tokens_details.cached_tokens`; `nil` when unknown.
+    public let cachedPromptTokens: Int?
+    /// ``GenerationStats/cachedPromptBytes`` (llama.cpp in process); `nil` elsewhere.
+    public let cachedPromptBytes: Int?
+    /// The later turns of a multi-turn workload, in order; this run is the opening turn. Empty otherwise.
+    public let followUps: [BenchmarkRun]
+
+    init(
+        timeToFirstToken: TimeInterval, promptTime: TimeInterval, decodeTime: TimeInterval, promptTokens: Int,
+        generatedTokens: Int, source: GenerationStats.Provenance, output: String, cachedPromptTokens: Int? = nil,
+        cachedPromptBytes: Int? = nil, followUps: [BenchmarkRun] = []
+    ) {
+        self.timeToFirstToken = timeToFirstToken
+        self.promptTime = promptTime
+        self.decodeTime = decodeTime
+        self.promptTokens = promptTokens
+        self.generatedTokens = generatedTokens
+        self.source = source
+        self.output = output
+        self.cachedPromptTokens = cachedPromptTokens
+        self.cachedPromptBytes = cachedPromptBytes
+        self.followUps = followUps
+    }
+
+    /// ``promptTokens`` minus ``cachedPromptTokens`` when known (as ``GenerationStats/evaluatedPromptTokens``).
+    public var evaluatedPromptTokens: Int {
+        max(0, promptTokens - (cachedPromptTokens ?? 0))
+    }
 
     /// Tokens after the first, divided by ``decodeTime`` (as ``GenerationStats/decodeTokensPerSecond``).
     public var decodeTokensPerSecond: Double? {
@@ -279,10 +388,10 @@ public struct BenchmarkRun: Codable, Sendable, Hashable {
         return Double(generatedTokens - 1) / decodeTime
     }
 
-    /// ``promptTokens`` divided by ``promptTime``.
+    /// ``evaluatedPromptTokens`` divided by ``promptTime``: reused tokens never count.
     public var prefillTokensPerSecond: Double? {
-        guard promptTokens > 0, promptTime > 0 else { return nil }
-        return Double(promptTokens) / promptTime
+        guard evaluatedPromptTokens > 0, promptTime > 0 else { return nil }
+        return Double(evaluatedPromptTokens) / promptTime
     }
 }
 
@@ -290,11 +399,22 @@ extension BenchmarkRun {
     init(stats: GenerationStats, output: String) {
         self.init(timeToFirstToken: stats.timeToFirstToken, promptTime: stats.promptTime,
                   decodeTime: stats.decodeTime, promptTokens: stats.promptTokens,
-                  generatedTokens: stats.generatedTokens, source: stats.source, output: output)
+                  generatedTokens: stats.generatedTokens, source: stats.source, output: output,
+                  cachedPromptTokens: stats.cachedPromptTokens, cachedPromptBytes: stats.cachedPromptBytes)
+    }
+
+    /// `opening` with the conversation's later turns attached.
+    init(opening: BenchmarkRun, followUps: [BenchmarkRun]) {
+        self.init(timeToFirstToken: opening.timeToFirstToken, promptTime: opening.promptTime,
+                  decodeTime: opening.decodeTime, promptTokens: opening.promptTokens,
+                  generatedTokens: opening.generatedTokens, source: opening.source, output: opening.output,
+                  cachedPromptTokens: opening.cachedPromptTokens, cachedPromptBytes: opening.cachedPromptBytes,
+                  followUps: followUps)
     }
 
     private enum RunKeys: String, CodingKey {
         case timeToFirstToken, promptTime, decodeTime, promptTokens, generatedTokens, source, output
+        case cachedPromptTokens, cachedPromptBytes, followUps
         case decodeTokensPerSecond, prefillTokensPerSecond
     }
 
@@ -306,7 +426,10 @@ extension BenchmarkRun {
                   promptTokens: try container.decode(Int.self, forKey: .promptTokens),
                   generatedTokens: try container.decode(Int.self, forKey: .generatedTokens),
                   source: try container.decode(GenerationStats.Provenance.self, forKey: .source),
-                  output: try container.decode(String.self, forKey: .output))
+                  output: try container.decode(String.self, forKey: .output),
+                  cachedPromptTokens: try container.decodeIfPresent(Int.self, forKey: .cachedPromptTokens),
+                  cachedPromptBytes: try container.decodeIfPresent(Int.self, forKey: .cachedPromptBytes),
+                  followUps: try container.decodeIfPresent([BenchmarkRun].self, forKey: .followUps) ?? [])
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -318,6 +441,9 @@ extension BenchmarkRun {
         try container.encode(generatedTokens, forKey: .generatedTokens)
         try container.encode(source, forKey: .source)
         try container.encode(output, forKey: .output)
+        try container.encodeIfPresent(cachedPromptTokens, forKey: .cachedPromptTokens)
+        try container.encodeIfPresent(cachedPromptBytes, forKey: .cachedPromptBytes)
+        if !followUps.isEmpty { try container.encode(followUps, forKey: .followUps) }
         try container.encodeIfPresent(decodeTokensPerSecond, forKey: .decodeTokensPerSecond)
         try container.encodeIfPresent(prefillTokensPerSecond, forKey: .prefillTokensPerSecond)
     }

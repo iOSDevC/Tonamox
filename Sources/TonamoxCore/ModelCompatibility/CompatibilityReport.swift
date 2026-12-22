@@ -64,10 +64,22 @@ public struct QuantFit: Sendable, Equatable, Identifiable {
     /// The downloader fetches top-level files only.
     public var isTopLevel: Bool { !option.firstPath.contains("/") }
 
+    /// Single-file, top-level quants not rated too large: what the downloader can fetch and load.
+    public static func downloadChoices(in fits: [QuantFit]) -> [QuantFit] {
+        withoutSidecars(fits).filter { $0.isUsable && $0.memory.rating != .tooLarge && $0.isTopLevel }
+    }
+
+    /// Drops unlabelled files far smaller than every labelled quant (``GGUFQuantGroup/unlabelledDwarfs(in:)``).
+    public static func withoutSidecars(_ fits: [QuantFit]) -> [QuantFit] {
+        let dwarfs = GGUFQuantGroup.unlabelledDwarfs(in: fits.map(\.option))
+        return fits.filter { !dwarfs.contains($0.id) }
+    }
+
     /// The largest single-file quant with at least 20 % headroom, else the best-fitting single-file quant. Top-level
     /// files first: a subfolder quant is picked only when nothing else is a single file.
+    /// An unlabelled file far smaller than every labelled quant (``GGUFQuantGroup/unlabelledDwarfs(in:)``) is never picked.
     public static func recommended(in fits: [QuantFit]) -> QuantFit? {
-        let single = fits.filter(\.isUsable)
+        let single = withoutSidecars(fits).filter(\.isUsable)
         let topLevel = single.filter(\.isTopLevel)
         let usable = topLevel.isEmpty ? single : topLevel
         let comfortable = usable.filter { $0.memory.rating <= .good }
@@ -147,8 +159,9 @@ public struct CompatibilityReport: Sendable {
 
     /// The smallest loadable quant (any quant when every one is split), for "nothing fits" answers.
     public var smallestQuant: QuantFit? {
-        let usable = quantFits.filter(\.isUsable)
-        return (usable.isEmpty ? quantFits : usable).min { $0.option.totalBytes < $1.option.totalBytes }
+        let fits = QuantFit.withoutSidecars(quantFits)
+        let usable = fits.filter(\.isUsable)
+        return (usable.isEmpty ? fits : usable).min { $0.option.totalBytes < $1.option.totalBytes }
     }
 
     public var huggingFaceURL: URL? { URL(string: "https://huggingface.co/\(repoID)") }
@@ -184,9 +197,8 @@ public enum CompatibilityEvaluator {
         let entry = hasBlocker
             ? nil : suggestedEntry(input, category: category, weightsBytes: weightsBytes, quantFits: quantFits)
         if let entry, let path = entry.ggufFilename, path.contains("/") {
-            findings.append(.info("entry", "Suggested quant sits in a subfolder",
-                "`\(path)`: the catalog downloader keeps the subfolder under the repo folder, and the app folder stores "
-                + "it by file name."))
+            findings.append(CompatibilityFinding(rule: "entry", level: .info, fact: .quantInSubfolder(path: path),
+                                                 on: target))
         }
 
         return CompatibilityReport(
@@ -214,14 +226,8 @@ public enum CompatibilityEvaluator {
     }
 
     private static func unreadable(_ snapshot: RepoSnapshot, target: DevicePreset) -> CompatibilityReport {
-        let problem = snapshot.problem(for: .repository)
-        let title: String
-        switch problem?.statusCode {
-        case 404?: title = "Repository not found"
-        case 401?, 403?: title = "Repository is private or needs a token"
-        default: title = "Could not reach Hugging Face"
-        }
-        let finding = CompatibilityFinding.caveat("repository", title, problem?.message ?? "No response.")
+        let finding = CompatibilityFinding(rule: "repository", level: .caveat,
+                                           fact: .repositoryUnreadable(snapshot.problem(for: .repository)), on: target)
         return CompatibilityReport(
             repoID: snapshot.repoID, target: target, weightFormat: .unknown, modelCategory: nil, status: .unknown,
             findings: [finding], overview: ArchitectureFacts(family: nil, layers: nil, trainedContext: nil, kvHeads: nil,
@@ -250,7 +256,8 @@ public enum CompatibilityEvaluator {
     private static func quantFit(_ group: GGUFQuantGroup, input: RuleInput) -> QuantFit {
         let model = sizingModel(format: .gguf, bytes: group.totalBytes, layers: input.layerCount,
                                 kvHeads: input.kvHeadCount, headDim: input.headWidth, kvLayers: input.kvLayout,
-                                experts: input.ggufExperts?.routing(totalBytes: group.totalBytes))
+                                experts: input.ggufExperts?.routing(bytesInMemory: group.bytesInMemory),
+                                lookupTableBytes: group.lookupTableBytes)
         return QuantFit(option: group, memory: estimate(model, target: input.target))
     }
 
@@ -267,11 +274,13 @@ public enum CompatibilityEvaluator {
 
     /// A throwaway ``Model`` so ``HardwareAnalyzer/assess(_:profile:)`` can size the download.
     static func sizingModel(format: ModelFormat, bytes: Int64, layers: Int?, kvHeads: Int?, headDim: Int?,
-                            kvLayers: KVCacheLayout? = nil, experts: ExpertRouting? = nil) -> Model {
+                            kvLayers: KVCacheLayout? = nil, experts: ExpertRouting? = nil,
+                            lookupTableBytes: Int64? = nil) -> Model {
         Model(id: "sizing", repoID: "sizing", displayName: "sizing", category: .text, domain: nil, docTags: false,
               format: format, approximateSizeMB: megabytes(bytes), isUncensored: false, license: nil, ggufFilename: nil,
               defaultDocumentPrompt: nil, numLayers: layers ?? 0, kvHeads: kvHeads ?? 0, headDim: headDim ?? 0,
-              kvLayers: kvLayers, experts: experts, maxContextLength: nil, downloadURL: nil, localFileURL: nil)
+              kvLayers: kvLayers, experts: experts, maxContextLength: nil, downloadURL: nil, localFileURL: nil,
+              lookupTableSizeMB: lookupTableBytes.map(megabytes))
     }
 
     /// Catalog megabytes are MiB: `HardwareAnalyzer` divides them by 1024 to get GiB.
@@ -281,53 +290,36 @@ public enum CompatibilityEvaluator {
 
     private static func fitFindings(_ input: RuleInput, weightsFit: FitEstimate?,
                                     quantFits: [QuantFit]) -> [CompatibilityFinding] {
-        let device = input.target.displayName
+        let target = input.target
         if let weightsFit {
             guard [.mlx, .imageGeneration].contains(input.weightFormat) else {
-                return [CompatibilityFinding(rule: "fit", level: .info, title: "Size as shipped",
-                                             detail: "\(weightsFit.summary) on \(device) — before any conversion.",
-                                             fit: .sizeAsShipped)]
+                return [CompatibilityFinding(rule: "fit", level: .info, fact: .sizeAsShipped(weightsFit), on: target)]
             }
-            return [fitFinding(weightsFit, device: device, subject: "The weights")]
+            return [fitFinding(.fit(.weights, weightsFit, tally: nil), target: target)]
         }
-        guard !quantFits.isEmpty else { return [] }
-        let usable = quantFits.filter(\.isUsable)
-        let pool = usable.isEmpty ? quantFits : usable
+        let fits = QuantFit.withoutSidecars(quantFits)
+        guard !fits.isEmpty else { return [] }
+        let usable = fits.filter(\.isUsable)
+        let pool = usable.isEmpty ? fits : usable
         let offloaded = pool.filter { $0.memory.expertOffload != nil }.count
         let loading = pool.filter { $0.memory.rating <= .marginal }.count - offloaded
         let streaming = pool.filter { $0.memory.rating == .streamingRequired }.count
-        let streamingOff = pool.filter(\.memory.needsLayerStreaming).count
-        let tally = "\(loading) of \(pool.count)\(usable.isEmpty ? "" : " single-file") versions load fully"
-            + (offloaded > 0 ? ", \(offloaded) only with expert offload" : "")
-            + (streaming > 0 ? ", \(streaming) only by streaming" : "")
-            + (streamingOff > 0 ? ", \(streamingOff) only by layer streaming, which is off on iPhone and iPad." : ".")
+        let tally = VersionTally(loading: loading, total: pool.count, singleFileOnly: !usable.isEmpty,
+                                 expertOffload: offloaded, streaming: streaming,
+                                 layerStreamingOff: pool.filter(\.memory.needsLayerStreaming).count)
         guard loading + offloaded + streaming > 0,
               let best = QuantFit.recommended(in: pool) ?? pool.min(by: { rank($0) < rank($1) }) else {
             let smallest = pool.min { $0.option.totalBytes < $1.option.totalBytes }
-            let label = smallest.map { $0.option.label ?? $0.option.firstPath } ?? "?"
-            let needed = smallest.map { String(format: "%.1f GB", $0.memory.requiredGB) } ?? "?"
-            let detail = "The smallest\(usable.isEmpty ? "" : " single-file") version (\(label)) needs ≈\(needed); the "
-                + "budget is \(input.target.budgetText). \(input.target.source)"
-            guard smallest?.memory.needsLayerStreaming == true else {
-                return [CompatibilityFinding(rule: "fit", level: .blocker, title: "Too large for \(device)",
-                                             detail: detail, fit: .tooLarge)]
-            }
-            return [CompatibilityFinding(
-                rule: "fit", level: .blocker, title: "Won't run on \(device): only by layer streaming",
-                detail: detail + " " + layerStreamingOffNote, fit: .layerStreamingOff)]
+            let fact = FindingFact.noVersionFits(SmallestVersion(
+                name: smallest.map { $0.option.label ?? $0.option.firstPath }, requiredGB: smallest?.memory.requiredGB,
+                singleFileOnly: !usable.isEmpty, needsLayerStreaming: smallest?.memory.needsLayerStreaming == true))
+            return [CompatibilityFinding(rule: "fit", level: .blocker, fact: fact, on: target)]
         }
-        let base = fitFinding(best.memory, device: device,
-                              subject: "Recommended version \(best.option.label ?? best.option.firstPath)")
-        let versions = FitVerdict.versionsFit(fitting: loading, total: pool.count)
-        let title = base.level == .info
-            ? "\(loading) of \(pool.count) versions (quantizations) fit \(device)" : base.title
-        return [CompatibilityFinding(rule: "fit", level: base.level, title: title, detail: base.detail + " " + tally,
-                                     fit: base.level == .info ? versions : base.fit)]
+        let subject = FitSubject.recommendedVersion(best.option.label ?? best.option.firstPath)
+        return [fitFinding(.fit(subject, best.memory, tally: tally), target: target)]
     }
 
-    static let layerStreamingOffNote = "A Mac could run it by layer streaming, much slower; Tonamox keeps that tier "
-        + "off on iPhone and iPad until a device run shows iOS tolerates a model larger than the app's memory limit."
-
+    static var layerStreamingOffNote: String { FindingFact.layerStreamingOffNote }
 
     // MARK: Artifact
 
@@ -337,57 +329,33 @@ public enum CompatibilityEvaluator {
         let artifact = input.artifact
         switch artifact.kind {
         case .adapter(let base):
-            return [adapterFinding(artifact, base: base)]
+            let fact: FindingFact = artifact.isCertain
+                ? .adapter(base: base, signal: artifact.signal, evidence: artifact.evidence)
+                : .probableAdapter(base: base, evidence: artifact.evidence)
+            return [CompatibilityFinding(rule: "artifact", level: .blocker, fact: fact, on: input.target)]
         case .auxiliary(let role):
             guard input.weightFormat == .gguf, input.quantGroups.isEmpty else { return [] }
-            return [.blocker("artifact", "No model file, only a \(role.label.lowercased())",
-                "Every GGUF here is auxiliary (\(artifact.excludedFiles.map { "`\($0.path)`" }.joined(separator: ", "))): "
-                + "it helps a model but is not one, so there is nothing to chat with.")]
+            let fact = FindingFact.auxiliaryOnly(role, files: artifact.excludedFiles.map(\.path))
+            return [CompatibilityFinding(rule: "artifact", level: .blocker, fact: fact, on: input.target)]
         case .standaloneModel:
             var findings: [CompatibilityFinding] = []
             if artifact.isSuspectedAdapter {
-                let evidence = artifact.evidence.map { " (\($0))" } ?? ""
-                findings.append(.caveat("artifact", "Might be an adapter (LoRA)",
-                    "\(artifact.signal?.label ?? "A signal")\(evidence) suggests an adapter, but no file header could "
-                    + "confirm it. An adapter cannot be loaded on its own and Tonamox does not apply adapters; a merged "
-                    + "model works. The versions below are listed as model files."))
+                findings.append(CompatibilityFinding(
+                    rule: "artifact", level: .caveat,
+                    fact: .possibleAdapter(signal: artifact.signal, evidence: artifact.evidence), on: input.target))
             }
             let drafts = artifact.excludedFiles.filter { $0.kind == .auxiliary(.draftHead) }
-            if !drafts.isEmpty { findings.append(draftHeadFinding(drafts)) }
+            if !drafts.isEmpty {
+                findings.append(CompatibilityFinding(rule: "artifact", level: .info, fact: .draftHeadsIgnored(drafts),
+                                                     on: input.target))
+            }
             let named = artifact.excludedFiles.filter {
                 $0.kind != .auxiliary(.visionProjector) && $0.kind != .auxiliary(.draftHead)
             }
             guard !named.isEmpty else { return findings }
-            let list = named.map { "`\($0.path)` (\($0.kind.label.lowercased()))" }.joined(separator: ", ")
-            return findings + [.info("artifact", "Files not offered as versions",
-                "\(list): not model weights Tonamox can load on their own, so they are not counted as versions.")]
+            return findings + [CompatibilityFinding(rule: "artifact", level: .info, fact: .filesNotVersions(named),
+                                                    on: input.target)]
         }
-    }
-
-    private static func draftHeadFinding(_ drafts: [ExcludedArtifactFile]) -> CompatibilityFinding {
-        let list = drafts.map { file in
-            "`\(file.path)`" + (file.sizeBytes.map { " (\(CompatibilityReport.gigabytesText($0)))" } ?? "")
-        }.joined(separator: ", ")
-        let title = drafts.count == 1 ? "Draft head ignored" : "\(drafts.count) draft heads ignored"
-        return .info("artifact", title,
-            "\(list): speculative-decoding draft weights for a target model. Tonamox does not run "
-            + "speculative decoding, so they are not offered as versions.")
-    }
-
-    private static func adapterFinding(_ artifact: ArtifactClassification, base: String?) -> CompatibilityFinding {
-        let baseText = base.map { " (`\($0)`)" } ?? ""
-        let merged = "Look for a merged GGUF of \(base.map { "`\($0)`" } ?? "the base model") instead."
-        let evidence = artifact.evidence.map { ": \($0)" } ?? ""
-        guard artifact.isCertain else {
-            return .blocker("artifact", "Probably an adapter (LoRA), not a standalone model",
-                "Only the name says so\(evidence). An adapter modifies a base model\(baseText) and cannot be loaded on "
-                + "its own; Tonamox does not apply adapters. \(merged) A merged model's GGUF header says "
-                + "`general.type` = `model`.")
-        }
-        let signal = artifact.signal.map { " Decided by \($0.label)\(evidence)." } ?? ""
-        return .blocker("artifact", "Not a standalone model: an adapter (LoRA)",
-            "This repo is an adapter (LoRA) that modifies a base model\(baseText). It cannot be loaded on its own, and "
-            + "Tonamox does not apply adapters. \(merged)\(signal)")
     }
 
     /// Context sampled for the KV figure in the `kv` finding.
@@ -405,68 +373,44 @@ public enum CompatibilityEvaluator {
         if layout.slidingLayers > 0, layout.slidingWindow == 0 {
             return fullSizeKVFinding(input, layout: layout, layers: layers, heads: heads, width: width)
         }
-        let wholePrompt = layout.slidingLayers > 0 && layout.slidingPrefillStep == nil
-        var parts = ["\(layout.fullAttentionLayers) of \(layers) layers keep the whole context"]
-        if layout.slidingLayers > 0 {
-            let peak = layout.slidingPrefillStep.map {
-                " (up to \(layout.slidingWindow + $0 - 1) while the prompt is prefilled \($0) tokens at a time)"
-            } ?? " once decoding starts; the runtime prefills the whole prompt in one pass, so until then they hold all of it"
-            parts.append("\(layout.slidingLayers) keep the last \(layout.slidingWindow) tokens" + peak)
-        }
-        if layout.recurrentLayers > 0 {
-            parts.append(String(format: "%d keep a fixed %.1f MB state", layout.recurrentLayers,
-                                Double(layout.recurrentStateBytes) / 1_048_576))
-        }
-        let peak = layout.cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width)
-        let decoding = layout.decodingCacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width)
-        let uniform = KVCacheLayout(fullAttentionLayers: layers)
-            .cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width)
-        let sampled = peak == decoding
-            ? String(format: "%.0f MB", peak / 1_048_576)
-            : String(format: "%.0f MB at the prefill peak, %.0f MB once decoding starts", peak / 1_048_576,
-                     decoding / 1_048_576)
-        let sizes = String(format: ". At %d tokens: %@ (%.0f MB if every layer kept it).",
-                           kvSampleContext, sampled, uniform / 1_048_576)
-        let title = "KV cache grows on \(layout.fullAttentionLayers) of \(layers) layers"
-        return .info("kv", wholePrompt ? title + " once decoding starts" : title, parts.joined(separator: ", ") + sizes)
+        let growth = KVGrowth(
+            fullAttentionLayers: layout.fullAttentionLayers, layers: layers, slidingLayers: layout.slidingLayers,
+            slidingWindow: layout.slidingWindow, prefillStep: layout.slidingPrefillStep,
+            recurrentLayers: layout.recurrentLayers, recurrentStateBytes: layout.recurrentStateBytes,
+            indexerBytesPerToken: layout.indexerBytesPerToken, sampleContext: kvSampleContext,
+            peakBytes: layout.cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width),
+            decodingBytes: layout.decodingCacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width),
+            uniformBytes: KVCacheLayout(fullAttentionLayers: layers)
+                .cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width))
+        return CompatibilityFinding(rule: "kv", level: .info, fact: .kvSlidingWindow(growth), on: input.target)
     }
 
     /// llama.cpp sizes sliding-window layers for the whole context too (`swa_full`); they differ only in width.
     private static func fullSizeKVFinding(_ input: RuleInput, layout: KVCacheLayout, layers: Int, heads: Int,
                                           width: Int) -> CompatibilityFinding {
-        let globalHeads = layout.fullAttentionKVHeads ?? heads
-        let globalWidth = layout.fullAttentionHeadDim ?? width
-        var parts = ["llama.cpp sizes every cached layer for the whole context: \(layout.fullAttentionLayers) global "
-                     + "at \(globalHeads) × \(globalWidth), \(layout.slidingLayers) sliding-window at \(heads) × \(width)"]
-        if layout.cachedLayers < layers {
-            parts.append("\(layers - layout.cachedLayers) reuse an earlier layer's cache")
-        } else if layout.cachedLayers > layers {
-            parts.append("a looped core gives \(layout.cachedLayers) cache slots over \(layers) blocks")
-        }
-        if layout.recurrentLayers == 0, layout.recurrentStateBytes > 0 {
-            parts.append(String(format: "plus %.1f MB of convolution state", Double(layout.recurrentStateBytes) / 1_048_576))
-        }
-        let sampled = layout.cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width)
-        var sizes = String(format: ". At %d tokens: %.0f MB", kvSampleContext, sampled / 1_048_576)
-        if let headerHeads = input.ggufMetadata?.headCountKV, let headerWidth = input.ggufMetadata?.headDimension {
-            let uniform = KVCacheLayout(fullAttentionLayers: layers)
+        let uniform = input.ggufMetadata.flatMap { header -> KVFullSize.UniformKV? in
+            guard let headerHeads = header.headCountKV, let headerWidth = header.headDimension else { return nil }
+            let bytes = KVCacheLayout(fullAttentionLayers: layers)
                 .cacheBytes(contextLength: kvSampleContext, kvHeads: headerHeads, headDim: headerWidth)
-            sizes += String(format: " (%.0f MB with every layer at %d × %d).", uniform / 1_048_576, headerHeads,
-                            headerWidth)
-        } else {
-            sizes += "."
+            return KVFullSize.UniformKV(bytes: bytes, heads: headerHeads, width: headerWidth)
         }
-        return .info("kv", "KV cache: \(layout.fullAttentionLayers) global and \(layout.slidingLayers) sliding-window layers",
-                     parts.joined(separator: ", ") + sizes)
+        let convolution = layout.recurrentLayers == 0 && layout.recurrentStateBytes > 0 ? layout.recurrentStateBytes : nil
+        let size = KVFullSize(
+            fullAttentionLayers: layout.fullAttentionLayers, globalHeads: layout.fullAttentionKVHeads ?? heads,
+            globalWidth: layout.fullAttentionHeadDim ?? width, slidingLayers: layout.slidingLayers, heads: heads,
+            width: width, layers: layers, cachedLayers: layout.cachedLayers, convolutionStateBytes: convolution,
+            sampleContext: kvSampleContext,
+            sampledBytes: layout.cacheBytes(contextLength: kvSampleContext, kvHeads: heads, headDim: width),
+            uniform: uniform)
+        return CompatibilityFinding(rule: "kv", level: .info, fact: .kvFullSize(size), on: input.target)
     }
 
     private static func moeFinding(_ input: RuleInput, weightsFit: FitEstimate?) -> CompatibilityFinding? {
         guard let routing = input.moeRouting else { return nil }
-        let read = String(format: "A token reads ≈%.2f GB of the weights (non-expert tensors plus %d/%d of the experts).",
-                          Double(routing.activeSizeMB) / 1024, routing.expertsPerToken, routing.routedExperts)
-        let speed = weightsFit?.decodeText.map { " Decode \($0) on \(input.target.displayName)." } ?? ""
-        return .info("moe", "Mixture of experts: \(routing.expertsPerToken) of \(routing.routedExperts) per token",
-                     read + speed + " The range stays uncalibrated until a MoE is measured.")
+        let fact = FindingFact.mixtureOfExperts(
+            expertsPerToken: routing.expertsPerToken, routedExperts: routing.routedExperts,
+            activeGB: Double(routing.activeSizeMB) / 1024, decode: weightsFit)
+        return CompatibilityFinding(rule: "moe", level: .info, fact: fact, on: input.target)
     }
 
     /// Best rating first; among equals, the largest (highest quality) quant.
@@ -474,43 +418,10 @@ public enum CompatibilityEvaluator {
         (fit.memory.rating, -fit.memory.requiredGB)
     }
 
-    private static func fitFinding(_ fit: FitEstimate, device: String, subject: String) -> CompatibilityFinding {
-        let detail = "\(subject): \(fit.summary) on \(device)."
-        if let plan = fit.expertOffload {
-            return expertOffloadFinding(plan, fit: fit, device: device, subject: subject)
-        }
-        switch fit.rating {
-        case .tooLarge where fit.needsLayerStreaming:
-            return CompatibilityFinding(rule: "fit", level: .blocker,
-                                        title: "Won't run on \(device): only by layer streaming",
-                                        detail: detail + " " + layerStreamingOffNote, fit: .layerStreamingOff)
-        case .tooLarge:
-            return CompatibilityFinding(rule: "fit", level: .blocker, title: "Too large for \(device)", detail: detail,
-                                        fit: .tooLarge)
-        case .streamingRequired:
-            return CompatibilityFinding(rule: "fit", level: .caveat, title: "Only by layer streaming on \(device)",
-                                        detail: detail + " Decode is much slower than a full load.",
-                                        fit: .layerStreamingOnly)
-        case .marginal:
-            return CompatibilityFinding(rule: "fit", level: .caveat, title: "Tight fit on \(device)",
-                                        detail: detail + " Under 20 % headroom.", fit: .tight)
-        case .good, .excellent:
-            return CompatibilityFinding(rule: "fit", level: .info, title: "Fits \(device)", detail: detail, fit: .fits)
-        }
-    }
-
-    private static func expertOffloadFinding(_ plan: ExpertOffloadPlan, fit: FitEstimate, device: String,
-                                             subject: String) -> CompatibilityFinding {
-        let detail = String(
-            format: "%@: resident ≈ %.1f of %.1f GB (%.1f GB of non-expert weights, %.2f GB of KV cache and state at "
-                + "%d tokens, %.1f GB of buffers); the routed experts (≈ %.1f GB) stay mapped from flash and are read "
-                + "per token. Context capped at %d tokens. Decode is slower and depends on the storage; prompt "
-                + "processing runs the experts on the CPU. Not measured on a device.",
-            subject, plan.residentGB, fit.budgetGB, plan.residentWeightsGB, plan.cacheGB, plan.contextLength,
-            HardwareAnalyzer.offloadComputeBufferGB + HardwareAnalyzer.offloadOverheadGB, plan.mappedExpertsGB,
-            plan.contextLength)
-        return CompatibilityFinding(rule: "fit", level: .caveat, title: "Fits with expert offload on \(device)",
-                                    detail: detail, fit: .fitsWithExpertOffload)
+    /// A `fit` finding whose severity follows its verdict.
+    private static func fitFinding(_ fact: FindingFact, target: DevicePreset) -> CompatibilityFinding {
+        let level = fact.fitVerdict.map(FindingFact.severity(of:)) ?? .info
+        return CompatibilityFinding(rule: "fit", level: level, fact: fact, on: target)
     }
 
     // MARK: Entry & overview
@@ -543,8 +454,8 @@ public enum CompatibilityEvaluator {
                 modelCategory: .text, weightFormat: .gguf, approximateSizeMB: megabytes(pick.option.totalBytes),
                 isUncensored: uncensored, ggufFilename: pick.option.firstPath, numLayers: input.layerCount ?? 0,
                 kvHeads: input.kvHeadCount ?? 0, headDim: input.headWidth ?? 0, maxContextLength: context,
-                kvLayers: input.kvLayout, experts: input.ggufExperts?.routing(totalBytes: pick.option.totalBytes),
-                license: license)
+                kvLayers: input.kvLayout, experts: input.ggufExperts?.routing(bytesInMemory: pick.option.bytesInMemory),
+                license: license, lookupTableSizeMB: pick.option.lookupTableBytes.map(megabytes))
         default:
             return nil
         }

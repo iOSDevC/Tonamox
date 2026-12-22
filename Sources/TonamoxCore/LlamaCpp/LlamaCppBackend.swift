@@ -40,6 +40,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     private(set) var lastReasoningTurn: ReasoningTurn?
     /// Fixed at load: ``contextSize()`` follows free memory, so a later reading could differ from the real window.
     private(set) var contextWindow: Int?
+    /// What the loaded engine was built with; ``runtimeReport`` reads it rather than calling `loadParameter()` again.
+    private var loadedParameter: LlamaClient.Parameter?
 
     var promptOpenedReasoningTag: String? { reasoningProfile.openedTag }
 
@@ -79,6 +81,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         // In-place user file, else the download (storage root first, then a copy left in Caches).
         let ggufURL = model.resolvedFileURL ?? model.cacheDirectory.appendingPathComponent(filename)
 
+        if let problem = model.ggufLoadProblem() { throw TonamoxError.invalidResponse(problem) }
         guard FileManager.default.fileExists(atPath: ggufURL.path) else {
             throw TonamoxError.invalidResponse(
                 "GGUF file not found. Download \(model.displayName) first."
@@ -94,6 +97,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         engine = try await GGUFTurnEngines.load(url: ggufURL, parameter: parameter, tools: tools)
         loadedFileURL = ggufURL
         contextWindow = parameter.context
+        loadedParameter = parameter
         reasoningProfile = engine.map { GGUFReasoningProfile(renderer: $0.renderer) } ?? .none
 
         onProgress("\(model.displayName) ready")
@@ -187,8 +191,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     var reasoningSupport: ReasoningCapabilities {
         guard let engine else { return .unsupported }
-        return ReasoningCapabilities(canDisableThinking: reasoningProfile.canDisableThinking,
-                                enforcesBudget: engine is LlamaTurnEngine)
+        return reasoningProfile.capabilities(enforcesBudget: engine is LlamaTurnEngine)
     }
 
     func promptOpenedReasoningTag(for options: ReasoningOptions) -> String? {
@@ -229,6 +232,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     func unload() {
         loadedFileURL = nil
         contextWindow = nil
+        loadedParameter = nil
         reasoningProfile = .none
         guard let engine else { return }
         self.engine = nil
@@ -285,10 +289,12 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         var meter = StreamMeter()
         // A fresh client, so `.plain` (which clears only the KV cache) also starts from an empty batch.
         let pieces = try client.textStream(from: .plain(prompt))
-        let (stream, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
+        // Timed here, not in the loop below: that loop waits for `onToken` on the main actor after every piece.
+        let (stream, continuation) = AsyncThrowingStream<(piece: String, at: ContinuousClock.Instant), any Error>
+            .makeStream()
         let decoder = Task {
             do {
-                for try await piece in pieces { continuation.yield(piece) }
+                for try await piece in pieces { continuation.yield((piece, .now)) }
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
@@ -296,8 +302,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         }
         defer { decoder.cancel() }
         // Iterating the stream returns at once when this task is cancelled, even while the decoder is parked.
-        for try await piece in stream where tokenCount < maxTokens {
-            meter.recordPiece()
+        for try await (piece, instant) in stream where tokenCount < maxTokens {
+            meter.recordPiece(at: instant)
             fullText += piece
             tokenCount += 1
             await onToken(fullText)
@@ -351,17 +357,21 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     func clientOptions(responseFormat: LlamaClient.ResponseFormat?) -> LlamaClient.Options {
         guard experts != .gpu else { return LlamaClient.Options(responseFormat: responseFormat) }
-        // Host-op offload would copy whole expert tensors to the GPU for every prompt chunk; for inkling2_loop
-        // b12655 cannot copy only the used experts (llama-context.cpp, #32807).
+        // Host-op offload copied whole expert tensors to the GPU for every prompt chunk of inkling2_loop until
+        // b13580, which lifts that exclusion (#33256); untried on a device, so it stays off.
         return LlamaClient.Options(responseFormat: responseFormat, experts: experts, offloadHostOps: false,
                                    physicalBatch: Self.offloadPhysicalBatch)
     }
 
     /// KV-aware window for THIS model — a hardcoded platform tier used to collapse
     /// every model to 2048 (iOS) / 8192 (macOS) no matter what it supported. With the experts on the CPU, sized
-    /// next to the resident weights only and kept within 1,024–2,048 tokens.
+    /// next to the resident weights only and kept within 1,024–2,048 tokens. A window the caller chose
+    /// (``Model/contextWindowOverride``) wins, within the platform ceiling and the model's own.
     private func contextSize() -> Int {
-        experts == .cpu
+        if let chosen = model.contextWindowOverride {
+            return HardwareAnalyzer.chosenContextWindow(chosen, for: model)
+        }
+        return experts == .cpu
             ? HardwareAnalyzer.offloadContextWindow(for: model)
             : HardwareAnalyzer.recommendedContextWindow(for: model)
     }
@@ -385,6 +395,57 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         return min(ProcessInfo.processInfo.activeProcessorCount, 8)
         #else
         return min(ProcessInfo.processInfo.activeProcessorCount, 4)
+        #endif
+    }
+}
+
+extension LlamaCppBackend: RuntimeReporting {
+    var runtimeReport: BackendRuntimeReport? {
+        guard let parameter = loadedParameter, let engine else { return nil }
+        var report = Self.runtimeReport(parameter: parameter, expertsOnCPU: experts != .gpu,
+                                        template: engine.renderer.template)
+        report.engineFeatures = LlamaBinaryInfo.systemInfo
+        report.engineBinaryUUID = LlamaBinaryInfo.imageUUID
+        return report
+    }
+
+    /// What `parameter` and the template give, apart from the binary facts.
+    nonisolated static func runtimeReport(parameter: LlamaClient.Parameter, expertsOnCPU: Bool,
+                                          template: String?) -> BackendRuntimeReport {
+        var report = BackendRuntimeReport(backend: BackendKind.llamaCpp.rawValue)
+        report.contextWindow = parameter.context
+        report.batch = parameter.batch
+        report.microBatch = parameter.options.physicalBatch.map { min($0, parameter.batch) }
+        report.threads = parameter.numberOfThreads
+        report.gpuLayers = gpuLayers
+        report.expertsOnCPU = expertsOnCPU
+        // Never set by the fork, so llama.cpp's context defaults apply.
+        report.flashAttention = "auto"
+        report.kvCacheType = "f16"
+        report.speculative = "none"
+        report.temperature = BackendRuntimeReport.stored(parameter.temperature)
+        report.topP = BackendRuntimeReport.stored(parameter.topP)
+        report.topK = parameter.topK
+        // The fork chains min_p at 1 - top_p (Context.swift).
+        report.minP = BackendRuntimeReport.stored(1 - parameter.topP)
+        report.typicalP = BackendRuntimeReport.stored(parameter.typicalP)
+        report.repeatPenalty = BackendRuntimeReport.stored(parameter.penaltyRepeat)
+        report.repeatLastN = parameter.penaltyLastN
+        report.seed = parameter.seed.map(String.init) ?? "random"
+        if let template {
+            report.chatTemplateSource = "gguf"
+            report.chatTemplateSHA256 = BackendRuntimeReport.shortHash(template)
+        } else {
+            report.chatTemplateSource = "fallback"
+        }
+        return report
+    }
+
+    private nonisolated static var gpuLayers: String {
+        #if targetEnvironment(simulator)
+        "0"
+        #else
+        "default"
         #endif
     }
 }
