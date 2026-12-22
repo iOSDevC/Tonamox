@@ -98,6 +98,74 @@ struct ServerReasoningTests {
         await harness.server.stop()
     }
 
+    private static func isSplitMarked(_ chunk: [String: Any]) -> Bool {
+        let member = chunk["tonamox"] as? [String: Any]
+        let reasoning = member?["reasoning"] as? [String: Any]
+        return reasoning?["split"] as? Bool == true
+    }
+
+    @Test func streamMarksTheFirstChunkAfterTheServerSplit() async throws {
+        let harness = try await ServerHarness.started(model: reasoningModel(["<think></think>", "Use </think> to end"]))
+        let response = try await harness.chat(Bodies.stream())
+        let chunks: [[String: Any]] = events(response.text).map { json(Data($0.utf8)) }
+        let marked = chunks.filter(Self.isSplitMarked)
+        #expect(marked.count == 1)
+        let choices = marked.first?["choices"] as? [[String: Any]]
+        let delta = choices?.first?["delta"] as? [String: Any] ?? [:]
+        #expect(delta["content"] as? String == "Use </think> to end")
+        await harness.server.stop()
+    }
+
+    @Test func streamSendsHarmonyAndGemmaReasoningApart() async throws {
+        let replies: [([String], String, String)] = [
+            (["<|channel|>analysis<|mess", "age|>Think.<|end|><|start|>assistant<|chan", "nel|>final<|message|>",
+              "Answer<|return|>"], "Think.", "Answer"),
+            (["<|chan", "nel>thought\nThink.<chan", "nel|>Answer"], "\nThink.", "Answer"),
+        ]
+        for (pieces, reasoning, answer) in replies {
+            let harness = try await ServerHarness.started(model: reasoningModel(pieces))
+            let all = deltas(try await harness.chat(Bodies.stream()))
+            #expect(all.compactMap { $0["reasoning_content"] as? String }.joined() == reasoning)
+            #expect(all.compactMap { $0["content"] as? String }.joined() == answer)
+            await harness.server.stop()
+        }
+    }
+
+    /// The `tonamox serve --scripted` replies for the chat page: what the server splits, and what it leaves to the page.
+    @Test func smokeRepliesReachThePageAsDesigned() async throws {
+        var seen: [String: (reasoning: String, content: String, usage: Bool)] = [:]
+        var splitMarked: Set<String> = []
+        for model in ScriptedSmokeReplies.all {
+            model.delay = .zero
+            let harness = try await ServerHarness.started(model: model)
+            let body = Bodies.chat(model: model.info.id, extra: #""stream":true,"stream_options":{"include_usage":true}"#)
+            let response = try await harness.chat(body)
+            #expect(response.status == 200, "\(model.info.id)")
+            let all = deltas(response)
+            seen[model.info.id] = (all.compactMap { $0["reasoning_content"] as? String }.joined(),
+                                   all.compactMap { $0["content"] as? String }.joined(),
+                                   events(response.text).contains { $0.contains(#""usage":{"#) })
+            if events(response.text).map({ json(Data($0.utf8)) }).contains(where: Self.isSplitMarked) {
+                splitMarked.insert(model.info.id)
+            }
+            await harness.server.stop()
+        }
+        // A split mark makes the page skip its fallback, so unsplit raw output must never carry one.
+        #expect(!splitMarked.contains("scripted-lone-close") && !splitMarked.contains("scripted-raw-think"))
+        #expect(splitMarked.isSuperset(of: ["scripted-channel", "scripted-harmony", "scripted-gemma"]))
+        #expect(seen.count == 6)
+        for id in ["scripted-channel", "scripted-harmony", "scripted-gemma"] {
+            #expect(seen[id]?.content == "3, 7, 19, 42", "\(id)")
+            #expect(seen[id]?.reasoning.isEmpty == false, "\(id)")
+        }
+        // Too late to retract, and a model without a relay: the page's fallback splits these two.
+        #expect(seen["scripted-lone-close"]?.content == "Template opened it.</think>\n**Answer** with `code`")
+        #expect(seen["scripted-raw-think"]?.content == "<think>raw tags</think>Answer")
+        #expect(seen["scripted-lone-close"]?.reasoning == "" && seen["scripted-raw-think"]?.reasoning == "")
+        #expect(seen["scripted-code"]?.content.contains("```bash\nls -la | wc -l\n```") == true)
+        #expect(seen.values.allSatisfy { $0.usage })
+    }
+
     static let templateOpened = ["Let me check… ", "```bash\nrm -rf build\n```", "</th", "ink>\n\n", "Use ", "make clean."]
 
     @Test func nonStreamSplitsATemplateOpenedReplyOnTheWholeOutput() async throws {
@@ -139,7 +207,7 @@ struct ReasoningRelayTests {
             switch event {
             case .reasoning(let text): reasoning += text
             case .text(let text): answer += text
-            case .finished, .reasoningCut: break
+            case .finished, .reasoningCut, .reasoningSplit: break
             }
         }
         return (reasoning, answer)
@@ -152,7 +220,7 @@ struct ReasoningRelayTests {
                        "<think>never closed",
                        "plain <think>later answer",
                        "\u{FEFF}<think>bom</think> answer",
-                       "<think>a<think>b</think>c</think>ans"]
+                       "<think>a<think>b</think>c</think>ans"] + Self.markerFormats
         for sample in samples {
             let whole = ReasoningSplitter.split(sample)
             let bytes = Array(sample.utf8)
@@ -163,6 +231,47 @@ struct ReasoningRelayTests {
                 #expect(result.answer == whole.answer, "\(sample) cut at \(cut)")
             }
         }
+    }
+
+    /// Inkling (the CapabilityGraderTests fixtures, the cut form too), gpt-oss Harmony and Gemma.
+    static let markerFormats = [
+        "<|message_model|><|content_thinking|>Sorted: 3, 7, 19, 42<|end_message|><|message_model|><|content_text|>"
+            + "3, 7, 19, 42<|end_message|>",
+        "<|message_model|><|content_thinking|>Sorted: 3, 7, 19, 42",
+        "<|channel|>analysis<|message|>Think.<|end|><|start|>assistant<|channel|>final<|message|>Answer<|return|>",
+        "<|channel|>analysis<|message|>cut",
+        "<|channel>thought\nThink.<channel|>Answer",
+    ]
+
+    @Test(arguments: markerFormats)
+    func markerFormatsNeverRelayAMarker(_ sample: String) {
+        let bytes = Array(sample.utf8)
+        for cut in 0...bytes.count {
+            let result = Self.relayed(Self.halves(bytes, at: cut))
+            #expect(!result.reasoning.isEmpty, "cut at \(cut)")
+            for marker in ["<|", "|>", "<channel"] {
+                #expect(!result.answer.contains(marker) && !result.reasoning.contains(marker), "cut at \(cut)")
+            }
+        }
+    }
+
+    @Test func markerOnlyOutputRelaysNoMarker() {
+        for chunks in [["<|start|>assistant<|channel|>final<|message|>"], ["<|channel|>fin"],
+                       ["<|message_model|><|content_text|><|end_message|>"]] {
+            let result = Self.relayed(chunks)
+            #expect(result.reasoning.isEmpty && result.answer.isEmpty, "\(chunks)")
+        }
+    }
+
+    @Test func splitOutputIsAnnouncedOnceBeforeItsText() {
+        for chunks in [["<think></think>", "Use </think> to end"], ["<|channel|>final<|message|>Use </think>"]] {
+            var relay = ReasoningRelay()
+            let events = chunks.flatMap { relay.consume($0) } + relay.finish()
+            #expect(events.first == .reasoningSplit, "\(chunks)")
+            #expect(events.filter { $0 == .reasoningSplit }.count == 1, "\(chunks)")
+        }
+        var plain = ReasoningRelay()
+        #expect(!(plain.consume("Plain answer") + plain.finish()).contains(.reasoningSplit))
     }
 
     @Test func loneClosingTagInOneChunkBecomesReasoning() {
@@ -209,7 +318,7 @@ struct LocalServedModelReasoningTests {
         for try await event in served.respond(to: request).events {
             received.append(event)
         }
-        #expect(received.filter { if case .finished = $0 { false } else { true } } == [.reasoning("x"), .text("Answer")])
+        #expect(received.filter { if case .finished = $0 { false } else { true } } == [.reasoningSplit, .reasoning("x"), .text("Answer")])
     }
 
     @Test func templateThatOpensTheBlockServesTheStartAsReasoningWhileStreaming() async throws {
@@ -229,7 +338,7 @@ struct LocalServedModelReasoningTests {
             switch event {
             case .reasoning(let piece): reasoning += piece
             case .text(let piece): text += piece
-            case .finished, .reasoningCut: break
+            case .finished, .reasoningCut, .reasoningSplit: break
             }
         }
         #expect(reasoning == "Check ```sh\nrm x\n```")

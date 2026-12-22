@@ -121,7 +121,7 @@ struct ServerReasoningControlTests {
         let deltas = all.compactMap { ($0["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any] }
         #expect(deltas.compactMap { $0["content"] as? String }.joined() == "754")
         #expect(deltas.compactMap { $0["reasoning_content"] as? String }.joined().hasPrefix("hmm "))
-        let marked = all.filter { $0["tonamox"] != nil }
+        let marked = all.filter { (($0["tonamox"] as? [String: Any])?["reasoning"] as? [String: Any])?["cut"] != nil }
         #expect(marked.count == 1)
         let final = try #require(marked.first)
         #expect((final["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "stop")

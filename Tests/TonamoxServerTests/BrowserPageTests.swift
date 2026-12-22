@@ -620,6 +620,32 @@ struct BrowserPageLayoutTests {
         #expect(PageSource.script.contains("document.body.classList.toggle('in-chat', on);"))
     }
 
+    /// One pill with Send and Stop as round icon buttons: the ids stay, the names come from visually hidden text.
+    @Test func composerIsOnePillWithLabelledRoundButtons() throws {
+        let html = PageSource.html
+        #expect(html.contains(#"<button id="send" type="button" class="round send"><span class="visually-hidden" "#
+                              + #"data-i18n="chat.send"></span></button>"#))
+        #expect(html.contains(#"<button id="stop" type="button" class="round stop" hidden><span class="visually-hidden" "#
+                              + #"data-i18n="chat.stop"></span></button>"#))
+        let composer = try rule(".composer")
+        #expect(composer.contains("border-radius: var(--radius-pill);"))
+        #expect(try rule(".composer:focus-within").contains("outline: 2px solid var(--accent);"))
+        let round = try rule("button.round")
+        #expect(round.contains("width: 44px; height: 44px;"), "44px touch targets")
+        #expect(PageSource.stylesheet.contains("@media (forced-colors: active)"))
+    }
+
+    @Test func userBubbleAndAssistantReplyFollowTheApp() throws {
+        let user = try rule(".message-item.user")
+        for declaration in ["align-self: flex-end;", "max-width: 80%;", "padding: 10px;", "background: var(--user-bg);",
+                            "border-radius: var(--radius-bubble);"] {
+            #expect(user.contains(declaration), ".message-item.user lacks \(declaration)")
+        }
+        #expect(!(try rule(".message-item.assistant")).contains("background"))
+        #expect(try rule(".message-item .role").contains("clip: rect(0 0 0 0);"), "the role stays for screen readers")
+        #expect(PageSource.stylesheet.contains("--accent: #007aff;") && PageSource.stylesheet.contains("--accent: #0a84ff;"))
+    }
+
     @Test func composerStaysReachableOnShortViewports() throws {
         #expect(try rule("body.in-chat main").contains("overflow-y: auto;"), "main is the fallback scroller")
         #expect(try rule("body.in-chat .workspace").contains("min-height: 16rem;"))

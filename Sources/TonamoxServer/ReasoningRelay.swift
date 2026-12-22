@@ -14,6 +14,7 @@ package struct ReasoningRelay: Sendable {
     /// Raw output, kept only while no leading block was seen: the only time a retraction can come.
     private var raw: [UInt8] = []
     private var isPassingThrough = false
+    private var announcedSplit = false
 
     package init() {}
 
@@ -26,8 +27,9 @@ package struct ReasoningRelay: Sendable {
     package mutating func finish() -> [ServedChatEvent] {
         guard !isPassingThrough else { return [] }
         var events = relay(splitter.finish())
-        // Whitespace-only output: the splitter dropped it all, the client still gets it.
-        if !splitter.hasReasoning, relayedAnswerBytes == 0, !raw.isEmpty {
+        // Whitespace-only output: the splitter dropped it all, the client still gets it. Marker-only output stays dropped.
+        if !splitter.hasReasoning, relayedAnswerBytes == 0, !raw.isEmpty,
+           ReasoningSplitter.leadingWhitespaceLength(raw) == raw.count {
             events.append(.text(String(decoding: raw, as: UTF8.self)))
         }
         return events
@@ -35,6 +37,10 @@ package struct ReasoningRelay: Sendable {
 
     private mutating func relay(_ pieces: [ReasoningSplitter.Piece]) -> [ServedChatEvent] {
         var events: [ServedChatEvent] = []
+        if !announcedSplit, !pieces.isEmpty, splitter.isAnswerSettled {
+            announcedSplit = true
+            events.append(.reasoningSplit)
+        }
         for piece in pieces {
             switch piece {
             case .answer(var text):
@@ -43,6 +49,8 @@ package struct ReasoningRelay: Sendable {
                 events.append(.text(text))
             case .answerRetracted where relayedAnswerBytes > 0:
                 isPassingThrough = true
+                // Raw bytes go out unsplit, so the client must split them itself: no split mark.
+                events.removeAll { if case .reasoningSplit = $0 { true } else { false } }
                 let unsent = raw.dropFirst(relayedAnswerBytes)
                 raw = []
                 if !unsent.isEmpty { events.append(.text(Self.text(of: unsent))) }

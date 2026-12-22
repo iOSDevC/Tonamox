@@ -181,6 +181,23 @@ struct PageAnswerFormatTests {
         #expect(script.contains("document.execCommand('copy')"))
     }
 
+    @Test func codeBlocksShowTheirLanguageAndCopyTheirText() {
+        let script = PageSource.script
+        #expect(script.contains("head.appendChild(element('span', 'answer-code-language', block.language || ''));"))
+        #expect(script.contains("head.appendChild(codeCopyButton(block.text));"))
+        #expect(script.contains("button.addEventListener('click', function () { copyFeedback(button, copyText(text), 'chat.copiedCode'); });"))
+        #expect(script.contains("button.dataset.i18nAriaLabel = 'chat.copyCode';"))
+    }
+
+    /// Streaming follows the transcript only from its end, without smooth scrolling.
+    @Test func streamingFollowsOnlyAReaderAtTheEnd() {
+        let script = PageSource.script
+        #expect(script.contains("return list.scrollHeight - list.scrollTop - list.clientHeight < 48;"))
+        #expect(script.contains("const follow = nearEnd();"))
+        #expect(script.contains("if (follow) scrollToEnd();"))
+        #expect(!script.contains("smooth"))
+    }
+
     @Test func streamedAnswerIsDrawnOncePerFrameAndAtTheEnd() {
         let script = PageSource.script
         #expect(script.contains("scheduleAnswer(target, reply);"))

@@ -19,6 +19,7 @@ let package = Package(
         .library(name: "TonamoxImageGen",          targets: ["TonamoxImageGen"]),
         .library(name: "TonamoxServer",            targets: ["TonamoxServer"]),
         .executable(name: "tonamox", targets: ["tonamox"]),
+        .executable(name: "tonamox-mcp", targets: ["tonamox-mcp"]),
     ],
     dependencies: [
         // GGUF (llama.cpp) + MLX local client, pinned to the SHA of tag 0.5.0.
@@ -188,6 +189,22 @@ let package = Package(
             swiftSettings: [.interoperabilityMode(.Cxx)]
         ),
 
+        // MARK: - MCP server
+        // stdio MCP server for coding agents. A separate executable so fd 1 is redirected before anything prints and
+        // ImageGen, ReceiptSpike and Server stay out of its link.
+        .target(
+            name: "TonamoxMCP",
+            dependencies: ["TonamoxCore"],
+            path: "Sources/TonamoxMCP",
+            swiftSettings: [.interoperabilityMode(.Cxx)]
+        ),
+        .executableTarget(
+            name: "tonamox-mcp",
+            dependencies: ["TonamoxMCP"],
+            path: "Sources/tonamox-mcp",
+            swiftSettings: [.interoperabilityMode(.Cxx)]
+        ),
+
         // MARK: - Example App
         // TonamoxExample is a macOS/iOS app (built via Sources/TonamoxExample/TonamoxExample.xcodeproj),
         // not a library product. It requires macOS 26.2 (its Agents tab, AgentCrew, needs macOS 27) and is
@@ -239,6 +256,12 @@ let package = Package(
             name: "TonamoxAgentsTests",
             dependencies: ["TonamoxAgents", "TonamoxDocs", "TonamoxCore"],
             path: "Tests/TonamoxAgentsTests",
+            swiftSettings: [.interoperabilityMode(.Cxx)]
+        ),
+        .testTarget(
+            name: "TonamoxMCPTests",
+            dependencies: ["TonamoxMCP"],
+            path: "Tests/TonamoxMCPTests",
             swiftSettings: [.interoperabilityMode(.Cxx)]
         ),
         .testTarget(

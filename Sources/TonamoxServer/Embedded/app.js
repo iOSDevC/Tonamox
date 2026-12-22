@@ -433,6 +433,130 @@
   })();
   // END AnswerFormat
 
+  // BEGIN ReasoningFallback. Pure text functions, no DOM: PageReasoningFallbackTests evaluates this block alone and
+  // checks it against ReasoningSplitter in TonamoxCore at every cut. The server splits every format it knows; this
+  // catches the two that reach the page as answer text: a leading <think>/<thought> from a model the server does
+  // not split, and a lone closing tag after answer text had already streamed. It re-splits the whole answer so far,
+  // so a tag cut between chunks needs no state; other marker formats are left to the server.
+  const ReasoningFallback = (function () {
+    const PAIRS = [['<think>', '</think>'], ['<thought>', '</thought>']];
+    const OPENINGS = PAIRS.map(function (pair) { return pair[0]; });
+    const CLOSINGS = PAIRS.map(function (pair) { return pair[1]; });
+    // ReasoningSplitter's skipped whitespace: ASCII, U+00A0, U+200B, U+3000 and a byte order mark.
+    const SPACES = ' \t\n\r\u00a0\u200b\u3000\ufeff';
+
+    // ASCII only, as the splitter: toLowerCase would turn the Kelvin sign into k.
+    function lower(text) {
+      return text.replace(/[A-Z]/g, function (letter) { return String.fromCharCode(letter.charCodeAt(0) + 32); });
+    }
+
+    function matches(token, text, index) {
+      return lower(text.slice(index, index + token.length)) === token;
+    }
+
+    function isProperPrefix(rest, token) {
+      return rest.length < token.length && lower(rest) === token.slice(0, rest.length);
+    }
+
+    function firstMatch(tokens, text, from) {
+      for (let index = text.indexOf('<', from); index >= 0; index = text.indexOf('<', index + 1)) {
+        const token = tokens.find(function (candidate) { return matches(candidate, text, index); });
+        if (token) return { position: index, end: index + token.length, token: token };
+      }
+      return null;
+    }
+
+    // The longest tail that could still grow into one of tokens.
+    function heldLength(text, from, tokens) {
+      const longest = Math.min(text.length - from, Math.max.apply(null, tokens.map(function (token) {
+        return token.length;
+      })) - 1);
+      for (let length = longest; length > 0; length -= 1) {
+        const tail = text.slice(text.length - length);
+        if (tokens.some(function (token) { return isProperPrefix(tail, token); })) return length;
+      }
+      return 0;
+    }
+
+    function skipSpaces(text, from) {
+      let index = from;
+      while (index < text.length && SPACES.indexOf(text.charAt(index)) >= 0) index += 1;
+      return index;
+    }
+
+    // done: the stream ended, so a held partial tag is released and an open block is unterminated.
+    function split(text, done) {
+      const result = { reasoning: '', answer: '', blocks: 0, live: false, unterminated: false };
+      let phase = 'leading';
+      let pair = null;
+      let depth = 0;
+      let held = '';
+      let index = 0;
+      while (index < text.length) {
+        if (phase === 'leading') {
+          const at = skipSpaces(text, index);
+          if (at >= text.length) break;
+          const opened = PAIRS.find(function (candidate) { return matches(candidate[0], text, at); });
+          if (opened) {
+            if (result.reasoning) result.reasoning += '\n\n';
+            result.blocks += 1;
+            pair = opened;
+            depth = 0;
+            phase = 'reasoning';
+            index = at + opened[0].length;
+          } else if (OPENINGS.some(function (opening) { return isProperPrefix(text.slice(at), opening); })) {
+            held = text.slice(at);
+            break;
+          } else {
+            phase = result.blocks ? 'answer' : 'unopened';
+            index = at;
+          }
+        } else if (phase === 'reasoning') {
+          const found = firstMatch(pair, text, index);
+          if (!found) {
+            const keep = heldLength(text, index, pair);
+            result.reasoning += text.slice(index, text.length - keep);
+            held = text.slice(text.length - keep);
+            break;
+          }
+          const closes = found.token === pair[1] && depth === 0;
+          result.reasoning += text.slice(index, closes ? found.position : found.end);
+          if (closes) phase = 'leading';
+          else depth += found.token === pair[0] ? 1 : -1;
+          index = found.end;
+        } else if (phase === 'unopened') {
+          // A closing tag before any opening one ends a block the chat template opened in the prompt.
+          const found = firstMatch(CLOSINGS, text, index);
+          if (!found) {
+            const keep = heldLength(text, index, CLOSINGS);
+            result.answer += text.slice(index, text.length - keep);
+            held = text.slice(text.length - keep);
+            break;
+          }
+          result.reasoning = result.answer + text.slice(index, found.position);
+          result.answer = '';
+          result.blocks = 1;
+          phase = 'leading';
+          index = found.end;
+        } else {
+          result.answer += text.slice(index);
+          break;
+        }
+      }
+      result.live = phase === 'reasoning' && !done;
+      if (done && phase === 'reasoning') {
+        result.unterminated = true;
+        result.reasoning += held;
+      } else if (done) {
+        result.answer += held;
+      }
+      return result;
+    }
+
+    return { split: split };
+  })();
+  // END ReasoningFallback
+
   // One entry per key, es and en on their own lines: BrowserPageTests parses this block.
   const STRINGS = {
     'doc.title': {
@@ -730,6 +854,26 @@
     'chat.copied': {
       es: 'Copiada',
       en: 'Copied',
+    },
+    'chat.copyCode': {
+      es: 'Copiar código',
+      en: 'Copy code',
+    },
+    'chat.copiedCode': {
+      es: 'Copiado',
+      en: 'Copied',
+    },
+    'chat.stats': {
+      es: '{input} → {output} tokens · {seconds} s',
+      en: '{input} → {output} tokens · {seconds} s',
+    },
+    'chat.stats.spoken.one': {
+      es: 'Uso: {input} tokens de entrada y {output} de salida; {seconds} segundo',
+      en: 'Usage: {input} input tokens and {output} output tokens; {seconds} second',
+    },
+    'chat.stats.spoken.other': {
+      es: 'Uso: {input} tokens de entrada y {output} de salida; {seconds} segundos',
+      en: 'Usage: {input} input tokens and {output} output tokens; {seconds} seconds',
     },
     'dest.short.on_device': {
       es: 'en {device}',
@@ -1224,6 +1368,8 @@
     maxTokens: null,
     // Reasoning blocks in the transcript, so a language switch can redraw their summaries.
     reasoningBlocks: [],
+    // Stats lines in the transcript, redrawn on a language switch too.
+    statsLines: [],
     controller: null,
     retryIndex: 0,
     retryTimer: null,
@@ -1381,6 +1527,7 @@
     applyStatic();
     Object.keys(slots).forEach(function (id) { byId(id).textContent = slots[id](); });
     state.reasoningBlocks.forEach(drawReasoning);
+    state.statsLines.forEach(drawStats);
     fillReason();
     if (state.hello) {
       fillModels(state.hello.models || []);
@@ -1497,6 +1644,7 @@
     state.hello = null;
     state.history = [];
     state.reasoningBlocks = [];
+    state.statsLines = [];
     clearChildren(byId('messages'));
     showPairing('pair.signedOut');
   }
@@ -1692,6 +1840,7 @@
 
   // MARK: - Chat
 
+  // The role label is visually hidden (the layout tells them apart) and stays for screen readers.
   function addMessage(role, text) {
     const item = element('li', 'message-item ' + role);
     item.appendChild(localized('span', 'role', role === 'user' ? 'chat.role.user' : 'chat.role.assistant'));
@@ -1701,6 +1850,25 @@
     show('empty-chat', false);
     item.scrollIntoView({ block: 'end' });
     return body;
+  }
+
+  // Shown until the first reasoning or answer text arrives.
+  function waitingRow() {
+    const row = element('div', 'waiting');
+    row.appendChild(element('span', 'spinner'));
+    row.appendChild(localized('span', null, 'chat.reasoning.live'));
+    return row;
+  }
+
+  // Streaming follows the transcript only while the reader is at its end, so scrolling up to read stays put.
+  function nearEnd() {
+    const list = byId('messages');
+    return list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  }
+
+  function scrollToEnd() {
+    const list = byId('messages');
+    list.scrollTop = list.scrollHeight;
   }
 
   function setBusy(busy) {
@@ -1804,9 +1972,15 @@
 
   function blockNode(block) {
     if (block.type === 'code') {
+      const wrapper = element('div', 'answer-code-block');
+      const head = element('div', 'answer-code-head');
+      head.appendChild(element('span', 'answer-code-language', block.language || ''));
+      head.appendChild(codeCopyButton(block.text));
+      wrapper.appendChild(head);
       const pre = element('pre', 'answer-code');
       pre.appendChild(element('code', null, block.text));
-      return pre;
+      wrapper.appendChild(pre);
+      return wrapper;
     }
     if (block.type === 'list') {
       const list = element(block.ordered ? 'ol' : 'ul', 'answer-list');
@@ -1863,21 +2037,35 @@
     });
   }
 
+  function copyFeedback(button, copying, copiedKey) {
+    copying.then(function () {
+      button.textContent = t(copiedKey || 'chat.copied');
+    }, function () {
+      button.textContent = t('chat.copyFailed');
+    }).then(function () {
+      setTimeout(function () { button.textContent = t('chat.copy'); }, 1500);
+    });
+  }
+
   // Copies the answer as it is shown: boxes unwrapped, Markdown marks and escapes gone.
   function addCopyButton(target, answer) {
     if (!answer) return;
     const button = localized('button', 'copy-answer secondary', 'chat.copy');
     button.type = 'button';
     button.addEventListener('click', function () {
-      copyText(AnswerFormat.shownText(answer)).then(function () {
-        button.textContent = t('chat.copied');
-      }, function () {
-        button.textContent = t('chat.copyFailed');
-      }).then(function () {
-        setTimeout(function () { button.textContent = t('chat.copy'); }, 1500);
-      });
+      copyFeedback(button, copyText(AnswerFormat.shownText(answer)));
     });
     target.parentNode.appendChild(button);
+  }
+
+  // A code block copies its text as written.
+  function codeCopyButton(text) {
+    const button = localized('button', 'copy-code secondary', 'chat.copy');
+    button.type = 'button';
+    button.dataset.i18nAriaLabel = 'chat.copyCode';
+    button.setAttribute('aria-label', t('chat.copyCode'));
+    button.addEventListener('click', function () { copyFeedback(button, copyText(text), 'chat.copiedCode'); });
+    return button;
   }
 
   // A stream redraws at most once a frame: every draw parses the whole answer again.
@@ -1890,7 +2078,41 @@
   function flushAnswer(target, reply) {
     if (!reply.drawPending) return;
     reply.drawPending = false;
+    const follow = nearEnd();
+    splitAnswer(target, reply);
     renderAnswer(target, reply.answer);
+    if (follow) scrollToEnd();
+  }
+
+  // The server's split wins (it sent reasoning or marked the stream split); without it the page splits the raw text
+  // itself (ReasoningFallback).
+  function splitAnswer(target, reply) {
+    if (reply.serverReasoning || reply.serverSplit) {
+      reply.answer = reply.raw;
+      return;
+    }
+    const split = ReasoningFallback.split(reply.raw, reply.complete);
+    reply.answer = split.answer;
+    if (!split.live && !split.reasoning.trim()) return;
+    if (!reply.reasoning) {
+      ensureReasoning(target, reply);
+      // A lone closing tag turns text shown since the first delta into reasoning.
+      reply.reasoning.started = reply.firstText;
+    }
+    reply.reasoning.text.textContent = split.reasoning.trimStart();
+    if (!split.live && !split.unterminated) endReasoning(reply.reasoning);
+  }
+
+  function ensureReasoning(target, reply) {
+    if (!reply.reasoning) reply.reasoning = reasoningBlock(target);
+    if (!reply.answer) clearChildren(target);
+  }
+
+  // The stream ended (or failed): a held partial tag is released and one more draw settles the split.
+  function completeReply(reply) {
+    reply.complete = true;
+    reply.drawPending = true;
+    if (reply.ended === null) reply.ended = performance.now();
   }
 
   async function send() {
@@ -1909,11 +2131,17 @@
     addMessage('user', text);
     const target = addMessage('assistant', '');
     target.classList.add('pending');
+    target.appendChild(waitingRow());
     const controller = new AbortController();
     state.controller = controller;
     setBusy(true);
-    // The answer and the reasoning are kept apart: only the answer goes back to the server on the next turn.
-    const reply = { answer: '', reasoning: null, finish: null, drawPending: false };
+    // The answer and the reasoning are kept apart: only the answer goes back to the server on the next turn. raw
+    // is the content as received; answer is what is left after the reasoning split.
+    const reply = {
+      raw: '', answer: '', reasoning: null, serverReasoning: false, serverSplit: false, serverThought: '',
+      complete: false, finish: null, usage: null,
+      sent: performance.now(), firstText: null, ended: null, drawPending: false,
+    };
     try {
       await streamChat(model.id, target, reply, controller.signal);
       flushAnswer(target, reply);
@@ -1925,7 +2153,10 @@
         target.parentNode.appendChild(localized('p', 'filtered-note', 'chat.contentFilter'));
       }
       addCopyButton(target, reply.answer);
+      addStats(target, reply);
     } catch (error) {
+      completeReply(reply);
+      flushAnswer(target, reply);
       // Stopped or failed mid-reasoning: the time so far is not a finished reasoning.
       if (reply.reasoning && reply.reasoning.ended === null) reply.reasoning.interrupted = true;
       if (controller.signal.aborted && reply.answer) {
@@ -1969,6 +2200,7 @@
         model: modelId,
         messages: state.history,
         stream: true,
+        stream_options: { include_usage: true },
         reasoning_effort: state.reason,
         max_tokens: state.maxTokens,
       },
@@ -1986,12 +2218,13 @@
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
         const data = frameData(frame);
-        if (data === '[DONE]') return;
+        if (data === '[DONE]') return completeReply(reply);
         if (data !== null) {
           const event = JSON.parse(data);
           if (event.error) {
             throw { status: 200, code: String(event.error.code || 'internal'), message: String(event.error.message || '') };
           }
+          if (event.usage) reply.usage = event.usage;
           const choice = event.choices && event.choices[0] || {};
           const delta = choice.delta || {};
           if (typeof choice.finish_reason === 'string') reply.finish = choice.finish_reason;
@@ -2001,14 +2234,23 @@
             reply.reasoning.cut = true;
             drawReasoning(reply.reasoning);
           }
+          if (event.tonamox && event.tonamox.reasoning && event.tonamox.reasoning.split === true) {
+            reply.serverSplit = true;
+          }
           if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) {
-            if (!reply.reasoning) reply.reasoning = reasoningBlock(target);
-            const shown = reply.reasoning.text;
-            shown.textContent += shown.textContent ? delta.reasoning_content : delta.reasoning_content.trimStart();
+            reply.serverReasoning = true;
+            // Whitespace-only reasoning (an empty block) opens no disclosure.
+            reply.serverThought += delta.reasoning_content;
+            const thought = reply.serverThought.trimStart();
+            if (thought) {
+              ensureReasoning(target, reply);
+              reply.reasoning.text.textContent = thought;
+            }
           }
           if (typeof delta.content === 'string' && delta.content) {
-            if (reply.reasoning) endReasoning(reply.reasoning);
-            reply.answer += delta.content;
+            if (reply.reasoning && reply.serverReasoning) endReasoning(reply.reasoning);
+            if (reply.firstText === null) reply.firstText = performance.now();
+            reply.raw += delta.content;
             scheduleAnswer(target, reply);
           }
         }
@@ -2031,6 +2273,7 @@
       cut: false,
     };
     const summary = element('summary');
+    summary.appendChild(element('span', 'spinner'));
     summary.appendChild(block.label);
     block.details.appendChild(summary);
     block.details.appendChild(block.text);
@@ -2047,6 +2290,31 @@
     drawReasoning(block);
   }
 
+  // Usage arrives only when the server reports it (stream_options.include_usage); local models have no price.
+  function addStats(target, reply) {
+    const usage = reply.usage;
+    if (!usage || typeof usage.prompt_tokens !== 'number' || typeof usage.completion_tokens !== 'number') return;
+    const line = {
+      node: element('p', 'stats'),
+      input: usage.prompt_tokens,
+      output: usage.completion_tokens,
+      seconds: Math.round((reply.ended - reply.sent) / 100) / 10,
+    };
+    target.parentNode.appendChild(line.node);
+    state.statsLines.push(line);
+    drawStats(line);
+  }
+
+  // The short line is hidden from screen readers, which read the sentence instead.
+  function drawStats(line) {
+    const values = { input: number(line.input), output: number(line.output), seconds: number(line.seconds) };
+    clearChildren(line.node);
+    const shown = element('span', null, t('chat.stats', values));
+    shown.setAttribute('aria-hidden', 'true');
+    line.node.appendChild(shown);
+    line.node.appendChild(element('span', 'visually-hidden', plural('chat.stats.spoken', line.seconds, values)));
+  }
+
   function drawReasoning(block) {
     let text = t('chat.reasoning.live');
     if (block.interrupted) {
@@ -2061,6 +2329,7 @@
       text = elapsed < 1000 ? t('chat.reasoning.brief') : plural('chat.reasoning.done', seconds, { seconds: number(seconds) });
     }
     block.label.textContent = text;
+    block.details.classList.toggle('live', block.ended === null && !block.interrupted);
   }
 
   function frameData(frame) {
@@ -2076,6 +2345,7 @@
   function clearConversation() {
     state.history = [];
     state.reasoningBlocks = [];
+    state.statsLines = [];
     clearChildren(byId('messages'));
     show('empty-chat', true);
     setText('chat-message', '');

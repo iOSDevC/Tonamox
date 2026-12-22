@@ -121,6 +121,13 @@ final class ChatAccumulator {
     var usage: ServedUsage?
     /// Reasoning tokens before the budget closed the block.
     var reasoningCut: Int?
+    /// A ``ServedChatEvent/reasoningSplit`` the next streamed chunk carries.
+    var isSplitMarkPending = false
+
+    func takeSplitMark() -> Bool {
+        defer { isSplitMarkPending = false }
+        return isSplitMarkPending
+    }
 }
 
 extension TonamoxServer {
@@ -442,6 +449,7 @@ extension TonamoxServer {
         case .text(let text): answer.text += text
         case .reasoning(let text): answer.reasoning += text
         case .reasoningCut(let tokens): answer.reasoningCut = tokens
+        case .reasoningSplit: break
         case .finished(let reason, let usage):
             answer.finish = reason
             answer.usage = usage
@@ -498,13 +506,17 @@ extension TonamoxServer {
         case .text(let text):
             guard !text.isEmpty else { return }
             try await writer.write(ChatCompletionEncoder.chunk(id: stamp.id, created: stamp.created, model: stamp.model,
-                                                               delta: ["content": text], finish: nil))
+                                                               delta: ["content": text], finish: nil,
+                                                               reasoningSplit: answer.takeSplitMark()))
         case .reasoning(let text):
             guard !text.isEmpty else { return }
             try await writer.write(ChatCompletionEncoder.chunk(id: stamp.id, created: stamp.created, model: stamp.model,
-                                                               delta: ["reasoning_content": text], finish: nil))
+                                                               delta: ["reasoning_content": text], finish: nil,
+                                                               reasoningSplit: answer.takeSplitMark()))
         case .reasoningCut(let tokens):
             answer.reasoningCut = tokens
+        case .reasoningSplit:
+            answer.isSplitMarkPending = true
         case .finished(let reason, let usage):
             answer.finish = reason
             answer.usage = usage

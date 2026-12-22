@@ -225,12 +225,15 @@ enum ChatCompletionEncoder {
         return WireJSON.data(object)
     }
 
+    /// `reasoningSplit` marks the first chunk after the server split reasoning out (`tonamox.reasoning.split`): its
+    /// text and the rest must not be split again.
     static func chunk(id: String, created: Int, model: String, delta: [String: Any], finish: FinishReason?,
-                      reasoningCut: Int? = nil) -> Data {
+                      reasoningCut: Int? = nil, reasoningSplit: Bool = false) -> Data {
         let choice: [String: Any] = ["index": 0, "delta": delta, "finish_reason": finish?.rawValue ?? NSNull()]
         var object: [String: Any] = ["id": id, "object": "chat.completion.chunk", "created": created, "model": model,
                                      "choices": [choice]]
         if let reasoningCut { object["tonamox"] = tonamoxObject(reasoningCut: reasoningCut) }
+        if reasoningSplit { object["tonamox"] = ["reasoning": ["split": true]] }
         return event(object)
     }
 
@@ -273,8 +276,10 @@ enum ChatCompletionEncoder {
     }
 
     private static func usageObject(_ usage: ServedUsage) -> [String: Any] {
-        ["prompt_tokens": usage.promptTokens, "completion_tokens": usage.completionTokens,
-         "total_tokens": usage.promptTokens + usage.completionTokens]
+        var object: [String: Any] = ["prompt_tokens": usage.promptTokens, "completion_tokens": usage.completionTokens,
+                                     "total_tokens": usage.promptTokens + usage.completionTokens]
+        if let cached = usage.cachedPromptTokens { object["prompt_tokens_details"] = ["cached_tokens": cached] }
+        return object
     }
 
     private static func event(_ object: [String: Any]) -> Data {

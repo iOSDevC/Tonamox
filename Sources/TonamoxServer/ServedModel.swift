@@ -109,10 +109,14 @@ public enum FinishReason: String, Sendable, Equatable {
 public struct ServedUsage: Sendable, Equatable {
     public let promptTokens: Int
     public let completionTokens: Int
+    /// Prompt tokens the model took from its KV cache, sent as `prompt_tokens_details.cached_tokens`; `nil` when
+    /// unknown, and the member is then left out.
+    public let cachedPromptTokens: Int?
 
-    public init(promptTokens: Int, completionTokens: Int) {
+    public init(promptTokens: Int, completionTokens: Int, cachedPromptTokens: Int? = nil) {
         self.promptTokens = promptTokens
         self.completionTokens = completionTokens
+        self.cachedPromptTokens = cachedPromptTokens
     }
 }
 
@@ -122,6 +126,9 @@ public enum ServedChatEvent: Sendable, Equatable {
     /// The reasoning budget ran out inside the block, which was closed for the model after `tokens` reasoning
     /// tokens. Sent before ``finished(_:_:)``.
     case reasoningCut(tokens: Int)
+    /// The output uses a reasoning format, so the text after this event is already split: a client must not look for
+    /// reasoning tags in it again. Sent at most once.
+    case reasoningSplit
     /// Usage is `nil` when unknown; the server never invents it.
     case finished(FinishReason, ServedUsage?)
 }

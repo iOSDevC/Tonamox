@@ -29,8 +29,8 @@ package final class ScriptedChatModel: ServedChatModel {
 
     package init(id: String = "scripted", pieces: [String] = ["Hello", ",", " world"], delay: Duration = .zero,
                  usage: ServedUsage? = ServedUsage(promptTokens: 5, completionTokens: 3), contextLength: Int? = nil,
-                 turnstile: GenerationTurnstile? = GenerationTurnstile()) {
-        self.info = ServedModelInfo(id: id, ownedBy: "tonamox", contextLength: contextLength, egress: .onDevice)
+                 turnstile: GenerationTurnstile? = GenerationTurnstile(), egress: ServedModelEgress = .onDevice) {
+        self.info = ServedModelInfo(id: id, ownedBy: "tonamox", contextLength: contextLength, egress: egress)
         self.turnstile = turnstile
         self.pieces = pieces
         self.delay = delay

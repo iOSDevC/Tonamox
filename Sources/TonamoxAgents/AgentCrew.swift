@@ -224,13 +224,16 @@ struct CrewToolbox {
     let library: DocumentLibrary
     let memory:  AgentMemory
     let store:   ConversationStore
+    var webSearch: WebSearchSession? = nil
 
     func tools(for step: Step) -> [any Tool] {
+        let web: [any Tool] = webSearch.map { [WebSearchTool(session: $0)] } ?? []
+        // Architect and Reporter synthesize from memory; keeping raw web text out of them narrows injection.
         switch step {
-        case .extractor: [DocumentQueryTool(library: library), RecallTool(store: store)]
-        case .reviewer:  [DocumentQueryTool(library: library), MemoryReadTool(memory: memory)]
-        case .architect: [MemoryReadTool(memory: memory), RecallTool(store: store)]
-        case .reporter:  [MemoryReadTool(memory: memory)]
+        case .extractor: return [DocumentQueryTool(library: library), RecallTool(store: store)] + web
+        case .reviewer:  return [DocumentQueryTool(library: library), MemoryReadTool(memory: memory)] + web
+        case .architect: return [MemoryReadTool(memory: memory), RecallTool(store: store)]
+        case .reporter:  return [MemoryReadTool(memory: memory)]
         }
     }
 }
@@ -254,6 +257,8 @@ public final class AgentCrew: ObservableObject {
     @Published public var error:          String?
     /// Set when the Architect step was transparently escalated to a bigger model.
     @Published public var escalationNote: String?
+    /// One entry per web search in the current run; empty when web search is off.
+    @Published public var webSearchLog: [WebSearchLogEntry] = []
 
     private let store:   ConversationStore
     private let library: DocumentLibrary
@@ -268,26 +273,31 @@ public final class AgentCrew: ObservableObject {
     /// Run the pipeline. `policy` + `consent` drive the optional per-step hybrid
     /// escalation — inject the host app's escalation policy and consent gate.
     /// With the default (`.off` / `DenyingConsentGate`) the crew stays fully local.
+    /// `webSearch` gives the Extractor and Reviewer a `searchWeb` tool; the run asks the approver once, on the first
+    /// search, and again only when the allowance is spent. nil keeps the crew off the web.
     public func run(
         topic: String,
         domain: Model.Domain? = nil,
         policy: EscalationPolicy = .off,
-        consent: any ConsentGate = DenyingConsentGate()
+        consent: any ConsentGate = DenyingConsentGate(),
+        webSearch: WebSearchConfiguration? = nil
     ) async {
         guard !isRunning else { return }
         isRunning = true; stepOutputs = []; streamingOutput = ""
-        finalReport = nil; exportedURL = nil; error = nil; escalationNote = nil
+        finalReport = nil; exportedURL = nil; error = nil; escalationNote = nil; webSearchLog = []
 
         do {
             try await memory.beginRun(topic: topic)
 
-            let toolbox = CrewToolbox(library: library, memory: memory, store: store)
+            var toolbox = CrewToolbox(library: library, memory: memory, store: store)
+            toolbox.webSearch = webSearch.map { makeWebSearchSession(topic: topic, configuration: $0) }
+            let webHint = webSearch == nil ? "" : " Use searchWeb only when the documents do not cover a fact."
 
             // 1. Extractor
             currentAgent = "Extractor"
             let extractor = try AIAgent(
                 role: "Extractor",
-                instructions: "You are a precise information extractor. Use recallPastTasks to check what earlier tasks established, and queryDocuments before responding. Extract key facts as a numbered list with source references.",
+                instructions: "You are a precise information extractor. Use recallPastTasks to check what earlier tasks established, and queryDocuments before responding. Extract key facts as a numbered list with source references." + webHint,
                 tools: toolbox.tools(for: .extractor)
             )
             let extracted = try await extractor.run("Extract all key facts related to: \(topic)")
@@ -298,7 +308,7 @@ public final class AgentCrew: ObservableObject {
             currentAgent = "Reviewer"
             let reviewer = try AIAgent(
                 role: "Reviewer",
-                instructions: "You are a critical reviewer. Use readAgentMemory to read the Extractor's output first. Then use queryDocuments to verify claims. Identify gaps and risks.",
+                instructions: "You are a critical reviewer. Use readAgentMemory to read the Extractor's output first. Then use queryDocuments to verify claims. Identify gaps and risks." + webHint,
                 tools: toolbox.tools(for: .reviewer)
             )
             let reviewed = try await reviewer.run("Review the Extractor's findings on '\(topic)'.")
@@ -389,6 +399,20 @@ public final class AgentCrew: ObservableObject {
             // Fail-closed: keep the local draft on any escalation error.
         }
         return localAnswer
+    }
+
+    /// One session per run, so the approval covers exactly this task. Each search is written to the run's memory and
+    /// published in `webSearchLog`.
+    private func makeWebSearchSession(topic: String, configuration: WebSearchConfiguration) -> WebSearchSession {
+        let memory = memory
+        return WebSearchSession(taskTitle: topic, configuration: configuration) { [weak self] entry in
+            try? await memory.write(role: "WebSearchLog", content: entry.logLine)
+            await self?.appendWebSearchLog(entry)
+        }
+    }
+
+    private func appendWebSearchLog(_ entry: WebSearchLogEntry) {
+        webSearchLog.append(entry)
     }
 
     private func exportLatestDocument() async throws -> URL? {

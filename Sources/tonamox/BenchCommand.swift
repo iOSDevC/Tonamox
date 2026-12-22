@@ -8,7 +8,8 @@ extension TonamoxCLI {
     static let benchUsage = """
         usage: tonamox bench [--gguf <path | catalog id | URL>]... [--mlx <catalog id | repo id>]...
                              [--server ollama|llama-server|magnitude[:<model>]]... [--all-servers]
-                             [--workload chat|code|long|all] [--runs N] [--temperature T] [--max-tokens N] [--json]
+                             [--workload chat|code|long|conversation|all] [--runs N] [--temperature T]
+                             [--max-tokens N] [--json]
 
         Candidates run one at a time: in-process models first (--gguf, then --mlx), then servers. Each workload gets
         one warm-up run, left out of the table, and N measured runs (default 3) at temperature T (default 0). An
@@ -16,6 +17,8 @@ extension TonamoxCLI {
         is downloaded first, which the runs' timings leave out but the load and cold-start times include. --server
         without a model takes the server's first model that runs on this machine (Ollama cloud tags are skipped);
         --all-servers adds every running server that way. --mlx takes catalog models only, not a local folder.
+        --workload conversation (not part of all) runs three turns per run and prints a per-turn table, where
+        prompt-cache reuse shows up in CACHED. --json writes the report, format version 2.
         Ctrl-C stops the run and prints the partial report. Exit status: 0; 1 when no engine produced a measured
         run; 2 for usage errors; 130 after Ctrl-C.
 
@@ -199,10 +202,47 @@ extension TonamoxCLI {
         print("\n\(workload.title) (\(workload.id)) — max \(maxTokens) tokens, \(settings.measuredRuns) runs, "
               + "temperature \(fixed(Double(settings.temperature), digits: 1))")
         printTable([benchHeader] + report.candidates.compactMap { benchRow($0, workloadID: workload.id) })
+        if !workload.followUps.isEmpty { printTurnTable(report, workloadID: workload.id) }
     }
 
-    static let benchHeader = ["ENGINE", "MODEL", "TTFT s", "PREFILL tok/s", "DECODE tok/s", "TOKENS",
+    static let benchHeader = ["ENGINE", "MODEL", "TTFT s", "PREFILL tok/s", "CACHED", "DECODE tok/s", "TOKENS",
                               "PROVENANCE", "FOOTPRINT", "RESIDENT", "OUTPUT MATCH"]
+
+    static let turnHeader = ["ENGINE", "TURN", "TTFT s", "PREFILL tok/s", "CACHED"]
+
+    /// One row per candidate and turn: turn 1 from the workload's own metrics, later turns from its follow-ups.
+    static func printTurnTable(_ report: BenchmarkReport, workloadID: String) {
+        var rows = [turnHeader]
+        for candidate in report.candidates {
+            guard let result = candidate.result(for: workloadID), !result.runs.isEmpty else { continue }
+            let approximate = !candidate.hasExactPrefill(in: workloadID)
+            rows.append(turnRow(candidate.id, turn: 1, ttft: result.timeToFirstToken,
+                                prefill: result.prefillTokensPerSecond, approximate: approximate,
+                                cached: cachedText(result.cachedPromptTokens, bytes: result.cachedPromptBytes)))
+            rows += result.followUpTurns.map { summary in
+                turnRow(candidate.id, turn: summary.turn, ttft: summary.timeToFirstToken,
+                        prefill: summary.prefillTokensPerSecond, approximate: approximate,
+                        cached: cachedText(summary.cachedPromptTokens, bytes: summary.cachedPromptBytes))
+            }
+        }
+        guard rows.count > 1 else { return }
+        print("\nPer turn (each turn resends the conversation so far):")
+        printTable(rows)
+    }
+
+    static func turnRow(_ id: String, turn: Int, ttft: BenchmarkMetric?, prefill: BenchmarkMetric?,
+                        approximate: Bool, cached: String) -> [String] {
+        let speed = metricText(prefill, digits: 0, range: false)
+        return [id, "\(turn)", metricText(ttft, digits: 2, range: true),
+                approximate && prefill != nil ? "≈" + speed : speed, cached]
+    }
+
+    /// The median cached tokens; `— (N B)` with llama.cpp's median reused bytes when the median run reused some,
+    /// since its token count is then unknown; `—` when nothing is known.
+    static func cachedText(_ tokens: BenchmarkMetric?, bytes: BenchmarkMetric?) -> String {
+        if let bytes, bytes.median > 0 { return "— (\(fixed(bytes.median, digits: 0)) B)" }
+        return tokens.map { fixed($0.median, digits: 0) } ?? "—"
+    }
 
     static func benchRow(_ candidate: BenchmarkCandidateResult, workloadID: String) -> [String]? {
         guard let result = candidate.result(for: workloadID), !result.runs.isEmpty else { return nil }
@@ -215,6 +255,7 @@ extension TonamoxCLI {
             modelText(candidate.weights),
             metricText(result.timeToFirstToken, digits: 2, range: true),
             approximate ? "≈" + prefill : prefill,
+            cachedText(result.cachedPromptTokens, bytes: result.cachedPromptBytes),
             metricText(result.decodeTokensPerSecond, digits: 1, range: true),
             metricText(result.generatedTokens, digits: 0, range: false),
             (result.source?.rawValue ?? "—") + timing,
@@ -281,7 +322,12 @@ extension TonamoxCLI {
 
             TTFT is the figure to compare across engines. ≈ PREFILL is prompt tokens over the time to first token \
             (llama.cpp in process: an estimated count; servers: timed by tonamox, HTTP included); only MLX times \
-            prefill itself.
+            prefill itself. Tokens taken from the prompt cache never count toward PREFILL.
+            CACHED is the median of prompt tokens the engine took from its KV cache (MLX: exact; servers: only when \
+            they send prompt_tokens_details.cached_tokens). llama.cpp in process cannot count its reused tokens: it \
+            prints 0 after a full prefill and — (N B) with the reused prompt bytes otherwise. — alone means unknown. \
+            Every run starts with its own marker, so single-turn workloads reuse at most the chat template's \
+            opening; --workload conversation shows reuse across turns.
             """)
         guard report.candidates.contains(where: { $0.timing == .inProcess }) else { return }
         print("""
@@ -382,7 +428,8 @@ struct BenchRequest {
         case "chat": return [.chat]
         case "code": return [.code]
         case "long": return [.longDocument]
-        default: throw CLIUsageError("--workload expects chat, code, long or all, got \(value).")
+        case "conversation": return [.conversation]
+        default: throw CLIUsageError("--workload expects chat, code, long, conversation or all, got \(value).")
         }
     }
 }

@@ -79,7 +79,8 @@ public final class LocalServedModel: ServedChatModel {
     nonisolated static func summary(_ stats: GenerationStats?, reasoning: ReasoningTurn? = nil,
                                     maxTokens: Int) -> (FinishReason, ServedUsage?) {
         guard let stats else { return (.stop, nil) }
-        let usage = ServedUsage(promptTokens: stats.promptTokens, completionTokens: stats.generatedTokens)
+        let usage = ServedUsage(promptTokens: stats.promptTokens, completionTokens: stats.generatedTokens,
+                                cachedPromptTokens: stats.cachedPromptTokens)
         guard let budget = reasoning?.budget, let reasoning else {
             return (stats.generatedTokens >= maxTokens ? .length : .stop, usage)
         }

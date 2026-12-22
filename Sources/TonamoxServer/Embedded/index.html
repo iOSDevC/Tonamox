@@ -89,10 +89,10 @@
       </div>
       <div class="composer">
         <label for="prompt" class="visually-hidden" data-i18n="chat.prompt.label"></label>
-        <textarea id="prompt" rows="3" data-i18n-placeholder="chat.prompt.placeholder"></textarea>
+        <textarea id="prompt" rows="1" data-i18n-placeholder="chat.prompt.placeholder"></textarea>
         <div class="composer-actions">
-          <button id="send" type="button" data-i18n="chat.send"></button>
-          <button id="stop" type="button" class="danger" data-i18n="chat.stop" hidden></button>
+          <button id="send" type="button" class="round send"><span class="visually-hidden" data-i18n="chat.send"></span></button>
+          <button id="stop" type="button" class="round stop" hidden><span class="visually-hidden" data-i18n="chat.stop"></span></button>
         </div>
       </div>
       <p id="chat-message" class="message" role="status"></p>

@@ -11,7 +11,10 @@ extension TonamoxCLI {
           Serves one on-disk model through an OpenAI-compatible API on 127.0.0.1 until Ctrl-C. Never downloads.
           The API key goes to a 0600 header file for `curl -H @<file>`; it is never printed.
           --scripted serves a fixed reply (model id "scripted") for offline smoke runs, and a reply that opens
-                     with a <think> block (model id "scripted-reasoning").
+                     with a <think> block (model id "scripted-reasoning"). Smoke replies for the chat page:
+                     scripted-channel (Inkling markers), scripted-harmony (gpt-oss), scripted-gemma (Gemma channel),
+                     scripted-lone-close (a closing tag the server cannot retract), scripted-raw-think (tags the
+                     server does not split) and scripted-code (Markdown with a code block).
           --browser also serves the chat page at / ; pairing codes are printed here, and Enter opens a new
                     120 s pairing window (one browser per window).
 
@@ -80,6 +83,7 @@ extension TonamoxCLI {
                                              delay: .milliseconds(150), usage: nil)
             reasoned.splitsReasoning = true
             return [ScriptedChatModel(id: "scripted", pieces: pieces, usage: nil).served, reasoned.served]
+                + ScriptedSmokeReplies.all.map(\.served)
         }
         let model = try ReceiptReader.model(for: argument)
         guard model.isDownloaded else {

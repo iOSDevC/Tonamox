@@ -1,41 +1,55 @@
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f9;
+  /* Apple's system colours, as the Tonamox Remote chat uses them. Secondary text uses the high-contrast
+     secondaryLabel: the default (60,60,67 at 60%) is under 4.5:1 on white. */
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #eef1f5;
-  --text: #1b1f24;
-  --muted: #5b6573;
-  --border: #d7dce3;
-  --accent: #1f6feb;
+  --surface-2: #f2f2f7;
+  --fill-tertiary: rgba(118, 118, 128, 0.12);
+  --text: #000000;
+  --muted: #6c6c70;
+  --tertiary: rgba(60, 60, 67, 0.3);
+  --border: rgba(60, 60, 67, 0.29);
+  --accent: #007aff;
+  --accent-ink: #0062cc;
   --accent-text: #ffffff;
-  --danger: #c62828;
-  --warn-bg: #fff4d6;
-  --warn-text: #5c4300;
-  --warn-border: #e8c766;
-  --info-bg: #e7f0ff;
-  --info-text: #123a75;
-  --user-bg: #dbe8ff;
+  /* Text buttons: white on #007aff is 4.0:1, under AA for body-size text; the Send glyph keeps --accent (3:1). */
+  --accent-fill: #0062cc;
+  --accent-fill-text: #ffffff;
+  --danger: #d70015;
+  --warn-bg: rgba(255, 149, 0, 0.12);
+  --warn-text: #c93400;
+  --info-bg: rgba(0, 122, 255, 0.08);
+  --info-text: #3c3c43;
+  --user-bg: rgba(0, 122, 255, 0.15);
   --radius: 10px;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-bubble: 12px;
+  --radius-pill: 24px;
+  --font: system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111418;
-    --surface: #1a1f25;
-    --surface-2: #232a32;
-    --text: #e6e9ed;
-    --muted: #9aa5b1;
-    --border: #2f3842;
-    --accent: #4c8dff;
-    --accent-text: #0b1220;
-    --danger: #ff6b6b;
-    --warn-bg: #3a2f10;
-    --warn-text: #f3d98b;
-    --warn-border: #6b5520;
-    --info-bg: #13233d;
-    --info-text: #b9d2ff;
-    --user-bg: #1f3352;
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --surface-2: #1c1c1e;
+    --fill-tertiary: rgba(118, 118, 128, 0.24);
+    --text: #ffffff;
+    --muted: #aeaeb2;
+    --tertiary: rgba(235, 235, 245, 0.3);
+    --border: rgba(84, 84, 88, 0.6);
+    --accent: #0a84ff;
+    --accent-ink: #409cff;
+    --accent-text: #ffffff;
+    --accent-fill: #0a84ff;
+    --accent-fill-text: #000000;
+    --danger: #ff6961;
+    --warn-bg: rgba(255, 159, 10, 0.14);
+    --warn-text: #ffb340;
+    --info-bg: rgba(10, 132, 255, 0.12);
+    --info-text: #ebebf5;
+    --user-bg: rgba(10, 132, 255, 0.15);
   }
 }
 
@@ -46,23 +60,24 @@ html, body { margin: 0; padding: 0; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 1rem/1.45 var(--font);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  -webkit-font-smoothing: antialiased;
 }
 
 [hidden] { display: none !important; }
 
 h1, h2, h3, h4 { margin: 0 0 0.5rem; line-height: 1.25; }
-h1 { font-size: 1.3rem; }
-h2 { font-size: 1.1rem; }
-h3 { font-size: 0.98rem; margin-top: 1.1rem; }
-h4 { font-size: 0.9rem; margin: 0.8rem 0 0.3rem; font-family: var(--mono); }
+h1 { font-size: 1.0625rem; font-weight: 600; }
+h2 { font-size: 1.0625rem; font-weight: 600; }
+h3 { font-size: 0.9375rem; margin-top: 1.1rem; }
+h4 { font-size: 0.875rem; margin: 0.8rem 0 0.3rem; font-family: var(--mono); }
 p { margin: 0.4rem 0; }
 
 .muted { color: var(--muted); }
-.small { font-size: 0.85rem; }
+.small { font-size: 0.8125rem; }
 
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -72,21 +87,25 @@ p { margin: 0.4rem 0; }
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex: none;
   padding: max(0.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.5rem
     max(1rem, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--border); background: var(--surface);
+  border-bottom: 0.5px solid var(--border); background: var(--bg);
 }
-.brand { display: flex; align-items: baseline; gap: 0.75rem; min-width: 0; }
+.brand { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
 .brand h1 { margin: 0; }
 #server-name, .current-model { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.current-model { max-width: 18rem; font-family: var(--mono); color: var(--muted); }
+#server-name { font-size: 0.8125rem; }
+/* The model as the app's title chip: headline weight, truncated at the end. */
+.current-model {
+  max-width: 18rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--fill-tertiary);
+  color: var(--text); font-size: 0.9375rem; font-weight: 600;
+}
 .top-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem; }
 @media (max-width: 600px) {
   .top { flex-wrap: wrap; }
-  .brand h1 { font-size: 1.1rem; }
   #session-expiry { display: none; }
 }
 .language { display: flex; gap: 0.25rem; }
-.language button { padding: 0.2rem 0.6rem; font-size: 0.85rem; }
-.language button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.language button { padding: 0.2rem 0.6rem; font-size: 0.8125rem; }
+.language button[aria-pressed="true"] { background: var(--accent-fill); color: var(--accent-fill-text); }
 
 main {
   flex: 1; width: 100%; max-width: 1280px; margin: 0 auto;
@@ -100,33 +119,35 @@ footer {
 }
 
 .card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem;
+  background: var(--surface-2); border: 0.5px solid var(--border); border-radius: var(--radius-bubble);
+  padding: 1rem 1.25rem;
 }
 .narrow { max-width: 640px; margin: 2rem auto; }
 
+/* StatusBannerView: warnings in orange on orange, notices in secondary text on faint blue. */
 .banner {
   margin: 0.75rem auto 0; max-width: 1280px; padding: 0.6rem 0.9rem;
   width: calc(100% - 2 * max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right)));
-  border-radius: var(--radius); border: 1px solid transparent;
+  border-radius: var(--radius-bubble); border: 0; font-size: 0.9375rem;
 }
 .chat .banner { width: auto; margin: 0 0 0.75rem; }
-.banner.warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+.banner.warn { background: var(--warn-bg); color: var(--warn-text); }
 .banner.info { background: var(--info-bg); color: var(--info-text); }
 
 button {
-  font: inherit; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
-  border-radius: 8px; padding: 0.45rem 0.9rem; cursor: pointer;
+  font: inherit; border: 0; background: var(--accent-fill); color: var(--accent-fill-text);
+  border-radius: var(--radius); padding: 0.45rem 0.9rem; cursor: pointer;
 }
-button.secondary { background: transparent; color: var(--accent); }
-button.danger { background: var(--danger); border-color: var(--danger); color: #ffffff; }
-button:disabled { opacity: 0.5; cursor: default; }
+button.secondary { background: var(--fill-tertiary); color: var(--accent-ink); }
+button.danger { background: var(--danger); color: #ffffff; }
+button:disabled { opacity: 0.4; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 
 input, select, textarea {
-  font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 0.45rem 0.6rem;
+  font: inherit; color: var(--text); background: var(--fill-tertiary); border: 0;
+  border-radius: var(--radius); padding: 0.45rem 0.6rem;
 }
 #pair-code { font-family: var(--mono); letter-spacing: 0.15em; text-transform: uppercase; width: 12ch; }
 
@@ -134,44 +155,108 @@ input, select, textarea {
 .steps li { margin: 0.3rem 0; }
 .field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 .field-row label { flex-basis: 100%; font-weight: 600; }
-.message { min-height: 1.5em; color: var(--muted); }
+.message { min-height: 1.5em; color: var(--muted); font-size: 0.8125rem; }
 
 .workspace { display: flex; flex-direction: column; min-height: 0; }
 
+/* No card around the chat: the transcript sits on the page background, as in the app. */
 .chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; }
+.chat.card { background: transparent; border: 0; padding: 0; }
+.chat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
 .chat-head h2 { margin: 0 auto 0 0; }
 .chat-head select { max-width: 22rem; }
-.chat-head select.compact { max-width: 12rem; font-size: 0.85rem; }
+/* The reasoning and length choices as the app's capsules; still native selects for keyboard and VoiceOver. */
+.chat-head select.compact { max-width: 12rem; font-size: 0.8125rem; border-radius: 999px; padding: 0.3rem 0.75rem; }
 
-.messages { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.messages {
+  list-style: none; margin: 0; padding: 16px 4px; flex: 1; min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px;
+}
 .empty-chat { flex: none; }
-.message-item { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border-radius: var(--radius); background: var(--surface-2); }
-.message-item.user { background: var(--user-bg); margin-left: 15%; }
-.message-item.assistant { margin-right: 10%; }
-.message-item .role { display: block; font-size: 0.75rem; font-weight: 600; color: var(--muted); margin-bottom: 0.2rem; }
+.message-item { margin: 0; font-size: 1.0625rem; }
+.message-item.user {
+  align-self: flex-end; max-width: 80%; padding: 10px; border-radius: var(--radius-bubble);
+  background: var(--user-bg);
+}
+.message-item.assistant { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.message-item.assistant > * { max-width: 100%; }
+.message-item.assistant .content { align-self: stretch; }
+.message-item .role {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
 .message-item .content { white-space: pre-wrap; overflow-wrap: anywhere; }
-.message-item .content.pending::after { content: "…"; color: var(--muted); }
+.message-item .content:empty { display: none; }
 .message-item .content.failed { color: var(--danger); }
 .fallback span { display: block; }
 .retention { font-style: italic; }
-.message-item .stopped-note { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
-.message-item .reasoning { margin-bottom: 0.4rem; font-size: 0.85rem; color: var(--muted); }
-.message-item .reasoning summary { cursor: pointer; width: fit-content; border-radius: 6px; }
+.message-item .stopped-note { display: block; font-size: 0.75rem; color: var(--muted); }
+
+.waiting { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.75rem; white-space: normal; }
+.spinner {
+  display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%;
+  border: 1.5px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ReasoningBlockView: a secondary header with a chevron, the text behind a 3px rule. */
+.message-item .reasoning { margin: 0; font-size: 0.9375rem; color: var(--muted); }
+.message-item .reasoning summary {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; width: fit-content;
+  border-radius: 6px; padding: 2px 0;
+}
+.message-item .reasoning summary::-webkit-details-marker { display: none; }
+.message-item .reasoning summary::after {
+  content: ""; width: 0.4em; height: 0.4em; margin-left: 2px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 0.2s ease;
+}
+.message-item .reasoning[open] summary::after { transform: rotate(45deg); }
+.message-item .reasoning .spinner { display: none; }
+.message-item .reasoning.live .spinner { display: inline-block; }
 .message-item .reasoning summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .message-item .reasoning-text {
-  white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid var(--muted); padding-left: 0.6rem;
-  margin-top: 0.3rem;
+  white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--tertiary); padding-left: 12px;
+  margin-top: 6px; font-size: 1rem;
 }
 .message-item .reasoning-note,
-.message-item .filtered-note { margin: 0.2rem 0 0; font-size: 0.75rem; color: var(--muted); }
+.message-item .filtered-note { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.message-item .reasoning-note::before {
+  content: "!"; display: inline-grid; place-items: center; width: 1.1em; height: 1.1em; margin-right: 0.35em;
+  border: 1.2px solid currentColor; border-radius: 50%; font-size: 0.85em; font-weight: 700; line-height: 1;
+}
+.message-item .stats { margin: 0; font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-.composer { display: flex; gap: 0.6rem; align-items: flex-end; margin-top: 0.5rem; }
-.composer textarea { flex: 1; resize: vertical; min-height: 3.2rem; }
-.composer-actions { display: flex; flex-direction: column; gap: 0.4rem; }
+.composer {
+  display: flex; gap: 6px; align-items: flex-end; margin-top: 0.5rem; padding: 4px 4px 4px 14px;
+  background: var(--surface-2); border: 0.5px solid var(--border); border-radius: var(--radius-pill);
+}
+.composer:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.composer textarea {
+  flex: 1; resize: none; min-height: 2.25rem; max-height: 40vh; field-sizing: content; padding: 8px 0;
+  border: 0; border-radius: 0; background: transparent; font-size: 1.0625rem; line-height: 1.35;
+}
+.composer textarea:focus-visible { outline: none; }
+@supports not (field-sizing: content) {
+  .composer textarea { min-height: 5.25rem; resize: vertical; }
+}
+.composer-actions { display: flex; flex: none; }
 
-.guide { font-size: 0.92rem; }
-.guide-section { border-top: 1px solid var(--border); padding-top: 0.25rem; margin-top: 0.75rem; }
+/* Send and Stop: 32px circles inside 44px targets, glyphs drawn in CSS. */
+button.round {
+  position: relative; width: 44px; height: 44px; padding: 0; border-radius: 50%; background: transparent;
+}
+button.round::before {
+  content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--accent);
+}
+button.round::after { content: ""; position: absolute; left: 50%; top: 50%; }
+button.round.send::after {
+  width: 9px; height: 9px; border-top: 2.5px solid var(--accent-text); border-left: 2.5px solid var(--accent-text);
+  transform: translate(-50%, -25%) rotate(45deg);
+}
+button.round.stop::before { background: var(--text); }
+button.round.stop::after { width: 11px; height: 11px; border-radius: 2px; background: var(--bg); transform: translate(-50%, -50%); }
+
+.guide { font-size: 0.9375rem; }
+.guide-section { border-top: 0.5px solid var(--border); padding-top: 0.25rem; margin-top: 0.75rem; }
 .guide ul.plain { margin: 0.3rem 0; padding-left: 1.1rem; }
 .guide ul.plain li { margin: 0.35rem 0; }
 .guide code { font-family: var(--mono); font-size: 0.85em; }
@@ -181,7 +266,7 @@ input, select, textarea {
    scrolls instead, so the composer is never clipped. */
 body.in-chat { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
 body.in-chat main {
-  display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; min-height: 0; overflow-y: auto; max-width: 56rem;
   padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom))
     max(0.75rem, env(safe-area-inset-left));
 }
@@ -189,7 +274,7 @@ body.in-chat .workspace { flex: 1; min-height: 16rem; }
 body.in-chat .messages { min-height: 3rem; }
 body.in-chat .banner { flex: none; }
 body.in-chat footer { display: none; }
-body.in-chat .chat-head { margin-bottom: 0.5rem; }
+body.in-chat .chat-head { margin-bottom: 0; }
 body.in-chat .chat-head h2, body.in-chat .chat-head label {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
@@ -198,9 +283,10 @@ body.in-chat .chat-head select.compact { flex: none; margin-right: 0; }
 body.in-chat .composer textarea { max-height: 30vh; }
 body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 600px) {
-  body.in-chat .chat { padding: 0.6rem 0.75rem; }
+  body.in-chat .chat { padding: 0; }
   /* The model select sits right under the top bar on phones. */
   body.in-chat .current-model { display: none; }
+  .message-item.user { max-width: 90%; }
 }
 
 /* Guide overlay: full-height sheet on phones, right-side panel on wide screens. No padding on the dialog box
@@ -216,7 +302,7 @@ body:has(dialog[open]) { overflow: hidden; }
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex: none;
   padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.6rem
     max(1rem, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0.5px solid var(--border);
 }
 .guide-head h2 { margin: 0 auto 0 0; }
 .guide-head { flex-wrap: wrap; }
@@ -227,23 +313,45 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .guide-footer { margin-top: 1rem; }
 @media (min-width: 900px) {
-  .guide-dialog { left: auto; width: min(36rem, 90vw); border-left: 1px solid var(--border); }
+  .guide-dialog { left: auto; width: min(36rem, 90vw); border-left: 0.5px solid var(--border); }
 }
 
 .code-block { position: relative; margin: 0.4rem 0 0.6rem; }
 .code-block pre {
-  margin: 0; padding: 0.55rem 0.7rem; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.8rem;
+  margin: 0; padding: 0.55rem 0.7rem; background: var(--fill-tertiary); border: 0;
+  border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono);
+  font-size: 0.8125rem;
 }
 .code-block .copy { position: absolute; top: 0.3rem; right: 0.3rem; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
 
 .message-item .content .answer-paragraph { margin: 0 0 0.5rem; }
 .message-item .content .answer-paragraph:last-child { margin-bottom: 0; }
 .message-item .content .answer-list { margin: 0 0 0.5rem; padding-left: 1.4rem; white-space: normal; }
-.message-item .content code { font-family: var(--mono); font-size: 0.85em; }
-.message-item .content .answer-code {
-  margin: 0.3rem 0 0.6rem; padding: 0.5rem 0.6rem; border-radius: 8px; background: var(--surface-2);
-  border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem;
+.message-item .content code { font-family: var(--mono); font-size: 0.88em; }
+.message-item .content :not(pre) > code { padding: 0.05em 0.3em; border-radius: 5px; background: var(--fill-tertiary); }
+.message-item .content .answer-code-block {
+  margin: 0.3rem 0 0.6rem; border-radius: var(--radius); background: var(--fill-tertiary); white-space: normal;
 }
+.message-item .content .answer-code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 0 10px;
+}
+.message-item .content .answer-code-language { font-family: var(--mono); font-size: 0.6875rem; color: var(--muted); }
+.message-item .content .copy-code { padding: 0.1rem 0.55rem; font-size: 0.75rem; background: transparent; }
+.message-item .content .answer-code {
+  margin: 0; padding: 4px 10px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9375rem;
+}
+.message-item .content .answer-code code { font-size: inherit; }
 .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.message-item .copy-answer { margin-top: 0.3rem; padding: 0.1rem 0.5rem; font-size: 0.75rem; }
+.message-item .copy-answer { padding: 0.15rem 0.65rem; font-size: 0.75rem; border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+  .message-item .reasoning summary::after { transition: none; }
+}
+
+@media (forced-colors: active) {
+  button.round::before { background: ButtonText; }
+  button.round.send::after { border-color: ButtonFace; }
+  button.round.stop::after { background: ButtonFace; }
+  .message-item.user { border: 1px solid CanvasText; }
+}

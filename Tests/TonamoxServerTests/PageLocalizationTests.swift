@@ -188,6 +188,24 @@ struct PageLocalizationTests {
         #expect(PageSource.script.contains("PLURAL_RULES[state.lang].select(count) === 'one' ? 'one' : 'other'"))
     }
 
+    /// Usage is asked for on every request; the short line is hidden from screen readers, which get a sentence, and
+    /// both are redrawn on a language switch.
+    @Test func statsLineIsReadAsASentence() throws {
+        let script = PageSource.script
+        #expect(script.contains("stream_options: { include_usage: true },"))
+        #expect(script.contains("shown.setAttribute('aria-hidden', 'true');"))
+        #expect(script.contains("line.node.appendChild(element('span', 'visually-hidden', plural('chat.stats.spoken', line.seconds, values)));"))
+        #expect(script.contains("state.statsLines.forEach(drawStats);"))
+        #expect(script.components(separatedBy: "state.statsLines = [];").count == 3)
+        let rows = try table().rows
+        let one = try #require(rows.first { $0.key == "chat.stats.spoken.one" })
+        let other = try #require(rows.first { $0.key == "chat.stats.spoken.other" })
+        #expect(one.spanish.hasSuffix("{seconds} segundo") && one.english.hasSuffix("{seconds} second"))
+        #expect(other.spanish.hasSuffix("{seconds} segundos") && other.english.hasSuffix("{seconds} seconds"))
+        #expect(one.spanish.hasPrefix("Uso: ") && other.english.hasPrefix("Usage: "))
+        #expect(!rows.contains { $0.key.hasPrefix("chat.stats") && ($0.spanish + $0.english).contains("$") })
+    }
+
     @Test func formattersAreBuiltOncePerLanguage() throws {
         let lines = PageSource.script.split(separator: "\n").filter { $0.contains("Intl.") }
         #expect(lines.count == 6)
