@@ -104,6 +104,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
 // Vision (image nil = text-only)
 func analyze(_ prompt: String, image: PlatformImage? = nil, maxTokens: Int = 800) async throws -> String
 func streamVision(_ prompt: String, image: PlatformImage? = nil, maxTokens: Int = 800) -> AsyncThrowingStream<String, Error>
+// On MLX an image that cannot be encoded as JPEG throws TonamoxError.imageProcessingFailed.
 // Awaitable form of streamVision; only a model with the .vision capability sees the image, the others drop it
 func generateVision(_ prompt: String, image: PlatformImage?, maxTokens: Int = 800,
                     onPiece: @escaping @MainActor (String) -> Void) async throws
@@ -128,7 +129,7 @@ outside history (`stream`, `streamVision`) store nothing and cancel their decode
 On a GGUF instance with tools (`ModelManager.load(_:tools:)`, an `TonamoxProfile` with tools) whose call format runs on
 LocalLLMClient's `LlamaClient` (for example Llama 3.1's or Mistral's), stopping cuts the reply and, in history, stores
 it at once, but llama.cpp keeps decoding until the end of generation or a full context window, and the next turn on
-that instance waits for it. With `<tool_call>` JSON templates (Qwen2.5's, and templates without tool support) the
+that instance waits for it. With `<tool_call>` templates (Qwen2.5's, Qwen4's, and templates without tool support) the
 decode stops as without tools: after at most one more token, or when a running prefill ends; see
 [Multi-turn conversations]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf).
 
@@ -252,7 +253,8 @@ print(llm.lastToolTurn?.rounds ?? 0)
 {: .warning }
 > Tools on an MLX vision or document model, or on any MLX model in the iOS Simulator, throw
 > `ModelConfigurationError.toolsUnsupported(.mlx)`. On GGUF, models asked to write
-> calls as `<tool_call>` JSON (Qwen2.5's template, and any template without tool support) run on Tonamox's own
+> calls in `<tool_call>` tags (JSON, as in Qwen2.5's template and any template without tool support, or
+> `<function=…>`, as in Qwen4's) run on Tonamox's own
 > parser: every call in a reply runs, and a round's reply joins the conversation as the model wrote it. On a template
 > that renders tool turns natively (Qwen2.5's) the next reply then decodes only what the round added while another
 > round may run, and the reply after the last allowed round prefills the whole conversation; on a template without
@@ -571,7 +573,8 @@ public struct ExpertCacheUse: Sendable, Hashable, Codable {   // read from llama
     var directReadBytes: Int?             // nil without a direct reader
     var directReadsFailed: Bool; var uncachedLayers: Int
 }
-public enum ExpertCacheError { case tooLarge(requestedBytes: Int), unsupported(architecture: String),
+public enum ExpertCacheError { case tooLarge(requestedBytes: Int),
+                               unsupported(architecture: String),   // no architecture today
                                unavailableHere, toolFormat, engineRefused(detail: String?) }
 
 public enum ModelConfigurationError: LocalizedError, Equatable, Sendable {
@@ -668,6 +671,10 @@ private(set) var memoryBudget: Int       // max instances kept loaded (1–4; on
 @discardableResult func evictAllButMostRecentAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
 // evictAllAndWait() that also cancels the loads in progress and waits for them to end; use it when the app is backgrounded
 @discardableResult func cancelLoadsAndEvictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
+
+// What cancelLoadsAndEvictAllAndWait() would wait for; `states` reads .idle for both a cancelled load and an evicted model
+var hasRunningLoads: Bool                // a load without tools that has not ended, cancelled ones included
+var hasInstancesInMemory: Bool           // a cached instance, or an unloaded one whose memory is not free yet
 
 public enum ModelRelease: Sendable, Equatable {
     case released    // nothing of the evicted models is left in memory
@@ -787,7 +794,7 @@ public struct Turn: Identifiable, Codable, Sendable, Equatable {
     let tokenEstimate: Int
 
     init(id: UUID = UUID(), conversationID: UUID, role: Role, content: String,
-         createdAt: Date = Date(), tokenEstimate: Int? = nil)   // nil = about 4 characters per token
+         createdAt: Date = Date(), tokenEstimate: Int? = nil)   // nil = about 4 characters per token, more in Korean and Chinese
 
     public enum Role: String, Codable, Sendable { case system, user, assistant }
 }
@@ -1112,7 +1119,7 @@ func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 10
   pressure layer streaming caps the answer at 256 tokens and the budget at a quarter of that cap.
 - The forced close happens in Tonamox's own turn engine, token by token on the `Context`. llama.cpp b13580's
   `common/reasoning-budget` sampler is C++ in `common/` and LocalLLMClient's sampler chain does not include it, so it
-  is not reachable without changing the fork. A GGUF loaded with tools whose calls are not `<tool_call>` JSON decodes
+  is not reachable without changing the fork. A GGUF loaded with tools whose calls are not in `<tool_call>` tags decodes
   through LocalLLMClient's `LlamaClient`, which cannot be interrupted mid-reply: there the budget is ignored, the
   whole reply is capped at `maxTokens` and reasoning is only counted (`enforcesBudget == false`). The forced decode
   does not wait for LocalLLMClient's background pause, which the fork keeps internal.
@@ -1314,7 +1321,7 @@ public struct ExpertOffloadPlan: Sendable, Equatable {
     let residentWeightsGB: Double     // every tensor but the routed experts and token_embd
     let mappedExpertsGB: Double       // routed experts, mapped from the file and read per token
     let cacheGB: Double               // KV cache and state at contextLength
-    let contextLength: Int            // 1,024–2,048 tokens
+    let contextLength: Int            // 1,024–4,096 tokens
     var expertCacheGB: Double         // read-only; Model.expertCache without its staging buffer, 0 when off
 }
 
@@ -1523,7 +1530,7 @@ public struct FitEstimate: Sendable, Equatable {
     let needsLayerStreaming: Bool            // only layer streaming would run it and the target does not offer it
                                              // (TargetOS.allowsLayerStreaming: macOS only); rating is .tooLarge
     let lookupTableGB: Double?               // table read from storage, not in requiredGB; summary appends its size
-    var summary: String                      // "Good · 12.0 of 20.0 GB", "Expert offload · 1.9 of 6.4 GB (+5.1 GB mapped)"
+    var summary: String                      // "Good · 12.0 of 20.0 GB", "Expert offload · 2.3 of 6.4 GB (+5.1 GB mapped)"
     var decodeText: String?                  // "~18 tok/s", or "~37–75 tok/s (uncalibrated MoE range)"
 }
 ```
@@ -2452,6 +2459,7 @@ public final class HybridEscalator {
         targets: [RemoteTarget]? = nil,    // nil = candidateTargets(policy:)
         temperature: Float? = nil,         // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
         reasoning: RemoteReasoning? = nil, // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
+        usesResponseCache: Bool = true,    // as in escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result?              // nil = the router kept it local
                                            // throws TonamoxError.escalationDeclined when the gate declines
@@ -2486,7 +2494,7 @@ public final class HybridEscalator {
     // provider cacheIdentity, model, messages, maxTokens, temperature and reasoning is answered from
     // ResponseCache.shared (reasoning keys only when the bundled provider's body differs from the one sent
     // without it).
-    // An empty or whitespace-only answer is returned but not cached. Records cost; a stream stopped after
+    // An answer that is blank once its reasoning is removed is returned but not cached. Records cost; a stream stopped after
     // output without usage (cancel, dropped connection) is recorded at estimatedInputTokens + maxTokens,
     // flagged Record.isEstimated, and a cancelled call throws CancellationError. Checks no policy, consent or cap.
     func escalate(
@@ -2539,7 +2547,7 @@ public struct EscalationPayload: Sendable, Equatable {
     let redactedPIICount: Int            // in the question and the whole context, before compression
     let compression: CompressionResult   // keptText is the context as sent
     var messages: [[String: String]]     // role/content, system first; Anthropic sends it as top-level "system"
-    var estimatedInputTokens: Int        // system prompt + user message at ~4 chars/token; what routeAndEscalate prices
+    var estimatedInputTokens: Int        // system prompt + user message, see "Token estimates"; what routeAndEscalate prices
 }
 ```
 
@@ -2919,6 +2927,19 @@ let projected = ledger.projectedCost(target: target, inputTokens: 2_000, maxOutp
 Also available: `ContextCompressor` (token-saving compression), `PIIRedactor`,
 `ResponseCache`, and `NetworkMonitor`.
 
+### Token estimates
+
+Prices, `estimatedInputTokens`, the compressor, `EngineBudget`, the size rule and a `Turn`'s `tokenEstimate` use the same
+estimate, without a tokenizer: 4 characters per token, 4 tokens per 5 Korean syllables and 2 tokens per 3 Chinese
+characters. Kana and full-width punctuation count as Chinese. It was set with one paragraph per language and the
+Qwen3.5, Gemma 4 and Llama 3 tokenizers; an old vocabulary can need twice as many tokens for Chinese. Generation
+statistics, `TonamoxDocs` and the server keep their own estimates.
+
+`ContextCompressor` splits sentences at `.`, `!`, `?`, `。`, `！`, `？` and line breaks. Kept sentences are joined with
+`". "`, or with nothing after a full-width sign, which stays. To find those about the question it compares words of four
+letters or more, the first two syllables of a Korean word (the particle comes after them) and every pair of Chinese
+characters.
+
 ### Limitations
 
 - `CostLedger` prices only the two default cloud models out of the box. Any other cloud model is
@@ -2930,17 +2951,56 @@ Also available: `ContextCompressor` (token-saving compression), `PIIRedactor`,
 - `ResponseCache.shared` is in memory only (64 entries by default, cleared on relaunch). `HybridEscalator`
   keys it on the provider's `cacheIdentity` (id plus endpoint for the bundled providers), the model, the
   whole payload: system prompt, user message (compressed context plus question) and `maxTokens`, and a
-  temperature other than the default 0.7, and does not cache an empty or whitespace-only answer.
+  temperature other than the default 0.7, and does not cache an answer that is blank once its reasoning is removed.
   `lookup`/`insert` with `payload:` take an optional `temperature:` (nil keys as before).
   `lookup`/`insert` with `prompt:` key on that string alone.
-- `PIIRedactor` is pattern-based (emails, `sk-…`/`pk_…`/`rk-…` keys, bearer tokens, Slack and GitHub
-  tokens, AWS access key IDs) and covers the context and the question only. The system prompt is
-  sent verbatim on every path.
+- `PIIRedactor` is pattern-based and covers the context and the question only. The system prompt is sent verbatim on
+  every path. It replaces:
+  - emails;
+  - keys and tokens with a known prefix: `sk-`/`pk_`/`rk_` (also `sk-ant-`, `sk-proj-`, `sk-or-`, `sk_live_`,
+    `rk_live_`), `AIza`, `xai-`, `gsk_`, `hf_`, `tnx_`, `AKIA`, `ASIA`, Slack `xox*-`, GitHub `gh*_` and
+    `github_pat_`, GitLab `glpat-` and `npm_`;
+  - `Bearer` tokens and JWTs;
+  - private key blocks (PEM, OpenSSH, PGP), also when the BEGIN or the END line was cut off or every line starts with
+    the same line number, file name, log service, time, diff sign or comment mark;
+  - the password in `scheme://user:password@host`, unless it is a variable or a placeholder such as `%s` or `{password}`;
+  - the AWS CLI's `aws_secret_access_key` / `SecretAccessKey` and session token;
+  - long literal values assigned to an upper-case name that ends in `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or
+    `SECRET_KEY_BASE`. After `NAME=` without spaces (a shell or a `.env` file) the value runs to the next space
+    or full-width punctuation mark. Between full-width marks (`「…」`, `（…）`) it is what they hold. When the part before
+    a mark is no secret alone, the value is read again up to the next space: always for a password, and for another
+    secret unless the rest reads as a sentence. A full-width `：` or `＝` after the name counts as `=`, but a value that
+    starts with a Korean or Chinese word is then left alone. Variables, constants such as `Config.DB_PASSWORD_V2`,
+    calls, paths, ARNs, templates and names such as `CACHE_KEY` and `PUBLIC_KEY` are left alone.
+
+  A key or an assignment is also found right after an escaped line break (`\n` in JSON), a terminal colour code or a
+  Korean or Chinese character. Korean or Chinese words right after a secret are kept (`API_KEY=…입니다`), except after an
+  unquoted password, which could end in them: there they are masked up to the next space or full-width mark. After `=` or an
+  ASCII `:`, a sentence with no space that starts right after the name can be masked as a value
+  (`API_KEY: 请在2024年之前登录控制台申请新的API密钥`). A password that goes on in Korean or Chinese after a full-width mark
+  keeps that end in clear when its start is long enough alone (`DB_PASSWORD=Passw0rd！비밀`).
+
+  The last rule guesses, so it can fail both ways. In source code it can mask a constant that is no secret, such as an
+  error code with a digit in `WRONG_PASSWORD = "…"`. It leaves a secret made of words where code would hold a name
+  (`JWT_SECRET = my_secret_key_2024` with spaces and no quotes, `SETTINGS_KEY = "my-secret-value-2024"`), and any value
+  with only letters (`DB_PASSWORD=SuperSecretPass`): a secret needs a digit, a password a digit or a symbol.
+
+  A private key with a prefix on its lines can leave a piece in clear when it was cut: a last line under 16 characters
+  or without a digit when no other line of the key is left, or a first line that lost its prefix and has under 40.
+  A last line under 16 characters followed by other text stays too, with or without a prefix, unless that text is
+  Korean or Chinese and touches it.
+
+  A count of zero means that no known pattern was found, not that the text holds no secret: a password with spaces, a
+  lower-case `password=…`, a URL password that starts with one to five digits and `#` or `?` (it reads as a port) or a
+  key in another format is sent as it is. In a web address without a port or path after its host
+  (`https://john.doe:2024密码abc@example.com`), digits before Korean or Chinese also read as a port when the user name has
+  a dot or is `localhost`; then only the email rule applies. A URL password with an `@` and, after it, a full-width
+  mark is cut there when no port or path follows the host (`redis://:pa@ss，密码a1@example.com`).
 
 ## Orchestration (preview)
 
-The first phase, in `Sources/TonamoxCore/Orchestration/`. No app calls these types yet and they have run only
-against fakes; the guide is [Orchestration (preview)]({{ '/guide/hybrid' | relative_url }}#orchestration-preview).
+In `Sources/TonamoxCore/Orchestration/`. The Tonamox Remote example app uses them for its «Tarea» mode; they have run
+against fakes and a scripted remote in the Simulator, not a real model or provider. The guide is [Orchestration (preview)]({{ '/guide/hybrid' | relative_url }}#orchestration-preview).
 
 ### Task context and labels
 
@@ -3005,6 +3065,10 @@ public enum TrifectaGuard {                     // no override argument anywhere
 A step is refused when its inputs are untrusted and private together and `channels` is not empty.
 
 ### EngineBudget and EgressPlan
+
+The builder shares the budget among the entries as 4 characters per token and counts a Korean or Chinese character as 4,
+more than its [estimate](#token-estimates), so the plan always fits: a shortened Korean context uses up to about 80 % of
+the budget and a Chinese one about 67 %.
 
 ```swift
 public struct EngineBudget: Sendable, Hashable, Codable {
@@ -3098,37 +3162,63 @@ public struct OrchestrationPlan: Codable {
 
 public struct StepRoutingInput: Equatable {
     init(engine: EngineChoice, hasImage: Bool = false, isTainted: Bool = false, promptTokens: Int = 0,
-         localContextWindow: Int = 8192, localDraft: String? = nil, modelDomain: Model.Domain? = nil)
+         localContextWindow: Int = 8192, localDraft: String? = nil, modelDomain: Model.Domain? = nil,
+         progress: TaskProgress? = nil)
     var trigger: EscalationReason?                         // size overflow before the draft, low confidence after
 }
 public enum StepRoute: Equatable { case local, offerRemote(EscalationReason), handoff(EscalationReason) }
-public struct RoutingRule { init(name: String, _ decision: @escaping @Sendable (StepRoutingInput) -> StepRoute?) }
-public struct RoutingVerdict: Equatable { let ruleName: String?; let route: StepRoute }
+public struct RoutingRule {
+    init(name: String, _ decision: @escaping @Sendable (StepRoutingInput) -> StepRoute?)
+    init(trigger: EscalationTrigger)                       // .handoff(.lowConfidence); .offerRemote when tainted
+    let checkedTrigger: EscalationTrigger?
+}
+public struct RoutingVerdict: Equatable { let ruleName: String?; let route: StepRoute; let firedTrigger: EscalationTrigger? }
+public enum EscalationTrigger: Hashable {                  // checked after the local draft
+    case firstStep, noProgress(Int), reviewEvery(Int), repeatedState(Int), suspiciousDone
+    static let standard: [EscalationTrigger]               // suspiciousDone, repeatedState(3), noProgress(4), reviewEvery(10)
+    var ruleName: String
+    func fires(on input: StepRoutingInput) -> Bool
+}
+public struct TaskProgress: Hashable {
+    init(entries: [TaskEntry])                             // as if checked after every earlier step
+    init(entries: [TaskEntry], checkedThrough: TaskEntryID?)
+    init(stepCount: Int, stepsWithoutNewText: Int, latestTextCount: Int, stepsSinceCheck: Int = 1,
+         repeatsSinceCheck: Int = 1)
+    let stepCount, stepsWithoutNewText, latestTextCount, stepsSinceCheck, repeatsSinceCheck: Int
+}
 public struct RoutingRuleTable {
     init(rules: [RoutingRule])
     func evaluate(_ input: StepRoutingInput) -> RoutingVerdict   // first match; none = .local
-    // imageLocalOnly, localOnlyStep, taintedNeverAuto, sizeOverflow, lowConfidenceHandoff
+    // imageLocalOnly, localOnlyStep, taintedNeverAuto, sizeOverflow, lowConfidenceHandoff,
+    // then one row per EscalationTrigger.standard
     static let standard: RoutingRuleTable
 }
 
 public protocol StepExecutor: Sendable {                   // your on-device engines; remote never goes through it
     func run(_ step: PlanStep, inputs: [TaskEntry], question: String) async throws -> StepExecution
 }
-public struct StepExecution: Equatable { init(text: String, engine: String) }
+public struct StepExecution: Equatable {                   // inputs are raw: the executor fits them to its window
+    init(text: String, engine: String, usage: TokenUsage? = nil, isCut: Bool = false)
+}
 public struct TaskRunSettings {
     init(policy: EscalationPolicy, handoffTarget: RemoteTarget?, localBudget: EngineBudget, maxTokens: Int = 1024,
-         systemPrompt: String? = nil, modelDomain: Model.Domain? = nil, temperature: Float? = nil)
+         systemPrompt: String? = nil, modelDomain: Model.Domain? = nil, temperature: Float? = nil,
+         reasoning: RemoteReasoning? = nil, usesResponseCache: Bool = true)
 }
 public struct StepOutcome {
     enum KeptLocalReason: Equatable { case noTarget, policyStayedLocal, declined, breakerOpen(until: Date?),
-                                      remoteFailed, egressNotAllowed }
+                                      remoteFailed, egressNotAllowed, refused(UserRequestRefusal), emptyAnswer,
+                                      consentUnavailable }
     enum Placement: Equatable { case local, remote(fromCache: Bool), keptLocal(KeptLocalReason) }
+    static let failurePhrases: [String]                    // what .suspiciousDone looks for
     let stepID: TaskStepID; let verdict: RoutingVerdict; let disposition: Placement
     let output: TaskEntry; let egress: EgressPlan?
+    let localUsage: TokenUsage?; let isCut: Bool           // isCut: a local text that ends at the answer limit
 }
 public struct TaskTally {
     struct Call { let stepID: TaskStepID; let destination: EgressDestination; let fromCache: Bool
-                  let ledgerRecord: CostLedger.Record?; var costUSD: Decimal? }   // 0 for a cache hit
+                  let ledgerRecord: CostLedger.Record?             // nil for an offerStep call that left none
+                  var costUSD: Decimal? }                          // 0 for a cache hit, nil when unknown
     private(set) var calls: [Call]
     var knownCostUSD: Decimal; var unknownCostCount: Int; var cachedCount: Int
 }
@@ -3145,12 +3235,94 @@ public final class TaskOrchestrator {
              imageSteps: Set<TaskStepID> = []) async throws -> [StepOutcome]
     func runStep(_ step: PlanStep, question: String, hasImage: Bool = false, settings: TaskRunSettings,
                  consent: any ConsentGate) async throws -> StepOutcome
+    // A step planned to be remote: always asks, runs nothing on the device, returns a cancel as .stopped.
+    func offerStep(_ step: PlanStep, question: String, settings: TaskRunSettings,
+                   consent: any TaskConsentGate) async throws -> RemoteStepResult
+}
+public struct RemoteStepResult {
+    enum Placement: Equatable { case sent(output: TaskEntry, fromCache: Bool), kept(StepOutcome.KeptLocalReason), stopped }
+    let disposition: Placement; let egress: EgressPlan?; let consent: EgressConsentResult
+    let failure: (any Error)?                              // only with .kept(.remoteFailed)
+    let costRecord: CostLedger.Record?                     // also for a failed or stopped call that was billed
+    var responseInfo: RemoteResponseInfo?; var wasCalled: Bool; var isFromCache: Bool
 }
 ```
 
 A handoff sends the step's `EgressPlan` context with `policy.forTaskEgress`; a size overflow before any local draft
 is always asked, even for the LAN under `.autoWithConsentMemory`. A declined offer, an open breaker or a failed call
-keeps the local draft.
+keeps the local draft, and so does an answer that is blank without its reasoning (`.emptyAnswer`; the call is still
+tallied). A stored remote answer never includes its reasoning. `usesResponseCache: false` covers every remote call.
+
+### Task consent
+
+```swift
+@MainActor public protocol TaskConsentGate: Sendable {
+    // .approved sends; .notRequired sends only an untainted call; .declined and .notAsked keep it on the device.
+    func requestConsent(_ request: TaskConsentRequest) async -> EgressConsentResult
+}
+public struct TaskConsentRequest: Sendable {
+    init(target: RemoteTarget, stepID: TaskStepID, egress: EgressPlan, offer: EscalationOffer, isTainted: Bool,
+         allowance: TaskAllowance? = nil, isLimitReached: Bool = false)
+    let target: RemoteTarget; let stepID: TaskStepID; let egress: EgressPlan; let offer: EscalationOffer
+    let isTainted: Bool; var allowance: TaskAllowance?; var isLimitReached: Bool
+}
+public struct TaskAllowance: Sendable, Equatable {
+    init(key: CircuitBreakerKey, approvedTokens: Int, usedTokens: Int = 0, approvedCostUSD: Decimal?,
+         usedCostUSD: Decimal = 0)                         // approvedCostUSD nil: only tokens count
+    let key: CircuitBreakerKey
+    internal(set) var approvedTokens: Int; internal(set) var usedTokens: Int
+    internal(set) var approvedCostUSD: Decimal?; internal(set) var usedCostUSD: Decimal
+}
+@MainActor public final class AllowanceConsentGate: TaskConsentGate {   // one per task
+    init(presenter: any TaskConsentGate, plannedRemoteCalls: Int)
+    private(set) var allowance: TaskAllowance?
+}
+```
+
+The first untainted call asks for its size and cost times `plannedRemoteCalls`. A later one to the same target that
+fits gets `.notRequired`; one that does not fit asks with `isLimitReached`, and approval adds that call only. A tainted
+call always asks and leaves the allowance as it was. A call counts when it is let through, even if it then fails.
+
+### TaskRun and TaskTemplate
+
+```swift
+public struct TaskTemplate: Sendable, Hashable {
+    enum Fallback { case keepPrevious(TaskStepID), runOnDevice }
+    init(plan: OrchestrationPlan, fallbacks: [TaskStepID: Fallback] = [:])   // missing = .runOnDevice
+    let plan: OrchestrationPlan
+    func fallback(for stepID: TaskStepID) -> Fallback
+    static let draftAndReview: TaskTemplate                // borrador (local) → revision (remote)
+    static let diagnoseOutput: TaskTemplate                // extracto (local, reads .sources) → respuesta (remote)
+}
+extension PlanStep { var keptOnDevice: PlanStep }          // same step, .local and no egress
+extension RemoteTarget {                                   // about contextTokens of context, whatever the window
+    func cappedForTask(contextTokens: Int = 2000, answerTokens: Int, keepRatio: Double) -> RemoteTarget
+}
+
+@MainActor public final class TaskRun {                    // call run once per instance
+    // instructions: system prompt per step. settings: read again right before each step.
+    init(template: TaskTemplate, orchestrator: TaskOrchestrator, instructions: [TaskStepID: String] = [:],
+         settings: @escaping @MainActor () -> TaskRunSettings, gate: any TaskConsentGate)
+    func run(question: String, onEvent: @escaping @MainActor (TaskRunEvent) -> Void = { _ in }) async -> TaskRunResult
+}
+public enum TaskRunEvent { case started(TaskStepID, isRemote: Bool), finished(TaskStepRecord) }
+public struct TaskRunResult {
+    enum Completion { case finished, stopped, failed(any Error) }
+    let ending: Completion; let answer: TaskEntry?         // last completed output, also when stopped or failed
+    let isReviewed: Bool; let steps: [TaskStepRecord]; let tally: TaskTally; let trace: RunTrace
+}
+public struct TaskStepRecord {
+    let stepID: TaskStepID; let role: StepRole; let output: TaskEntry?; let remoteAttempt: RemoteStepResult?
+    let localUsage: TokenUsage?; let isCut: Bool; let isStopped: Bool; let failure: (any Error)?
+    var origin: Provenance?; var labels: EntryLabels?; var text: String?; var usage: TokenUsage?
+    var costState: TaskStepCostState?; var keptReason: StepOutcome.KeptLocalReason?; var manifest: [EgressManifestEntry]
+}
+public enum TaskStepCostState: Equatable { case onDevice, cached, known(Decimal), unknown }   // unknown: also a call with no record
+```
+
+Put only outside content, such as a paste, in the store before `run`; the request is the `question` of every step, not
+an entry. A cancel, `CancellationError` or `GenerationInterrupted` ends the run as `.stopped` and starts no fallback.
+Both built-in templates make at most one remote call.
 
 ### RunTrace
 
@@ -3190,7 +3362,7 @@ public struct RunTraceExporter: Sendable {
 ```
 
 Masking is best-effort: escapes and invisible characters are removed, then `PIIRedactor` patterns and IPv4
-addresses are replaced. Usernames, paths, hostnames, IPv6 addresses and keys without a known prefix are written as
+addresses are replaced. Usernames, paths, hostnames, IPv6 addresses and keys that match no known pattern are written as
 they are.
 
 ## iPhone workers (Mac assistant)

@@ -107,7 +107,9 @@ Every route needs `Authorization: Bearer <key>`. Keys are issued by the host app
   group and accessibility class are not enforced as on iOS.
 - `issueAPIKey` saves before it returns the secret: if the store throws, no key is issued. It also drops expired keys
   from the store in that save. `revoke(_:)` removes the key from memory even when the store's write fails (logged
-  only). "Last used" and the peer are saved at most once a minute per key, counted from the last write.
+  only), and ends that client's running and queued replies: a stream gets an `invalid_api_key` error event and no
+  `[DONE]`, a plain request a 401. "Last used" and the peer are saved at most once a minute per key, counted from the
+  last write.
 - If the store cannot be read when the server is created, `credentialLoadFailure` holds the error and `clients` is
   empty. `issueAPIKey` and `revoke(_:)` read the store again first; `issueAPIKey` throws while it still fails, so a
   save never replaces a list the server could not read.
@@ -169,6 +171,7 @@ Pairing, step by step:
 
 Browser tokens have the API-key format, are kept as digests in memory only, expire after 30 minutes without use or 8
 hours in all, and are bound to the address that paired: a token presented from another address is revoked.
+Ending a session also ends its running and queued replies; an expired one ends when its token is next used.
 `pairedBrowsers` lists them (no secrets); `revoke(_:)` ends one, `disconnectAllSessions()` all; `stop()` ends them
 and any pending pairing. The page keeps its token in `sessionStorage` and sends it only in `Authorization`, so no
 cookie or other ambient credential exists for a cross-site page to ride on.
@@ -237,7 +240,8 @@ The page:
 - the look of the Tonamox Remote chat: system blue, Apple's light and dark system colours, your messages in a
   right-aligned bubble tinted 15% with the accent (at most 80% wide), the model's reply full width with no bubble,
   role labels kept for screen readers only, and the composer as one rounded field with round Enviar / Send and
-  Detener / Stop buttons (44 px targets, named by hidden text). Before the first text a spinner and "Pensando…" /
+  Detener / Stop buttons (44 px targets, named by hidden text). Enter sends and Shift+Enter starts a new line; the
+  Enter that confirms a Korean or Chinese composition does not send. Before the first text a spinner and "Pensando…" /
   "Thinking…" stand in for the reply;
 - under a finished reply, when the server reports usage (the page asks with `stream_options.include_usage`), a
   line such as "1240 → 380 tokens · 4,2 s" in the page's number format (time from sending to the end of the
@@ -575,8 +579,8 @@ listens, or will reopen after a trip to the background, and an orange one when i
   with its address; choosing one shows that anyone on that network can read the conversation and what the peer lock
   does, and **Iniciar** asks again. States shown: stopped, starting (with the model's load progress), listening (the
   URL in large selectable text, plus an "unencrypted" warning on a network), suspended with its reason, failed with
-  its reason (`portInUse` names the port). A start still loading its model when the app goes to the background is
-  cancelled.
+  its reason (`portInUse` names the port). A start still loading its model, or about to open the port, when the app
+  goes to the background is cancelled and says «Interrumpido: la app pasó a segundo plano.».
 - **Pantalla.** **Mantener la pantalla encendida mientras sirve** (on by default, saved across launches, shown in any
   state) keeps Auto-Lock off while the server starts or listens and the app is in front, so the screen does not lock
   by itself and background the app. Its footer says it uses more battery and that leaving the app or locking the

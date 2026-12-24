@@ -382,9 +382,8 @@ the keyless 401 probe runs before any key is sent, keys live only in the Mac key
 are never shown, and the app never changes the wired limit itself.
 
 {: .warning }
-> Not run on a device yet: every step was tested against a fake usbmuxd, a loopback server and the simulator. Which
-> usbmux result means "nothing listening", whether the phone sees a usbmux peer as loopback, and the whole flow on a
-> real iPhone are still open.
+> Run on one iPhone over USB (2026-12-03): finding the phone, reaching its server, linking, checking, and one test answer
+> work. The comparison run, the wired-limit and reference steps, and losing the cable have only been tested without a phone.
 
 ## Reference projects
 

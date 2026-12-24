@@ -87,7 +87,7 @@ cloud provider or pass a `--base-url` (a public host there counts as cloud).
 ## Search the web
 
 [Web Search (Brave)]({{ '/guide/web-search' | relative_url }}) covers `BraveWebSearchSource`, a `WebSearchSource` on
-the Brave Search API with your own key: what each request sends, two pages per search, error mapping, Brave's terms
+the Brave Search API with your own key: what each request sends, at least two pages per search, error mapping, Brave's terms
 on storing results, and what is not verified.
 
 ## Serve a model to other tools

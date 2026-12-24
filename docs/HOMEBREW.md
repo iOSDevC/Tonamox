@@ -58,7 +58,7 @@ The whole release, from CI and the changelog to the tag and the docs, is in [REL
 3. **Create the GitHub release** for `v<version>` and upload
    `build/tonamox-v<version>-macos-arm64.tar.gz` as a release asset.
 4. **Update `Formula/tonamox.rb`**: `version`, `url`, `sha256`, `license "AGPL-3.0-or-later"` for
-   any tarball built after af056da, and the install lines in [RELEASING.md](RELEASING.md) step 10
+   any tarball built from 726b0b3 on, and the install lines in [RELEASING.md](RELEASING.md) step 10
    (bundles, license texts, exec wrapper). If the tap exists, copy the formula into it and push.
 
 The tag only locates the tarball. Swift package consumers still pin the package by

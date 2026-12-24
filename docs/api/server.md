@@ -40,7 +40,7 @@ Members are listed without the `public` keyword.
 | `func allowAnotherComputer()` | Interface exposure with `.firstPairedPeer`: one more computer may pair or use a key during `limits.pairingWindow`; no-op on loopback or before the first lock |
 | `func openPairingWindow()` | Accepts one pairing for `limits.pairingWindow` (120 s); needs a presenter and `.browserPage` |
 | `func denyPairing(_ id: PairingRequest.ID)` | Ends the pending request and closes the window |
-| `func disconnectAllSessions()` | Ends every browser session; API keys stay |
+| `func disconnectAllSessions()` | Ends every browser session and its running and queued replies; API keys stay |
 | `func start() async throws -> ServerEndpoint` | Throws `ServerFailure` (`.portInUse`, `.alreadyRunning`, `.listener`, `.interfaceUnavailable`) |
 | `func stop() async` | Closes the port and every connection, ends running generations, every ingest ticket, every browser session and the pending pairing |
 | `func suspend(_ reason: SuspendReason) async` | For macOS/visionOS `scenePhase`; iOS does it on backgrounding |
@@ -49,7 +49,7 @@ Members are listed without the `public` keyword.
 | `func turnstile(for modelID: String) -> GenerationTurnstile?` | |
 | `func issueAPIKey(label: String, scopes: ClientScopes = [.chat, .models], lifetime: Duration? = .seconds(7 * 86_400)) throws -> IssuedAPIKey` | Saves the digest through the credential store; after a failed initial read it reads the store again first and throws while that fails |
 | `private(set) var credentialLoadFailure: (any Error)?` | Why the credential store could not be read at init; nil once a read succeeded (`clients` is empty meanwhile) |
-| `func revoke(_ id: ClientInfo.ID)` | An API key, or a browser session by its `BrowserSessionInfo.id` |
+| `func revoke(_ id: ClientInfo.ID)` | An API key, or a browser session by its `BrowserSessionInfo.id`; its running and queued replies end with `invalid_api_key` |
 | `func states() -> AsyncStream<ServerState>` | New stream per call, starts with the current state |
 | `func events() -> AsyncStream<ServerEvent>` | New stream per call |
 

@@ -11,8 +11,96 @@ tarball; it is not a version you can require.
 Changes since `v1.3.0` (7653c93, 2026-07-08). `v0.1.0` (97ab9d1, 2026-07-10) was tagged two days later on the
 same history, so it already contains the first hybrid, SystemTool and `aura` CLI entries below.
 
+### Documentation in four languages
+
+- The site and the README have versions in Spanish, Korean and Simplified Chinese, with a language menu on every page.
+  Translated so far: the home page, the guide index, Quick Start, Installation and the main sections of the README;
+  the rest opens in English and is marked EN. Each page says which English version it comes from, and the Korean and
+  Chinese ones that no native speaker has reviewed them. The English addresses do not change.
+- `scripts/docs_i18n.py` finds translations that fell behind the English or lost code, links or headings.
+- Long commands, wide tables and some placeholders in the English pages were cut off or hidden; they can be read now.
+- The home page now names web search among the features that send data off the device.
+
 ### TonamoxTerminal: chat, models and downloads
 
+- **«Tarea» / “Task” mode** in the Tonamox Remote chat. A message becomes two steps: the iPhone's model drafts the
+  answer and a remote one corrects it, or, for «Pegar salida», the iPhone extracts the errors and a remote one explains
+  them, so the pasted output itself is not sent. The chip's menu picks the second step's destination: only this iPhone (the
+  default), a server on your local network, Claude or Venice. The remote step always asks, with the list of what it
+  sends; if it is not sent, the draft is shown as «Sin revisar» or the diagnosis is finished on the iPhone. Each step
+  shows its engine, origin, tokens, cost and what was sent; a call that failed or was stopped counts with an unknown
+  cost. Only the request, the answer and one notice are saved. The iPhone's steps run without thinking, and an extract
+  shown on its own has no command buttons.
+  - **Step size.** The iPhone's steps use the context window you chose, else the last one measured, between 2,048 and
+    4,096 tokens. If the model loads with less room, the step is built once more for 2,048 and marked as shortened.
+    That second try has not run with a real model.
+  - **Export.** «Pasos de la tarea» › «Exportar» shares a folder with `steps.jsonl` and `review.json`. Emails, keys
+    and passwords in known formats and IPv4 addresses are masked; usernames, paths and host names are not, and the
+    screen says so.
+    Not offered in a temporary chat.
+  - **Commands in any chat.** A line that should wait for an earlier line's output says so, and «Escribir por USB» asks
+    before repeating a command whose last two pasted outputs are the same.
+  - Tasks and the export were checked in the Simulator with a scripted remote and an echo engine; not yet with a real
+    local model, a real provider or an iPhone. The question before repeating a command was not run in the app: it needs
+    a connected Mac. See [Task mode in Tonamox Remote](docs/guide/hybrid.md#task-mode-in-tonamox-remote).
+- The Tonamox Remote chat no longer hangs while an accessibility client reads the screen (reproduced with a tool that
+  reads the accessibility tree; VoiceOver uses the same path but was not run). SwiftUI's lazy stack kept placing and
+  dropping a short last message. With such a client the chat now lays out the last 10 to 19 messages and
+  «Mostrar mensajes anteriores» / “Show Earlier Messages” brings 20 more. Older messages are hidden again only when
+  you send the next one, never while a reply arrives. Without such a client nothing changes.
+- **A chat is saved when a turn starts**, not only when it ends, so your question is in the history if the app is
+  closed during the reply (checked in the Simulator by killing the app). The reopened chat does not say that the reply
+  was cut.
+- **«Memoria al salir de la app» / “Memory When Leaving the App”**, on the model sheet's files page, lists the last 10
+  times the app was left with a model loaded or loading: when, whether its memory was freed, how long it took, the
+  available memory before and after, and whether a reply or a load was running. An entry left unfinished by an earlier
+  launch reads «La app terminó antes de acabar» / “The app ended before it finished”. Not run on an iPhone.
+- **Load time in the battery report.** Each run says how long its model took to load and the available memory before
+  and after, or that it was already loaded, in Markdown, PDF and JSON (`modelAlreadyLoaded`, `loadSeconds`,
+  `availableBeforeLoadBytes`, `availableAfterLoadBytes`; null when unknown). Only the load is timed: mapped weights are
+  read later. The CSV does not change.
+- **Tonamox Remote in Korean and Simplified Chinese.** With the iPhone in one of those languages, the whole app is
+  translated: the chat, tasks and their permission sheets, pasting and capturing output, web search, the model list,
+  browser, details and import, downloads, provider cards and keys, the web server and its keys, pairing, the Mac's
+  enrolment, the Bluetooth keyboard, the side menu, the system permission texts, the download's Live Activity, and the
+  model tests (the battery) with their results, comparisons, generated tests, Claude's second opinion and exported
+  reports. Traditional Chinese falls back to the next language on your list.
+  - The tests themselves stay in Spanish: titles, prompts, expected answers and the grader's reasons, so a battery is
+    graded, saved and compared the same way in every language. The CSV is identical in every language; in the JSON only
+    the diagnosis and the reason of a withheld reply follow it. The web server's chat page is in Spanish and English
+    only, and a few errors that come from the engines stay in English.
+  - In Korean or Chinese the chat asks the model to reply in that language. How well each model does it was not measured.
+  - The translation was made by a machine and no native speaker has read it. Checked in the Simulator, not on an
+    iPhone: the chat with an echo engine, and the battery's screens and reports with sample results, without running
+    it. The web server was not seen running, nor a provider with a key, a second opinion or a request for generated
+    tests.
+  - Typing with the Pinyin keyboard while a reply arrives offered single syllables instead of whole words. Fixed; seen
+    once in the Simulator before the change and once after it.
+  - Some texts that showed Spanish in English gained an English version, among them what Brave Search receives and why a
+    Brave search failed.
+- **TonamoxUI in Korean and Simplified Chinese.** Every text of the module's catalog has both, so an app that lists `ko`
+  or `zh-Hans` shows them. No native speaker has read them.
+- The permission sheets for sending off the iPhone and for searching the web show their question in full at the
+  accessibility text sizes; the bar cut it.
+- **Korean and Chinese text in the chat.**
+  - A long message or paste is no longer refused or cut when it fits: the context window counts one token per Korean or
+    Chinese character instead of one and a half. The figures of a task's permission sheet count them as the SDK does.
+  - Bold that touches Korean or Chinese (`**중요:**이`, `**注意：**不要`) is drawn as bold in a finished reply instead of
+    showing its asterisks. When a line has several bold parts with no spaces, the wrong part can still be bold.
+    Paths and operators such as `build/**를` or `f(**옵션)` keep their asterisks. Tested on parsed text, not looked at
+    again in the app since that last change.
+  - The highest cost shown before Claude judges a reply counts at least one token per Korean or Chinese character.
+  - Korean copied from a Mac file name, which arrives split into its letters, is joined when you send or paste it.
+  - A server key name written only in Korean or Chinese says which characters are allowed instead of asking for a name.
+- While the capability tests run, a note above the field says that you can send when they finish; “Add to Chat” says it
+  too.
+- VoiceOver announces when a reply or a task ends, comes back empty, is stopped or fails; if the app is not active, it
+  waits until you return. Not run with VoiceOver yet.
+- Tonamox Remote's web server says «Interrumpido: la app pasó a segundo plano.» when leaving the app stops a start at
+  its last step; before, it only read as stopped. Not run in the app.
+- The cloud settings shared with the other apps are in Spanish in Tonamox Remote («Claves API y envío remoto»), and
+  their title is no longer cut at the normal text size. In English, that screen is now called “API Keys and Remote
+  Sending”, and the side menu's downloads and the reason a command cannot be sent without a Mac are in English.
 - **Models split into several GGUF files** (`…-00001-of-00002.gguf`) can be found, sized, downloaded, imported, loaded
   and deleted as one model, in Tonamox Remote, TonamoxUI, the `tonamox` CLI and the `models_check` MCP tool. The search
   offers any split whose parts are all listed in the repo, with its total size and number of parts; one with a part
@@ -25,6 +113,16 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
     call”. Stored reasoning probes are recomputed. The MLX path still uses the stock parser.
     Its `off` effort is no longer offered as a level next to the «Pensamiento» switch, and an effort the template refuses
     with thinking disabled is dropped instead of failing the turn.
+  - **Qwen4 tool calls.** GGUF models that write calls as `<tool_call><function=name><parameter=key>…` now run their tools on Tonamox's own engine: every call in a reply runs, two to the same tool
+    included, string arguments keep their exact text, a reasoning budget applies, and the expert cache works with
+    tools. Tested on the real Qwen4 template and written calls, not yet with a model; Qwen3.5 and LFM3
+    templates write the same form and change engine too, untested. Qwen3-Coder stays on LocalLLMClient's engine, which
+    accepts its calls without the outer tag. For every `<tool_call>` model, a call may now quote the tags in an
+    argument: it runs whole and what it quotes does not. After a block that is not a whole call, nothing else in that
+    reply runs.
+  - **Automatic context.** A model with its experts in storage may now get up to 4096 tokens instead of 2048 when they
+    fit in memory, so a long pasted output leaves room for the answer. With the expert cache on, it only passes 2048
+    if the cache fits too. Not measured on an iPhone.
   - **Version list.** A version that fits by leaving its experts in storage says so, instead of “Tight fit, under 20 %
     headroom” next to a low memory figure.
   - **Lookup tables.** For Qwen4 (`qwen4exp`) GGUFs, the per-layer table that llama.cpp reads from storage no longer
@@ -41,12 +139,15 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - **Expert cache (experimental, off by default)** for GGUF mixtures of experts that run with their experts in storage.
   In Tonamox Remote, «Caché de expertos» keeps 2, 3 or 4 GiB of experts in GPU memory, with automatic, mapped or
   direct reads, and shows how often the last run found an expert there. A size that does not fit is not offered, and a
-  cache that cannot be used refuses the load instead of being dropped. The battery report names the size, the read mode
+  cache that cannot be used refuses the load instead of being dropped. With no model in memory, a size that fits the
+  app's limit but not the memory free at that moment shows a warning that the model would not load; the figure is read
+  when the screen is drawn. The battery report names the size, the read mode
   and the memory allocated, and does not reuse results measured with another setting. At temperature 0 the text can
   differ from a run without it, because the experts then run on the GPU and not on the CPU. Core:
   `ExpertCacheOptions`, `ExpertCacheError`, `ExpertCacheUse`, `Model.withExpertCache(_:)`,
-  `Model.acceptsExpertCache()`, `HardwareAnalyzer.expertCacheFits(_:placement:profile:)`. Checked on a Mac with a
-  small synthetic model; speed and memory on an iPhone are not measured.
+  `Model.acceptsExpertCache()`, `HardwareAnalyzer.expertCacheFits(_:placement:profile:)`. Checked on a Mac with
+  small synthetic models, one of them looped like Inkling 2 Mini, which can use the cache too; speed and memory on an
+  iPhone are not measured.
 
 - **Leaving the app while a GGUF model replies now frees the model.** The paused reply ignored the cancellation and
   kept the model in memory, and iOS could close the app for it. The reply now stops where it was paused, and Tonamox
@@ -320,7 +421,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   8192 up to the model's maximum, kept per model, with the KV memory difference («Usa ~N MB más de memoria; con poca
   memoria iOS puede cerrar la app.») and a warning above Automático. It applies on the next load; chat reply length,
   reasoning budgets and the battery follow the loaded window unchanged. Expert offload's automatic window stays
-  1024–2048 tokens. Core: `Model.contextWindowOverride`, `withContextWindow(_:)`, `loadedInPlace(from:)`,
+  1024–4096 tokens. Core: `Model.contextWindowOverride`, `withContextWindow(_:)`, `loadedInPlace(from:)`,
   `withLocalHeaderMetadata()`, `estimatedKVCacheMB(contextLength:)`; `HardwareAnalyzer.automaticContextWindow`,
   `contextWindowCeiling`, `chosenContextWindow`, `platformContextCeiling`; `ModelManager` caches each chosen window
   apart and evicts the old one first, cancelling a load of another window still in flight. Memory admission counts the
@@ -430,7 +531,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 ### License
 
 - TONAMOX is now licensed under **AGPL-3.0-or-later**, or under a commercial license from the copyright holder
-  (af056da). Commits up to and including 1647874, among them every earlier tag (`v0.1.0`, `v1.0.0`–`v1.3.0`),
+  (726b0b3). Commits up to and including 1647874, among them every earlier tag (`v0.1.0`, `v1.0.0`–`v1.3.0`),
   remain under the MIT License. See [License](README.md#license).
 - Contributions are accepted under the terms in [CONTRIBUTING.md](CONTRIBUTING.md) and must be signed off.
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the dependencies' licenses. It now holds the exact pins
@@ -643,9 +744,28 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   `TaskTally`) run a plan with local steps and handoffs through `routeAndEscalate`; `RunTrace` and
   `RunTraceExporter` keep a run in memory and write a masked `steps.jsonl` and `review.json`. `RoutingInput.isTainted`
   and `routeAndEscalate(tainted:)` make a tainted request ask even for a LAN target under `.autoWithConsentMemory`
-  (`decide` and `decideUserRequested`); both default to `false`, so existing callers behave as before. No app calls
-  any of it yet (no task mode UI), and nothing ran against a real provider: tests use fakes only. See
+  (`decide` and `decideUserRequested`); both default to `false`, so existing callers behave as before. Nothing ran
+  against a real provider: tests use fakes only. See
   [Orchestration (preview)](docs/guide/hybrid.md#orchestration-preview).
+- Tasks (TonamoxCore, preview): `TaskRun` runs a `TaskTemplate` (`.draftAndReview`, `.diagnoseOutput`) step by step and
+  returns a `TaskRunResult` with a `TaskStepRecord` per step, the `TaskTally` and the `RunTrace`.
+  `TaskOrchestrator.offerStep` offers a step planned to be remote without a local draft and returns a
+  `RemoteStepResult`; it always asks, through the new `TaskConsentGate`, whose `TaskConsentRequest` carries the
+  manifest and the taint. `AllowanceConsentGate` turns the first approval into a `TaskAllowance` of tokens and cost for
+  the rest of the task. Also `RemoteTarget.cappedForTask`, `PlanStep.keptOnDevice`, `TaskRunSettings.reasoning` and
+  `usesResponseCache`, `StepExecution.usage` and `isCut`, and the `StepOutcome.KeptLocalReason` cases `refused`,
+  `emptyAnswer` and `consentUnavailable`. `runStep` stops at a cancel before it starts local work.
+- Escalation triggers (TonamoxCore, preview): `EscalationTrigger` rows in `RoutingRuleTable.standard` treat a confident
+  local draft as a weak one when its text says it failed, the same text came three times, four steps in a row added
+  nothing new, or ten steps passed. They follow the consent mode, so under `.autoWithConsentMemory` such a draft goes to
+  the LAN server without a prompt; a tainted one is always asked. New: `TaskProgress`, `StepRoutingInput.progress`,
+  `RoutingRule.init(trigger:)`, `RoutingVerdict.firedTrigger`, `StepOutcome.failurePhrases`. The counts are not measured.
+- `AgentCrew` escalation is stricter. The Reviewer's notes go framed as untrusted data and fitted to the target, with
+  secrets redacted for every target, the LAN included, whatever `piiRedaction` says. A run in which a tool returned
+  documents, past tasks or web text is always asked, so «auto» for the LAN no longer sends it on its own, and a host that
+  leaves the default `DenyingConsentGate` keeps the local draft. A run that read the web and also documents or past
+  tasks never escalates. A remote answer that is blank without its reasoning keeps the local draft too, and the
+  reasoning never enters the report.
 - MLX reasoning budget and template-opened blocks. MLX text models now close the
   reasoning block at the `ReasoningOptions` budget and, with thinking off, at once, as GGUF does: `MLXDecodeLoop`
   runs the same meter (`BudgetedDecode`) and feeds the closing text on the same KV cache, so the prompt cache stays
@@ -1592,6 +1712,21 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Fixed
 
+- Korean and Chinese text is counted with more tokens per character in prices, `estimatedInputTokens`, the size rule and
+  saved turns (`Turn.tokenEstimate`; turns already saved keep theirs), where 4 characters per token was too low.
+  `EgressPlanBuilder` still fits such a context in its budget. `ContextCompressor` splits at `。！？`, keeps those signs
+  and finds the Korean and Chinese words of the question. Other text gives the same results as before.
+- The local server's browser page no longer sends a message on the Enter that ends a Korean or Chinese composition in
+  Safari, which was only tested with simulated events.
+- MLX vision and document models now get the chat's image. With the pinned mlx-swift-lm, the call the SDK used left the
+  list of images that the models read empty, so they probably answered without seeing the photo (the empty list was
+  measured; no vision model was run). The image also stays in memory instead of a JPEG in the temporary folder, files that earlier
+  versions left there are removed once they are over an hour old, and an image that cannot be encoded throws
+  `TonamoxError.imageProcessingFailed` instead of sending the prompt without it. Memory use and speed with a real photo
+  are not measured.
+- `TaskOrchestrator`'s handoff stores the remote answer without its reasoning and keeps the local draft when nothing
+  else is left. `HybridEscalator.routeAndEscalate` takes `usesResponseCache` (default `true`), and the handoff passes
+  the task's setting.
 - `ReasoningSplitter` reads Inkling's (Thinking Machines) channel format: `<|content_thinking|>…<|end_message|>` is
   reasoning, `<|content_text|>` starts the answer, and `<|message_model|>`, `<|content_text|>` and
   `<|end_message|>` never reach the answer. A reasoning budget closes a thinking part with
@@ -1663,7 +1798,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   stops, and `stream(_:in:)` and Apple Intelligence streams cancelling when the consumer stops.
 - Consent shows, caches and prices the exact escalation payload; redaction applies on the policy path; the cost
   cap holds at the consent gate; unknown spend is never priced as $0.
-- `HybridEscalator` no longer caches an empty or whitespace-only answer (a reasoning model that spent `maxTokens`
+- `HybridEscalator` no longer caches an answer that is blank once its reasoning is removed (a reasoning model that spent `maxTokens`
   thinking), which `ResponseCache` then served for every repeat of the request; and an escalation whose stream
   fails after reasoning deltas is recorded in the cost ledger.
 - A loaded model stays ready when another sampling load fails.
@@ -1717,6 +1852,20 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Security
 
+- `PIIRedactor` masks an assignment that touches Korean or Chinese text (`密码是DB_PASSWORD=…，`) or uses a full-width `：`
+  or `＝`, which it could miss, and usually keeps the words after the value, except after an unquoted password. A value
+  between full-width marks (`「…」`, `（…）`) is masked without them. A port in a web address, or a URL password, followed by
+  such text no longer hides the words up to the next email address. Checked with made-up secrets and random texts, not
+  with real ones; the Korean and Chinese samples have not been read by a native speaker.
+- `PIIRedactor` knows many more secrets: current key formats (Anthropic, OpenAI, OpenRouter, Stripe, Google, xAI, Groq,
+  Hugging Face, GitHub, GitLab, npm, AWS and Tonamox's own), JWTs, private key blocks (also cut at either end or with a
+  prefix on every line), the password in a URL, and long values assigned to upper-case names such as `API_TOKEN`. The
+  last rule guesses: it can mask a constant that is no secret and miss a secret made of words. With no match, the
+  consent sheets now say that no known pattern was found and that this is only a help, instead of “nothing found”. List and
+  limits: [Core API](docs/api/core.md#hybrid-inference).
+- Local server: revoking an API key, ending a browser session or disconnecting all browsers also ends that client's
+  running and queued replies, with `invalid_api_key`; a session that expired or is used from another address ends them
+  too. A request whose key is revoked while its body arrives gets 401.
 - The local server binds 127.0.0.1 by default, needs a bearer key on every model route (digests at rest, 7-day default
   lifetime), sends no CORS headers, enforces a `Host` allowlist and `Origin`/`Sec-Fetch-Site` rules before auth,
   counts only presented wrong keys toward a global failure budget, refuses `tools` and tool-enabled model instances,
@@ -1746,7 +1895,7 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
   approved prompt to another host.
 - TonamoxTerminal: the compatible server's key is bound to the origin (scheme, host, port) it was typed for and is
   deleted when a new origin is saved without a key; the consent sheet names the server's host and port; a server
-  error shows only its status code.
+  error shows its status code and at most 200 characters of the server's own message, with the saved key removed.
 - mlx-swift is held below 0.31.5: 0.31.6 is the version in an open report of an app hanging before `main()` on an
   iPhone running iOS 27 (mlx-swift #485), and 0.31.5 does not build for iOS (#436).
 

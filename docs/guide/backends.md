@@ -243,9 +243,9 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   fits but leaves less room than `maxTokens` gets a reply cut at the end of the context, with no error. Resuming a
   saved conversation is the usual case: `chat(_:in:)` sends up to `maxContextTokens` (3072 by default), more than
   the 1024 or 2048 tokens iOS falls back to when neither the entry nor the file's header gives KV metadata, and
-  than the 1024–2048 tokens a mixture of experts gets with its experts on the CPU. On a small context pass a
+  than the 1024–4096 tokens a mixture of experts gets with its experts on the CPU. On a small context pass a
   `maxContextTokens` that leaves room for `maxTokens`, with a margin, since it is an estimate (about 4 characters
-  per token). Trimming is not reported in
+  per token, fewer in Korean and Chinese). Trimming is not reported in
   `lastContextOverflow`. A system turn plus newest user turn that alone exceed the context throw
   `LLMError.failedToDecode` (`context size exceeded`).
 - **Reusing the KV cache:** after a reply that ended by itself (end of generation, or a full context), the cache
@@ -295,22 +295,29 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   `lastToolTurn.skipped`. Every round shares the turn's `maxTokens` (see
   [Tool calling]({{ '/api/core' | relative_url }}#tool-calling-gguf-and-mlx)). Which code reads the calls depends on how the
   model is asked to write them:
-  - **`<tool_call>` JSON** (`<tool_call>{"name": …, "arguments": {…}}</tool_call>`): templates without tool support,
-    which get it from the injected tool instructions, and templates that write a call that way, such as Qwen2.5's
-    (checked at load by rendering a sample call). The turn runs on Tonamox's own context, like a turn
+  - **`<tool_call>` tags**, around JSON (`<tool_call>{"name": …, "arguments": {…}}</tool_call>`) or around
+    `<function=name><parameter=key>value</parameter></function>`: templates without tool support, which get the JSON
+    form from the injected tool instructions, and templates that write a call either way, such as Qwen2.5's (JSON)
+    and Qwen4's (`<function=…>`; Qwen3.5's and LFM3's write the same form, untested), checked at load
+    by rendering a sample call. A `<function=…>` template without `<think>`, such as Qwen3-Coder's, is left to
+    LocalLLMClient's parser (next item), because its models may omit the `<tool_call>` tag. The turn runs on Tonamox's own context, like a turn
     without tools, and Tonamox's parser reads the calls: every call in a reply runs, two to the same tool included;
-    a `<tool_call>` block that is not such an object stays in the visible text; arguments reach the tool as JSON with
-    sorted keys. The round joins the conversation as the reply exactly as the model wrote it, its `<tool_call>` text
+    a `<tool_call>` block that is not one whole call stays in the visible text with everything after it, and nothing in
+    that text runs, since it may be a call that an argument quotes; arguments reach the tool as JSON with
+    sorted keys. In the `<function=…>` form a parameter the tool declares as a string keeps its exact text, and any
+    other value is read as JSON, or passed as a string when it is not. The `<function=…>` form has not been run with
+    a real model on this path. The round joins the conversation as the reply exactly as the model wrote it, its `<tool_call>` text
     included, followed by one tool turn per result. On a template that renders tool turns natively (Qwen2.5's), the
     next reply's prompt then goes on from the reply at a special token and extends the KV cache (see
     **Reusing the KV cache**). That holds while another round may run: the reply after the last allowed round (at
     the default of 1, the reply after the first round) is sent without the tool instructions and re-prefills. On a
     template without tool support (SmolLM2's, Gemma 3's), each round's results join the reply's assistant turn after
-    a newline, not a special token, so every round re-prefills. A turn with rounds leaves nothing the next turn can
+    a newline, not a special token, so every round re-prefills, and so does Qwen4 after a reply
+    that reasoned, since its template places that reasoning differently. A turn with rounds leaves nothing the next turn can
     reuse, since the conversation keeps only its answer.
     `maxTokens` counts every token the model writes, its calls included. A cut reply stops its decode, as without
     tools.
-  - **Other formats** (for example Llama 3.1's, Mistral's and Gemma 4's, and templates that write arguments as XML)
+  - **Other formats** (for example Llama 3.1's, Mistral's and Gemma 4's, and templates that write arguments as XML outside `<tool_call>`)
     run on a LocalLLMClient `LlamaClient` and its parser, with the same rendering and a clean start for every round:
     each round prefills the whole conversation again. LocalLLMClient keeps only the first call per tool name in one
     reply (`LlamaClient.swift:119-124` in 0.5.0), and `maxTokens` counts only the visible text. The client decodes

@@ -55,7 +55,7 @@ description: "Add Tonamox to your iOS, macOS, or visionOS project via Swift Pack
 - **It cannot be a package dependency.** SwiftPM refuses a package fetched by URL that depends on a local package
   (`is required using a revision-based requirement and it depends on local package`), with a commit rule and with a
   branch rule.
-- **What you can use today.** `development` at `11077e8` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp
+- **What you can use today.** `development` at `dffb18c` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp
   b8851). The [Swift Package Manager](#swift-package-manager) steps are for that commit, or for a later one once the
   fork is published. Its model catalog and APIs are older than the ones this guide describes.
 - **Example apps.** `TonamoxExample.xcodeproj` refers to this package as `../../../AuraLocal`, so the checkout folder
@@ -120,7 +120,7 @@ let package = Package(
 
 ### Pin a commit
 
-`development` at `11077e8` depends on LocalLLMClient by revision, so SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Put a commit SHA from `development` in `revision:`. `branch: "development"` moves with every push, and stops resolving if this branch's manifest reaches it before the fork is published.
+`development` at `dffb18c` depends on LocalLLMClient by revision, so SwiftPM rejects a version requirement (`from:` or `exact:`) on Tonamox. Put a commit SHA from `development` in `revision:`. `branch: "development"` moves with every push, and stops resolving if this branch's manifest reaches it before the fork is published.
 
 ---
 
@@ -256,7 +256,8 @@ shared file once. That file is plain JSON, not an App Group `UserDefaults` suite
 
 **What your app declares.** Tonamox sends nothing to its developer. Hybrid escalation sends text (system prompt,
 question and compressed context) to the endpoint your app configures, after your `ConsentGate` approves it; model
-downloads request files from Hugging Face, with your token for gated repos. Whether that is data your app collects
+downloads request files from Hugging Face, with your token for gated repos; web search, if your app adds it, sends
+the query to the search service once its approver says yes. Whether that is data your app collects
 depends on who runs the endpoint and how long it keeps requests, so declare it in your app's own manifest and App
 Store privacy details when it applies, for example `NSPrivacyCollectedDataTypeOtherUserContent` for App
 Functionality.

@@ -309,10 +309,22 @@ host `.cloud`. Each `Failure` has an `errorDescription` that says what to do nex
 
 Escalation isn't only for the top-level answer. In `AgentCrew`, the Architect step's local
 draft goes through `routeAndEscalate(localAnswer:)` and escalates only when it looks weak;
-the Extractor, Reviewer and Reporter steps always stay local. It reuses the same compression,
-consent, and cost machinery, and redacts per the policy's `piiRedaction` (cloud targets by
-default). Fail-closed: any error or a *stay-local* decision keeps the local draft. It passes no
-`targets:`, so it escalates only to a llama-server, Ollama or Magnitude on the same machine, or to a cloud key.
+the Extractor, Reviewer and Reporter steps always stay local. It reuses the same consent and
+cost machinery, and redacts for every target, the LAN included, whatever the policy's `piiRedaction` says
+(`EscalationPolicy.forTaskEgress`). Fail-closed: any error, a *stay-local* decision or an answer that is
+blank without its reasoning keeps the local draft; the reasoning is never part of the report. Targets
+come from the default discovery, so it escalates only to a llama-server, Ollama or Magnitude on the same machine, or
+to a cloud key.
+
+The Reviewer's notes go as context, framed as untrusted data and fitted to the target's budget. What the run read
+limits the escalation:
+
+- Once a tool has returned document passages, recalled turns or web text (or a failed search's message), the run is
+  tainted: it is offered, never sent on its own, also to a LAN server under `.autoWithConsentMemory`. The Extractor is
+  told to call `queryDocuments` and `recallPastTasks` on every run, so with matching documents or past runs that mode
+  asks each time, and the default `DenyingConsentGate` then keeps the local draft.
+- A run that read both web text and documents or recalled turns never escalates, and nobody is asked: consent is not
+  counted as a boundary.
 
 The reusable pipeline lives in the **`TonamoxAgents`** module (requires iOS 27 / macOS 27 / visionOS 27 and
 the Xcode 27 SDK):
@@ -393,7 +405,8 @@ gets control-token escaping only on GGUF; natural-language persuasion is not sto
 ## Orchestration (preview)
 
 TonamoxCore has the building blocks for one task whose steps run on a local engine and, when needed, hand off to a
-remote one. No app uses them yet and they have run only against fakes.
+remote one. The Tonamox Remote example app uses them in its [«Tarea» mode](#task-mode-in-tonamox-remote). They have
+run against fakes and, in the Simulator, with a scripted remote; not yet with a real local model or a real provider.
 
 - **`TaskContextStore`** (actor) holds the task's `TaskEntry` values. Each has a `Provenance` (`.user`, `.local`,
   `.remote`, `.tool`, `.web`) and `EntryLabels` (`Trust`, `Sensitivity`). A `.web` entry, or one from a tool that is
@@ -405,7 +418,8 @@ remote one. No app uses them yet and they have run only against fakes.
 - **`EgressPlanBuilder.build`** turns the entries a step sends into an `EgressPlan`: it refuses untrusted with
   private entries, redacts before sizing, shares the `EngineBudget` (`contextWindow × keepRatio − answerTokens`, at
   least 256 tokens) among the entries, shortens trusted ones and fits and frames each untrusted one on its own, so
-  compression never drops a boundary line. `payload` is the exact request; `manifest` says per entry whether it went
+  compression never drops a boundary line. A shortened Korean or Chinese entry uses less than its share of the budget,
+  because each of its characters is counted as a whole token. `payload` is the exact request; `manifest` says per entry whether it went
   whole, shortened or omitted, framed or not, and how many redactions it had.
 - **`CircuitBreakerRegistry`** keeps one `CircuitBreaker` per provider and model, in memory: 3 network failures
   (offline, timeout, unreachable host, 429, 5xx) within 60 s open it for 120 s, a failed probe doubles that up to
@@ -414,13 +428,34 @@ remote one. No app uses them yet and they have run only against fakes.
 - **`TaskOrchestrator`** runs an `OrchestrationPlan` (`PlanStep`: role, `EngineChoice`, `InputSelector`s, allowed
   `ToolClass`es, `allowsEgress`). Local steps go through your `StepExecutor`; `RoutingRuleTable.standard` (first match
   wins) keeps image and `.local` steps local, only offers a tainted step whose trigger fired or an oversized one,
-  and hands a weak local draft to
+  and hands a weak local draft, or one an `EscalationTrigger` fired on, to
   `routeAndEscalate` with the `EgressPlan` context, never the whole history. `TaskTally` lists the task's remote
-  calls, a cache hit at zero cost.
+  calls, a cache hit at zero cost. An `offerStep` call that fails or is stopped before any output has no ledger record:
+  it is still listed, with an unknown cost.
+- **`EscalationTrigger`** rows, last in the standard table, treat a confident draft as a weak one when code sees a
+  problem: the text says it failed («no pude», "failed to"…, `.suspiciousDone`), the same text came a third time
+  (`.repeatedState(3)`), four steps in a row added no new text (`.noProgress(4)`), or ten steps passed
+  (`.reviewEvery(10)`). The policy still decides: under `.autoWithConsentMemory` an untainted step goes to the LAN
+  server without a prompt. A count reached on a step that skips the check (`.local`, image, size overflow) is due on
+  the next step that is checked. The counts are starting values, not measured. `RoutingVerdict.firedTrigger` names the
+  one that fired.
+- **`offerStep`** (`TaskOrchestrator`) is for a step planned to be remote: no local draft and no routing table, but the
+  guard, the policy, the cost cap and the breaker still apply, and the gate is asked on every call they let through,
+  also for the LAN under `.autoWithConsentMemory`. It never runs anything on the device: `RemoteStepResult` says
+  whether the step was `.sent`, `.kept` (with the reason) or `.stopped`, and what was billed.
+- **`TaskConsentGate`** sees the whole `EgressPlan`, its manifest included, and the taint before the call, and can
+  answer that nobody was asked. `AllowanceConsentGate` wraps yours: the first untainted call asks for an allowance of
+  tokens and cost, later ones to the same target that fit in it go without a question, and one that does not fit asks
+  again. A tainted call is always asked on its own. Use one gate per task.
+- **`TaskRun`** runs a `TaskTemplate` (a plan plus what to do when a remote step is not answered) and returns a
+  `TaskRunResult`: how it ended, the last completed output, one `TaskStepRecord` per step, the tally and the trace.
+  `.draftAndReview` drafts on the device and has the draft corrected remotely; unsent, the draft is the answer.
+  `.diagnoseOutput` extracts from the pasted output on the device and explains the extract remotely; unsent, that step
+  runs on the device too. A stop never starts a fallback.
 - **`RunTrace`** records the goal, steps, engine calls (call id, system prompt, usage only when reported), egress
   manifests and the user's verdicts in memory; `RunTraceExporter.export(_:to:)` writes `steps.jsonl` and
   `review.json`, masked best-effort (escapes and invisible characters, `PIIRedactor` patterns, IPv4). Paths,
-  usernames, hostnames and unprefixed tokens are not masked.
+  usernames, hostnames and tokens in unknown formats are not masked.
 
 A tainted request is never sent without asking: `routeAndEscalate(tainted: true)` and `RoutingInput.isTainted` turn
 the LAN `.escalate` of `.autoWithConsentMemory` into `.offer` and its `.send` into `.ask`. Both default to `false`.
@@ -429,9 +464,44 @@ Defaults: task egress redacts for every target, the LAN box included
 (`EscalationPolicy.forTaskEgress`); web-derived entries reach a remote engine only in a step with no private entry,
 and never automatically; the trace stays in memory and is written only on export; task state is memory only.
 
-Not built yet: the «Tarea» mode in Tonamox Remote with its consent sheet and provenance chips, the per-task consent
-allowance, AgentCrew's framed and fitted `reviewerNotes`, code-driven escalation triggers, the terminal
-command gate, the remote planner, and the 25 % cap on context handed to a local engine.
+Not built yet: the remote planner and rating a task's steps (`RunTrace` accepts verdicts; no app records them).
+
+### Task mode in Tonamox Remote
+
+The «Tarea» chip in the composer turns a message into a two-step task instead of one reply. Typed text runs
+`.draftAndReview`; «Pegar salida» runs `.diagnoseOutput`. The first step always runs on the selected model, which must be one on the
+iPhone; with a remote model selected a task cannot start.
+
+- **Where the second step goes** is chosen in the chip's menu: «Solo este iPhone» (the default until you pick another),
+  the server on your local network, Claude or Venice. A configured server whose address is not on the local network is
+  not offered. With «Solo este iPhone» a draft is not reviewed, and pasted output is diagnosed on the iPhone. The choice
+  is remembered. If the chosen one is locked (no key,
+  cloud sends off), the task stays on the iPhone and says why; it never switches to another remote.
+- **Consent.** The remote step always asks. The sheet lists your request, the step's instructions, what goes with them
+  and how many secrets were replaced. After pasted output the approval is for that call only.
+- **What leaves.** Your request, the step's instructions and the first step's output. The pasted output itself is not
+  sent, but the extract may quote lines from it: read the sheet's exact text.
+- **If it is not sent** (declined, refused, failed, empty answer), a draft is shown with «Sin revisar» and a diagnosis is
+  finished on the iPhone. If you stop it, the last finished step stays. An extract shown on its own is plain text: it
+  copies pasted output, so none of its lines get command buttons.
+- **Limits.** Local steps are sized for the window you chose in «Contexto», else the one measured the last time the
+  model ran, between 2,048 and 4,096 tokens (2,048 when neither is known). A long paste keeps its end. If the model loads
+  with less room than that, the step is built once more for 2,048 tokens and marked as shortened. The request itself must
+  fit 2,048 tokens whatever the window; a longer one cannot be sent as a task. The iPhone's steps run without
+  thinking and with short answers, whatever the «Pensamiento» chip says. A task does not search the web, takes no images
+  and sends no commands to the computer. Each
+  template makes at most one remote call, so the allowance's later calls and its limit question do not come up yet; nor
+  do the `EscalationTrigger` rows, which act on steps run through `runStep`.
+- **What is saved.** Only the request, the final answer and one notice, plus the notices any turn may add; for a paste,
+  also the text the model got, as in a normal paste turn. The steps stay in memory and go with the conversation. A
+  temporary chat saves nothing and neither reads nor stores `ResponseCache`.
+- **Export.** «Pasos de la tarea» › «Exportar» shows what the masking misses, then writes a folder with `steps.jsonl`
+  and `review.json` (its `verdicts` list is empty) and opens the share sheet. The temporary copy is deleted when the
+  share sheet closes. A temporary chat has no export.
+
+In a normal chat too, a command that comes after one whose output should be seen first carries a note to send the
+earlier one first; its buttons do not change. If the last two outputs you pasted for a command are the same, «Escribir
+por USB» asks before writing it again; the Bluetooth keyboard and copying do not.
 
 ## Privacy & cost
 
@@ -449,10 +519,17 @@ command gate, the remote planner, and the 25 % cap on context handed to a local 
   prompt. Tonamox ships no consent UI; the Example app's `UIConsentGate` (Hybrid settings)
   implements both and shows the exact payload with its redaction count, "Cost unknown" for `nil`,
   the session spend against the cap, and a warning when sending goes over it.
-- **`PIIRedactor`** strips obvious secrets/PII (code-safe, high-precision patterns) from the
+- **`PIIRedactor`** strips obvious secrets/PII from the
   context and the question before compression, so the sentence split cannot break an email apart.
+  Keys are found next to Korean or Chinese text and full-width punctuation too, with no space between them.
+  Its patterns ask for distinctive formats, so source code mostly stays as it is, but a long literal assigned to an
+  upper-case `…_KEY`, `…_TOKEN`, `…_SECRET` or `…_PASSWORD` is masked there too
+  ([what it replaces]({{ '/api/core' | relative_url }})).
+  It is only a help: zero replacements means that no known pattern was found, not that there is no secret.
   `routeAndEscalate` runs it per `policy.piiRedaction`, `escalate(to:)` with `redactPII: true`.
   The system prompt is never redacted.
+- **Token estimates** before a call count 4 characters per token, 4 tokens per 5 Korean syllables and 2 per 3 Chinese
+  characters ([details]({{ '/api/core' | relative_url }}#token-estimates)). They are not a tokenizer's count.
 - **`CostLedger`** records per-escalation token usage and cost. Local-network targets cost exactly
   $0. A cost the provider reports in the response (Venice's `cost {usd, diem}`, read into
   `TokenUsage.providerCost`; a negative part discards it) becomes the record's `costUSD` and wins over the
@@ -478,8 +555,8 @@ command gate, the remote planner, and the 25 % cap on context handed to a local 
   prompt, the user message (context + question) and `maxTokens`, a non-default `temperature`, and the
   `reasoning` when the provider sends a field for it. Pass `temperature:` to `escalate` or
   `routeAndEscalate` to sample at other than 0.7, and `reasoning:` (`RemoteReasoning`) to turn thinking
-  on or off or set an effort; add its `outputAllowance` to `maxTokens` first so the cost cap prices it. It is held in memory (64 entries, FIFO, cleared on relaunch). An empty
-  or whitespace-only answer, such as a reasoning model's that spent `maxTokens` thinking, is not
+  on or off or set an effort; add its `outputAllowance` to `maxTokens` first so the cost cap prices it. It is held in memory (64 entries, FIFO, cleared on relaunch). An answer
+  that is blank once its reasoning is removed, such as a model's that spent `maxTokens` thinking, is not
   cached, so the same request is sent again. `escalate(_:to:…usesResponseCache: false…)` neither reads
   nor stores the cache, for a conversation that must leave no copy (Tonamox Remote's temporary chat).
 
@@ -510,7 +587,7 @@ let escalator = HybridEscalator(ledger: ledger)
 | Routing | `EscalationRouter` (R1–R7), `EscalationPolicy`, `RoutingDecision`, `HybridEscalator`, `AskTargetResolver` |
 | Compression | `ContextCompressor` + pluggable `SelfInfoScorer` |
 | Privacy & cost | `ConsentGate`, `KeychainStore`, `PIIRedactor`, `CostLedger`, `ResponseCache`, `NetworkMonitor` |
-| Orchestration (preview) | `TaskContextStore`, `TrifectaGuard`, `EgressPlanBuilder`, `CircuitBreakerRegistry`, `OrchestrationPlan`, `RoutingRuleTable`, `TaskOrchestrator`, `RunTrace` |
+| Orchestration (preview) | `TaskContextStore`, `TrifectaGuard`, `EgressPlanBuilder`, `CircuitBreakerRegistry`, `OrchestrationPlan`, `RoutingRuleTable`, `TaskOrchestrator`, `TaskRun`, `TaskTemplate`, `TaskConsentGate`, `AllowanceConsentGate`, `RunTrace` |
 
 See also the [CLI]({{ '/guide/cli' | relative_url }}): `tonamox ask` resolves its target with
 `AskTargetResolver` and sends it through `HybridEscalator.escalate(to:)`.

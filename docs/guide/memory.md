@@ -181,7 +181,7 @@ does: its admission counts the chosen window's cache (`estimatedRuntimeMemoryGB`
 what makes the model not fit (`HardwareAnalyzer.chosenContextWindowFits(_:profile:)`). The compute buffers are a
 guess, so a window near the limit can still end the app. `ModelManager` caches each chosen window apart from the
 automatic one and, before a plain load with a new window, evicts the cached instances of the same model with another
-window and cancels a load of one still in flight, so one file is never loaded twice. MLX ignores the override. Expert offload's own automatic window stays 1024–2048 tokens; only an explicit
+window and cancels a load of one still in flight, so one file is never loaded twice. MLX ignores the override. Expert offload's own automatic window stays 1024–4096 tokens; only an explicit
 choice goes past it.
 
 An expert cache (`model.withExpertCache(_:)`, see [Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)) works the

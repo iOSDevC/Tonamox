@@ -255,11 +255,11 @@ app-extension-safe; on the Simulator MLX can't run and "this device" is the Mac'
 
 ## Localization
 
-TonamoxUI ships English (the development language) and Spanish in `Sources/TonamoxUI/Localizable.xcstrings`,
-compiled by both `swift build` and Xcode; the package declares `defaultLocalization: "en"`. The language follows the
+TonamoxUI ships English (the development language), Spanish, Korean and Simplified Chinese in
+`Sources/TonamoxUI/Localizable.xcstrings` (no native speaker has reviewed the Korean and Chinese texts), compiled by both `swift build` and Xcode; the package declares `defaultLocalization: "en"`. The language follows the
 host app: iOS shows a framework in the app's own localization, so an app whose only language is Spanish (development
 region `es`, as TonamoxTerminal) gets Spanish screens, and an English-only app gets English even on a Spanish
-device. List both languages in your app (an `es.lproj` or `CFBundleLocalizations`) to follow the user's setting.
+device. List the languages in your app (an `.lproj` each or `CFBundleLocalizations`) to follow the user's setting.
 
 The compatibility checker's screens word TonamoxCore's typed values (`FindingFact`, `FitVerdict`,
 `DevicePreset.basis`) themselves, so the headline, every finding and caveat, the «Detalles técnicos» rows, the

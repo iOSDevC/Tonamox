@@ -111,7 +111,7 @@ Use `ModelManager.shared.load(_:)`, which downloads the file, refuses `.tooLarge
 | `.granite4_2_3b_gguf` | Granite 4.2 3B (GGUF) | ~2.1 GB | `ibm-granite/granite-4.2-3b-GGUF` |
 | `.gemma4_e2b_gguf` | Gemma 4 E2B (GGUF) | ~3.2 GB | `bartowski/google_gemma-4-E2B-it-GGUF` |
 | `.lfm3_1_7b_gguf` | LFM3 1.7B (Agents & Tools) | ~1.0 GB | `LiquidAI/LFM3-1.7B-GGUF` (domain `agents`) |
-| `.inkling2_mini_gguf` | Inkling 2 Mini (GGUF IQ1_S) | ~7.2 GB | `unsloth/Inkling-2-Mini-GGUF`; mixture of experts, runs on 12 GB iPhones with expert offload (≈1.8 GB resident); 1–2-bit quant |
+| `.inkling2_mini_gguf` | Inkling 2 Mini (GGUF IQ1_S) | ~7.2 GB | `unsloth/Inkling-2-Mini-GGUF`; mixture of experts, runs on 12 GB iPhones with expert offload (≈2.2 GB resident at 4096 tokens, estimated); 1–2-bit quant |
 | `.lfm3_vl_2b_gguf` | LFM3-VL 2B (text only) | ~1.0 GB | `LiquidAI/LFM3-VL-2B-GGUF`; images ignored (no projector) |
 | `.qwen35_9b_gguf` | Qwen3.5 9B (GGUF Q3_K_M) | ~4.4 GB | `unsloth/Qwen3.5-9B-GGUF`; 12 GB iPhones only by the checker's estimate |
 | `.gemma4_e4b_gguf` | Gemma 4 E4B (GGUF) | ~4.6 GB | `unsloth/gemma-4-E4B-it-GGUF`; 12 GB iPhones only by the checker's estimate |
@@ -343,7 +343,7 @@ let results = HardwareAnalyzer.compatibleModels(profile: profile)
 `.streamingRequired` for an iPhone profile. `ModelFitLevel.on(_:)` turns it into `.tooLarge` where
 `TargetOS.allowsLayerStreaming` is false (iOS, iPadOS, visionOS), and `TargetOS.current` names the running
 system: `level.on(.current).isRunnable`. The compatibility checker applies it per preset. An iPhone quant that
-only layer streaming would run gets the `fit` blocker «Won't run on <device>: only by layer streaming» (`FitVerdict
+only layer streaming would run gets the `fit` blocker «Won't run on \<device\>: only by layer streaming» (`FitVerdict
 .layerStreamingOff`, `FitEstimate.needsLayerStreaming`), the tally counts it as "only by layer streaming, which
 is off on iPhone and iPad", and it is never the recommended version. A Mac keeps the «Only by layer streaming»
 caveat. A fit with expert offload is `.marginal` and stays runnable everywhere. `ModelManager.load` and
@@ -369,7 +369,7 @@ buffers (`token_embd` is CPU-mapped in every placement). It needs `experts.exper
 `experts.offloadResidentSizeMB`, which the checker measures from the GGUF tensor table. It applies when the weights are
 at most 3 × the budget and the resident part fits under 80 % of it:
 `offloadResidentSizeMB + KV cache and state at the context + 0.3 GB compute buffers + 0.2 GB overhead`. The context
-is the largest of 1,024, 1,536 or 2,048 tokens that fits (`HardwareAnalyzer.offloadContextWindow(for:availableGB:)`).
+is the largest of 1,024 to 4,096 tokens, in steps of 512, that fits (`HardwareAnalyzer.offloadContextWindow(for:availableGB:)`).
 The result is `.marginal` with `requiredMemoryGB` = the resident part and `ModelCompatibility.expertOffload` set
 (`ExpertOffloadPlan`: resident, mapped experts, cache, context); there is no separate fit level or `BackendKind`, so
 `recommendedBackend` says `.llamaCpp`. The router then loads `LlamaCppBackend` with the experts on the CPU, host-op
@@ -386,10 +386,12 @@ nor toward the Metal working set, and decode speed then depends on how much of t
 **Expert cache (experimental).** `model.withExpertCache(ExpertCacheOptions(bytes: 2 << 30))` keeps the most used of
 those CPU experts in GPU memory. Each size and read mode is its own instance and replaces the loaded copy. The cache
 counts toward the fit; one that does not fit or cannot be used throws `ExpertCacheError` instead of loading without
-it. Dense and MLX models ignore the option. `Model.acceptsExpertCache()` says whether the file's architecture can use
-one, and `HardwareAnalyzer.expertCacheFits(_:placement:profile:)` whether the chosen size fits. `ExpertCacheUse.last(for:)`
+it. Dense and MLX models ignore the option. A looped model (Inkling 2 Mini) keeps one entry per expert for all the
+passes over its core. `Model.acceptsExpertCache()` says whether the file is a mixture of experts that can use one,
+and `HardwareAnalyzer.expertCacheFits(_:placement:profile:)` whether the chosen size fits. `ExpertCacheUse.last(for:)`
 gives the hits and misses once the model is freed. At temperature 0 the text can differ from a run without the cache,
-because the cached experts run on the GPU. Not measured on a device.
+because the cached experts run on the GPU. Checked on a Mac with synthetic models only, the looped one included; not
+measured on a device.
 
 ### KV cache per layer type and mixtures of experts
 
@@ -712,7 +714,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       size marked «aprox.» because it is the catalogue estimate, plus «Pruebas: N/M» and «No recomendado» from the
       last saved capability run), then **Explorar modelos** and **Del sistema** (Apple Intelligence, locked with a short
       reason when unavailable). After the reply settings, one **Archivos y depuración** row (only **Archivos** in
-      Release builds) opens its own page with the files section and, in DEBUG builds, **Depuración** (Eco). Downloaded draft heads (`dspark-…`,
+      Release builds) opens its own page with the files section, **Memoria al salir de la app** (the last 10 times the
+      app was left with a model in memory, loading or still being freed, and whether that memory was freed) and, in DEBUG builds, **Depuración**
+      (Eco). Downloaded draft heads (`dspark-…`,
       `dflash`, `eagle3`, `draft`, an `mtp-` prefix) are never listed. **Remoto** shows **En la nube** (each preset
       once its key is saved, and **Servidor propio** when its address is on the internet; each row shows the model
       id and its trailing info button picks it), **En tu red local** (**Servidor propio** on a private address; its
@@ -806,8 +810,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       sheet queue, so settings or shared storage opened from the model sheet replace it and return to it when
       closed. Checked on the iPhone 17 Pro simulator (button, swipe, every entry, dark mode, largest text size);
       VoiceOver, Reduce Motion and text selection near the edge were not exercised.
-    - **Saved conversations.** A chat is saved on the iPhone once it has a prompt: when a turn ends (also when it
-      was stopped by going to the background), when the app becomes inactive and before you leave it. A local reply
+    - **Saved conversations.** A chat is saved on the iPhone once it has a prompt: when a turn starts, so the
+      prompt survives if iOS closes the app during the reply, when it ends (also when it was stopped by going to the
+      background), when the app becomes inactive and before you leave it. A local reply
       cut off by the background keeps its partial text and, while it is the newest reply and the same model is
       selected, offers «Continuar», which sends the question and the partial answer as a new turn (nothing is resent
       by itself; not for Test Mode, image or paste turns, nor after the conversation is reopened). Only text is
@@ -830,10 +835,16 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       sent from a chip or its graded reply (nothing on screen says so; an earlier saved copy keeps the turns
       before it). Prompts typed with the Modo Test toggle on are saved until then. Limits: a save refused while leaving a conversation (limit reached, unreadable file, iPhone
       locked) loses its unsaved turns; a save that fails while the iPhone is locked is retried at the next save
-      (next reply, the app becoming inactive or returning to the foreground, or leaving the conversation); a
-      crash before then loses those turns. Checked on the simulator: save, relaunch, reopen, delete
-      one and delete all, and the restore of a hand-written file with command rows; a reply stopped by going to
-      the background was not checked in the saved file.
+      (the next turn's start or end, the app becoming inactive or returning to the foreground, or leaving the
+      conversation); a crash before then loses those turns. A chat whose reply was cut by the app closing reopens with
+      the prompt alone and does not say so. Checked on the simulator: save, relaunch, reopen, delete
+      one and delete all, the restore of a hand-written file with command rows, and the app killed during a reply; a
+      reply stopped by going to the background was not checked in the saved file.
+    - **With VoiceOver** or another accessibility client, the chat shows the last 10 to 19 messages and **Mostrar
+      mensajes anteriores** above them brings 20 more; sending a message hides the older ones again. The end of a
+      reply or a task is announced, also when it comes back empty, is stopped or fails; if the app is not active, the
+      announcement waits for your return. Checked on the simulator with a tool that reads the accessibility tree,
+      not with VoiceOver.
     - **Conversación temporal** is never written by the app: no file, index row or title
       (`ChatPersistence.temporary`). A banner at the top says «Temporal: no se guarda en este dispositivo. Las
       órdenes que envías al Mac (también las copiadas) y los proveedores remotos siguen sus propias reglas de
@@ -975,7 +986,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         invocation logging. Not verified against the live service.
       - A remote reply that fails with an HTTP status no longer shows only «El servidor respondió con un error
         (código N)»: `RemoteHTTPFailure` (TerminalBridgeKit) words it per status (401/403 key invalid or
-        without permission, 402 «Sin saldo o pago requerido en <proveedor>» with the preset's console URL, 404 model
+        without permission, 402 «Sin saldo o pago requerido en \<proveedor\>» with the preset's console URL, 404 model
         not found, 408/504 timeout, 413 request too large, 400/422 rejected, 429 rate limit or quota, 5xx provider
         error) and appends «Detalle: «…»» with the provider's own message from `{"error":{"message"}}`,
         `{"error":"…"}`, `{"message"}` or `{"detail"}` (for Venice's `{error, details}`, up to three field errors such as «model: Required» are appended), taken from the first
@@ -1023,12 +1034,14 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       - Every preset except Claude and OpenAI, and an internet «Otro», is unpriced: the approval sheet says «Coste desconocido» and
         the cost cap cannot check them (a LAN server costs nothing). The «Otro» provider id is `custom.server`, so
         it never inherits a cloud price.
-    - A remote engine is never picked by default; its row is locked with the reason while the mode is Off, a key
-      is missing, no model is chosen, the server is not set, or **Allow cloud providers** is off (Terminal keeps
-      that switch across launches). Every turn asks first, also under "Auto (LAN)": the Spanish sheet shows the
+    - A remote engine is never picked by default; its row is locked with the reason while the mode is «Desactivado», a key
+      is missing, no model is chosen, the server is not set, or «Permitir proveedores en la nube» is off (Terminal keeps
+      that switch across launches). Every turn asks first, also in the mode «Automático en la red local; preguntar en
+      la nube»: the Spanish sheet shows the
       destination and its retention note, the cost against the session cap, whether the turn includes pasted
       terminal output and its size, and the exact system prompt and message. Only that turn is sent, with
-      temperature 0.2 and the chosen reply length. Over the cost cap or offline (cloud) nothing is sent and no
+      the chat's temperature (0.2 unless you chose another) and the chosen reply length. Over the cost cap or offline
+      (cloud) nothing is sent and no
       sheet appears. **Detener**, leaving the app or closing the sheet declines. The answer only proposes
       commands. Limits: plain `http` to a `.local` name is refused; the first connection to a LAN server shows
       the system's Local Network prompt; whether Gemini honours `max_tokens` and how it reports streamed usage
@@ -1260,7 +1273,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       temperature don't offer the retry. With «Todos», each level that ends savable is saved and the next one
       starts with fresh rows and the same engine («Nivel 2 de 13»); a busy-server row stops the sequence on that
       level (retry it, then start the next level on its own), **Cancelar** leaves the current level unsaved and
-      the earlier ones saved, and a load failure stops everything. The chat cannot send, and the model sheet's model rows, Hugging Face
+      the earlier ones saved, and a load failure stops everything. The chat cannot send
+      (a note above the field says so), and the model sheet's model rows, Hugging Face
       search, downloaded-models list and shared storage are disabled, while a run is going. Going to the background
       (Auto-Lock is held off while a run goes, so only leaving the app does this) no longer ends the run: the
       generation is still cancelled and the models evicted, but the probe in flight is discarded (no grade, time or
@@ -1391,7 +1405,12 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       Each run is saved with the environment it used (`BatteryRun`, `InferenceEnvironment`): engine and pinned
       versions, app and OS build, device model identifier, model file name or repo id, context, expert cache and
       sampling; never a path, a URL or the device's name. Markdown and the PDF print it as «Entorno de inferencia»,
-      JSON and CSV carry it in their own fields, and an older report reads «Entorno no registrado». Rows measured with
+      JSON and CSV carry it in their own fields, and an older report reads «Entorno no registrado». Markdown, the PDF
+      and the JSON also say how long the run's first load took and the available memory before and after it
+      (`loadSeconds`, `availableBeforeLoadBytes`, `availableAfterLoadBytes`), or that the model was already loaded
+      (`modelAlreadyLoaded`), or that this load was cut before its end, with no time from a later one; mapped weights are
+      read after the load, so that time does not cover them.
+      Rows measured with
       another engine build, app build, device, model file or expert cache are not reused, and a run whose model
       settings changed since cannot be continued: the page says «Los ajustes del modelo cambiaron desde esta
       ejecución…». «Comparar modelos» shows the engine and warns «Se ejecutaron en entornos distintos» when the
@@ -1545,8 +1564,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       «Modelo juez» (Opus 5.5 by default, Sonnet 5.5 or Haiku 5.5; a picker next to the button and in
       «Proveedores» › Claude, kept under `terminal.claudeJudge.model`), an estimated cost range at the prices
       dated in `ClaudeJudgePrices.checkedOn`, and what is sent: per reply the question, the expectation, the
-      grader's state and reason and the answer, never the reasoning. Nothing is sent while the remote **Mode**
-      is Off, without the Claude key, without **Allow cloud providers**, or when the top of the range of even
+      grader's state and reason and the answer, never the reasoning. Nothing is sent while the remote **Modo**
+      is «Desactivado», without the Claude key, without «Permitir proveedores en la nube», or when the top of the range of even
       one reply would take the session past its cost cap (`costCapUSDPerSession`); the alert says which. When
       the cap leaves room for only part of a batch, the confirmation offers the first ones that fit («Enviar 7
       de 12 pruebas a Claude») and the rest stay pending. The same checks run again when **Enviar** is tapped;
@@ -1646,7 +1665,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
     - **Contexto** (model sheet, local GGUF models only, kept per model id in UserDefaults under
       `terminal.contextWindow.v1`): «Automático (N tokens)» (default), or 2048, 4096 or 8192 tokens up to the model's
       own maximum. Automático is the window Tonamox computes from the model's KV cost and the memory free at load
-      (`HardwareAnalyzer.automaticContextWindow`; 1024–2048 tokens for a mixture of experts with its experts on the
+      (`HardwareAnalyzer.automaticContextWindow`; 1024–4096 tokens for a mixture of experts with its experts on the
       CPU, such as Inkling 2 Mini on a 12 GB iPhone). A fixed window shows the KV cache difference («Usa ~N MB más de
       memoria; con poca memoria iOS puede cerrar la app.» or «… menos …») and, above Automático, «Por encima de lo
       recomendado para este iPhone (N tokens).» It applies the next time the model loads: the next chat turn or
@@ -1654,7 +1673,7 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       `TerminalBridgeKit`.
     - **Caché de expertos (experimental)** (model sheet, kept per model id in UserDefaults under
       `terminal.expertCache.v1`): the [expert cache](#fit-levels) for a local GGUF mixture of experts that runs here
-      with its experts on the CPU; hidden for every other model and for an architecture that cannot use it.
+      with its experts on the CPU; hidden for every other model.
       «Desactivada» (default), or 2, 3 or 4 GiB. Only the sizes that fit are listed, plus the chosen one, which reads
       «No cabe con este contexto. Elige un tamaño menor o desactívala.» once it no longer fits; loading it is then
       refused, never done without the cache. **Lectura** picks «Automática», «Mapeada» or «Directa». It applies the
@@ -1665,13 +1684,14 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       prompt, the reasoning budget and the answer fit the loaded model's window (`Tonamox.contextWindow`:
       llama.cpp's `n_ctx` for GGUF, the rotating cache for MLX, chosen at load from free memory, so it varies by
       device and moment). The prompt is estimated at one token per two UTF-8 bytes of system prompt and message
+      (one per Korean or Chinese character, three per letter of Korean text that arrives split into its letters)
       plus 128 for the template: LFM3's tokenizer measured ~3.9 bytes per token on Spanish prose and ~2.3 on
       `ls`/`ps` output (opt-in `LFM3ReasoningLiveTests`). 48 tokens more are kept for a forced reasoning close.
       When it does not fit, the reasoning shrinks first, then the answer, and one line under the reply says so
       («Respuesta limitada a N tokens por el contexto del modelo.», «… sin razonamiento …», or «Razonamiento
       limitado a N tokens …»). When fewer than 32 answer tokens fit, the turn is refused with a message and nothing
       decodes. The estimate is not a tokenizer count and was measured on LFM3 only: tokenizers that split digits one
-      by one (Qwen, Gemma) or fall back to bytes (emoji, CJK, rare symbols) can go under two bytes per token, for
+      by one (Qwen, Gemma) or fall back to bytes (emoji, rare symbols, CJK in an older vocabulary) can go under two bytes per token, for
       example on numeric `ps`/`df` output, IPs or hex. llama.cpp then ends the reply at the full window as if the
       model had stopped, and the app cannot tell the two apart (the exact position is internal to LocalLLMClient).
       So after a GGUF reply whose answer stopped short of its limit, the app checks the worst case, one token per
@@ -1693,7 +1713,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
     - Prose in an answer renders inline Markdown (bold, italics, inline code; list markers stay as text) and
       links as their text with the address, never tappable. A LaTeX `\boxed{…}` shows its content in bold;
       selecting and copying gives the shown text. Commands are still parsed from the raw answer's code
-      blocks, which formatting never touches. The reply being streamed stays plain text until it ends. The chat is single-turn, so no reasoning is ever sent back to a model. In DEBUG
+      blocks, which formatting never touches. Bold that CommonMark leaves open next to Korean or Chinese
+      (`**중요:**이`) is closed after the parse (`CJKBold` in `TerminalBridgeKit`). The reply being streamed stays plain text until it ends. The chat is single-turn, so no reasoning is ever sent back to a model. In DEBUG
       builds the Eco engine replies to a prompt starting with `<think>` with the prompt itself in
       three-character chunks (`\n` typed as two characters becomes a line break), to exercise the block
       without a model.
@@ -1804,7 +1825,8 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         reads the clipboard only on your tap and shows no permission alert. The text is treated as untrusted:
         only its last 256 KiB are scanned, ANSI escape sequences (colours, OSC links and clipboard writes, DCS)
         and control characters other than newline and tab are removed, together with invisible format
-        characters, and at most the last 4096 bytes are kept. A preview shows exactly that text, its size,
+        characters, Korean that arrives split into its letters (Mac file names) is joined, and at most the last 4096
+        bytes are kept. A preview shows exactly that text, its size,
         whether it was cut and how much was removed, the last captured command (removable), an optional
         question, and under «Ver el texto exacto» the whole turn the model will get, byte for byte. **Enviar al
         modelo** sends that same text, which puts the output between `<<<SALIDA-nonce` and `SALIDA-nonce>>>` delimiters with a
@@ -1820,9 +1842,10 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
         with an image and no text asks «Describe la imagen.». Only engines that take images get it
         (`ChatImageSupport`; the rows and the send button are disabled with the reason otherwise): on-device MLX
         vision and document models (`ModelCapabilities.vision`, through `Tonamox.generateVision`, which takes no
-        system prompt, so the chat's goes in front of the question; the SDK writes a temporary JPEG for MLX and
-        deletes it after the call), Apple Intelligence where the system model reports vision (iOS 27,
-        `AISession.acceptsImages`), and the Claude, OpenAI and Gemini presets (`RemoteImage`: an Anthropic base64
+        system prompt, so the chat's goes in front of the question; the SDK keeps the image in memory and removes
+        `mlxedge_*.jpg` files over an hour old that earlier versions left in the temporary folder), Apple
+        Intelligence where the system model reports vision (iOS 27, `AISession.acceptsImages`), and the
+        Claude, OpenAI and Gemini presets (`RemoteImage`: an Anthropic base64
         image block or an OpenAI-compatible `image_url` data URL). GGUF models, the other presets and the «Otro»
         server get no image. A remote turn with an image still asks consent every time, and the sheet says that an
         image goes with its size; it is priced at 1600 input tokens and never answered from the response cache.
