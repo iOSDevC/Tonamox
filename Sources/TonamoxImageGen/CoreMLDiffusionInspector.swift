@@ -28,6 +28,14 @@ public struct CoreMLDiffusionSearchHit: Sendable, Equatable, Identifiable {
     public let candidateFolders: [String]
     /// Why no folder qualified, when that is Core ML specific (zip, `.mlpackage`, …).
     public let unsupportedReason: String?
+
+    /// The verdict a search list shows: the best folder's, or `nil` while the repo has not been inspected.
+    /// `inspectionFailed` is for a repo that could not be read.
+    public func verdict(report: CoreMLDiffusionRepoReport?, inspectionFailed: Bool) -> CompatibilityVerdict? {
+        if candidateFolders.isEmpty { return .notRunnable }
+        if let report { return report.recommended?.verdict ?? .notRunnable }
+        return inspectionFailed ? .unknown : nil
+    }
 }
 
 /// Finds Core ML Stable Diffusion repos on Hugging Face and judges them for a device without downloading weights:

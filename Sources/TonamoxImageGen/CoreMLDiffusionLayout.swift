@@ -19,6 +19,9 @@ public struct CoreMLDiffusionFolder: Sendable, Hashable {
     public let hasSafetyChecker: Bool
     /// Only `TextEncoder2.mlmodelc` (an SDXL-only folder).
     public let hasOnlyTextEncoder2: Bool
+    /// Size of a complete `VAEEncoder.mlmodelc`, which image-to-image needs; `nil` when it is missing, incomplete or
+    /// listed without sizes. Not part of ``components`` or ``downloadBytes``.
+    public let imageEncoderBytes: Int64?
 }
 
 /// Finds the folders `ml-stable-diffusion` 1.1.1 can load, by file name.
@@ -29,6 +32,7 @@ public enum CoreMLDiffusionLayout {
     static let textEncoderDirectory = "TextEncoder.mlmodelc"
     static let secondTextEncoderDirectory = "TextEncoder2.mlmodelc"
     static let decoderDirectory = "VAEDecoder.mlmodelc"
+    static let imageEncoderDirectory = "VAEEncoder.mlmodelc"
     static let safetyCheckerDirectory = "SafetyChecker.mlmodelc"
     static let tokenizerFiles = ["vocab.json", "merges.txt"]
     /// What an ML Program `.mlmodelc` holds at its top; a nested `Unet.mlmodelc/x.mlmodelc/` lacks them.
@@ -93,10 +97,10 @@ public enum CoreMLDiffusionLayout {
             + (hasSecondTextEncoder ? [secondTextEncoderDirectory] : [])
         // L5
         let directories = encoders + unet + [decoderDirectory]
-        let complete = directories.allSatisfy { directory in
+        let isComplete: (String) -> Bool = { directory in
             compiledModelFiles.allSatisfy { names.contains("\(directory)/\($0)") }
         }
-        guard complete else { return nil }
+        guard directories.allSatisfy(isComplete) else { return nil }
 
         let components = directories.map { $0 + "/" } + tokenizerFiles
         return CoreMLDiffusionFolder(
@@ -108,7 +112,9 @@ public enum CoreMLDiffusionLayout {
             isChunked: isChunked,
             isRepoRoot: path.isEmpty,
             hasSafetyChecker: hasDirectory(safetyCheckerDirectory),
-            hasOnlyTextEncoder2: !hasTextEncoder)
+            hasOnlyTextEncoder2: !hasTextEncoder,
+            imageEncoderBytes: isComplete(imageEncoderDirectory)
+                ? totalBytes(of: [imageEncoderDirectory + "/"], in: inside) : nil)
     }
 
     /// `nil` as soon as one selected file has no listed size.

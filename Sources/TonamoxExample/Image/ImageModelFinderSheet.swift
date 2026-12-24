@@ -21,7 +21,7 @@ struct ImageModelFinderSheet: View {
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Search (e.g. dreamshaper, sd-turbo)", text: $browser.query)
-                            .onSubmit { Task { await browser.search() } }
+                            .onSubmit { browser.search() }
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -36,43 +36,96 @@ struct ImageModelFinderSheet: View {
                     Text("Searching sends your text to huggingface.co. Verdicts are for \(browser.target.displayName), "
                          + "budget \(browser.target.budgetText).")
                 }
-                Section {
-                    if let repoID = browser.pastedRepoID {
+                if let repoID = browser.pastedRepoID {
+                    Section {
                         NavigationLink(value: repoID) {
                             Label("Inspect \(repoID)", systemImage: "doc.text.magnifyingglass")
                         }
                     }
-                    ForEach(browser.visibleHits) { hit in
-                        NavigationLink(value: hit.id) {
-                            ImageModelSearchRow(hit: hit, report: browser.reports[hit.id],
-                                                failure: browser.failures[hit.id])
-                        }
-                        .disabled(hit.candidateFolders.isEmpty)
-                        .task { if !hit.candidateFolders.isEmpty { await browser.loadReport(for: hit.id) } }
-                    }
-                    if browser.visibleHits.isEmpty && !browser.isSearching {
-                        Text("No Core ML Stable Diffusion repos found.").foregroundStyle(.secondary)
-                    }
                 }
+                resultSections
             }
             .navigationTitle("Hugging Face image models")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .navigationDestination(for: String.self) { id in
-                ImageModelVariantsView(report: browser.reports[id], failure: browser.failures[id]) { variant in
-                    adopt(variant)
-                }
+                ImageModelVariantsView(report: browser.reports[id], failure: browser.failures[id],
+                                       downloadNote: downloadNote, onUse: adopt)
                 .task { await browser.loadReport(for: id) }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .task { if browser.hits.isEmpty { await browser.search() } }
+            .task { if browser.hits.isEmpty { browser.search() } }
         }
+        // On the stack: a row's or the list's own disappearance also means a pushed repo page.
+        .onDisappear { browser.stop() }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 600)
         #endif
+    }
+
+    /// Grouped like the model search of Tonamox Remote: what runs without caveats comes first.
+    @ViewBuilder private var resultSections: some View {
+        let sections = browser.sections
+        ForEach(sections, id: \.status) { section in
+            Section {
+                ForEach(section.matches) { hit in
+                    NavigationLink(value: hit.id) {
+                        ImageModelSearchRow(hit: hit, report: browser.reports[hit.id],
+                                            failure: browser.failures[hit.id])
+                    }
+                    .disabled(hit.candidateFolders.isEmpty)
+                }
+            } header: {
+                Text(Self.title(for: section.status, count: section.matches.count))
+            } footer: {
+                if section.status == sections.last?.status { hiddenResults }
+            }
+        }
+        if sections.isEmpty {
+            Section {
+                if browser.hits.isEmpty && !browser.isSearching && browser.error == nil {
+                    Text("No Core ML Stable Diffusion repos found.").foregroundStyle(.secondary)
+                }
+            } footer: {
+                hiddenResults
+            }
+        }
+    }
+
+    /// Says how many results "Compatible only" hides, so none vanishes silently.
+    @ViewBuilder private var hiddenResults: some View {
+        if browser.hiddenCount > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(browser.hiddenCount) hidden: they would not run here")
+                Button("Show all") { browser.onlyCompatible = false }
+                    .font(.footnote)
+            }
+        }
+    }
+
+    private static func title(for status: CompatibilityVerdict?, count: Int) -> String {
+        switch status {
+        case .runnable: "Works here (\(count))"
+        case .runnableWithCaveats: "Works with caveats (\(count))"
+        case .notRunnable: "Won't run here (\(count))"
+        case .unknown: "Could not check (\(count))"
+        case nil: "Checking (\(count))"
+        }
+    }
+
+    /// What "Use" downloads, given what is already on this device.
+    private func downloadNote(for variant: CoreMLDiffusionVariant) -> String {
+        let size = ImageModelVariantsView.size(variant.folder.downloadBytes)
+        guard let model = try? CoreMLDiffusionModel(variant: variant),
+              let listed = state.availableModels.first(where: { $0.id == model.id }), state.isDownloaded(listed) else {
+            return "Downloads about \(size) from huggingface.co (\(variant.repoID))."
+        }
+        if listed.revision == model.revision { return "Already on this device: the model is not downloaded again." }
+        return "This is a newer version than the one on this device. It replaces that one and downloads about \(size) "
+            + "again from huggingface.co (\(variant.repoID))."
     }
 
     private func adopt(_ variant: CoreMLDiffusionVariant) {
@@ -111,9 +164,17 @@ private struct ImageModelSearchRow: View {
         } else if let failure {
             Label(failure, systemImage: "questionmark.circle").foregroundStyle(.secondary)
         } else if let best = report?.recommended {
-            Label("\(best.verdict.label) · \(best.folder.path.isEmpty ? "(root)" : best.folder.path)",
-                  systemImage: best.verdict.systemImage)
-                .foregroundStyle(Self.color(best.verdict))
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(best.verdict.label) · \(best.folder.path.isEmpty ? "(root)" : best.folder.path)")
+                    if let reason = best.findings.first(where: { $0.level != .info }) {
+                        Text(reason.title).foregroundStyle(Color.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: best.verdict.systemImage)
+            }
+            .foregroundStyle(Self.color(best.verdict))
         } else if let reason = report?.unsupportedReason {
             Label(reason, systemImage: "xmark.octagon").foregroundStyle(.secondary)
         } else {
@@ -134,6 +195,7 @@ private struct ImageModelSearchRow: View {
 private struct ImageModelVariantsView: View {
     let report: CoreMLDiffusionRepoReport?
     let failure: String?
+    let downloadNote: (CoreMLDiffusionVariant) -> String
     let onUse: (CoreMLDiffusionVariant) -> Void
     @State private var pending: CoreMLDiffusionVariant?
 
@@ -161,9 +223,8 @@ private struct ImageModelVariantsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Use") { onUse(variant) }
         } message: { variant in
-            Text("About \(Self.size(variant.folder.downloadBytes)) from huggingface.co (\(variant.repoID)). "
-                 + "No account needed. License: \(variant.licenseName); read it on the model card. "
-                 + "Prompts and images stay on this device.")
+            Text("\(downloadNote(variant)) No account needed. License: \(variant.licenseName); read it on the model "
+                 + "card. Prompts and images stay on this device.")
         }
     }
 
@@ -208,7 +269,7 @@ private struct ImageModelVariantsView: View {
         (try? CoreMLDiffusionModel(variant: variant))?.isBuiltIn ?? false
     }
 
-    private static func size(_ bytes: Int64?) -> String {
+    static func size(_ bytes: Int64?) -> String {
         bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "unknown size"
     }
 }
@@ -218,7 +279,7 @@ private struct ImageModelVariantsView: View {
 @Observable
 final class ImageModelFinderVM {
     var query = ""
-    var onlyCompatible = false
+    var onlyCompatible = true
     private(set) var isSearching = false
     private(set) var error: String?
     private(set) var hits: [CoreMLDiffusionSearchHit] = []
@@ -227,38 +288,87 @@ final class ImageModelFinderVM {
     private(set) var failures: [String: String] = [:]
     /// Measured once; in the Simulator this is the Mac's memory, so fit verdicts there mean little.
     let target = DevicePreset.thisDevice()
+    private static let parallelInspections = 4
     private let inspector = CoreMLDiffusionInspector()
+    private var searchTask: Task<Void, Never>?
+    private var inspections: [String: Task<Void, Never>] = [:]
+    private var waiting: [String] = []
 
     /// The query as a repo id, when it is `owner/repo` or a Hugging Face repository URL.
     var pastedRepoID: String? {
         ModelCompatibilityChecker.repoID(from: query)
     }
 
-    /// "Compatible only" keeps hits not yet inspected, so rows can still load their verdict.
-    var visibleHits: [CoreMLDiffusionSearchHit] {
-        guard onlyCompatible else { return hits }
-        return hits.filter { hit in
-            guard !hit.candidateFolders.isEmpty, !hit.isGated else { return false }
-            return reports[hit.id]?.recommended.map { $0.verdict.isRunnable } ?? true
-        }
+    var sections: [(status: CompatibilityVerdict?, matches: [CoreMLDiffusionSearchHit])] {
+        CompatibilityVerdict.sections(of: visibleHits, verdict: verdict)
     }
 
-    func search() async {
+    var hiddenCount: Int { hits.count - visibleHits.count }
+
+    /// "Compatible only" hides just the repos known not to run here.
+    private var visibleHits: [CoreMLDiffusionSearchHit] {
+        onlyCompatible ? hits.filter { verdict($0) != .notRunnable } : hits
+    }
+
+    private func verdict(_ hit: CoreMLDiffusionSearchHit) -> CompatibilityVerdict? {
+        hit.verdict(report: reports[hit.id], inspectionFailed: failures[hit.id] != nil)
+    }
+
+    /// Cancels the search in flight, so an older query never overwrites a newer one.
+    func search() {
+        searchTask?.cancel()
         error = nil
+        failures = [:]
         isSearching = true
-        defer { isSearching = false }
-        do {
-            hits = try await inspector.search(query)
-        } catch is CancellationError {
-            return
-        } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            hits = []
+        let text = query
+        searchTask = Task {
+            do {
+                let found = try await inspector.search(text)
+                guard !Task.isCancelled else { return }
+                hits = found
+                isSearching = false
+                await inspectAll(found)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                hits = []
+                isSearching = false
+            }
         }
     }
 
+    func stop() {
+        searchTask?.cancel()
+        inspections.values.forEach { $0.cancel() }
+    }
+
+    /// Every result, not only the rows on screen: a repo that runs would otherwise stay out of the first section until
+    /// someone scrolls to it.
+    private func inspectAll(_ found: [CoreMLDiffusionSearchHit]) async {
+        waiting = found.filter { verdict($0) == nil }.map(\.id)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<Self.parallelInspections {
+                group.addTask { await self.inspectWaiting() }
+            }
+        }
+    }
+
+    private func inspectWaiting() async {
+        while !Task.isCancelled, !waiting.isEmpty {
+            await loadReport(for: waiting.removeFirst())
+        }
+    }
+
+    /// The list and a repo's page share one inspection, which outlives the page.
     func loadReport(for repoID: String) async {
         guard reports[repoID] == nil, failures[repoID] == nil else { return }
+        let inspection = inspections[repoID] ?? Task { await inspect(repoID) }
+        inspections[repoID] = inspection
+        await inspection.value
+    }
+
+    private func inspect(_ repoID: String) async {
+        defer { inspections[repoID] = nil }
         do {
             reports[repoID] = try await inspector.inspect(repoID, on: target)
         } catch is CancellationError {

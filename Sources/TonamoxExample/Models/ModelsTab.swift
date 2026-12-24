@@ -26,6 +26,7 @@ struct ModelsTab: View {
                                            activeLoads: loader.states.values.filter(\.isActive).count,
                                            imageDownloading: imageState.isDownloading,
                                            imageDownloaded: imageState.isDownloaded,
+                                           imageEncoderDownloaded: imageState.isImageEncoderDownloaded,
                                            imageModels: imageState.availableModels.count)
         NavigationStack {
             List {
@@ -215,6 +216,7 @@ private struct StorageRefreshKey: Equatable {
     let activeLoads: Int
     let imageDownloading: Bool
     let imageDownloaded: Bool
+    let imageEncoderDownloaded: Bool
     let imageModels: Int
 }
 

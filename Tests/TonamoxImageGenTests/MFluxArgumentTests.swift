@@ -69,6 +69,14 @@ final class MFluxArgumentTests: XCTestCase {
         XCTAssertFalse(alias.contains("--base-model"), "bare alias must not emit --base-model")
     }
 
+    /// mflux formats the output path with Python's `str.format`, where a single brace is a placeholder.
+    func testBracesInTheOutputPathAreEscaped() {
+        let a = MFluxEngine.buildArguments(for: ImageGenRequest(prompt: "{x}"),
+                                           output: URL(fileURLWithPath: "/tmp/{set}/image.png"))
+        XCTAssertEqual(pair(a, "--output"), "/tmp/{{set}}/image.png")
+        XCTAssertEqual(pair(a, "--prompt"), "{x}")
+    }
+
     #if os(macOS)
     /// A bogus override must fail with the install hint, not crash.
     func testMissingEngineThrowsInstallHint() {

@@ -3,7 +3,7 @@ import TonamoxCore
 
 /// On-device image generation; image models are found, downloaded and deleted from the Image tab.
 struct ImageAppRoot: View {
-    @State private var imageState = ImageGenState()
+    let imageState: ImageGenState
 
     var body: some View {
         content

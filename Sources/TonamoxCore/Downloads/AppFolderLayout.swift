@@ -17,7 +17,7 @@ enum AppFolderLayout {
     static var url: URL? { configured.withLock { $0 } }
 
     static func set(_ folder: URL?) {
-        configured.withLock { $0 = folder?.standardizedFileURL }
+        configured.withLock { $0 = folder?.diskIndependentFileURL }
     }
 
     /// `<author>/<file>` first, then `<author>/<repo>/<file>`; one path for a repo id without a `/`. A file kept in a
@@ -105,10 +105,21 @@ enum AppFolderLayout {
 }
 
 extension URL {
+    /// The lexical path without the `/private` of `/var`, `/tmp` and `/etc`. `standardizedFileURL` drops that prefix
+    /// only while the item exists, so in an App Group container a folder and a file not yet created in it disagree.
+    package var diskIndependentFileURL: URL {
+        var components = standardized.pathComponents.drop { $0 == "/" }
+        if components.first == "private", ["var", "tmp", "etc"].contains(components.dropFirst().first) {
+            components.removeFirst()
+        }
+        return URL(filePath: "/" + components.joined(separator: "/"),
+                   directoryHint: hasDirectoryPath ? .isDirectory : .notDirectory)
+    }
+
     /// The standardized path without percent-encoding or a trailing `/`, so a folder URL made with
     /// `directoryHint: .isDirectory` compares and prefixes like any other.
     var storagePath: String {
-        let path = standardizedFileURL.path(percentEncoded: false)
+        let path = diskIndependentFileURL.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 }

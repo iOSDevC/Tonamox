@@ -1,6 +1,5 @@
 import Foundation
 import TonamoxCore
-import TonamoxImageGen
 
 /// `tonamox` — a small headless CLI that drives Tonamox's hybrid, native-tool and
 /// on-device ML features, as an integration reference and CI smoke-test harness. macOS.
@@ -194,60 +193,6 @@ struct TonamoxCLI {
         }
     }
 
-    // MARK: - imagegen
-
-    /// `tonamox imagegen "<prompt>" [--lora <path> [--lora-scale <s>]]... [--model schnell|dev]
-    ///  [--seed N] [--steps N] [--quantize 3|4|6|8] [--low-ram] [--out <path>]`
-    /// Drives mflux (FLUX on MLX) — macOS-only, requires `uv tool install mflux`.
-    static func runImageGen(_ args: [String]) async throws {
-        guard let prompt = args.first, !prompt.hasPrefix("--") else {
-            err("usage: tonamox imagegen \"<prompt>\" [--lora <path.safetensors> [--lora-scale <s>]] "
-                + "[--model schnell|dev] [--seed N] [--steps N] [--quantize 4] [--low-ram] [--out <dir>]\n")
-            exit(2)
-        }
-        var model = "schnell", baseModel: String? = nil
-        var steps: Int? = nil, seed: UInt64? = nil, quantize: Int? = 4
-        var lowRAM = false, outPath: String? = nil
-        var loras: [LoRA] = []
-
-        var i = 1
-        while i < args.count {
-            switch args[i] {
-            case "--lora":
-                i += 1; guard i < args.count else { break }
-                loras.append(LoRA(url: URL(fileURLWithPath: args[i])))
-            case "--lora-scale":
-                i += 1
-                if i < args.count, let s = Float(args[i]), var last = loras.last {
-                    last.scale = s; loras[loras.count - 1] = last
-                }
-            case "--model":    i += 1; if i < args.count { model = args[i] }
-            case "--base-model": i += 1; if i < args.count { baseModel = args[i] }
-            case "--seed":     i += 1; if i < args.count { seed = UInt64(args[i]) }
-            case "--steps":    i += 1; if i < args.count { steps = Int(args[i]) }
-            case "--quantize": i += 1; if i < args.count { quantize = Int(args[i]) }
-            case "--low-ram":  lowRAM = true
-            case "--out":      i += 1; if i < args.count { outPath = args[i] }
-            default:           err("Unknown flag: \(args[i])\n")
-            }
-            i += 1
-        }
-
-        let engine = MFluxEngine()
-        guard engine.isAvailable else {
-            throw ImageGenError.engineNotFound(installHint: MFluxEngine.installHint)
-        }
-
-        let request = ImageGenRequest(
-            prompt: prompt, model: model, baseModel: baseModel, steps: steps, seed: seed,
-            quantize: quantize, lowRAM: lowRAM, loras: loras)
-        err("Generating (\(model)\(loras.isEmpty ? "" : ", \(loras.count) LoRA")) — this can take a while…\n")
-
-        let outDir = outPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let result = try await engine.generate(request, outputDirectory: outDir)
-        print(result.fileURL.path)
-    }
-
     // MARK: - Helpers
 
     static func printUsage() {
@@ -270,7 +215,9 @@ struct TonamoxCLI {
                                                 classify-image, barcodes, faces, ocr-lines, document,
                                                 language, entities, sentiment, similarity, sounds,
                                                 coreml-describe, coreml-predict, train-text, classify-text
-          tonamox imagegen "<prompt>" [--lora <p>]  Generate an image via mflux/FLUX (macOS; needs mflux)
+          tonamox imagegen "<prompt>" [--width N] [--height N] [--seed N] [--lora <p>] …
+                                              Generate an image via mflux/FLUX (macOS; needs mflux);
+                                                `tonamox imagegen --help` lists every flag
           tonamox models search "<query>" [--format mlx|gguf] [--device <preset>] [--limit N]
                                               Search Hugging Face with a runs-here verdict per repo
           tonamox models check <repo> [--device <preset>] [--json] [--entry]

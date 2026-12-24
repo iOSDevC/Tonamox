@@ -77,7 +77,7 @@ actor DownloadGate {
     }
 
     static func components(of destination: URL) -> [String] {
-        destination.standardizedFileURL.pathComponents
+        destination.diskIndependentFileURL.pathComponents
     }
 
     // MARK: Queue
@@ -178,7 +178,7 @@ struct DownloadFileLock: Sendable {
     }
 
     static func lockFile(for destination: URL) -> URL {
-        let target = destination.standardizedFileURL
+        let target = destination.diskIndependentFileURL
         return target.deletingLastPathComponent()
             .appendingPathComponent(target.lastPathComponent + ".lock", isDirectory: false)
     }

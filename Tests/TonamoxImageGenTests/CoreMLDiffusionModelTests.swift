@@ -26,7 +26,84 @@ final class CoreMLDiffusionModelTests: XCTestCase {
         XCTAssertEqual(model.preferredComputeUnits, .neuralEngine)
         XCTAssertEqual(model.recommendedSteps, 20)
         XCTAssertEqual(model.recommendedGuidance, 7.5)
+        XCTAssertEqual(model.imageEncoderBytes, 68_481_311)
+        XCTAssertTrue(model.supportsStartImage)
         XCTAssertTrue(model.isBuiltIn)
+    }
+
+    // MARK: Image encoder
+
+    /// As a version without `imageEncoderBytes` stored it.
+    private static let oldRecord = #"{"approximateDownloadBytes":886784300,"components":["TextEncoder.mlmodelc\/","#
+        + #""Unet.mlmodelc\/","VAEDecoder.mlmodelc\/","vocab.json","merges.txt"],"displayName":"palettized","#
+        + #""folder":"original\/compiled","id":"hf:apple\/palettized\/original\/compiled","imageSide":512,"#
+        + #""licenseName":"creativeml-openrail-m","licenseURL":"https:\/\/huggingface.co\/apple\/palettized","#
+        + #""preferredComputeUnits":"gpu","recommendedGuidance":1,"recommendedSteps":4,"#
+        + #""repoID":"apple\/palettized","revision":"04a6a0b"}"#
+
+    func testARecordSavedBeforeTheImageEncoderStillDecodesAndEncodesTheSame() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+
+        let model = try JSONDecoder().decode(CoreMLDiffusionModel.self, from: Data(Self.oldRecord.utf8))
+
+        XCTAssertEqual(model.id, "hf:apple/palettized/original/compiled")
+        XCTAssertEqual(model.preferredComputeUnits, .gpu)
+        XCTAssertNil(model.imageEncoderBytes)
+        XCTAssertFalse(model.supportsStartImage)
+        XCTAssertEqual(String(decoding: try encoder.encode(model), as: UTF8.self), Self.oldRecord)
+    }
+
+    func testAdoptingAnOldRecordAgainKeepsTheIDAndGainsTheEncoder() throws {
+        let old = try CoreMLDiffusionModel(variant: try variant())
+        let inspected = CoreMLDiffusionFixtures.folder("original/compiled", bytes: 886_784_300,
+                                                       imageEncoderBytes: 68_000_000)
+        let again = try CoreMLDiffusionModel(variant: try variant(folder: inspected))
+
+        XCTAssertEqual(again.id, old.id)
+        XCTAssertNotEqual(again, old, "a selection guarded by == has to take the new value")
+        XCTAssertEqual(again.approximateDownloadBytes, old.approximateDownloadBytes)
+        XCTAssertEqual(again.components, old.components)
+        XCTAssertEqual(again.imageEncoderBytes, 68_000_000)
+        XCTAssertEqual(try JSONDecoder().decode(CoreMLDiffusionModel.self, from: JSONEncoder().encode(again)), again)
+    }
+
+    func testTheEncoderIsDownloadedOnlyWhenWholeInsideACompleteModel() throws {
+        let model = CoreMLDiffusionModel.stableDiffusion21Base
+        let plain = try fixture()
+        XCTAssertFalse(model.isImageEncoderDownloaded(at: plain))
+        XCTAssertTrue(model.isDownloaded(at: plain), "the model does not need the encoder")
+
+        try DiffusionFixtures.addImageEncoder(to: plain, omitting: "weights/weight.bin")
+        XCTAssertFalse(model.isImageEncoderDownloaded(at: plain))
+        try DiffusionFixtures.addImageEncoder(to: plain)
+        XCTAssertTrue(model.isImageEncoderDownloaded(at: plain))
+
+        let unfinished = try fixture(marker: false)
+        try DiffusionFixtures.addImageEncoder(to: unfinished)
+        XCTAssertFalse(model.isImageEncoderDownloaded(at: unfinished))
+    }
+
+    func testTheEncoderDownloadIsRefusedWithoutAnEncoderOrWithoutTheModel() async throws {
+        let repoID = "auralocal-tests/encoder-\(UUID().uuidString.lowercased())"
+        let listing = CoreMLDiffusionFixtures.listing(repoID, license: "mit",
+                                                      revision: CoreMLDiffusionFixtures.sd15Revision)
+        let folder = CoreMLDiffusionFixtures.folder("original/compiled", imageEncoderBytes: 5)
+        let without = try CoreMLDiffusionModel(variant: try variant(listing: listing))
+        let absent = try CoreMLDiffusionModel(variant: try variant(folder: folder, listing: listing))
+
+        await assertEncoderDownload(of: without, throws: .startImageUnsupported)
+        await assertEncoderDownload(of: absent, throws: .modelNotDownloaded(sizeBytes: 1_073_000_000))
+    }
+
+    private func assertEncoderDownload(of model: CoreMLDiffusionModel, throws expected: OnDeviceImageGenError,
+                                       line: UInt = #line) async {
+        do {
+            try await model.downloadImageEncoder { _, _ in }
+            XCTFail("expected \(expected)", line: line)
+        } catch {
+            XCTAssertEqual(error as? OnDeviceImageGenError, expected, line: line)
+        }
     }
 
     // MARK: Adopted from Hugging Face

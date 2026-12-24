@@ -13,16 +13,16 @@ import AppKit
 /// The pipeline the engine drives; the seam that lets tests run without model weights.
 protocol DiffusionPipelineRunning: AnyObject {
     func load() throws
-    /// `shouldContinue(step, total, latentsAreFinite)` runs after each 1-based step; returning `false` stops
-    /// with `[]`.
-    func generate(prompt: String, negativePrompt: String, steps: Int, guidanceScale: Float, seed: UInt32,
-                  imageCount: Int, shouldContinue: (Int, Int, Bool) -> Bool) throws -> [CGImage?]
+    /// `startingImage` is `request.startImage` at the model's size. `shouldContinue(step, total, latentsAreFinite)`
+    /// runs after each 1-based step of `request.effectiveSteps`; returning `false` stops with `[]`.
+    func generate(_ request: DiffusionRequest, seed: UInt32, startingImage: CGImage?,
+                  shouldContinue: (Int, Int, Bool) -> Bool) throws -> [CGImage?]
     func unload()
 }
 
-/// Text-to-image on this device with Apple's Core ML Stable Diffusion (`ml-stable-diffusion`). Nothing leaves
-/// the device: the model is downloaded once (``CoreMLDiffusionModel/download(progress:)``), then prompts and
-/// images stay local.
+/// Text-to-image, and image-to-image from a ``DiffusionRequest/startImage``, on this device with Apple's Core ML Stable
+/// Diffusion (`ml-stable-diffusion`). Nothing leaves the device: the model is downloaded once
+/// (``CoreMLDiffusionModel/download(progress:)``), then prompts and images stay local.
 ///
 /// One generation runs at a time; a second concurrent call throws ``OnDeviceImageGenError/busy``. Cancelling the
 /// calling task stops between denoising steps; model preparation and the final decode cannot be interrupted.
@@ -91,7 +91,8 @@ public final class CoreMLDiffusionEngine: Sendable {
     }
 
     /// Generates `request.imageCount` images and writes each as `image-<index>.png` into `outputDirectory`
-    /// (default: a new temporary folder). `onEvent` is called on a background queue.
+    /// (default: a new temporary folder). A file already there is never overwritten: a later run into the same folder
+    /// writes `image-<index>-2.png`, then `-3`. `onEvent` is called on a background queue.
     public func generate(_ request: DiffusionRequest, outputDirectory: URL? = nil,
                          onEvent: @escaping @Sendable (DiffusionEvent) -> Void = { _ in }) async throws
         -> DiffusionOutput {
@@ -103,6 +104,7 @@ public final class CoreMLDiffusionEngine: Sendable {
         guard model.isDownloaded(at: resources) else {
             throw OnDeviceImageGenError.modelNotDownloaded(sizeBytes: model.approximateDownloadBytes)
         }
+        try checkStartImage(of: request, at: resources)
         let acquired = isBusy.withLock { busy -> Bool in
             guard !busy else { return false }
             busy = true
@@ -118,8 +120,7 @@ public final class CoreMLDiffusionEngine: Sendable {
         let runGuard = try await guardRun(cancelled)
         defer { Task { @MainActor in runGuard.appLifecycle.unregister(runGuard.registration) } }
         let job = Job(request: request, seed: seed, resources: resources, directory: directory,
-                      required: Self.requiredMemoryBytes(for: model), startReading: runGuard.startReading,
-                      guardState: runGuard.guardState)
+                      startReading: runGuard.startReading, guardState: runGuard.guardState)
         let clock = ContinuousClock()
         let start = clock.now
         let images = try await withTaskCancellationHandler {
@@ -135,6 +136,14 @@ public final class CoreMLDiffusionEngine: Sendable {
             cancelled.set()
         }
         return DiffusionOutput(images: images, seed: seed, steps: request.steps, elapsed: clock.now - start)
+    }
+
+    private func checkStartImage(of request: DiffusionRequest, at resources: URL) throws {
+        guard request.startImage != nil else { return }
+        guard let encoderBytes = model.imageEncoderBytes else { throw OnDeviceImageGenError.startImageUnsupported }
+        guard model.isImageEncoderDownloaded(at: resources) else {
+            throw OnDeviceImageGenError.imageEncoderNotDownloaded(sizeBytes: encoderBytes)
+        }
     }
 
     /// Frees the pipeline. Waits for a running generation; the next call reloads (seconds once compiled).
@@ -155,7 +164,6 @@ public final class CoreMLDiffusionEngine: Sendable {
         let seed: UInt32
         let resources: URL
         let directory: URL
-        let required: Int
         /// The device-guard reading taken on the main actor when the run began; its battery is reused per step.
         let startReading: DeviceConditions.Reading?
         let guardState: DeviceConditionsCheck?
@@ -192,6 +200,7 @@ public final class CoreMLDiffusionEngine: Sendable {
     private func run(_ job: Job, makeRunner: RunnerFactory, cancelled: CancellationFlag,
                      onEvent: @Sendable (DiffusionEvent) -> Void) throws -> [ImageGenResult] {
         try cancelled.throwIfSet()
+        let startingImage = try job.request.startImage?.prepared(side: model.imageSide)
         let runner = try loadedRunner(job, makeRunner: makeRunner, onEvent: onEvent)
         // Loading can take minutes; do not start encoding the prompt for a run that was stopped meanwhile.
         try cancelled.throwIfSet()
@@ -201,8 +210,7 @@ public final class CoreMLDiffusionEngine: Sendable {
         let images: [CGImage?]
         do {
             images = try runner.generate(
-                prompt: request.prompt, negativePrompt: request.negativePrompt, steps: request.steps,
-                guidanceScale: request.guidanceScale, seed: job.seed, imageCount: request.imageCount
+                request, seed: job.seed, startingImage: startingImage
             ) { step, total, latentsAreFinite in
                 guard !cancelled.isSet else { return false }
                 // NaN latents only ever decode to a black image; stop instead of finishing the run.
@@ -236,28 +244,47 @@ public final class CoreMLDiffusionEngine: Sendable {
             try cancelled.throwIfSet()
             throw OnDeviceImageGenError.generationFailed("The pipeline returned no images.")
         }
-        try FileManager.default.createDirectory(at: job.directory, withIntermediateDirectories: true)
-        let results = try images.enumerated().compactMap { index, image in
-            try image.map { try Self.makeResult(from: $0, index: index, in: job.directory) }
-        }
+        let results = try Self.writeImages(images, seed: job.seed, in: job.directory)
         if results.isEmpty { throw OnDeviceImageGenError.filteredBySafetyChecker }
         return results
     }
 
-    /// The loaded runner, creating and loading it under the memory gate on first use or after ``unload()``.
+    /// The loaded runner, creating and loading it under the memory gate on first use or after ``unload()``. One created
+    /// before the image encoder was downloaded has none, so a start image replaces it; one that only made room for text
+    /// is checked again before its first start image.
     private func loadedRunner(_ job: Job, makeRunner: RunnerFactory,
                               onEvent: @Sendable (DiffusionEvent) -> Void) throws -> any DiffusionPipelineRunning {
-        if let runner = slot.runner { return runner }
+        let hasStartImage = job.request.startImage != nil
+        if let runner = slot.runner {
+            if !hasStartImage || slot.hasRoomForImageEncoder { return runner }
+            if slot.hasImageEncoder {
+                try Self.checkMemory(availableBytes: availableMemory(),
+                                     requiredBytes: Self.requiredMemoryBytes(for: model, withImageEncoder: true),
+                                     unknownMeansExhausted: unknownMemoryMeansExhausted)
+                slot.hasRoomForImageEncoder = true
+                return runner
+            }
+            runner.unload()
+            slot.runner = nil
+        }
+        let hasImageEncoder = model.isImageEncoderDownloaded(at: job.resources)
         let available = availableMemory()
-        try Self.checkMemory(availableBytes: available, requiredBytes: job.required,
+        // Resident mode holds every stage on disk, whatever the first run asks for.
+        let mode = Self.resolvedMemoryMode(
+            memoryMode, availableBytes: available,
+            requiredBytes: Self.requiredMemoryBytes(for: model, withImageEncoder: hasImageEncoder))
+        let countsImageEncoder = hasImageEncoder && (mode == .resident || hasStartImage)
+        try Self.checkMemory(availableBytes: available,
+                             requiredBytes: Self.requiredMemoryBytes(for: model, withImageEncoder: countsImageEncoder),
                              unknownMeansExhausted: unknownMemoryMeansExhausted)
-        let mode = Self.resolvedMemoryMode(memoryMode, availableBytes: available, requiredBytes: job.required)
         onEvent(.preparingModel)
         do {
             let runner = try makeRunner(job.resources, computeUnits, mode == .lowMemory)
             try runner.load()
             slot.runner = runner
             slot.reducesMemory = mode == .lowMemory
+            slot.hasImageEncoder = hasImageEncoder
+            slot.hasRoomForImageEncoder = countsImageEncoder
             return runner
         } catch let error as OnDeviceImageGenError {
             throw error
@@ -278,10 +305,11 @@ public final class CoreMLDiffusionEngine: Sendable {
         resourcesOverride ?? model.resourcesDirectory
     }
 
-    /// Estimated peak: weights × ``ModelKind/diffusion`` multiplier.
-    static func requiredMemoryBytes(for model: CoreMLDiffusionModel) -> Int {
-        let gigabytes = HardwareAnalyzer.peakMemoryGB(forWeightsBytes: Int(model.approximateDownloadBytes),
-                                                      kind: .diffusion)
+    /// Estimated peak: weights × ``ModelKind/diffusion`` multiplier. Low-memory mode never holds the image encoder
+    /// during text-to-image.
+    static func requiredMemoryBytes(for model: CoreMLDiffusionModel, withImageEncoder: Bool = false) -> Int {
+        let weights = model.approximateDownloadBytes + (withImageEncoder ? model.imageEncoderBytes ?? 0 : 0)
+        let gigabytes = HardwareAnalyzer.peakMemoryGB(forWeightsBytes: Int(weights), kind: .diffusion)
         return Int(gigabytes * 1_073_741_824)
     }
 
@@ -342,21 +370,53 @@ public final class CoreMLDiffusionEngine: Sendable {
 
     // MARK: Output
 
-    static func makeResult(from image: CGImage, index: Int, in directory: URL) throws -> ImageGenResult {
-        let fileURL = directory.appendingPathComponent("image-\(index).png")
-        try writePNG(image, to: fileURL)
-        return ImageGenResult(image: makePlatformImage(image), fileURL: fileURL)
+    /// Writes `images` (`nil` where the safety checker removed one) under one tag, the first the folder has free.
+    static func writeImages(_ images: [CGImage?], seed: UInt32, in directory: URL) throws -> [ImageGenResult] {
+        let encoded = try images.map { image in try image.map { try pngData(of: $0) } }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var run = 1
+        var files = try writeFiles(encoded, tag: "", in: directory)
+        while files == nil {
+            run += 1
+            files = try writeFiles(encoded, tag: "-\(run)", in: directory)
+        }
+        return zip(images, files ?? []).compactMap { image, file in
+            guard let image, let file else { return nil }
+            return ImageGenResult(image: makePlatformImage(image), fileURL: file, seed: UInt64(seed))
+        }
     }
 
-    static func writePNG(_ image: CGImage, to url: URL) throws {
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString,
-                                                                1, nil) else {
-            throw OnDeviceImageGenError.generationFailed("Could not create \(url.lastPathComponent).")
+    /// `nil`, with nothing left behind, when one of the names is taken. The exclusive create covers other writers too.
+    private static func writeFiles(_ encoded: [Data?], tag: String, in directory: URL) throws -> [URL?]? {
+        var written: [URL] = []
+        do {
+            return try encoded.enumerated().map { index, data in
+                guard let data else { return nil }
+                let file = directory.appendingPathComponent("image-\(index)\(tag).png")
+                written.append(file)
+                try data.write(to: file, options: .withoutOverwriting)
+                return file
+            }
+        } catch {
+            let isTaken = (error as? CocoaError)?.code == .fileWriteFileExists
+            // The last name is the one that failed: another file when it was taken, else what is left of ours.
+            let ours = isTaken ? Array(written.dropLast()) : written
+            ours.forEach { try? FileManager.default.removeItem(at: $0) }
+            if isTaken { return nil }
+            throw OnDeviceImageGenError.generationFailed("Could not write the images: \(error.localizedDescription)")
+        }
+    }
+
+    static func pngData(of image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            throw OnDeviceImageGenError.generationFailed("Could not create a PNG.")
         }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
-            throw OnDeviceImageGenError.generationFailed("Could not write \(url.lastPathComponent).")
+            throw OnDeviceImageGenError.generationFailed("Could not encode a PNG.")
         }
+        return data as Data
     }
 
     static func makePlatformImage(_ image: CGImage) -> PlatformImage {
@@ -374,6 +434,10 @@ public final class CoreMLDiffusionEngine: Sendable {
 private final class RunnerSlot: @unchecked Sendable {
     var runner: (any DiffusionPipelineRunning)?
     var reducesMemory = false
+    /// `VAEEncoder.mlmodelc` was on disk when the runner was created.
+    var hasImageEncoder = false
+    /// The memory check that admitted the runner counted the image encoder.
+    var hasRoomForImageEncoder = false
 }
 
 /// Set by the task's cancellation handler, the background lifecycle or the device guard; read by the pipeline's

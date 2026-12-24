@@ -21,18 +21,33 @@ final class StableDiffusionRunner: DiffusionPipelineRunning {
         try pipeline.loadResources()
     }
 
-    func generate(prompt: String, negativePrompt: String, steps: Int, guidanceScale: Float, seed: UInt32,
-                  imageCount: Int, shouldContinue: (Int, Int, Bool) -> Bool) throws -> [CGImage?] {
-        var configuration = StableDiffusionPipeline.Configuration(prompt: prompt)
-        configuration.negativePrompt = negativePrompt
-        configuration.stepCount = steps
-        configuration.guidanceScale = guidanceScale
-        configuration.seed = seed
-        configuration.imageCount = imageCount
-        configuration.schedulerType = .dpmSolverMultistepScheduler
-        return try pipeline.generateImages(configuration: configuration) { progress in
-            shouldContinue(progress.step + 1, progress.stepCount, Self.areFinite(progress.currentLatentSamples))
+    func generate(_ request: DiffusionRequest, seed: UInt32, startingImage: CGImage?,
+                  shouldContinue: (Int, Int, Bool) -> Bool) throws -> [CGImage?] {
+        let configuration = Self.configuration(for: request, seed: seed, startingImage: startingImage)
+        do {
+            return try pipeline.generateImages(configuration: configuration) { progress in
+                shouldContinue(progress.step + 1, progress.stepCount, Self.areFinite(progress.currentLatentSamples))
+            }
+        } catch StableDiffusion.Encoder.Error.sampleInputShapeNotCorrect {
+            throw OnDeviceImageGenError.generationFailed(
+                "The model's image encoder does not take pictures of the size the model makes.")
         }
+    }
+
+    static func configuration(for request: DiffusionRequest, seed: UInt32,
+                              startingImage: CGImage?) -> StableDiffusionPipeline.Configuration {
+        var configuration = StableDiffusionPipeline.Configuration(prompt: request.prompt)
+        configuration.negativePrompt = request.negativePrompt
+        configuration.stepCount = request.steps
+        configuration.guidanceScale = request.guidanceScale
+        configuration.seed = seed
+        configuration.imageCount = request.imageCount
+        configuration.schedulerType = .dpmSolverMultistepScheduler
+        if let startingImage {
+            configuration.startingImage = startingImage
+            configuration.strength = request.strength
+        }
+        return configuration
     }
 
     func unload() {

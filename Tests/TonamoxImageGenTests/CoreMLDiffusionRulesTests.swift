@@ -236,4 +236,32 @@ final class CoreMLDiffusionRulesTests: XCTestCase {
         XCTAssertEqual(report([gpu, caveatANE]).recommended?.folder.path, "e", "the Neural Engine wins a tie")
         XCTAssertNil(report([]).recommended)
     }
+
+    // MARK: Search list
+
+    func testASearchHitTakesTheVerdictOfItsBestFolder() throws {
+        let hit = Self.hit(folders: ["a", "b"])
+        let listing = Fixtures.listing(license: "creativeml-openrail-m")
+        let blocked = try evaluate(Fixtures.turboBatchOne, folder: Fixtures.folder("a"), listing: listing)
+        let runs = try evaluate(Fixtures.sd21Split, folder: Fixtures.folder("b", bytes: 900_000_000), listing: listing)
+        let report = { (variants: [CoreMLDiffusionVariant]) in
+            CoreMLDiffusionRepoReport(repoID: "o/r", revision: "x", variants: variants, unsupportedReason: nil)
+        }
+
+        XCTAssertEqual(hit.verdict(report: report([blocked, runs]), inspectionFailed: false), .runnable)
+        XCTAssertEqual(hit.verdict(report: report([blocked]), inspectionFailed: false), .notRunnable)
+        XCTAssertEqual(hit.verdict(report: report([]), inspectionFailed: false), .notRunnable)
+    }
+
+    func testASearchHitWithoutAReportIsPendingUnlessTheInspectionFailed() {
+        let hit = Self.hit(folders: ["a"])
+        XCTAssertNil(hit.verdict(report: nil, inspectionFailed: false))
+        XCTAssertEqual(hit.verdict(report: nil, inspectionFailed: true), .unknown)
+        XCTAssertEqual(Self.hit(folders: []).verdict(report: nil, inspectionFailed: false), .notRunnable)
+    }
+
+    private static func hit(folders: [String]) -> CoreMLDiffusionSearchHit {
+        CoreMLDiffusionSearchHit(id: "o/r", revision: nil, downloads: 0, likes: 0, isGated: false,
+                                 candidateFolders: folders, unsupportedReason: nil)
+    }
 }

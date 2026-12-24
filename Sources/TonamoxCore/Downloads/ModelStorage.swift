@@ -214,8 +214,8 @@ public enum ModelStorage {
     }
 
     static func relativePath(of url: URL, under root: URL) -> String? {
-        let rootComponents = root.standardizedFileURL.pathComponents
-        let components = url.standardizedFileURL.pathComponents
+        let rootComponents = root.diskIndependentFileURL.pathComponents
+        let components = url.diskIndependentFileURL.pathComponents
         guard components.count > rootComponents.count,
               Array(components.prefix(rootComponents.count)) == rootComponents else { return nil }
         return components.dropFirst(rootComponents.count).joined(separator: "/")
@@ -253,8 +253,8 @@ public enum ModelStorage {
 
     /// Removes `folder` and its parents while they are empty, stopping before `root`.
     static func removeEmptyFolders(from folder: URL, upTo root: URL) {
-        let rootPath = root.standardizedFileURL.path
-        var current = folder.standardizedFileURL
+        let rootPath = root.diskIndependentFileURL.path
+        var current = folder.diskIndependentFileURL
         while current.path.hasPrefix(rootPath + "/"), rmdir(current.path) == 0 {
             current.deleteLastPathComponent()
         }

@@ -14,6 +14,12 @@ public enum OnDeviceImageGenError: LocalizedError, Equatable, Sendable {
     case insufficientMemory(requiredBytes: Int64, availableBytes: Int64)
     /// A request field is out of range; nothing is clamped.
     case invalidRequest(field: String, reason: String)
+    /// This model has no image encoder Tonamox knows of, so it cannot start from a picture.
+    case startImageUnsupported
+    /// The model can start from a picture once its image encoder is downloaded.
+    case imageEncoderNotDownloaded(sizeBytes: Int64)
+    /// The start picture is not an image ImageIO can decode.
+    case startImageUnreadable
     /// Another generation is running on this engine.
     case busy
     /// Core ML could not load the model.
@@ -39,6 +45,12 @@ public enum OnDeviceImageGenError: LocalizedError, Equatable, Sendable {
             "Not enough free memory: needs about \(Self.memorySize(required)), \(Self.memorySize(available)) available."
         case .invalidRequest(let field, let reason):
             "\(field): \(reason)"
+        case .startImageUnsupported:
+            "This image model can't start from a picture."
+        case .imageEncoderNotDownloaded(let sizeBytes):
+            "Starting from a picture needs the model's image encoder (about \(Self.fileSize(sizeBytes)))."
+        case .startImageUnreadable:
+            "The start picture could not be read."
         case .busy:
             "An image is already being generated."
         case .modelLoadFailed(let detail):
@@ -68,6 +80,13 @@ public enum OnDeviceImageGenError: LocalizedError, Equatable, Sendable {
             "Unload the chat model or close other apps."
         case .invalidRequest(let field, _):
             "Change \(field) and try again."
+        case .startImageUnsupported:
+            "Remove the start picture, or choose a model with an image encoder. A model added from Hugging Face before "
+                + "this feature has to be added again."
+        case .imageEncoderNotDownloaded:
+            "Download the image encoder, or remove the start picture."
+        case .startImageUnreadable:
+            "Choose another picture, for example a JPEG, HEIC or PNG."
         case .busy:
             "Wait for it to finish or cancel it."
         case .modelLoadFailed:

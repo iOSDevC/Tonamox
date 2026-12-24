@@ -20,13 +20,14 @@ struct ContentView: View {
     /// Starts on the remembered tab, or on the one a `-auraExample.openTab <tab>` launch argument names. The
     /// argument has its own key: one on the stored key would win every read and pin the tab.
     @State private var selectedTab: AppTab
-    @State private var imageState = ImageGenState()
+    private let imageState: ImageGenState
     #if os(macOS)
     /// Here rather than in the iPhones tab, so a pending wired-limit restore shows on every tab.
     @State private var macSide = MacReference(isPreview: IPhonesPreview.isOn)
     #endif
 
-    init() {
+    init(imageState: ImageGenState) {
+        self.imageState = imageState
         let defaults = UserDefaults.standard
         let name = defaults.string(forKey: "auraExample.openTab") ?? defaults.string(forKey: "auraExample.selectedTab")
         let restored = name.flatMap(AppTab.init(rawValue:)) ?? .chat
@@ -191,4 +192,4 @@ struct AgentCrewInlineView: View {
     }
 }
 
-#Preview { ContentView().environmentObject(AppState()) }
+#Preview { ContentView(imageState: ImageGenState()).environmentObject(AppState()) }

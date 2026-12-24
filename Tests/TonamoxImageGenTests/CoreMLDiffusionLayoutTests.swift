@@ -49,6 +49,34 @@ final class CoreMLDiffusionLayoutTests: XCTestCase {
         XCTAssertEqual(folder.downloadBytes, 3 * 4 * 10 + 2 * 10)
     }
 
+    func testACompleteImageEncoderIsSizedApartFromTheDownload() throws {
+        let files = Fixtures.compiledFiles(in: "compiled", extras: ["VAEEncoder.mlmodelc"])
+        let without = try XCTUnwrap(CoreMLDiffusionLayout.folders(in: Fixtures.compiledFiles(in: "compiled")).first)
+
+        let folder = try XCTUnwrap(CoreMLDiffusionLayout.folders(in: files).first)
+
+        XCTAssertEqual(folder.imageEncoderBytes, 4 * 10)
+        XCTAssertEqual(folder.downloadBytes, without.downloadBytes)
+        XCTAssertEqual(folder.components, without.components)
+        XCTAssertNil(without.imageEncoderBytes)
+    }
+
+    func testAnImageEncoderMissingAFileNestedOrUnsizedCountsAsNone() throws {
+        let sized = Fixtures.compiledFiles(in: "compiled", extras: ["VAEEncoder.mlmodelc"])
+        let nested = sized.map { file in
+            RepoFile(path: file.path.replacingOccurrences(of: "VAEEncoder.mlmodelc/", with: "VAEEncoder.mlmodelc/x/"),
+                     sizeBytes: file.sizeBytes)
+        }
+        let unsized = Fixtures.compiledFiles(in: "compiled", extras: ["VAEEncoder.mlmodelc"], size: nil)
+        let incomplete = ["coremldata.bin", "model.mil", "weights/weight.bin"].map { missing in
+            sized.filter { $0.path != "compiled/VAEEncoder.mlmodelc/\(missing)" }
+        }
+        for files in incomplete + [nested, unsized] {
+            let folder = try XCTUnwrap(CoreMLDiffusionLayout.folders(in: files).first, "the model itself still runs")
+            XCTAssertNil(folder.imageEncoderBytes)
+        }
+    }
+
     func testANestedUnetIsNotAFolder() {
         let nested = Fixtures.compiledFiles(in: "split_einsum/Resources").map { file in
             RepoFile(path: file.path.replacingOccurrences(of: "Unet.mlmodelc/", with: "Unet.mlmodelc/Unet.mlmodelc/"),

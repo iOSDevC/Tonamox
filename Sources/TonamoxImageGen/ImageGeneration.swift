@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import TonamoxCore   // PlatformImage
 
 // MARK: - Public request / result types
@@ -25,10 +26,12 @@ public struct ImageGenRequest: Sendable {
     public var baseModel: String?
     /// mflux `--steps`; `nil` uses the model's default (schnell needs very few).
     public var steps: Int?
+    /// mflux `--seed`; `nil` lets ``MFluxEngine`` pick one, returned in ``ImageGenResult/seed``.
     public var seed: UInt64?
+    /// FLUX sides are multiples of 16; mflux rounds any other value down.
     public var width: Int
     public var height: Int
-    /// mflux `--quantize` (3/4/6/8); `nil` runs full precision.
+    /// mflux `--quantize` (3/4/5/6/8); `nil` runs full precision.
     public var quantize: Int?
     /// mflux `--low-ram`: trade speed for a smaller peak working set. Relevant on tight Macs.
     public var lowRAM: Bool
@@ -64,6 +67,14 @@ public struct ImageGenRequest: Sendable {
 public struct ImageGenResult: Sendable {
     public let image: PlatformImage
     public let fileURL: URL
+    /// The seed that made the image; `nil` when the engine does not report it.
+    public let seed: UInt64?
+
+    init(image: PlatformImage, fileURL: URL, seed: UInt64? = nil) {
+        self.image = image
+        self.fileURL = fileURL
+        self.seed = seed
+    }
 }
 
 // MARK: - Errors
@@ -114,9 +125,13 @@ public struct MFluxEngine: Sendable {
 
     /// An explicit path to `mflux-generate`, if the caller knows it. Otherwise discovery is used.
     public var executableOverride: URL?
+    /// mflux writes the prompt, the seed and the full paths of the LoRA files inside every PNG. `true` rewrites the
+    /// file with the pixels only, for images that will be shared; `false` (the default) keeps what mflux wrote.
+    public var removesMetadata: Bool
 
-    public init(executableOverride: URL? = nil) {
+    public init(executableOverride: URL? = nil, removesMetadata: Bool = false) {
         self.executableOverride = executableOverride
+        self.removesMetadata = removesMetadata
     }
 
     /// Whether an mflux engine can run on this machine right now (macOS + binary discoverable).
@@ -131,12 +146,14 @@ public struct MFluxEngine: Sendable {
     /// The exact command a user should run to install mflux.
     public static let installHint = "uv tool install mflux"
 
-    /// Generate an image. `outputDirectory` defaults to a unique temp dir; the PNG is named by seed/uuid.
+    /// Generate an image. `outputDirectory` defaults to a unique temp dir; the PNG is named by seed and UUID, so runs
+    /// into one folder never collide. Cancelling the task ends mflux and throws `CancellationError`.
     public func generate(
         _ request: ImageGenRequest,
         outputDirectory: URL? = nil
     ) async throws -> ImageGenResult {
         #if os(macOS)
+        try Task.checkCancellation()
         let exe = try resolveExecutable()
 
         for lora in request.loras where !FileManager.default.fileExists(atPath: lora.url.path) {
@@ -146,19 +163,35 @@ public struct MFluxEngine: Sendable {
         let outDir = outputDirectory ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("auraimagegen-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-        let outputURL = outDir.appendingPathComponent("image.png")
+        let seed = request.seed ?? UInt64(UInt32.random(in: .min ... .max))
+        var seededRequest = request
+        seededRequest.seed = seed
+        let outputURL = outDir.appendingPathComponent("image-\(seed)-\(UUID().uuidString).png")
 
-        let args = Self.buildArguments(for: request, output: outputURL)
-        try await Self.run(executable: exe, arguments: args)
-
-        guard FileManager.default.fileExists(atPath: outputURL.path),
-              let image = PlatformImage(contentsOfFile: outputURL.path) else {
-            throw ImageGenError.outputMissing
+        do {
+            try await MFluxProcess.run(executable: exe,
+                                       arguments: Self.buildArguments(for: seededRequest, output: outputURL))
+            try Task.checkCancellation()
+            guard FileManager.default.fileExists(atPath: outputURL.path) else { throw ImageGenError.outputMissing }
+            if removesMetadata { try Self.removeMetadata(from: outputURL) }
+            guard let image = PlatformImage(contentsOfFile: outputURL.path) else {
+                throw ImageGenError.outputMissing
+            }
+            return ImageGenResult(image: image, fileURL: outputURL, seed: seed)
+        } catch {
+            try? FileManager.default.removeItem(at: outputDirectory == nil ? outDir : outputURL)
+            throw error
         }
-        return ImageGenResult(image: image, fileURL: outputURL)
         #else
         throw ImageGenError.unsupportedPlatform
         #endif
+    }
+
+    /// Rewrites `file` as a PNG of its pixels and colour space alone.
+    static func removeMetadata(from file: URL) throws {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw ImageGenError.outputMissing }
+        try CoreMLDiffusionEngine.pngData(of: picture).write(to: file, options: .atomic)
     }
 
     // MARK: - Argument construction (pure, unit-tested without running mflux)
@@ -179,7 +212,8 @@ public struct MFluxEngine: Sendable {
             a += ["--lora-paths"] + r.loras.map(\.url.path)
             a += ["--lora-scales"] + r.loras.map { String($0.scale) }
         }
-        a += ["--output", output.path]
+        // mflux runs Python's str.format over the path, so a brace in a folder name would fail after the whole run.
+        a += ["--output", output.path.replacing("{", with: "{{").replacing("}", with: "}}")]
         return a
     }
 
@@ -208,26 +242,6 @@ public struct MFluxEngine: Sendable {
             if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
         }
         return nil
-    }
-
-    /// Run mflux, streaming nothing but capturing stderr for diagnostics. Throws on non-zero exit.
-    static func run(executable: URL, arguments: [String]) async throws {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        let errPipe = Pipe()
-        process.standardError = errPipe
-        process.standardOutput = FileHandle.nullDevice
-
-        try process.run()
-        // Read stderr off the run so a large log can't deadlock the pipe.
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        guard process.terminationStatus == 0 else {
-            let tail = String(decoding: errData.suffix(2000), as: UTF8.self)
-            throw ImageGenError.generationFailed(tail.isEmpty ? "exit \(process.terminationStatus)" : tail)
-        }
     }
     #endif
 }

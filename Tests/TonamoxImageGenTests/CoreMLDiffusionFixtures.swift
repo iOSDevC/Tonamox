@@ -34,7 +34,8 @@ enum CoreMLDiffusionFixtures {
 
     static func folder(_ path: String = "split_einsum_v2/compiled", bytes: Int64? = 1_073_000_000,
                        unetBytes: Int64? = 865_000_000, chunked: Bool = false,
-                       safetyChecker: Bool = false, onlyTextEncoder2: Bool = false) -> CoreMLDiffusionFolder {
+                       safetyChecker: Bool = false, onlyTextEncoder2: Bool = false,
+                       imageEncoderBytes: Int64? = nil) -> CoreMLDiffusionFolder {
         let prefix = path.isEmpty ? "" : path + "/"
         let unet = chunked ? ["UnetChunk1.mlmodelc/", "UnetChunk2.mlmodelc/"] : ["Unet.mlmodelc/"]
         return CoreMLDiffusionFolder(
@@ -42,7 +43,7 @@ enum CoreMLDiffusionFixtures {
             components: ["TextEncoder.mlmodelc/"] + unet + ["VAEDecoder.mlmodelc/", "vocab.json", "merges.txt"],
             downloadBytes: bytes, unetMetadataPath: prefix + unet[0] + "metadata.json", unetBytes: unetBytes,
             isChunked: chunked, isRepoRoot: path.isEmpty, hasSafetyChecker: safetyChecker,
-            hasOnlyTextEncoder2: onlyTextEncoder2)
+            hasOnlyTextEncoder2: onlyTextEncoder2, imageEncoderBytes: imageEncoderBytes)
     }
 
     static func listing(_ repoID: String = "apple/coreml-stable-diffusion-2-1-base-palettized",

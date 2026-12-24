@@ -216,6 +216,25 @@ final class ModelDownloadsFolderTests {
         #expect(try Data(contentsOf: destination) == Self.payload(1000, salt: path.count))
     }
 
+    /// The spelling of an App Group container on an iPhone, with one file of the folder already there.
+    @Test func resumesUnderAPrivatePrefix() async throws {
+        let repo = "stub/resume-private"
+        serveModelFolder(repo)
+        let privateRoot = URL(filePath: "/private" + root.path(percentEncoded: false), directoryHint: .isDirectory)
+        let directory = ModelDownloads.localFolder(repoID: repo, folder: Self.folder, root: privateRoot)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(Self.revision.utf8).write(to: directory.appending(path: ModelDownloads.revisionMarker))
+        try Self.payload(120).write(to: directory.appending(path: "vocab.json"))
+
+        _ = try await ModelDownloads.downloadFolder(repoID: repo, revision: Self.revision, folder: Self.folder,
+                                                    include: Self.include, transfer: transfer(),
+                                                    root: privateRoot) { _, _ in }
+
+        #expect(ModelDownloads.isFolderComplete(at: directory, revision: Self.revision))
+        #expect(FileManager.default.fileExists(atPath: directory.appending(path: "merges.txt").path))
+        #expect(hub.requests(containing: "\(repo)/resolve/\(Self.revision)/\(Self.folder)/vocab.json").isEmpty)
+    }
+
     // MARK: Revisions
 
     @Test func aFolderFinishedAtAnotherRevisionIsNotComplete() async throws {

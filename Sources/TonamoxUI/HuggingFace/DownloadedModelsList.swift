@@ -250,12 +250,12 @@ public struct DownloadedModelsList: View {
 
     private func refresh() {
         freeBytes = ModelDownloads.availableDiskBytes()
-        let modelsRoots = DownloadedModels.modelsDirectories.map { $0.standardizedFileURL.path + "/" }
+        let modelsRoots = DownloadedModels.modelsDirectories.map { $0.diskIndependentFileURL.path + "/" }
         let found = DownloadedModels.attachPartials(DownloadedModels.partialFiles(), to: DownloadedModels.scan())
         let finished = (found.files + extraFolders.flatMap { DownloadedModels.incompleteSplits(in: $0) })
             .map(Self.finishedEntry)
         let paused = found.others.compactMap { partials in
-            modelsRoots.first { partials[0].standardizedFileURL.path.hasPrefix($0) }
+            modelsRoots.first { partials[0].diskIndependentFileURL.path.hasPrefix($0) }
                 .flatMap { Self.partialEntry(partials, modelsRoot: $0) }
         }
         let snapshots = DownloadedModels.scanSnapshots().map(Self.snapshotEntry)
@@ -274,7 +274,7 @@ public struct DownloadedModelsList: View {
     /// anything else is not one of ours. `partials` are one model's: more than one for a split.
     private static func partialEntry(_ partials: [URL], modelsRoot: String) -> DownloadedEntry? {
         let partial = partials[0]
-        let relative = partial.standardizedFileURL.path.dropFirst(modelsRoot.count).split(separator: "/")
+        let relative = partial.diskIndependentFileURL.path.dropFirst(modelsRoot.count).split(separator: "/")
         let folders = relative.dropLast().map(String.init)
         guard let repoID = DownloadedModels.recordedRepoID(of: partial)
                 ?? (folders.count == 2 ? folders.joined(separator: "/") : nil),

@@ -223,8 +223,8 @@ public enum DownloadedModels {
     /// Derive `<org>/<repo>` from `url`'s path relative to `root`, minus the filename. A file sitting directly
     /// under `root` (no intervening folder) → `""`.
     static func repoID(of url: URL, root: URL) -> String {
-        let rootComponents = root.standardizedFileURL.pathComponents
-        let fileComponents = url.standardizedFileURL.pathComponents
+        let rootComponents = root.diskIndependentFileURL.pathComponents
+        let fileComponents = url.diskIndependentFileURL.pathComponents
         guard fileComponents.count > rootComponents.count,
               Array(fileComponents.prefix(rootComponents.count)) == rootComponents else {
             return ""

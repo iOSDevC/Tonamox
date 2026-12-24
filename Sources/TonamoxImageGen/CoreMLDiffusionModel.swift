@@ -1,9 +1,10 @@
 import Foundation
 import TonamoxCore
 
-/// A Core ML Stable Diffusion model hosted on Hugging Face, pinned to one revision. Only the files in
-/// `components` are downloaded (no `VAEEncoder`, which only image-to-image needs). ``stableDiffusion21Base`` is
-/// built in; ``init(variant:)`` adopts another folder that ``CoreMLDiffusionInspector`` judged runnable.
+/// A Core ML Stable Diffusion model hosted on Hugging Face, pinned to one revision. ``download(progress:)`` fetches the
+/// files in `components`; the image encoder, which only image-to-image needs, is a separate optional download
+/// (``downloadImageEncoder(progress:)``). ``stableDiffusion21Base`` is built in; ``init(variant:)`` adopts another
+/// folder that ``CoreMLDiffusionInspector`` judged runnable.
 public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
     public let id: String
     public let displayName: String
@@ -25,11 +26,15 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
     /// Defaults for ``DiffusionRequest``; few-step distilled models use 1–8.
     public let recommendedSteps: Int
     public let recommendedGuidance: Float
+    /// Size of the optional image encoder. `nil` when the folder has no usable one, or in a record saved before this
+    /// field existed: adopting the folder again fills it in. Two values that differ only here are not equal; compare
+    /// ``id`` to ask whether they are the same model on disk.
+    public let imageEncoderBytes: Int64?
 
     init(id: String, displayName: String, repoID: String, revision: String, folder: String, components: [String],
          approximateDownloadBytes: Int64, imageSide: Int, licenseName: String, licenseURL: URL,
          preferredComputeUnits: DiffusionComputeUnits = .neuralEngine, recommendedSteps: Int = 20,
-         recommendedGuidance: Float = 7.5) {
+         recommendedGuidance: Float = 7.5, imageEncoderBytes: Int64? = nil) {
         self.id = id
         self.displayName = displayName
         self.repoID = repoID
@@ -43,6 +48,7 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
         self.preferredComputeUnits = preferredComputeUnits
         self.recommendedSteps = recommendedSteps
         self.recommendedGuidance = recommendedGuidance
+        self.imageEncoderBytes = imageEncoderBytes
     }
 
     /// A model for a variant whose verdict is runs (with or without caveats), with its exact size and image side.
@@ -66,7 +72,8 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
                   revision: variant.revision, folder: source.path, components: source.components,
                   approximateDownloadBytes: bytes, imageSide: side, licenseName: variant.licenseName,
                   licenseURL: variant.licenseURL, preferredComputeUnits: variant.preferredComputeUnits,
-                  recommendedSteps: variant.recommendedSteps, recommendedGuidance: variant.recommendedGuidance)
+                  recommendedSteps: variant.recommendedSteps, recommendedGuidance: variant.recommendedGuidance,
+                  imageEncoderBytes: source.imageEncoderBytes)
     }
 
     private static func reasons(_ variant: CoreMLDiffusionVariant) -> [String] {
@@ -91,7 +98,8 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
         licenseName: "CreativeML Open RAIL++-M",
         // The model card links the license text on stabilityai's repo, which now answers 401 anonymously.
         licenseURL: URL(string: "https://huggingface.co/apple/coreml-stable-diffusion-2-1-base-palettized")
-            ?? URL(fileURLWithPath: "/"))
+            ?? URL(fileURLWithPath: "/"),
+        imageEncoderBytes: 68_481_311)
 
     /// The built-in ``stableDiffusion21Base``, which a model store never records.
     public var isBuiltIn: Bool {
@@ -116,6 +124,24 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
         }
     }
 
+    /// Whether this model can start from a picture once ``isImageEncoderDownloaded``.
+    public var supportsStartImage: Bool {
+        imageEncoderBytes != nil
+    }
+
+    /// The model and its image encoder are on disk.
+    public var isImageEncoderDownloaded: Bool {
+        isImageEncoderDownloaded(at: resourcesDirectory)
+    }
+
+    func isImageEncoderDownloaded(at directory: URL) -> Bool {
+        guard supportsStartImage, isDownloaded(at: directory) else { return false }
+        let encoder = directory.appending(path: CoreMLDiffusionLayout.imageEncoderDirectory)
+        return CoreMLDiffusionLayout.compiledModelFiles.allSatisfy {
+            FileManager.default.fileExists(atPath: encoder.appending(path: $0).path)
+        }
+    }
+
     /// Files and sizes to download, from the Hugging Face listing at `revision`.
     public func plan() async throws -> DownloadPlan {
         try await ModelDownloads.planFolder(repoID: repoID, revision: revision, folder: folder, include: components)
@@ -128,9 +154,22 @@ public struct CoreMLDiffusionModel: Sendable, Hashable, Identifiable, Codable {
                                                     include: components, progress: progress)
     }
 
-    /// Removes this folder's downloaded and partial files, in the storage root and in Caches; other folders of the
-    /// same repo stay. Unload any engine using it first. Core ML's compiled copy of the model lives in a
-    /// system-managed cache that this leaves alone.
+    /// Downloads the image encoder of a downloaded model, at the model's own revision and with the same checks as
+    /// ``download(progress:)``. The model stays usable throughout, also after a cancel or a failure, and the next call
+    /// resumes. Throws ``OnDeviceImageGenError/startImageUnsupported`` or
+    /// ``OnDeviceImageGenError/modelNotDownloaded(sizeBytes:)``.
+    public func downloadImageEncoder(progress: @escaping @Sendable (Int64, Int64) -> Void) async throws {
+        guard supportsStartImage else { throw OnDeviceImageGenError.startImageUnsupported }
+        guard isDownloaded else { throw OnDeviceImageGenError.modelNotDownloaded(sizeBytes: approximateDownloadBytes) }
+        if isImageEncoderDownloaded { return }
+        _ = try await ModelDownloads.downloadExtraComponents(
+            repoID: repoID, revision: revision, folder: folder,
+            include: [CoreMLDiffusionLayout.imageEncoderDirectory + "/"], progress: progress)
+    }
+
+    /// Removes this folder's downloaded and partial files, the image encoder included, in the storage root and in
+    /// Caches; other folders of the same repo stay. Unload any engine using it first. Core ML's compiled copy of the
+    /// model lives in a system-managed cache that this leaves alone.
     public func delete() throws {
         try ModelDownloads.deleteFolder(repoID: repoID, folder: folder)
     }

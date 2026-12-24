@@ -85,9 +85,7 @@ public final class HFModelSearch {
 
     /// ``visibleMatches`` grouped by verdict, best first; rows still being checked come after the runnable ones.
     var sections: [(status: CompatibilityVerdict?, matches: [HFModelHit])] {
-        let order: [CompatibilityVerdict?] = [.runnable, .runnableWithCaveats, nil, .unknown, .notRunnable]
-        let grouped = Dictionary(grouping: visibleMatches) { reports[$0.id]?.status }
-        return order.compactMap { status in grouped[status].map { (status, $0) } }
+        CompatibilityVerdict.sections(of: visibleMatches) { reports[$0.id]?.status }
     }
 
     /// Results the pipeline filter admits, minus the ones already known not to run when Compatible only is on.

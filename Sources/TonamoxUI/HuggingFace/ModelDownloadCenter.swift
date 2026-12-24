@@ -717,7 +717,7 @@ public final class ModelDownloadCenter {
 /// Paths compared as the file system spells them: the shared storage root contains a space.
 private enum LocalFile {
     static func path(_ url: URL) -> String {
-        url.standardizedFileURL.path(percentEncoded: false)
+        url.diskIndependentFileURL.path(percentEncoded: false)
     }
 
     static func exists(_ url: URL) -> Bool {

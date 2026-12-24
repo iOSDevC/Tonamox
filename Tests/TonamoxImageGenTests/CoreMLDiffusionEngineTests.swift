@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreML
 import ImageIO
+import Synchronization
 import XCTest
 @testable import TonamoxImageGen
 
@@ -111,6 +112,181 @@ final class CoreMLDiffusionEngineTests: XCTestCase {
 
         XCTAssertEqual(Set(folders).count, 2)
         XCTAssertTrue(folders.allSatisfy { $0.lastPathComponent.hasPrefix("auraimagegen-") })
+    }
+
+    func testLaterRunsIntoTheSameFolderKeepTheEarlierImages() async throws {
+        let engine = DiffusionFixtures.engine(resources: try resources(), runner: FakeRunner())
+        let directory = try outputDirectory()
+        let earlier = Data("kept".utf8)
+        try earlier.write(to: directory.appending(path: "image-1.png"))
+
+        let first = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1, imageCount: 2),
+                                              outputDirectory: directory)
+        let second = try await engine.generate(DiffusionRequest(prompt: "b", steps: 1, imageCount: 1),
+                                               outputDirectory: directory)
+        let third = try await engine.generate(DiffusionRequest(prompt: "c", steps: 1, imageCount: 2),
+                                              outputDirectory: directory)
+
+        XCTAssertEqual(first.images.map(\.fileURL.lastPathComponent), ["image-0-2.png", "image-1-2.png"])
+        XCTAssertEqual(second.images.map(\.fileURL.lastPathComponent), ["image-0.png"])
+        XCTAssertEqual(third.images.map(\.fileURL.lastPathComponent), ["image-0-3.png", "image-1-3.png"])
+        XCTAssertEqual(try Data(contentsOf: directory.appending(path: "image-1.png")), earlier)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 6)
+    }
+
+    func testEachResultCarriesTheSeed() async throws {
+        let engine = DiffusionFixtures.engine(resources: try resources(), runner: FakeRunner())
+
+        let output = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1, seed: .max, imageCount: 2),
+                                               outputDirectory: try outputDirectory())
+
+        XCTAssertEqual(output.images.map(\.seed), [UInt64(UInt32.max), UInt64(UInt32.max)])
+    }
+
+    // MARK: Start image
+
+    private func encoderResources() throws -> URL {
+        let directory = try DiffusionFixtures.downloadedResources(imageEncoder: true)
+        directories.append(directory)
+        return directory
+    }
+
+    private func imageRequest(steps: Int = 10, strength: Float = 0.5) throws -> DiffusionRequest {
+        DiffusionRequest(prompt: "a", steps: steps, startImage: try DiffusionFixtures.startImage(), strength: strength)
+    }
+
+    func testAStartImageReachesThePipelineAtTheModelsSizeAndCountsItsOwnSteps() async throws {
+        let runner = FakeRunner()
+        let engine = DiffusionFixtures.engine(resources: try encoderResources(), runner: runner)
+        let log = EventLog()
+
+        let output = try await engine.generate(try imageRequest(steps: 5, strength: 0.5),
+                                               outputDirectory: try outputDirectory()) { log.append($0) }
+
+        let call = try XCTUnwrap(runner.calls.first)
+        XCTAssertEqual(call.startingSize, [512, 512])
+        XCTAssertEqual(call.strength, 0.5)
+        XCTAssertEqual(call.steps, 5)
+        XCTAssertEqual(log.all, [.preparingModel, .step(1, of: 2), .step(2, of: 2), .decoding])
+        XCTAssertEqual(output.steps, 5)
+    }
+
+    func testAStartImageNeedsAModelWithAnEncoderAndTheEncoderOnDisk() async throws {
+        let runner = FakeRunner()
+        let record = CoreMLDiffusionModel.stableDiffusion21Base
+        let unsupported = CoreMLDiffusionModel(
+            id: "hf:o/r/c", displayName: "r", repoID: "o/r", revision: record.revision, folder: "c",
+            components: record.components, approximateDownloadBytes: 1, imageSide: 512, licenseName: "mit",
+            licenseURL: record.licenseURL)
+        let request = try imageRequest()
+        let old = DiffusionFixtures.engine(model: unsupported, resources: try encoderResources(), runner: runner)
+        let missing = DiffusionFixtures.engine(resources: try resources(), runner: runner)
+
+        await assertThrows(.startImageUnsupported) { _ = try await old.generate(request) }
+        await assertThrows(.imageEncoderNotDownloaded(sizeBytes: 68_481_311)) {
+            _ = try await missing.generate(request)
+        }
+        XCTAssertEqual(runner.loads, 0)
+        XCTAssertTrue(missing.isReady, "text to image does not need the encoder")
+    }
+
+    func testAPipelineLoadedBeforeTheEncoderIsRecreatedOnceForAStartImage() async throws {
+        let runner = FakeRunner()
+        let factory = FactoryLog()
+        let folder = try resources()
+        let engine = DiffusionFixtures.engine(resources: folder, runner: runner, memoryMode: .resident,
+                                              factoryLog: factory)
+        let directory = try outputDirectory()
+        _ = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1), outputDirectory: directory)
+        try DiffusionFixtures.addImageEncoder(to: folder)
+
+        _ = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1), outputDirectory: directory)
+        XCTAssertEqual(factory.flags.count, 1, "text to image keeps the loaded pipeline")
+        _ = try await engine.generate(try imageRequest(), outputDirectory: directory)
+        XCTAssertEqual(factory.flags.count, 2)
+        XCTAssertEqual(runner.unloads, 1)
+        _ = try await engine.generate(try imageRequest(), outputDirectory: directory)
+        _ = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1), outputDirectory: directory)
+        XCTAssertEqual(factory.flags.count, 2)
+    }
+
+    private let requiredForText = CoreMLDiffusionEngine.requiredMemoryBytes(for: .stableDiffusion21Base)
+    private let requiredWithEncoder = CoreMLDiffusionEngine.requiredMemoryBytes(for: .stableDiffusion21Base,
+                                                                                withImageEncoder: true)
+
+    func testTheImageEncoderAddsItsShareToTheMemoryEstimate() {
+        XCTAssertEqual(Double(requiredWithEncoder), (1_073_000_000 + 68_481_311) * 2.2, accuracy: 1_000)
+        XCTAssertLessThan(requiredForText, requiredWithEncoder)
+    }
+
+    func testAnEncoderOnDiskDoesNotBlockALowMemoryTextRun() async throws {
+        let available = requiredForText
+        let factory = FactoryLog()
+        let engine = DiffusionFixtures.engine(resources: try encoderResources(), runner: FakeRunner(),
+                                              availableMemory: { available }, factoryLog: factory)
+
+        _ = try await engine.generate(DiffusionRequest(prompt: "a", steps: 1), outputDirectory: try outputDirectory())
+
+        XCTAssertEqual(factory.flags, [true])
+    }
+
+    func testAnEncoderOnDiskCountsInResidentModeAndForAStartImage() async throws {
+        let available = requiredWithEncoder - 1
+        let expected = OnDeviceImageGenError.insufficientMemory(requiredBytes: Int64(requiredWithEncoder),
+                                                                availableBytes: Int64(available))
+        let folder = try encoderResources()
+        let runner = FakeRunner()
+        let resident = DiffusionFixtures.engine(resources: folder, runner: runner, memoryMode: .resident,
+                                                availableMemory: { available })
+        let automatic = DiffusionFixtures.engine(resources: folder, runner: runner, availableMemory: { available })
+        let picture = try imageRequest()
+
+        await assertThrows(expected) { _ = try await resident.generate(DiffusionRequest(prompt: "a", steps: 1)) }
+        await assertThrows(expected) { _ = try await automatic.generate(picture) }
+        XCTAssertEqual(runner.loads, 0)
+    }
+
+    func testALowMemoryPipelineLoadedForTextIsCheckedAgainBeforeItsFirstStartImage() async throws {
+        let available = Mutex(requiredForText)
+        let factory = FactoryLog()
+        let runner = FakeRunner()
+        let engine = DiffusionFixtures.engine(resources: try encoderResources(), runner: runner,
+                                              availableMemory: { available.withLock { $0 } }, factoryLog: factory)
+        let directory = try outputDirectory()
+        let text = DiffusionRequest(prompt: "a", steps: 1)
+        let picture = try imageRequest()
+        _ = try await engine.generate(text, outputDirectory: directory)
+
+        await assertThrows(.insufficientMemory(requiredBytes: Int64(requiredWithEncoder),
+                                               availableBytes: Int64(requiredForText))) {
+            _ = try await engine.generate(picture, outputDirectory: directory)
+        }
+        XCTAssertEqual(runner.calls.count, 1)
+        _ = try await engine.generate(text, outputDirectory: directory)
+
+        available.withLock { $0 = requiredWithEncoder }
+        _ = try await engine.generate(picture, outputDirectory: directory)
+        available.withLock { $0 = 0 }
+        _ = try await engine.generate(picture, outputDirectory: directory)
+        XCTAssertEqual(factory.flags, [true], "one pipeline serves every run")
+        XCTAssertEqual(runner.unloads, 0)
+    }
+
+    func testCancellingAStartImageRunStopsAtTheNextStep() async throws {
+        let runner = FakeRunner()
+        runner.stepDelay = .milliseconds(20)
+        let engine = DiffusionFixtures.engine(resources: try encoderResources(), runner: runner)
+        let directory = try outputDirectory()
+        let request = try imageRequest(steps: 50, strength: 0.8)
+        let log = EventLog()
+        let task = Task { try await engine.generate(request, outputDirectory: directory) { log.append($0) } }
+        try await waitUntil { log.all.contains(.step(1, of: 40)) }
+
+        task.cancel()
+
+        let result = await task.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+        XCTAssertLessThan(try XCTUnwrap(runner.stoppedAtStep), 40)
     }
 
     func testSafetyFilteredImagesAreSkipped() async throws {

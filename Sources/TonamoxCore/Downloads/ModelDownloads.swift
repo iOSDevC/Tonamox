@@ -136,7 +136,7 @@ public enum ModelDownloads {
 
     static func deleteFile(at file: URL, roots: [URL], extraFolders: [URL],
                            fileManager: FileManager = .default) throws -> Int64 {
-        let target = file.standardizedFileURL
+        let target = file.diskIndependentFileURL
         let path = target.storagePath
         let folder = target.deletingLastPathComponent().storagePath
         let root = roots.first { path.hasPrefix($0.storagePath + "/") }
@@ -818,8 +818,8 @@ public enum ModelDownloads {
 
     /// Walks up from `folder`, removing each empty folder, and stops at `root` or the first non-empty one.
     static func removeEmptyFolders(from folder: URL, upTo root: URL, fileManager: FileManager) {
-        let rootPath = root.standardizedFileURL.path
-        var current = folder.standardizedFileURL
+        let rootPath = root.diskIndependentFileURL.path
+        var current = folder.diskIndependentFileURL
         while current.path.hasPrefix(rootPath + "/"),
               let contents = try? fileManager.contentsOfDirectory(atPath: current.path), contents.isEmpty {
             try? fileManager.removeItem(at: current)

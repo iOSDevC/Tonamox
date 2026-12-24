@@ -5,17 +5,21 @@ import TonamoxCore
 struct TonamoxExampleApp: App {
     @StateObject private var appState = AppState()
     @Environment(\.scenePhase) private var scenePhase
+    /// One for every window: a run goes on when its window closes, and a new window shows it.
+    @State private var imageState: ImageGenState
 
     init() {
         // First Tonamox call: any storage access before it fixes this process on its private storage.
         TonamoxSharedStorage.configure(appGroup: TonamoxAppGroup.identifier)
         // Before the first body, so Chat and Voice already list models downloaded from Hugging Face.
         DownloadRecords.standard.registerDownloaded()
+        // Reads the model list, so it can't be the property's default value.
+        _imageState = State(initialValue: ImageGenState())
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(imageState: imageState)
                 .environmentObject(appState)
         }
         .defaultSize(width: 900, height: 700)
@@ -29,6 +33,7 @@ struct TonamoxExampleApp: App {
             switch newPhase {
             case .background:
                 // Release GPU resources when backgrounded
+                imageState.enterBackground()
                 Task { @MainActor in
                     ModelManager.shared.evictAll()
                 }

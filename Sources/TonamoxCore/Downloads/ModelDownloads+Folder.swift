@@ -29,6 +29,23 @@ extension ModelDownloads {
                                  fallbackRoots: ModelStorage.fallbackRoots, progress: progress)
     }
 
+    /// Adds optional components to a folder `downloadFolder` already finished at `revision`, in the root that holds it
+    /// (the storage root, or the copy an earlier version left in Caches), and returns that folder. `include` selects
+    /// files as in `downloadFolder`.
+    ///
+    /// The folder stays complete throughout: the files are fetched and verified in a hidden staging folder inside it,
+    /// then each entry of `include` is renamed into place, so a loader never sees half of one. A cancel or a failure
+    /// leaves the staged files, partial ones included, for the next call; deleting the folder removes them too. Throws
+    /// ``ModelDownloadError/unsupported(_:)`` when the folder is not finished at `revision`.
+    public static func downloadExtraComponents(repoID: String, revision: String, folder: String, include: [String],
+                                               auth: any DownloadAuthorizing = NoDownloadAuth(),
+                                               progress: @escaping @Sendable (Int64, Int64) -> Void) async throws
+        -> URL {
+        try await downloadExtraComponents(repoID: repoID, revision: revision, folder: folder, include: include,
+                                          transfer: HubFileTransfer(auth: auth), root: storageRoot,
+                                          fallbackRoots: ModelStorage.fallbackRoots, progress: progress)
+    }
+
     /// Files and sizes ``downloadFolder(repoID:revision:folder:include:auth:progress:)`` would fetch, without
     /// downloading them.
     public static func planFolder(repoID: String, revision: String, folder: String, include: [String],
@@ -130,9 +147,9 @@ extension ModelDownloads {
 
     /// `path` inside `snapshot`, refusing anything that would land outside it.
     static func destination(for path: String, in snapshot: URL) throws -> URL {
-        let destination = snapshot.appending(path: path).standardizedFileURL
+        let destination = snapshot.appending(path: path).diskIndependentFileURL
         guard isSafeRelativePath(path),
-              destination.path.hasPrefix(snapshot.standardizedFileURL.path + "/") else {
+              destination.storagePath.hasPrefix(snapshot.storagePath + "/") else {
             throw ModelDownloadError.unsupported("Unsafe path in the Hugging Face listing: \(path)")
         }
         return destination
@@ -259,6 +276,90 @@ extension ModelDownloads {
         TonamoxSharedStorage.postChange(.models)
         return directory
     }
+
+    // MARK: Extra components
+
+    /// Inside the finished folder: a rename stays on one volume, and whatever deletes the folder deletes it.
+    static let stagingFolder = ".staged-components"
+
+    static func downloadExtraComponents(repoID: String, revision: String, folder: String, include: [String],
+                                        transfer: HubFileTransfer, root: URL, fallbackRoots: [URL] = [],
+                                        progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
+        _ = try validated(repoID: repoID)
+        _ = try validated(folder: folder)
+        _ = try validated(include: include)
+        // A delete or another download of the repo locks the storage root's snapshot, whichever root is written.
+        return try await DownloadGate.shared.exclusive(snapshotDirectory(repoID: repoID, root: root)) { _ in
+            guard let directory = completedFolder(repoID: repoID, folder: folder, revision: revision,
+                                                  roots: [root] + fallbackRoots) else {
+                throw ModelDownloadError.unsupported("Download \(repoID)/\(folder) before its extra components.")
+            }
+            try await fetchExtraComponents(repoID: repoID, revision: revision, folder: folder, include: include,
+                                           into: directory, transfer: transfer, progress: progress)
+            return directory
+        }
+    }
+
+    private static func fetchExtraComponents(repoID: String, revision: String, folder: String, include: [String],
+                                             into directory: URL, transfer: HubFileTransfer,
+                                             progress: @escaping @Sendable (Int64, Int64) -> Void) async throws {
+        let listed = try await folderFiles(repoID: repoID, revision: revision, folder: folder, include: include,
+                                           transfer: transfer)
+        let relative: (PlannedFile) -> String = { String($0.path.dropFirst(folder.count + 1)) }
+        let missing = try include.filter { entry in
+            try !listed.filter { matchesInclude(relative($0), entry: entry) }
+                .allSatisfy { try isInPlace($0, at: try destination(for: relative($0), in: directory)) }
+        }
+        let files = listed.filter { file in missing.contains { matchesInclude(relative(file), entry: $0) } }
+        guard !files.isEmpty else { return }
+
+        let staging = directory.appending(path: stagingFolder, directoryHint: .isDirectory)
+        try discardOtherRevision(in: staging, keeping: revision)
+        let targets = try files.map { (file: $0, staged: try destination(for: relative($0), in: staging)) }
+        let total = files.map(\.sizeBytes).saturatingSum()
+        let present = targets.map { onDiskBytes($0.staged) }.saturatingSum()
+        try transfer.ensureSpace(remaining: max(0, total - present), at: directory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try Data(revision.utf8).write(to: staging.appendingPathComponent(revisionMarker))
+
+        var finished: Int64 = 0
+        for target in targets {
+            try Task.checkCancellation()
+            try await fetchFolderFile(target.file, to: target.staged, repoID: repoID, revision: revision,
+                                      transfer: transfer, finished: finished, total: total, progress: progress)
+            finished += target.file.sizeBytes
+        }
+        try Task.checkCancellation()
+        for entry in missing {
+            try moveIntoPlace(staging.appending(path: entry), at: directory.appending(path: entry))
+        }
+        try? FileManager.default.removeItem(at: staging)
+        progress(total, total)
+        TonamoxSharedStorage.postChange(.models)
+    }
+
+    /// Like ``FileIntegrity/reusable(_:expectedSHA256:)``, but leaves a file that does not match where it is.
+    private static func isInPlace(_ file: PlannedFile, at location: URL) throws -> Bool {
+        guard HubFileTransfer.fileSize(at: location) == file.sizeBytes else { return false }
+        guard let expected = file.sha256, FileIntegrity.verifiedSHA256(of: location) != expected else { return true }
+        return try FileIntegrity.sha256(of: location) == expected
+    }
+
+    /// One rename; a damaged item already there is replaced.
+    private static func moveIntoPlace(_ staged: URL, at location: URL) throws {
+        switch ModelStorage.moveExclusively(staged, to: location, fileManager: .default) {
+        case .moved:
+            return
+        case .conflict:
+            _ = try FileManager.default.replaceItemAt(location, withItemAt: staged)
+        case .vanished:
+            throw POSIXError(.ENOENT)
+        case .failed(let code):
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+    }
+
+    // MARK: Checks and transfer
 
     static func isIntact(_ directory: URL, revision: String, include: [String]) -> Bool {
         isFolderComplete(at: directory, revision: revision) && include.allSatisfy {

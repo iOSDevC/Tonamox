@@ -7,36 +7,21 @@ import ImagePlayground
 // MARK: - ApplePlaygroundView
 //
 // Apple's Image Playground sheet as a second engine. From iOS 27 Apple runs it on Private Cloud Compute, so the
-// prompt leaves the device: every presentation asks first, and nothing is remembered. Styles come from
+// prompt leaves the device: every presentation asks first, and the answer is not remembered. Styles come from
 // ImagePlaygroundPolicy, which leaves out the ChatGPT (external provider) style.
 
 struct ApplePlaygroundView: View {
-    @Bindable var state: ImageGenState
+    let state: ImageGenState
+    @Bindable var playground: PlaygroundInputs
     @Environment(\.supportsImagePlayground) private var supportsImagePlayground
-    @State private var prompt = "a cozy cabin in the snow at night"
-    @State private var style = ImagePlaygroundPolicy.defaultStyle
     @State private var askingConsent = false
     @State private var presenting = false
     private let processing = ImagePlaygroundPolicy.processing
 
     var body: some View {
-        Form {
-            if supportsImagePlayground {
-                Section("Prompt") {
-                    TextField("Describe the image", text: $prompt, axis: .vertical)
-                        .lineLimit(2...6)
-                    Picker("Style", selection: $style) {
-                        ForEach(ImagePlaygroundPolicy.allowedStyles, id: \.id) { Text($0.id.capitalized).tag($0) }
-                    }
-                }
-                createSection
-            } else {
-                unavailableSection
-            }
-            FailureSection(state: state)
-            ResultsSection(state: state)
+        ScrollViewReader { proxy in
+            form.revealsNotice(playground.notice, with: proxy)
         }
-        .formStyle(.grouped)
         .alert("Send to Apple's servers?", isPresented: $askingConsent) {
             Button("Cancel", role: .cancel) { state.show(OnDeviceImageGenError.consentDeclined) }
             Button("Continue to Apple") { presenting = true }
@@ -47,13 +32,35 @@ struct ApplePlaygroundView: View {
         }
         .imagePlaygroundSheet(isPresented: $presenting, concepts: concepts, onCompletion: importResult)
         // Explicit list: the default `in:` is `.all`, which includes the ChatGPT style.
-        .imagePlaygroundGenerationStyle(style, in: ImagePlaygroundPolicy.allowedStyles)
+        .imagePlaygroundGenerationStyle(playground.style, in: ImagePlaygroundPolicy.allowedStyles)
         .modifier(PlaygroundOptions())
-        .sheet(item: $state.selected) { GeneratedImageDetail(item: $0) }
+    }
+
+    private var form: some View {
+        Form {
+            if let notice = playground.notice {
+                NoticeSection(message: notice) { playground.notice = nil }
+            }
+            if supportsImagePlayground {
+                Section("Prompt") {
+                    TextField("Describe the image", text: $playground.prompt, axis: .vertical)
+                        .lineLimit(2...6)
+                    Picker("Style", selection: $playground.style) {
+                        ForEach(ImagePlaygroundPolicy.allowedStyles, id: \.id) { Text($0.id.capitalized).tag($0) }
+                    }
+                }
+                createSection
+            } else {
+                unavailableSection
+            }
+            FailureSection(problem: state.failure)
+            ImageHistorySection(model: state.history)
+        }
+        .formStyle(.grouped)
     }
 
     private var concepts: [ImagePlaygroundConcept] {
-        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = playground.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? [] : [.text(text)]
     }
 
@@ -88,25 +95,48 @@ struct ApplePlaygroundView: View {
         }
     }
 
-    /// Apple hands over a temporary file the app must move or delete; it joins the same grid as on-device images.
+    /// Apple hands over a temporary file the app must move or delete, so it moves before anything is awaited.
     private func importResult(_ url: URL) {
         do {
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent("auraexample-playground-\(UUID().uuidString)", isDirectory: true)
+            let folder = ImageRunFiles.newFolder()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let destination = folder.appendingPathComponent(url.lastPathComponent)
             try FileManager.default.moveItem(at: url, to: destination)
-            guard let image = PlatformImage(contentsOfFile: destination.path) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: destination.path])
-            }
-            let place = processing.leavesDevice ? "Private Cloud Compute" : "on device"
-            state.add(GeneratedImage(image: image, fileURL: destination, prompt: prompt,
-                                     settings: "Style \(style.id.capitalized)", engineName: "Apple Image Playground",
-                                     provenance: "Apple Image Playground (\(place))",
-                                     leftDevice: processing.leavesDevice))
+            let prompt = playground.prompt
+            let style = playground.style.id
+            Task { await keep(destination, prompt: prompt, styleID: style) }
         } catch {
             state.show(error)
         }
+    }
+
+    private func keep(_ file: URL, prompt: String, styleID: String) async {
+        guard let size = await ImageThumbnails.pixelSize(of: file) else {
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            state.show(CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.path]))
+            return
+        }
+        let place = processing.leavesDevice ? ImageHistoryRecord.appleServers : ImageHistoryRecord.appleOnDevice
+        let record = ImageHistoryRecord(engine: .imagePlayground, modelID: "apple.image-playground",
+                                        modelName: "Apple Image Playground", prompt: prompt, finalPrompt: prompt,
+                                        styleID: styleID, computeUnits: place, width: size.width, height: size.height)
+        if let unsaved = await state.history.add([NewImage(record: record, fileURL: file)]) { state.show(unsaved) }
+    }
+}
+
+// MARK: - PlaygroundInputs
+
+/// What goes into Apple's sheet. Kept above the segments, so a history image can fill it.
+@Observable
+final class PlaygroundInputs {
+    var prompt = "a cozy cabin in the snow at night"
+    var style = ImagePlaygroundPolicy.defaultStyle
+    var notice: StudioNotice?
+
+    func use(_ record: ImageHistoryRecord) {
+        prompt = record.prompt
+        style = ImagePlaygroundPolicy.allowedStyles.first { $0.id == record.styleID } ?? style
+        notice = .restored(["Anything added inside Apple's sheet is not kept, so the image will differ."])
     }
 }
 
