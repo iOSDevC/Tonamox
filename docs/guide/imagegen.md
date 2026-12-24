@@ -3,7 +3,7 @@ layout: docs
 title: Image Generation
 parent: Guide
 nav_order: 8.5
-description: "Text-to-image on iPhone and Mac with Core ML Stable Diffusion, Apple Image Playground behind consent, and FLUX + lora.safetensors on macOS via mflux."
+description: "Text-to-image and image-to-image on iPhone and Mac with Core ML Stable Diffusion, Apple Image Playground behind consent, and FLUX + lora.safetensors on macOS via mflux."
 ---
 
 # Image Generation + LoRA
@@ -12,15 +12,15 @@ description: "Text-to-image on iPhone and Mac with Core ML Stable Diffusion, App
 
 | Path | Platforms | Where it runs | Notes |
 |------|-----------|---------------|-------|
-| `CoreMLDiffusionEngine` | iOS, macOS | This device | Stable Diffusion 2.1 base built in (512×512, ~1.07 GB one-time download), or a Core ML SD 1.x/2.x folder from Hugging Face that `CoreMLDiffusionInspector` accepts |
+| `CoreMLDiffusionEngine` | iOS, macOS | This device | From a prompt, or a prompt and a picture. Stable Diffusion 2.1 base built in (512×512, ~1.07 GB one-time download), or a Core ML SD 1.x/2.x folder from Hugging Face that `CoreMLDiffusionInspector` accepts |
 | Apple Image Playground (`ImagePlaygroundPolicy`) | iOS 18.4+, macOS 15.4+, visionOS 2.4+ (the Example uses it on iOS only) | On device before OS 27; Apple's servers from OS 27 | Apple's sheet; Tonamox only sets its styles and options |
 | `MFluxEngine` | macOS | This Mac | FLUX + `lora.safetensors` through the mflux CLI |
 
 ## On device (iPhone and Mac): Core ML Stable Diffusion
 
 `CoreMLDiffusionEngine` runs Apple's [Core ML Stable Diffusion](https://github.com/apple/ml-stable-diffusion)
-pipeline in process. The only network traffic is the one-time model download; prompts and images stay on
-the device.
+pipeline in process. The only network traffic is the download of the model and, if you want to start from a
+picture, of its image encoder; prompts and images stay on the device.
 
 ```swift
 import TonamoxImageGen
@@ -40,19 +40,23 @@ output.seed                                      // the seed used (random when t
 await engine.unload()                            // free the pipeline; the next run reloads it
 ```
 
-The Example app's **Image** tab runs this engine. On iOS its segments are **On device** and **Apple**
-(Image Playground); on macOS they are **FLUX (mflux)** and **Stable Diffusion (Core ML)**. A **Model** picker
-lists the built-in model and every model adopted from Hugging Face, with Ready or Not downloaded per row;
-**Find on Hugging Face…** opens a search with a verdict per repo and per folder (see
-[Other models from Hugging Face](#other-models-from-hugging-face)). Picking a model applies its steps, guidance
-and compute unit. The tab asks before downloading and shows the size and license, offers the compute units and
-memory mode under **Advanced** (steps 1–50, so few-step models fit: 4 for turbo-style names, 8 for LCM), and
-shares each image with **Share**. The share sheet's **Save Image** adds the image to Photos only when the app declares
-`NSPhotoLibraryAddUsageDescription`, which the Example does. **Delete** (or **Remove**, when a Hugging Face
-model is not fully downloaded) drops an adopted model with its files and selects the built-in one. On a
-device where the engine can run, **Use this model** (then **Use** in an alert with the size and license) adds and
-selects the model and starts its download; in the Simulator it only adds and selects it, nothing is downloaded,
-and the fit verdicts there use the Mac's memory.
+The **Image** tab of the example apps (TonamoxExample and TonamoxImage) runs this engine. On iOS its segments are
+**On device** and **Apple** (Image Playground); on macOS they are **FLUX (mflux)** and **Stable Diffusion (Core ML)**.
+A **Model** picker lists the built-in model and every model adopted from Hugging Face, with Ready or Not downloaded
+per row; **Find on Hugging Face…** opens a search with a verdict per repo and per folder (see
+[Other models from Hugging Face](#other-models-from-hugging-face)). It checks every result and lists first the repos
+that run without caveats, then the ones with caveats; **Compatible only**, on at first, hides the ones that would not
+run and says how many. Picking a model applies its steps, guidance
+and compute unit. The tab asks before downloading and shows the size and license, and offers the negative prompt,
+steps, guidance, seed, images per run, compute units and memory mode under **Advanced** (steps 1–50, so few-step
+models fit: 4 for turbo-style names, 8 for LCM). Tap an image for its settings and **Share**. The share sheet's
+**Save Image** adds the image to Photos only when the app declares `NSPhotoLibraryAddUsageDescription`, which the
+example apps do. **Delete** (or **Remove**, when a Hugging Face model is not fully downloaded) drops an adopted model
+with its files and selects the built-in one. On a device where the engine can run, **Use this model** (then **Use** in
+an alert with the size and license) adds and selects the model and downloads it if that version is not on the device
+yet; in the Simulator it only adds and selects it, nothing is downloaded, and the fit verdicts there use the Mac's
+memory. The start picture, prompt helpers and history are described in
+[The Image tab in the example apps](#the-image-tab-in-the-example-apps).
 
 <img src="{{ '/media/screenshots/image-start.png' | relative_url }}" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="280">
 
@@ -65,8 +69,9 @@ base (`apple/coreml-stable-diffusion-2-1-base-palettized`, `split_einsum_v2/comp
 `dca5f2fda9c5143c71aded72bbb4ce39f3c2cc9c` so an upstream re-upload cannot change what runs.
 
 - **Download.** 17 files, 1,072,887,285 bytes: the text encoder, Unet and VAE decoder (`.mlmodelc`), plus
-  `vocab.json` and `merges.txt`. The VAE encoder, which only image-to-image needs, is skipped. The repo is
-  ungated and no Hugging Face token is sent.
+  `vocab.json` and `merges.txt`. The VAE encoder is a separate, optional download that only
+  [starting from a picture](#starting-from-a-picture) needs. The repo is ungated and no Hugging Face
+  token is sent.
 - **Storage.** `ModelDownloads.downloadFolder(repoID:revision:folder:include:auth:progress:)` writes to
   `<root>/huggingface/hub/models--apple--coreml-stable-diffusion-2-1-base-palettized/snapshots/main/split_einsum_v2/compiled`
   under `ModelStorage.rootDirectory` (Application Support, excluded from backup; see
@@ -78,13 +83,50 @@ base (`apple/coreml-stable-diffusion-2-1-base-palettized`, `split_einsum_v2/comp
   any other revision, finished or partial, are deleted before the next download.
   TonamoxUI's Downloads list shows every image model as a paused MLX snapshot of its repo. Resume is off there;
   its Delete removes every folder of that repo and does not unload a running image engine.
-  `CoreMLDiffusionModel.delete()` removes only the model's own folder (`ModelDownloads.deleteFolder(repoID:folder:)`).
+  `CoreMLDiffusionModel.delete()` removes only the model's own folder, with the image encoder if it is there
+  (`ModelDownloads.deleteFolder(repoID:folder:)`).
 - **Output.** 512×512 only: the Unet's input shape is fixed. No LoRA.
 - **No safety checker.** The repo ships no `SafetyChecker.mlmodelc`, so nothing filters the images. An app
   that ships this needs its own moderation decision.
 - **License.** CreativeML Open RAIL++-M, which restricts some uses and requires passing those restrictions on
   to your users. Read it from the [model card](https://huggingface.co/apple/coreml-stable-diffusion-2-1-base-palettized).
 - **Quality.** Clearly below FLUX, SDXL or Image Playground; hands and text in images come out poorly.
+
+### Starting from a picture
+
+A request can carry a start image (image-to-image). It needs the model's image encoder, a second download of
+about 68 MB for the built-in model.
+
+```swift
+if model.supportsStartImage, !model.isImageEncoderDownloaded {
+    try await model.downloadImageEncoder { done, total in print(done, "of", total) }   // the model must be downloaded
+}
+
+let photo = try DiffusionStartImage(contentsOf: photoURL)   // or (data:); decodes, so not on the main actor
+let request = DiffusionRequest(prompt: "a watercolor painting of a harbor", steps: 20,
+                               startImage: photo, strength: 0.6)
+request.effectiveSteps                                      // 12
+let output = try await engine.generate(request)
+```
+
+- **Strength.** `strength` (default 0.6) must be above 0 and below 1. A higher value changes the picture more. The
+  steps that run are `steps` × `strength`, rounded down: 20 steps at 0.6 run 12. A pair that gives less than one
+  step, such as 4 steps at 0.2, throws `.invalidRequest`. Progress counts the steps that run, while
+  `DiffusionOutput.steps` is the number requested. Without a start image, `strength` is ignored.
+- **The picture.** `DiffusionStartImage` reads any format ImageIO decodes. It applies the EXIF orientation, drops
+  the metadata, flattens transparency onto white and scales the picture down to at most 1536 px on its longest
+  side. The run uses only the center square, scaled to the model's size. `pngData()` returns the picture without
+  metadata, before that crop.
+- **Image encoder.** It comes from the model's pinned revision, resumes, and is checked like the rest of the model.
+  The model stays usable during the download and after a cancel or a failure. An engine that had already loaded its
+  pipeline without the encoder reloads the pipeline for the first start image. To remove the encoder, delete the model.
+- **Which models.** `supportsStartImage` is `false` when the folder has no complete `VAEEncoder.mlmodelc`, and for
+  models adopted before this version, whose record has no `imageEncoderBytes`. Inspect and adopt the folder again to
+  fill it in; the weights are downloaded again only if the repo has a newer commit. A record that gained the size is
+  not equal to the old one, so compare models by `id`.
+- **Errors.** `.startImageUnsupported`, `.imageEncoderNotDownloaded(sizeBytes:)` and `.startImageUnreadable`.
+- **Not verified.** The result of starting from a photo with a real model has not been checked yet: the tests stop
+  at the call to the pipeline.
 
 ### Other models from Hugging Face
 
@@ -114,13 +156,15 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
   with "coreml" added, so repos with either tag or none show up. A plain word alone would not work: its top
   hits are all diffusers repos. A pasted repository URL searches its id. It keeps only repos whose file names
   show a loadable folder, or a Core ML specific reason they are not supported. An empty query lists the most
-  downloaded ones. `inspect(_:on:)` takes any `owner/repo` or repository URL, listed by the search or not; the
-  Example's finder offers **Inspect** for a pasted one.
+  downloaded ones. `hit.verdict(report:inspectionFailed:)` is the best folder's verdict, or `nil` before the repo is
+  inspected; `CompatibilityVerdict.sections(of:verdict:)` groups the hits by it, best first. `inspect(_:on:)` takes any
+  `owner/repo` or repository URL, listed by the search or not; the Example's finder offers **Inspect** for a pasted one.
 - **Layout (file names only).** A folder needs `TextEncoder.mlmodelc`, `Unet.mlmodelc` or both
   `UnetChunk1/2.mlmodelc`, `VAEDecoder.mlmodelc`, `vocab.json` and `merges.txt`, each model directory holding
   `coremldata.bin`, `model.mil` and `weights/weight.bin`. When a folder has both the whole Unet and its chunks,
-  only the chunks are downloaded, because the pipeline uses them. `VAEEncoder`, `SafetyChecker` and ControlNet
-  models are never downloaded. `CoreMLDiffusionLayout` does this.
+  only the chunks are downloaded, because the pipeline uses them. `SafetyChecker` and ControlNet
+  models are never downloaded, and a complete `VAEEncoder.mlmodelc` only when you ask for it (its size is in
+  `imageEncoderBytes`). `CoreMLDiffusionLayout` does this.
 - **Rules (from `metadata.json`).** `CoreMLDiffusionRules` blocks a Unet converted without classifier-free
   guidance (batch 1), inpainting and instruct-pix2pix Unets, SDXL, stateful Unets, extra inputs such as
   ControlNet residuals, a newer OS than the device runs, non-square output, an fp16 unchunked Unet of 1 GiB or
@@ -161,8 +205,9 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
   folders at the repo root, repos that ship only `.zip` archives or uncompiled `.mlpackage`s, and Core AI
   `.aimodel`s. The repo's `SafetyChecker` is not downloaded, so images are not filtered. LCM and turbo quality
   under the runtime's DPM-Solver++ is not guaranteed.
-- **Unverified on iPhone.** Only Apple's SD 1.5 6-bit folder was run end to end with this code, on a Mac. The
-  first Neural Engine compile, latency, peak memory and jetsam for each other model are unmeasured on iPhone.
+- **Unverified on iPhone.** Only Apple's SD 1.5 6-bit folder was run end to end, on a Mac, with the version before start
+  pictures. The first Neural Engine compile, latency, peak memory and jetsam for
+  each other model are unmeasured on iPhone.
 
 Errors are `CoreMLDiffusionModelError`: `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable` (a non-2xx
 listing, such as 401, 403 or 404, or a listing that is unreadable or has no full commit sha), `.network` and
@@ -173,13 +218,24 @@ found, or private"; a gated repo lists fine and gets the R17 finding instead.
 
 - **Validation.** `DiffusionRequest` takes `steps` 1–50, `guidanceScale` 1–20 and `imageCount` 1–4. An empty
   prompt or an out-of-range value throws `OnDeviceImageGenError.invalidRequest(field:reason:)`; nothing is
-  clamped. A `nil` seed picks a random one, returned in `DiffusionOutput.seed`. The images of one run share
-  that seed.
+  clamped.
+- **Prompt length.** The model reads 77 tokens, start and end tokens included, so 75 of your prompt, and ignores the
+  rest. `model.promptLength(of:)` returns a `DiffusionPromptLength` (`tokens`, `limit`, `isTruncated`) counted with
+  the model's own vocabulary, or `nil` while that is not on disk and on visionOS. The first call parses the
+  vocabulary, so call it off the main actor.
+- **Seed.** A `nil` seed picks a random one, returned in `DiffusionOutput.seed` and in each `ImageGenResult.seed`.
+  The images of one run share it, so getting image 2 of 4 back means running all 4 again with the same settings.
+- **Files.** Each image is written as `image-<index>.png`, from 0, into `outputDirectory` (default: a new temporary
+  folder). A later run into the same folder writes `image-<index>-2.png`, then `-3`, and never replaces a file. Use
+  each result's `fileURL`.
 - **Memory gate.** Before loading, the engine estimates the peak as the download size × 2.2
   (`HardwareAnalyzer.peakMemoryGB(forWeightsBytes:kind: .diffusion)`, about 2.36 GB) and throws
   `.insufficientMemory` when `HardwareProfile.availableMemoryBytes()` reports less. On iPhone and iPad,
   unknown memory blocks too (`.insufficientMemory` with 0 available): iOS reports unknown when the app is
   already at its jetsam limit. On a Mac, unknown only means the kernel query failed, and it does not block.
+  A downloaded image encoder adds its size × 2.2 to the estimate (about 151 MB for the built-in model) for runs with
+  a start image and whenever the models stay loaded. So the first start image can throw `.insufficientMemory` on an
+  engine that has already generated from text.
 - **Memory mode.** `.automatic` keeps the models loaded between runs (`.resident`) when at least twice the
   estimated peak is free, and otherwise loads each stage on demand (`.lowMemory`, slower). Pass `.resident` or
   `.lowMemory` to choose. In `.lowMemory`, a cancelled or failed run unloads the stage it left loaded.
@@ -192,17 +248,19 @@ found, or private"; a gated repo lists fine and gets the R17 finding instead.
 - **One at a time.** A second concurrent `generate` on the same engine throws `.busy`.
 - **Cancellation.** Cancelling the calling task stops at the next denoising step and throws
   `CancellationError`. Loading the model and the final decode cannot be interrupted.
-- **Background and device conditions.** Moving the app to the background stops the run the same way and
-  throws `GenerationInterrupted` (`.appBackgrounded`); while the app is in the background, `generate` throws it
-  before loading. `CoreMLDiffusionEngine(deviceGuard: DeviceConditions())` opts in to the heat, Low Power Mode
-  and battery guard, checked before the run and every `checkInterval` steps; at block it throws
-  `GenerationInterrupted` (`.deviceConditions`). With the defaults only critical heat blocks: Low Power Mode just
-  warns and the battery is ignored. See [Memory]({{ '/guide/memory' | relative_url }}#device-conditions).
+- **Background and device conditions.** On iPhone and iPad, moving the app to the background stops the run the same
+  way and throws `GenerationInterrupted` (`.appBackgrounded`); while the app is in the background, `generate` throws it
+  before loading. On a Mac the background does not stop a run. `CoreMLDiffusionEngine(deviceGuard: DeviceConditions())`
+  opts in to the heat, Low Power Mode and battery guard, checked before the run and every `checkInterval` steps; at
+  block it throws `GenerationInterrupted` (`.deviceConditions`). With the defaults only critical heat blocks: Low Power
+  Mode just warns and the battery is ignored. See
+  [Memory]({{ '/guide/memory' | relative_url }}#device-conditions).
 
 Errors are `OnDeviceImageGenError`: `.unsupportedPlatform` (visionOS), `.simulatorUnsupported`,
-`.modelNotDownloaded`, `.insufficientMemory`, `.invalidRequest`, `.busy`, `.modelLoadFailed`,
-`.generationFailed`, `.filteredBySafetyChecker`, `.imagePlaygroundUnavailable` and `.consentDeclined`. Each has an
-`errorDescription` and a `recoverySuggestion`.
+`.modelNotDownloaded`, `.insufficientMemory`, `.invalidRequest`, `.startImageUnsupported`,
+`.imageEncoderNotDownloaded`, `.startImageUnreadable`, `.busy`, `.modelLoadFailed`, `.generationFailed`,
+`.filteredBySafetyChecker`, `.imagePlaygroundUnavailable` and `.consentDeclined`. Each has an `errorDescription` and
+a `recoverySuggestion`.
 
 ### Performance (estimated, not measured on A19)
 
@@ -309,10 +367,23 @@ let result = try await engine.generate(ImageGenRequest(
 ))
 result.image     // PlatformImage
 result.fileURL   // PNG on disk
+result.seed      // the seed used, also when the request had none
 ```
+
+- **Size.** `width` and `height` default to 1024. FLUX sides are multiples of 16; mflux 0.18.0 rounds other
+  values down.
+- **Files.** Each run writes `image-<seed>-<UUID>.png` into `outputDirectory` (default: a new temporary folder), so
+  runs into one folder never collide.
+- **Cancellation.** Cancelling the task asks mflux to stop and kills it after 5 seconds if it has not. The call
+  throws `CancellationError` once the process is gone. A cancelled or failed run leaves no PNG.
+- **Metadata.** mflux 0.18.0 writes the prompt, the seed and the full paths of the LoRA files inside every PNG.
+  `MFluxEngine(removesMetadata: true)` rewrites the file with the pixels only; the default is `false`.
 
 Errors are typed (`ImageGenError`): `.engineNotFound(installHint:)`, `.loraNotFound`,
 `.unsupportedPlatform`, `.generationFailed`, `.outputMissing`.
+
+Cancellation, file names and metadata were tested with stand-ins for mflux; the real one has not been run with this
+version.
 
 ### CLI
 
@@ -320,14 +391,16 @@ Errors are typed (`ImageGenError`): `.engineNotFound(installHint:)`, `.loraNotFo
 tonamox imagegen "a red fox in snow" \
   --model dhairyashil/FLUX.1-schnell-mflux-4bit --base-model schnell \
   --lora /path/to/style.safetensors --lora-scale 0.9 \
-  --steps 4 --seed 42
+  --width 768 --height 1024 --steps 4 --seed 42
 ```
 
-`tonamox imagegen` flags: `--model`, `--base-model`, `--steps`, `--seed`, `--quantize` and `--low-ram`
-pass straight to mflux. `--lora <file>` is repeatable, and `--lora-scale S` sets the scale of the
-`--lora` before it; they become mflux's `--lora-paths`/`--lora-scales`. `--out <dir>` picks the folder
-for `image.png` (default: a temporary folder), and the CLI prints the PNG's path. Width and height are
-fixed at 1024×1024 on the CLI; set `ImageGenRequest(width:height:)` in Swift.
+`tonamox imagegen` flags: `--model`, `--base-model`, `--width`, `--height`, `--steps`, `--seed`, `--quantize` and
+`--low-ram` are checked and passed to mflux. `--width` and `--height` take a multiple of 16 from 256 to 2048 (default
+1024). `--lora <file>` is repeatable, and `--lora-scale S` sets the scale of the `--lora` before it; they become
+mflux's `--lora-paths`/`--lora-scales`. `--out <dir>` picks the folder (default: a temporary one). The CLI prints the
+PNG's path on stdout and the seed on stderr, and keeps mflux's metadata, so the file you share shows your prompt and
+LoRA paths. Exit codes and Ctrl-C are in the
+[CLI guide]({{ '/guide/cli' | relative_url }}#commands).
 
 ### Performance (measured)
 
@@ -341,6 +414,74 @@ M1 Pro (32 GB), schnell 4-bit, 1024×1024, 4 steps:
 
 It fits a 32 GB Mac but runs best **exclusively** — the ~20 GB peak presses the ~21.5 GB Metal wired
 limit, so don't co-load an LLM. Lower resolution (512×512) is substantially faster.
+
+## Image history
+
+`ImageHistoryStore` keeps generated images on the device with what is needed to repeat them. It works with any of
+the engines. Nothing is saved unless you call it. This saves the run of
+[Starting from a picture](#starting-from-a-picture):
+
+```swift
+let store = ImageHistoryStore.standard
+let finishedAt = Date()                              // one date per run keeps its images in order
+for (index, result) in output.images.enumerated() {
+    let record = ImageHistoryRecord(
+        createdAt: finishedAt, engine: .coreML, modelID: model.id, modelName: model.displayName,
+        modelRevision: model.revision, prompt: request.prompt, finalPrompt: request.prompt,
+        steps: request.steps, guidance: Double(request.guidanceScale), seed: result.seed,
+        imageIndex: index, imageCount: request.imageCount,
+        width: model.imageSide, height: model.imageSide, strength: request.strength)
+    try await store.save(record, imageAt: result.fileURL, startImagePNG: photo.pngData())
+}
+
+let records = await store.records()                  // newest first
+if let newest = records.first {
+    let picture = store.imageURL(for: newest)        // only builds a path: no await
+    try await store.delete(id: newest.id)
+}
+let bytes = await store.totalBytes()
+try await store.deleteAll()
+```
+
+- **Where.** `.standard` uses the app's own `Application Support/<bundle id>/ImageHistory`, never the App Group.
+  `ImageHistoryStore(directory:)` takes another folder. The folder is excluded from backup.
+- **What.** One folder per image: the PNG, the start picture if there was one, and `record.json` with the prompt as
+  typed and as sent, model, revision, seed and settings. A PNG is copied as it is, metadata included; other formats
+  are converted to PNG. For a run without a start picture, pass `nil` as `startImagePNG` and leave out `strength`.
+- **No automatic removal.** There is no limit on the number of images. Show `totalBytes()` and offer to delete.
+- **Locked device.** The files ask iOS for the "complete unless open" protection class, so they can't be read while
+  the device is locked. `records()` leaves out what it can't read: call it again when the app becomes active. Not
+  checked on an iPhone.
+- **Engine.** `ImageHistoryRecord.Engine` is `.coreML`, `.flux`, `.imagePlayground` or `.unknown(String)`, for
+  records a newer version wrote.
+
+## The Image tab in the example apps
+
+- **Start picture (Core ML only).** Choose it from Photos (iOS) or a file; only its center square is used.
+  **How much to change** goes from 5 to 95 % and shows how many steps will run. The section offers the image encoder,
+  with its size, and asks before downloading it. With a picture chosen, **Generate** is off, with the reason below it,
+  while the encoder is missing, the model can't start from a picture or the settings would run no step. A model added
+  with an older version says that it can't start from a picture; add it again from **Find on Hugging Face…**.
+- **Prompt helpers (Core ML only).** The style preset and the choices under **Light, framing, lens, mood** only
+  add words to the prompt, and **Text sent to the model** shows the result. A warning appears when it is longer than
+  the model reads. The added words go last, so they are the first to be ignored.
+- **History.** The images of every engine share one list. **Save to history** is on by default. With it off, new
+  images are marked **Not saved**: they leave the list when the app closes, and their files are deleted at the latest
+  when it opens again. **Use these settings** fills the form and says what it could not restore. **Generate again**
+  repeats the run with its seed, all of its images included. **Delete all saved images…** leaves the unsaved ones
+  alone.
+- **Image Playground.** The history keeps only the prompt and style sent to Apple's sheet, which reports no seed, so
+  **Generate again** is off for those images.
+- **Leaving the app.** On iPhone and iPad, leaving the app or locking the screen stops an on-device run. A notice,
+  **The image was not finished**, then offers **Generate again**, which starts over from the first step with the same
+  settings and seed. The offer is lost if iOS closes the app. The screen is kept on during a run. On the Mac a run
+  goes on in the background and after its window is closed.
+- **FLUX pane (Mac).** It has **Cancel**, width and height from 256 to 2048 in steps of 64, and shows the seed of each
+  run. Its images go to the same history, without mflux's metadata. LoRA files are not kept there: add them again to
+  repeat an image. Quitting the app asks mflux to stop.
+
+On an iPhone these screens loaded the built-in model in about a minute on the first run; the resulting image has not
+been checked. Closing the window during a run has not been tried on a Mac.
 
 ## Finding a model that fits (compatibility filter)
 

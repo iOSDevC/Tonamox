@@ -3,8 +3,8 @@ layout: docs
 title: CLI（tonamox）
 description: "tonamox命令行工具：用于混合推理、原生工具和设备端机器学习功能的无界面集成测试工具，另含Homebrew打包说明。"
 lang: zh-Hans
-source_rev: 621c4842dd2f4678c3fbca4377f398623615c42d
-source_hash: d8cab248ca4043d8
+source_rev: 387d6e6455eb07c7b8aab614f3c9741dc2c38ec5
+source_hash: 8a60635f5e451ce2
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -48,14 +48,20 @@ tonamox receipt extract|eval …          # receipt fields by rule and by a loca
 tonamox bench [--gguf <path>]... [--mlx <id>]... [--server <kind>[:<model>]]... [--all-servers] …
                                        # which engine runs a model fastest on this Mac (see below)
 tonamox imagegen "<prompt>" [--model schnell|dev|<repo>] [--base-model schnell|dev]
-              [--lora <file.safetensors> [--lora-scale S]]... [--steps N] [--seed N]
-              [--quantize 3|4|6|8] [--low-ram] [--out <dir>]   # FLUX via mflux (macOS; needs uv tool install mflux)
+              [--width N] [--height N] [--steps N] [--seed N] [--quantize 3|4|5|6|8]
+              [--lora <file.safetensors> [--lora-scale S]]... [--low-ram] [--out <dir>]
+                                       # FLUX via mflux (macOS; needs uv tool install mflux)
 tonamox serve --model <id|path.gguf> [--port N] [--browser]   # serve an on-disk model on 127.0.0.1 (see below)
 ```
 
 - **`providers`** / **`tools`** / **`ocr`** / **`ml`** / **`models`**：不需要密钥，也不需要下载模型。
 - **`ask`**：需要正在运行的llama-server / Ollama / Magnitude、一个指定的云端提供商及其密钥，或`--base-url`；请参阅[下文](#ask-a-bigger-model-tonamox-ask)。
-- **`imagegen`**：打印它写入的PNG的路径（`<dir>/image.png`，默认为一个临时文件夹）。默认使用`--model schnell`（一个访问受限的仓库）和`--quantize 4`，且`--lora`只接受本地文件；请参阅[图像生成]({{ '/guide/imagegen' | relative_url }})。
+- **`imagegen`**：在stdout上打印它写入的PNG的路径（`<dir>/image-<seed>-<UUID>.png`，默认为一个临时文件夹），并在stderr上打印种子。文件名每次运行都不同，因此请从stdout读取。默认使用`--model schnell`（一个访问受限的仓库）、`--quantize 4`和1024×1024，且`--lora`只接受本地文件。`--width`和`--height`接受256到2048之间的16的倍数。提示词要放在最前面。
+  - **退出状态码**。图像已写入或使用`--help`时为0；数字有误、缺少值、标志未知或有多余的词时为2，此时mflux尚未启动；出现任何其他错误（例如未安装mflux或运行失败）时为1；由你停止时为130。
+  - **Ctrl-C**（或SIGTERM）会停止mflux并等待它结束，最长约5秒。关闭终端窗口不会停止mflux。测试时是直接向`tonamox`发送信号，并用替代程序代替mflux，既没有实际按键，也没有使用真实的mflux。
+  - mflux会将提示词、种子和LoRA的路径写入PNG内部，CLI会将它们保留在其中。
+
+  请参阅[图像生成]({{ '/guide/imagegen' | relative_url }})。
 
 ## 询问更大的模型（`tonamox ask`）
 {: id="ask-a-bigger-model-tonamox-ask" }

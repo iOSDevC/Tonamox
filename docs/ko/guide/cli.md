@@ -3,8 +3,8 @@ layout: docs
 title: "CLI(tonamox)"
 description: "tonamox 명령줄 도구입니다. 하이브리드, 네이티브 도구, 온디바이스 ML 기능을 화면 없이 실행하는 통합 하네스이며, Homebrew 패키징도 다룹니다."
 lang: ko
-source_rev: 621c4842dd2f4678c3fbca4377f398623615c42d
-source_hash: d8cab248ca4043d8
+source_rev: 387d6e6455eb07c7b8aab614f3c9741dc2c38ec5
+source_hash: 8a60635f5e451ce2
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -48,14 +48,20 @@ tonamox receipt extract|eval …          # receipt fields by rule and by a loca
 tonamox bench [--gguf <path>]... [--mlx <id>]... [--server <kind>[:<model>]]... [--all-servers] …
                                        # which engine runs a model fastest on this Mac (see below)
 tonamox imagegen "<prompt>" [--model schnell|dev|<repo>] [--base-model schnell|dev]
-              [--lora <file.safetensors> [--lora-scale S]]... [--steps N] [--seed N]
-              [--quantize 3|4|6|8] [--low-ram] [--out <dir>]   # FLUX via mflux (macOS; needs uv tool install mflux)
+              [--width N] [--height N] [--steps N] [--seed N] [--quantize 3|4|5|6|8]
+              [--lora <file.safetensors> [--lora-scale S]]... [--low-ram] [--out <dir>]
+                                       # FLUX via mflux (macOS; needs uv tool install mflux)
 tonamox serve --model <id|path.gguf> [--port N] [--browser]   # serve an on-disk model on 127.0.0.1 (see below)
 ```
 
 - **`providers`** / **`tools`** / **`ocr`** / **`ml`** / **`models`** 명령어에는 키도 모델 다운로드도 필요하지 않습니다.
 - **`ask`** 명령어에는 실행 중인 llama-server / Ollama / Magnitude, 이름을 지정한 클라우드 제공업체와 그 키, 또는 `--base-url` 옵션이 필요합니다. [아래](#ask-a-bigger-model-tonamox-ask)를 참고하십시오.
-- **`imagegen`** 명령어는 저장한 PNG의 경로(`<dir>/image.png`, 기본값은 임시 폴더)를 출력합니다. 기본값은 `--model schnell`(접근이 제한된 저장소) 및 `--quantize 4`이며, `--lora` 옵션은 로컬 파일만 받습니다. [이미지 생성]({{ '/guide/imagegen' | relative_url }}) 페이지를 참고하십시오.
+- **`imagegen`** 명령어는 저장한 PNG의 경로(`<dir>/image-<seed>-<UUID>.png`, 기본값은 임시 폴더)를 stdout으로, 시드를 stderr로 출력합니다. 파일 이름은 실행할 때마다 바뀌므로 stdout에서 읽으십시오. 기본값은 `--model schnell`(접근이 제한된 저장소), `--quantize 4`, 1024×1024이며, `--lora` 옵션은 로컬 파일만 받습니다. `--width` 및 `--height` 옵션은 256부터 2048까지의 16의 배수를 받습니다. 프롬프트는 맨 앞에 쓰십시오.
+  - **종료 코드.** 이미지를 저장했을 때와 `--help` 옵션을 사용했을 때는 0입니다. 잘못된 숫자, 빠진 값, 알 수 없는 플래그, 불필요한 단어가 있으면 mflux를 시작하기 전에 2로 끝납니다. mflux가 설치되어 있지 않거나 실행이 실패한 경우와 같은 그 밖의 오류는 1, 사용자가 중단한 경우는 130입니다.
+  - **Ctrl-C**(또는 SIGTERM)는 mflux를 중단하고 종료될 때까지 최대 약 5초 동안 기다립니다. 터미널 윈도우를 닫아도 mflux는 중단되지 않습니다. 이 동작은 mflux 대신 테스트용 대체 프로그램을 사용하고 `tonamox` 프로세스에 신호를 보내서 테스트했으며, 키 입력이나 실제 mflux로는 테스트하지 않았습니다.
+  - mflux는 프롬프트, 시드, LoRA 경로를 PNG 안에 기록하며, CLI는 이 정보를 지우지 않습니다.
+
+  [이미지 생성]({{ '/guide/imagegen' | relative_url }}) 페이지를 참고하십시오.
 
 ## 더 큰 모델에 질문(`tonamox ask`)
 {: id="ask-a-bigger-model-tonamox-ask" }

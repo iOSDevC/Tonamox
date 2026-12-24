@@ -1483,6 +1483,8 @@ public struct CompatibilityReport: Sendable {
     var huggingFaceURL: URL?
 }
 
+// Search results grouped by verdict for a list: runs, runs with caveats, still being checked (nil), unknown, won't run.
+CompatibilityVerdict.sections(of: results, verdict: { ... })   // [(status: CompatibilityVerdict?, matches: [Match])]
 public struct ArtifactClassification: Sendable, Equatable {
     let kind: ModelArtifactKind              // .standaloneModel, .adapter(base: String?), .auxiliary(AuxiliaryArtifact)
                                              // AuxiliaryArtifact: .visionProjector, .importanceMatrix, .draftHead
@@ -1831,6 +1833,11 @@ public enum ModelDownloads {
     static func downloadFolder(repoID: String, revision: String, folder: String, include: [String],
                                auth: any DownloadAuthorizing = NoDownloadAuth(),
                                progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL
+    // Adds optional files to a folder downloadFolder already finished at that revision; the folder stays complete
+    // meanwhile. Resumes and verifies like downloadFolder. Throws .unsupported when the folder is not finished.
+    static func downloadExtraComponents(repoID: String, revision: String, folder: String, include: [String],
+                                        auth: any DownloadAuthorizing = NoDownloadAuth(),
+                                        progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL
     static func planFolder(repoID: String, revision: String, folder: String, include: [String],
                            auth: any DownloadAuthorizing = NoDownloadAuth()) async throws -> DownloadPlan
     static func localFolder(repoID: String, folder: String) -> URL   // where downloadFolder writes

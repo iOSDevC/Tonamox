@@ -3,8 +3,8 @@ layout: docs
 title: CLI (tonamox)
 description: "La herramienta de línea de comandos tonamox: un banco de pruebas de integración, sin interfaz gráfica, para las funciones híbridas, las herramientas nativas y el ML en el dispositivo, además del empaquetado para Homebrew."
 lang: es
-source_rev: 621c4842dd2f4678c3fbca4377f398623615c42d
-source_hash: d8cab248ca4043d8
+source_rev: 387d6e6455eb07c7b8aab614f3c9741dc2c38ec5
+source_hash: 8a60635f5e451ce2
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -48,14 +48,20 @@ tonamox receipt extract|eval …          # receipt fields by rule and by a loca
 tonamox bench [--gguf <path>]... [--mlx <id>]... [--server <kind>[:<model>]]... [--all-servers] …
                                        # which engine runs a model fastest on this Mac (see below)
 tonamox imagegen "<prompt>" [--model schnell|dev|<repo>] [--base-model schnell|dev]
-              [--lora <file.safetensors> [--lora-scale S]]... [--steps N] [--seed N]
-              [--quantize 3|4|6|8] [--low-ram] [--out <dir>]   # FLUX via mflux (macOS; needs uv tool install mflux)
+              [--width N] [--height N] [--steps N] [--seed N] [--quantize 3|4|5|6|8]
+              [--lora <file.safetensors> [--lora-scale S]]... [--low-ram] [--out <dir>]
+                                       # FLUX via mflux (macOS; needs uv tool install mflux)
 tonamox serve --model <id|path.gguf> [--port N] [--browser]   # serve an on-disk model on 127.0.0.1 (see below)
 ```
 
 - **`providers`** / **`tools`** / **`ocr`** / **`ml`** / **`models`** no necesitan ninguna clave ni descargar ningún modelo.
 - **`ask`** necesita un llama-server / Ollama / Magnitude en ejecución, un proveedor en la nube indicado por su nombre y con clave, o `--base-url`; consulta [más abajo](#ask-a-bigger-model-tonamox-ask).
-- **`imagegen`** imprime la ruta del PNG que escribió (`<dir>/image.png`, por defecto en una carpeta temporal). Por defecto usa `--model schnell` (un repositorio de acceso restringido) y `--quantize 4`, y `--lora` solo acepta archivos locales; consulta [Generación de imágenes]({{ '/guide/imagegen' | relative_url }}).
+- **`imagegen`** imprime en la salida estándar (stdout) la ruta del PNG que escribió (`<dir>/image-<seed>-<UUID>.png`, por defecto en una carpeta temporal) y la semilla en la salida de error (stderr). El nombre cambia en cada ejecución, así que léelo de stdout. Por defecto usa `--model schnell` (un repositorio de acceso restringido), `--quantize 4` y 1024×1024, y `--lora` solo acepta archivos locales. `--width` y `--height` aceptan un múltiplo de 16 entre 256 y 2048. El prompt va primero.
+  - **Códigos de salida.** 0 cuando se escribe la imagen, y con `--help`; 2 por un número incorrecto, un valor que falta, una opción desconocida o una palabra de más, antes de que mflux empiece; 1 por cualquier otro error, como que mflux no esté instalado o que falle una ejecución; 130 cuando la detienes.
+  - **Ctrl-C** (o SIGTERM) detiene mflux y espera a que termine, hasta unos 5 segundos. Cerrar la ventana de la terminal no detiene mflux. Se probó enviando las señales a `tonamox` con un sustituto de mflux, no con la tecla ni con el mflux real.
+  - mflux escribe el prompt, la semilla y las rutas de los LoRA dentro del PNG, y la CLI los deja ahí.
+
+  Consulta [Generación de imágenes]({{ '/guide/imagegen' | relative_url }}).
 
 ## Preguntar a un modelo mayor (`tonamox ask`)
 {: id="ask-a-bigger-model-tonamox-ask" }

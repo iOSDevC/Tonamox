@@ -46,17 +46,28 @@ tonamox receipt extract|eval …          # receipt fields by rule and by a loca
 tonamox bench [--gguf <path>]... [--mlx <id>]... [--server <kind>[:<model>]]... [--all-servers] …
                                        # which engine runs a model fastest on this Mac (see below)
 tonamox imagegen "<prompt>" [--model schnell|dev|<repo>] [--base-model schnell|dev]
-              [--lora <file.safetensors> [--lora-scale S]]... [--steps N] [--seed N]
-              [--quantize 3|4|6|8] [--low-ram] [--out <dir>]   # FLUX via mflux (macOS; needs uv tool install mflux)
+              [--width N] [--height N] [--steps N] [--seed N] [--quantize 3|4|5|6|8]
+              [--lora <file.safetensors> [--lora-scale S]]... [--low-ram] [--out <dir>]
+                                       # FLUX via mflux (macOS; needs uv tool install mflux)
 tonamox serve --model <id|path.gguf> [--port N] [--browser]   # serve an on-disk model on 127.0.0.1 (see below)
 ```
 
 - **`providers`** / **`tools`** / **`ocr`** / **`ml`** / **`models`** need no key and no model download.
 - **`ask`** needs a running llama-server / Ollama / Magnitude, a named cloud provider with a key, or `--base-url`;
   see [below](#ask-a-bigger-model-tonamox-ask).
-- **`imagegen`** prints the path of the PNG it wrote (`<dir>/image.png`, a temporary folder by default).
-  It defaults to `--model schnell` (a gated repo) and `--quantize 4`, and `--lora` takes local files only;
-  see [Image Generation]({{ '/guide/imagegen' | relative_url }}).
+- **`imagegen`** prints the path of the PNG it wrote on stdout (`<dir>/image-<seed>-<UUID>.png`, a temporary folder
+  by default) and the seed on stderr. The name changes on every run, so read it from stdout.
+  It defaults to `--model schnell` (a gated repo), `--quantize 4` and 1024×1024, and `--lora` takes local files only.
+  `--width` and `--height` take a multiple of 16 from 256 to 2048. The prompt goes first.
+  - **Exit codes.** 0 when the image is written, and for `--help`; 2 for a bad number, a missing value, an unknown flag
+    or a stray word, before mflux starts; 1 for any other error, such as mflux not installed or a failed run; 130 when
+    you stop it.
+  - **Ctrl-C** (or SIGTERM) stops mflux and waits for it, up to about 5 seconds. Closing the terminal window does not
+    stop mflux. Tried by sending the signals to `tonamox` with a stand-in for mflux, not with the key
+    or the real mflux.
+  - mflux writes the prompt, the seed and the LoRA paths inside the PNG, and the CLI leaves them there.
+
+  See [Image Generation]({{ '/guide/imagegen' | relative_url }}).
 
 ## Ask a bigger model (`tonamox ask`)
 

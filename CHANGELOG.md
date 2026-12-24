@@ -23,6 +23,52 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 - The English guides name the buttons of Tonamox Remote as the app shows them in English, and were read against the
   code: outdated defaults, limits, models and links are corrected. The fit tables in Memory use the current catalog.
 
+### Image generation
+
+The result of generating from a photo with a real model has not been checked yet, the real mflux has not been run with
+these changes, and speed and memory were not measured on an iPhone. See [Image Generation](docs/guide/imagegen.md).
+
+- **Start from a picture (Core ML).** `DiffusionRequest` takes a `startImage` (`DiffusionStartImage`) and a `strength`;
+  `effectiveSteps` says how many steps will run. It needs the model's image encoder, a separate optional download of
+  about 68 MB for the built-in model: `supportsStartImage`, `isImageEncoderDownloaded` and `downloadImageEncoder` on
+  `CoreMLDiffusionModel`. Installed models stay installed. One adopted from Hugging Face earlier has to be inspected and
+  adopted again before it can start from a picture.
+- **Prompt length.** `CoreMLDiffusionModel.promptLength(of:)` counts the tokens of a prompt and says whether the model
+  ignores the end of it.
+- **Image history.** `ImageHistoryStore` keeps images on the device with their prompt, model, seed, settings and start
+  picture (`ImageHistoryRecord`), outside backups. Nothing is removed automatically.
+- **mflux.** Cancelling the task that runs `MFluxEngine.generate` now stops mflux and throws `CancellationError`.
+  `ImageGenResult.seed` is new, and the engine picks a seed when the request has none. `removesMetadata` (off by
+  default) removes the prompt, seed and LoRA paths that mflux writes inside each PNG.
+- **`tonamox imagegen`** gains `--width`, `--height` and `--help`, prints the seed on stderr, and stops mflux on
+  Ctrl-C (exit code 130).
+- **Core.** `ModelDownloads.downloadExtraComponents` adds optional files to a finished folder download.
+  `CompatibilityVerdict.sections(of:verdict:)` groups search results by verdict, best first, and
+  `CoreMLDiffusionSearchHit.verdict(report:inspectionFailed:)` gives the verdict of an image model repository.
+- **Example apps.** The Image tab can start from a picture, offers words for light, framing, lens and mood, warns when
+  the prompt is too long, and keeps a history of the images of every engine, with a switch to turn it off. On iPhone the
+  screen stays on during a run, and a run stopped by leaving the app can be generated again with the same seed. A
+  running clock shows that the model is still being prepared, which reports no progress of its own. The Hugging Face
+  search checks every result and groups them like the search of Tonamox Remote: first the repositories that run without
+  caveats, then the ones with caveats, and it says how many it hides because they would not run. On the
+  Mac a run goes on when the app is in the background or its window closes. The FLUX pane gains Cancel, width and
+  height, and a visible seed. These screens were compiled, and only a small part was looked at in the Simulator.
+- **Breaking:** `OnDeviceImageGenError` has three new cases, `.startImageUnsupported`, `.imageEncoderNotDownloaded` and
+  `.startImageUnreadable`: an exhaustive `switch` over it needs them.
+- **Changed: file names.** `MFluxEngine` and `tonamox imagegen` write `image-<seed>-<UUID>.png` instead of `image.png`:
+  read the path from the result or from stdout. A second `CoreMLDiffusionEngine` run into the same folder writes
+  `image-0-2.png` instead of overwriting `image-0.png`.
+- **Changed: strict CLI arguments.** `tonamox imagegen` rejects a bad number, a missing value, an unknown flag or a
+  stray word with exit code 2 before mflux starts; it used to ignore them and generate anyway. `--quantize` no longer
+  accepts a word to mean full precision.
+- **Fixed.** A second mflux run into the same folder could return the first picture. A FLUX run held a Swift concurrency
+  thread until it ended. An output folder with braces in its name would make mflux 0.18.0 fail after generating, going by
+  its source. The FLUX pane used a random seed when the typed one was not valid; it now says so.
+- **Fixed: downloads into a folder that already exists, in an App Group on a device.** Adding the image encoder failed
+  with "Unsafe path in the Hugging Face listing", and so could resuming a model folder or adding a second one of the
+  same repository. iOS spells that container `/private/var/…`, and the check compared two spellings of it. The download
+  lock, the background download records and the deletion of an incomplete split model compare paths the same way now.
+
 ### TonamoxTerminal: chat, models and downloads
 
 - **«Tarea» / “Task” mode** in the Tonamox Remote chat. A message becomes two steps: the iPhone's model drafts the
