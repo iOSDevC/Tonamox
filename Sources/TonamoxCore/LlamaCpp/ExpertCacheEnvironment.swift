@@ -1,10 +1,26 @@
 import Foundation
+import Synchronization
+
+/// llama.cpp's record of the experts each reply looks up in an expert cache, for sizing the cache. A diagnostic: the
+/// lookup leaves the GPU graph and costs time on every token, so never measure speed with it on.
+public enum ExpertCacheTrace {
+    private static let target = Mutex<URL?>(nil)
+
+    /// Where the next load with an expert cache writes it; `nil`, as at every launch, writes none. Each load empties
+    /// the file and fails when it cannot be opened. It has no size limit and is complete once the model is freed. A
+    /// model already loaded is not affected.
+    public static var file: URL? {
+        get { target.withLock { $0 } }
+        set { target.withLock { $0 = newValue } }
+    }
+}
 
 /// The environment variables llama.cpp reads while it creates a context with an expert cache; it has no other way to
 /// set them.
 enum ExpertCacheEnvironment {
     static let directReadsVariable = "LLAMA_MOE_CACHE_DIRECT_IO"
     static let warmupVariable = "LLAMA_MOE_CACHE_WARMUP"
+    static let traceVariable = "LLAMA_MOE_CACHE_TRACE"
 
     /// Serialises our own loads only: `setenv` is still unsafe against a `getenv` on another thread.
     private static let lock = NSLock()
@@ -22,7 +38,8 @@ enum ExpertCacheEnvironment {
         return try create()
     }
 
-    private static func changes(for options: ExpertCacheOptions) -> [(name: String, value: String)] {
+    static func changes(for options: ExpertCacheOptions, trace: URL? = ExpertCacheTrace.file)
+        -> [(name: String, value: String)] {
         var changes: [(name: String, value: String)] = []
         switch options.reads {
         case .automatic: break
@@ -32,6 +49,7 @@ enum ExpertCacheEnvironment {
         // Warm-up queues a copy of a whole layer group at once, on top of the cache itself. llama.cpp takes an empty
         // value as unset.
         if value(of: warmupVariable)?.isEmpty ?? true { changes.append((warmupVariable, "0")) }
+        if let trace { changes.append((traceVariable, trace.path(percentEncoded: false))) }
         return changes
     }
 

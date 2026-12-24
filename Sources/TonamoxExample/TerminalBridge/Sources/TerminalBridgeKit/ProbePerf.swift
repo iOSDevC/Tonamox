@@ -19,12 +19,15 @@ public struct ProbePerf: Codable, Hashable, Sendable {
     public let footprintBytesAtEnd: Int?
     /// Inter-token intervals; nil for estimated numbers and engines that do not time each token.
     public let intervals: ProbeDecodeIntervals?
+    /// Nil in older reports, and while the battery does not record it.
+    public let resources: ProbeResources?
 
     public init(source: ProbePerfSource, backend: String, timeToFirstToken: Double, prefillTokensPerSecond: Double?,
                 decodeTokensPerSecond: Double?, promptTokens: Int, generatedTokens: Int,
                 thermalAtStart: ProbeThermalState? = nil, thermalAtEnd: ProbeThermalState? = nil,
                 footprintBytesAtStart: Int? = nil, footprintBytesAtEnd: Int? = nil,
-                intervals: ProbeDecodeIntervals? = nil, thermalPeak: ProbeThermalState? = nil) {
+                intervals: ProbeDecodeIntervals? = nil, thermalPeak: ProbeThermalState? = nil,
+                resources: ProbeResources? = nil) {
         self.source = source
         self.backend = backend
         self.timeToFirstToken = timeToFirstToken
@@ -41,6 +44,7 @@ public struct ProbePerf: Codable, Hashable, Sendable {
         self.footprintBytesAtStart = footprintBytesAtStart
         self.footprintBytesAtEnd = footprintBytesAtEnd
         self.intervals = source == .estimated ? nil : intervals
+        self.resources = resources
     }
 
     /// Only runtime counters give an exact prompt count; llama.cpp's is estimated from the text.
@@ -49,7 +53,7 @@ public struct ProbePerf: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case source, backend, timeToFirstToken, prefillTokensPerSecond, decodeTokensPerSecond, promptTokens
         case generatedTokens, thermalAtStart, thermalAtEnd, footprintBytesAtStart, footprintBytesAtEnd, intervals
-        case thermalPeak
+        case thermalPeak, resources
     }
 
     /// A value written by a newer build must not make the whole report unreadable: an unknown thermal state reads as
@@ -70,7 +74,8 @@ public struct ProbePerf: Codable, Hashable, Sendable {
             footprintBytesAtStart: try container.decodeIfPresent(Int.self, forKey: .footprintBytesAtStart),
             footprintBytesAtEnd: try container.decodeIfPresent(Int.self, forKey: .footprintBytesAtEnd),
             intervals: try container.decodeIfPresent(ProbeDecodeIntervals.self, forKey: .intervals),
-            thermalPeak: (try? container.decodeIfPresent(ProbeThermalState.self, forKey: .thermalPeak)) ?? nil)
+            thermalPeak: (try? container.decodeIfPresent(ProbeThermalState.self, forKey: .thermalPeak)) ?? nil,
+            resources: (try? container.decodeIfPresent(ProbeResources.self, forKey: .resources)) ?? nil)
     }
 }
 
@@ -115,10 +120,10 @@ public struct ProbeDecodeIntervals: Codable, Hashable, Sendable {
 public enum ProbePerfText {
     public static let identifier = "probes.detail.perf"
 
-    /// «Primer token 0,8 s · prefill ≈ 210 tok/s · decode 18,4 tok/s · 412 → 96 tokens», then the intervals and the
-    /// thermal/memory lines when there is something to say.
+    /// «Primer token 0,8 s · prefill ≈ 210 tok/s · decode 18,4 tok/s · 412 → 96 tokens», then the intervals, the
+    /// thermal/memory and the resources lines when there is something to say.
     public static func lines(_ perf: ProbePerf) -> [String] {
-        [mainLine(perf), intervalsLine(perf), deviceLine(perf)].compactMap { $0 }
+        [mainLine(perf), intervalsLine(perf), deviceLine(perf), resourcesLine(perf)].compactMap { $0 }
     }
 
     public static func mainLine(_ perf: ProbePerf) -> String {
@@ -179,6 +184,31 @@ public enum ProbePerfText {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// «CPU 12,4 s · disponible 3,1 → 2,9 GB · leído del archivo 1,2 GB»; nil when nothing was recorded.
+    public static func resourcesLine(_ perf: ProbePerf) -> String? {
+        guard let used = perf.resources else { return nil }
+        let language = AppLanguage.current
+        var parts: [String] = []
+        if let seconds = used.cpuSeconds.flatMap(CapabilityText.secondsText) { parts.append("CPU " + seconds) }
+        if let available = span(used.availableBytesAtStart.map(gigabytes), used.availableBytesAtEnd.map(gigabytes)) {
+            parts.append(language.pick(es: "disponible ", en: "available ", ko: "사용 가능 ", zh: "可用") + available + " GB")
+        }
+        if let free = span(used.freeBytesAtStart.map(gigabytes), used.freeBytesAtEnd.map(gigabytes)) {
+            parts.append(language.pick(es: "libre en el iPhone ", en: "free on the iPhone ", ko: "iPhone 여유 ",
+                                       zh: "iPhone空闲") + free + " GB")
+        }
+        if let read = used.mappedReadBytes {
+            let text = language.pick(es: "leído del archivo ", en: "read from the file ", ko: "파일에서 읽음 ",
+                                     zh: "从文件读取") + gigabytes(read) + " GB"
+            parts.append(used.pagesVerified == true ? text : language.bracketed(text, MeasurementText.notChecked))
+        }
+        if let reused = used.cachedPromptBytes {
+            parts.append(language.pick(es: "prompt reutilizado \(reused) bytes", en: "prompt reused \(reused) bytes",
+                                       ko: "재사용된 프롬프트 \(reused)바이트", zh: "复用提示词\(reused)字节"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// The same facts for VoiceOver, without symbols or abbreviations.
     public static func spokenLabel(_ perf: ProbePerf) -> String {
         switch AppLanguage.current {
@@ -222,6 +252,14 @@ public enum ProbePerfText {
                              arrow: " a ") {
             sentences.append("Memoria " + memory + " gigabytes")
         }
+        if let used = perf.resources {
+            sentences += [
+                used.cpuSeconds.map { "Tiempo de CPU " + oneDecimal($0) + " segundos" },
+                span(used.availableBytesAtStart.map(gigabytes), used.availableBytesAtEnd.map(gigabytes), arrow: " a ")
+                    .map { "Memoria disponible " + $0 + " gigabytes" },
+                used.mappedReadBytes.map { "Leído del archivo " + gigabytes($0) + " gigabytes" },
+            ].compactMap { $0 }
+        }
         return sentences.joined(separator: ". ")
     }
 
@@ -257,6 +295,14 @@ public enum ProbePerfText {
                              arrow: " to ") {
             sentences.append("Memory " + memory + " gigabytes")
         }
+        if let used = perf.resources {
+            sentences += [
+                used.cpuSeconds.map { "CPU time " + oneDecimal($0) + " seconds" },
+                span(used.availableBytesAtStart.map(gigabytes), used.availableBytesAtEnd.map(gigabytes), arrow: " to ")
+                    .map { "Available memory " + $0 + " gigabytes" },
+                used.mappedReadBytes.map { "Read from the file " + gigabytes($0) + " gigabytes" },
+            ].compactMap { $0 }
+        }
         return sentences.joined(separator: ". ")
     }
 
@@ -289,6 +335,14 @@ public enum ProbePerfText {
                              arrow: ", 이후 ") {
             sentences.append("메모리 " + memory + "기가바이트")
         }
+        if let used = perf.resources {
+            sentences += [
+                used.cpuSeconds.map { "CPU 시간 " + oneDecimal($0) + "초" },
+                span(used.availableBytesAtStart.map(gigabytes), used.availableBytesAtEnd.map(gigabytes),
+                     arrow: ", 이후 ").map { "사용 가능한 메모리 " + $0 + "기가바이트" },
+                used.mappedReadBytes.map { "파일에서 읽음 " + gigabytes($0) + "기가바이트" },
+            ].compactMap { $0 }
+        }
         return sentences.joined(separator: ". ")
     }
 
@@ -320,6 +374,14 @@ public enum ProbePerfText {
         if let memory = span(perf.footprintBytesAtStart.map(gigabytes), perf.footprintBytesAtEnd.map(gigabytes),
                              arrow: " GB，随后") {
             sentences.append("内存" + memory + " GB")
+        }
+        if let used = perf.resources {
+            sentences += [
+                used.cpuSeconds.map { "CPU时间" + oneDecimal($0) + "秒" },
+                span(used.availableBytesAtStart.map(gigabytes), used.availableBytesAtEnd.map(gigabytes),
+                     arrow: " GB，随后").map { "可用内存" + $0 + " GB" },
+                used.mappedReadBytes.map { "从文件读取" + gigabytes($0) + " GB" },
+            ].compactMap { $0 }
         }
         return sentences.joined(separator: "。")
     }

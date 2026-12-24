@@ -3,9 +3,9 @@ layout: docs
 title: 内存管理
 description: "Tonamox如何在iOS和macOS上管理RAM：LRU缓存、内存压力，以及防止内存不足（OOM）。"
 lang: zh-Hans
-source_rev: 5641a15513bcf8d8e30aaacd7d06dec46b7a59c8
-source_hash: c3f943269741ed58
-source_date: "2026-12-23"
+source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
+source_hash: ba937cec45ef44ff
+source_date: "2026-12-24"
 search_exclude: true
 ---
 
@@ -29,7 +29,7 @@ search_exclude: true
 2. **`ModelManager`的LRU缓存**：需要RAM时，逐出最久未使用的模型
 3. **`MemoryBudgetManager`**（仅限逐层运行后端）：生成期间每32个token检查一次可用内存，如果RAM达到临界状态，则提前停止。当操作系统报告为*未知*时（在iOS上，这恰恰发生在进程达到或超过其jetsam上限时），会视为**内存紧张**，绝不会视为“内存充足”。完整加载的llama.cpp和MLX在生成过程中不检查内存。
 4. **`BackgroundLifecycle`**：iOS App进入后台时，取消所有正在运行的本地生成（文本和Core ML图像），并在App返回之前拒绝新的生成。在模型加载时安装。请参阅[后台生命周期](#background-lifecycle-ios)。
-5. **内存压力监听器**：`DispatchSource.makeMemoryPressureSource` + `UIApplication.didReceiveMemoryWarningNotification`会触发立即逐出非活跃模型
+5. **内存压力监听器**：`DispatchSource.makeMemoryPressureSource` + `UIApplication.didReceiveMemoryWarningNotification`会触发立即逐出非活跃模型；App也可以允许逐出最后一个模型。请参阅[对内存压力的响应](#memory-pressure-response)。
 6. **`DeviceConditions`**（需主动启用）：在发热状态为“危险”（critical）时停止生成，也可选择在低电量模式下或电池电量低时停止。请参阅[设备状况](#device-conditions)。
 
 ---
@@ -69,6 +69,29 @@ iOS发出内存警告时，`ModelManager`会立即逐出**除最近使用的模�
 ModelManager.shared.evict(.qwen35_2b_slim_text)
 ModelManager.shared.evictAll()
 ```
+
+默认情况下，即使达到严重级别，最后这个模型也会保持加载，因为你的App可能仍持有`load`返回的`Tonamox`。能够重新加载模型的App可以允许把它也卸载：
+
+```swift
+ModelManager.shared.memoryPressurePolicy = .releaseLastModel   // default: .keepMostRecent
+ModelManager.shared.memoryPressureHost = host                  // optional; held weakly
+```
+
+| 级别 | `.releaseLastModel`增加的行为 |
+|-------|-------------------------------|
+| 严重 | 停止正在运行的生成，取消正在进行的加载，并卸载所有模型 |
+| 警告 | 模型有专家缓存时，在其回答结束后卸载；没有则不做其他处理 |
+
+- 被停止的生成会抛出`GenerationInterrupted`，其中`reason == .memoryPressure`，并带有截至当时生成的文本。
+- 卸载之前保留的实例会抛出`TonamoxError.modelNotLoaded`：请重新调用`load`。
+- 使用`tools`加载的模型不会进入管理器的缓存：其实例归你的App所有。严重信号会停止它的生成，但不会卸载它，因此请自行释放，例如在你的`MemoryPressureHost`中释放。
+- 第一个信号之后30秒内的信号属于同一个`MemoryPressureEvent`。警告之后的严重信号仍会触发处理；如果此后加载了专家缓存，再次收到的警告也会触发处理。
+- `MemoryPressureHost`会在停止任何工作之前收到每个事件，也会收到每次卸载的通知。警告之后的卸载何时执行，由它的`afterReplies(_:)`决定。
+- `respondToMemoryPressure(_:)`可手动运行同一段代码，`SystemMemoryReading.current()`可读取App和整台设备的内存。
+
+尚未在iPhone上验证：iOS在关闭App之前发出严重信号的频率，以及内存能否及时释放。llama.cpp正在处理的提示词无法中断，因此其模型会稍后才释放。
+
+Tonamox Remote使用`.releaseLastModel`；请参阅[模型]({{ '/guide/models' | relative_url }}#memory-warnings-in-tonamox-remote)。
 
 ---
 

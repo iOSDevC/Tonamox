@@ -119,7 +119,7 @@ struct Qwen4TemplateTests {
 
     @Test func itsToolCallsRunOnTheEngineWithItsOwnContext() async {
         #expect(Self.withTools.asksForTaggedToolCalls)
-        #expect(await GGUFTurnEngines.plan(for: Self.withTools, boundaries: nil).ownsContext,
+        #expect(await GGUFTurnEngines.plan(for: Self.withTools, reuse: nil).ownsContext,
                 "the other engine refuses the expert cache and keeps one call per tool name")
     }
 }

@@ -3,9 +3,9 @@ layout: docs
 title: Gestión de la memoria
 description: "Cómo gestiona Tonamox la RAM en iOS y macOS: caché LRU, presión de memoria y prevención de cierres por falta de memoria."
 lang: es
-source_rev: 5641a15513bcf8d8e30aaacd7d06dec46b7a59c8
-source_hash: c3f943269741ed58
-source_date: "2026-12-23"
+source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
+source_hash: ba937cec45ef44ff
+source_date: "2026-12-24"
 search_exclude: true
 ---
 
@@ -29,7 +29,7 @@ Los LLM en el dispositivo pueden consumir mucha RAM. Tonamox tiene varias capas 
 2. **Caché LRU de `ModelManager`**: expulsa el modelo que lleva más tiempo sin usarse cuando hace falta RAM.
 3. **`MemoryBudgetManager`** (solo en el backend de carga por capas): comprueba la memoria disponible cada 32 tokens durante la generación y se detiene antes si la RAM llega a un nivel crítico. Cuando el sistema operativo responde que el dato es *desconocido*, que en iOS es exactamente lo que ocurre cuando el proceso está en su límite de jetsam o lo supera, se trata como **presión**, nunca como «hay de sobra». llama.cpp con carga completa y MLX no comprueban la memoria durante la generación.
 4. **`BackgroundLifecycle`**: cuando una app de iOS pasa a segundo plano, cancela todas las generaciones locales en curso (texto e imágenes con Core ML) y rechaza las nuevas hasta que la app regresa. Se instala cuando se carga un modelo. Consulta [Ciclo de vida en segundo plano](#background-lifecycle-ios).
-5. **Listener de presión de memoria**: `DispatchSource.makeMemoryPressureSource` y `UIApplication.didReceiveMemoryWarningNotification` provocan la expulsión inmediata de los modelos que no están activos.
+5. **Listener de presión de memoria**: `DispatchSource.makeMemoryPressureSource` y `UIApplication.didReceiveMemoryWarningNotification` provocan la expulsión inmediata de los modelos que no están activos; una app también puede permitir que se expulse el último. Consulta [Respuesta a la presión de memoria](#memory-pressure-response).
 6. **`DeviceConditions`** (opcional, hay que activarlo): detiene una generación cuando el calor es crítico y, si lo configuras, también en modo de bajo consumo o con poca batería. Consulta [Condiciones del dispositivo](#device-conditions).
 
 ---
@@ -69,6 +69,29 @@ Cuando iOS envía un aviso de memoria, `ModelManager` expulsa de inmediato todos
 ModelManager.shared.evict(.qwen35_2b_slim_text)
 ModelManager.shared.evictAll()
 ```
+
+Ese último modelo sigue cargado de forma predeterminada, incluso en el nivel crítico, porque tu app puede conservar el `Tonamox` que devolvió `load`. Una app que pueda volver a cargar su modelo puede permitir que también se descargue:
+
+```swift
+ModelManager.shared.memoryPressurePolicy = .releaseLastModel   // default: .keepMostRecent
+ModelManager.shared.memoryPressureHost = host                  // optional; held weakly
+```
+
+| Nivel | Qué añade `.releaseLastModel` |
+|-------|-------------------------------|
+| Crítico | Detiene las generaciones en curso, cancela las cargas en marcha y descarga de la memoria todos los modelos |
+| Aviso | Descarga de la memoria un modelo que tenga caché de expertos cuando terminan sus respuestas; sin ella, nada |
+
+- Una generación detenida lanza `GenerationInterrupted` con `reason == .memoryPressure` y el texto producido hasta ese momento.
+- Una instancia conservada de antes de la descarga lanza `TonamoxError.modelNotLoaded`: vuelve a llamar a `load`.
+- Un modelo cargado con `tools` nunca está en la caché del gestor: su instancia pertenece a tu app. Una señal crítica detiene su generación, pero no lo descarga, así que libéralo tú, por ejemplo desde tu `MemoryPressureHost`.
+- Las señales que llegan en los 30 segundos siguientes a la primera forman un solo `MemoryPressureEvent`. Una señal crítica después de un aviso sí actúa, y también un aviso que encuentra una caché de expertos cargada después.
+- Un `MemoryPressureHost` recibe cada evento antes de que se detenga nada, y también cada descarga. Su `afterReplies(_:)` decide cuándo se ejecuta la descarga que sigue a un aviso.
+- `respondToMemoryPressure(_:)` ejecuta a mano el mismo código, y `SystemMemoryReading.current()` lee la memoria de la app y la de todo el dispositivo.
+
+Aún no se ha comprobado en un iPhone con qué frecuencia envía iOS una señal crítica antes de cerrar una app ni si la memoria se libera a tiempo. Un prompt que llama.cpp está procesando no se puede interrumpir, así que su modelo se libera más tarde.
+
+Tonamox Remote usa `.releaseLastModel`; consulta [Modelos]({{ '/guide/models' | relative_url }}#memory-warnings-in-tonamox-remote).
 
 ---
 

@@ -78,6 +78,13 @@ final class WebServerController {
     private(set) var isSwitching = false
     private(set) var preparingText = ""
     private(set) var startError: String?
+    /// Why the server cannot start now, from outside it: a measurement needs the model for itself.
+    @ObservationIgnored var refusesToStart: @MainActor () -> String? = { nil }
+    /// Why the server has no model after a critical memory event. While set the server is held: it does not load the
+    /// model again by itself, which could bring the next event at once.
+    private var memoryHold: String?
+    /// ``memoryHold`` while the server is open, or will open by itself.
+    var memoryNotice: String? { ServedCopyCheck.shownHold(memoryHold, status: status) }
     /// Shown once, then dropped with `forgetIssuedKey()`.
     private(set) var issuedKey: IssuedAPIKey?
     /// Tickets made on this screen; tickets for a command line are tracked by the chat.
@@ -125,6 +132,10 @@ final class WebServerController {
     @ObservationIgnored private var forcePending = false
     @ObservationIgnored private var terminationWatch: NSObjectProtocol?
     @ObservationIgnored private var isInForeground = true
+    /// A model found loaded before the release ended is the one being unloaded.
+    @ObservationIgnored private var isReleasingForMemory = false
+    /// Why a start in progress was cut off by a memory event.
+    @ObservationIgnored private var startInterruption: String?
     /// Digests and metadata in this app's own keychain group, so keys survive a relaunch; memory for the launch
     /// when the group is unknown.
     @ObservationIgnored let keyStore = ServerKeyStore(accessGroup: PairingStore.ownAccessGroup)
@@ -216,8 +227,12 @@ final class WebServerController {
 
     /// The chat's selection, kept current by the chat screen; a running server switches to it.
     func selectionChanged(to choice: ModelChoice?) {
+        let isNewSelection = choice?.id != selectedChoice?.id
         selectedChoice = choice
         modelProblem = Self.servingProblem(for: choice)
+        // The chat screen reports the same selection again every time it appears.
+        if memoryHold != nil, !isNewSelection { return }
+        memoryHold = nil
         guard let server, !canStart, choice?.id != servedChoiceID else { return }
         // The server screen's picker and the chat screen both report the same change.
         if isSwitching, switchTargetID == choice?.id { return }
@@ -226,7 +241,12 @@ final class WebServerController {
 
     func start() async {
         guard canStart, case .success(let port) = portValidation else { return }
+        if let refusal = refusesToStart() {
+            startError = refusal
+            return
+        }
         startError = nil
+        startInterruption = nil
         if let server { await server.stop() }
         // A failed run can leave tickets, a pairing request or a key behind; none belongs to the new run.
         clearSession()
@@ -257,8 +277,9 @@ final class WebServerController {
             defer { startingLoad = nil }
             served = try await load.value
             try requireForeground()
+            guard startInterruption == nil else { throw CancellationError() }
         } catch is CancellationError {
-            startError = Self.interruptedText
+            startError = startInterruption ?? Self.interruptedText
             return
         } catch {
             startError = TerminalChatViewModel.describe(error)
@@ -280,7 +301,7 @@ final class WebServerController {
         do {
             _ = try await created.start()
             // The selection may have changed while the model loaded.
-            if selectedChoice?.id != servedChoiceID { requestSwitch(on: created, force: false) }
+            if memoryHold == nil, selectedChoice?.id != servedChoiceID { requestSwitch(on: created, force: false) }
         } catch is ServerFailure {
             clearSession()
             let status = WebServerStatus(created.state, idleMinutes: Self.idleMinutes(created.configuration))
@@ -306,10 +327,45 @@ final class WebServerController {
     /// Back in the foreground the chat's background eviction has unloaded the served instance; take the cached one
     /// again (the chat's next turn would load the same instance).
     func returnedToForeground() {
+        let wasInBackground = !isInForeground
         isInForeground = true
         refreshScreenAwake()
+        guard ServedCopyCheck.reloadsOnReturn(wasInBackground: wasInBackground, isHeldForMemory: memoryHold != nil)
+        else { return }
+        loadModelAgain()
+    }
+
+    /// Ends the hold of a memory event.
+    func loadModelAgain() {
+        memoryHold = nil
         reloadServedModel()
     }
+
+    /// A critical memory event is about to unload the model. Requests end with an error, never as a finished reply;
+    /// the port stays open.
+    func unloadedForMemory(isManual: Bool) {
+        // A server already held can meet a second event during a chat turn, whose end would release the hold.
+        guard servedWeights != nil || memoryHold != nil
+                || (isLoadingModel && selectedChoice?.holdsModelMemory == true) else { return }
+        if isPreparing {
+            startInterruption = MemoryPressureText.startInterrupted(isManual: isManual)
+            startingLoad?.cancel()
+        }
+        guard let server else { return }
+        isReleasingForMemory = true
+        abandonSwitch()
+        server.setModels([])
+        servedWeights = nil
+        servedChoiceID = nil
+        servedTitle = nil
+        memoryHold = MemoryPressureText.serverUnloaded(isManual: isManual)
+    }
+
+    func memoryReleaseEnded() {
+        isReleasingForMemory = false
+    }
+
+    var isServingModelOnDisk: Bool { servedWeights != nil }
 
     private func reloadServedModel() {
         guard let server, !canStart else { return }
@@ -322,8 +378,11 @@ final class WebServerController {
         let copyIsLoaded = servedWeights.map {
             ModelManager.shared.isLoaded($0, temperature: ReplyEngines.defaultTemperature)
         }
+        // A later chat turn loaded a model again, so the memory it takes is already in use.
+        if !isReleasingForMemory, ModelManager.shared.states.values.contains(.ready) { memoryHold = nil }
         guard isInForeground, ServedCopyCheck.needsReload(servedChoiceID: servedChoiceID, copyIsLoaded: copyIsLoaded,
-                                                          isSwitching: isSwitching) else { return }
+                                                          isSwitching: isSwitching,
+                                                          isHeldForMemory: memoryHold != nil) else { return }
         reloadServedModel()
     }
 
@@ -351,6 +410,7 @@ final class WebServerController {
         pairingWindowUntil = nil
         pairing.clear()
         macEnrollment.close()
+        memoryHold = nil
         servedWeights = nil
         servedChoiceID = nil
         servedTitle = nil
@@ -396,6 +456,7 @@ final class WebServerController {
             // The outgoing GGUF or MLX model would stay resident beside Apple's, with nothing in this app using it.
             // Apple's model runs out of process, so a release that runs out does not block serving it.
             await ModelManager.shared.evictAllAndWait()
+            ExpertCacheMarkStore().clearIfNothingLoaded()
             let apple = try AppleIntelligenceServedModel(id: ServedModelName.id(from: choice.title),
                                                          displayName: choice.title, turnstile: turnstile,
                                                          temperature: Double(ReplyEngines.defaultTemperature))

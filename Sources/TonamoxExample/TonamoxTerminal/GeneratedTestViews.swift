@@ -442,6 +442,8 @@ struct GeneratedSetView: View {
         case .incomplete: return CapabilityText.incomplete(finished: finished, total: runner.rows.count)
         case .stoppedInBackground:
             return CapabilityText.stoppedInBackground(finished: finished, total: runner.rows.count)
+        case .stoppedForMemory(let isManual):
+            return CapabilityText.stoppedForMemory(finished: finished, total: runner.rows.count, isManual: isManual)
         case .idle, .running, .finished: return nil
         }
     }

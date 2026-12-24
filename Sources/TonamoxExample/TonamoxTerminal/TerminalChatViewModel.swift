@@ -231,16 +231,21 @@ final class TerminalChatViewModel: ObservableObject {
         let generation: Int?
     }
 
-    private enum StopCause {
+    private enum StopCause: Equatable {
         case user
         case background
+        /// `isManual`: the app ran the handler itself.
+        case memory(isManual: Bool)
 
         var ending: ChatTurnEnding.Stop {
             switch self {
             case .user: .user
-            case .background: .interruption
+            case .background, .memory: .interruption
             }
         }
+
+        /// Neither the user nor a failure ended the turn, so it can go on from the cut.
+        var isByApp: Bool { self != .user }
     }
 
     private struct PreviewKey: Hashable {
@@ -268,6 +273,8 @@ final class TerminalChatViewModel: ObservableObject {
     private var work: Task<Void, Never>?
     private var activeEngine: (any ReplyEngine)?
     private var pendingStop: StopCause?
+    /// The running turn's engine loads or decodes a model on disk.
+    private(set) var isUsingModelOnDisk = false
     private var replyCount: Int {
         get { conversation.replyCount }
         set { conversation.replyCount = newValue }
@@ -310,6 +317,8 @@ final class TerminalChatViewModel: ObservableObject {
         // A remote model change arrives here too, and changes the capability without changing the selection.
         refreshReasoningCapability()
         LocalModelCatalog.checkAppleModelIfNeeded { [weak self] in self?.refreshCatalog() }
+        // Deleting a model unloads it on its own.
+        ExpertCacheMarkStore().clearIfNothingLoaded()
     }
 
     func refreshReasoningCapability() {
@@ -521,6 +530,7 @@ final class TerminalChatViewModel: ObservableObject {
         }
         activeWebOrigin = userEntry.webOrigin
         isBusy = true
+        isUsingModelOnDisk = choice.holdsModelMemory
         pendingStop = nil
         resetSplit()
         saveConversation()
@@ -535,6 +545,7 @@ final class TerminalChatViewModel: ObservableObject {
             finishTask(outcome)
             if case .onDisk = choice.kind { onDiskModelUsed?() }
             isBusy = false
+            isUsingModelOnDisk = false
             progress = ""
             work = nil
             activeWebOrigin = nil
@@ -592,7 +603,7 @@ final class TerminalChatViewModel: ObservableObject {
     /// Asks for the search on the consent sheet, then answers with or without the results. They go in the user
     /// message only; the turn's system prompt is never touched.
     private func startWithWebSearch(question: String, userEntry: TerminalEntry) {
-        guard !isBusy, !isRunningCapabilityTests, selectedChoice != nil else { return }
+        guard !isBusy, !isRunningCapabilityTests, let choice = selectedChoice else { return }
         guard let source = ChatWebSearchSources.available() else {
             start(prompt: question, userEntry: userEntry)
             return
@@ -600,6 +611,7 @@ final class TerminalChatViewModel: ObservableObject {
         let searchedFor = selectedChoiceID
         entries.append(userEntry)
         isBusy = true
+        isUsingModelOnDisk = choice.holdsModelMemory
         pendingStop = nil
         progress = WebSearchChatText.progress
         saveConversation()
@@ -622,6 +634,7 @@ final class TerminalChatViewModel: ObservableObject {
                 self.entries[index].webOrigin = answered.webOrigin
             }
             self.isBusy = false
+            self.isUsingModelOnDisk = false
             self.progress = ""
             self.work = nil
             if stopped {
@@ -798,6 +811,7 @@ final class TerminalChatViewModel: ObservableObject {
         activeTestQuestion = userEntry.testQuestionID.map { ($0, choice.id) }
         activeWebOrigin = userEntry.webOrigin
         isBusy = true
+        isUsingModelOnDisk = choice.holdsModelMemory
         pendingStop = nil
         activeEngine = engine
         let turn = ReplyTurn(
@@ -814,6 +828,7 @@ final class TerminalChatViewModel: ObservableObject {
             await self.run(turn, engine: engine, isLocal: isLocal, choiceID: choice.id)
             if isOnDisk { self.onDiskModelUsed?() }
             self.isBusy = false
+            self.isUsingModelOnDisk = false
             self.progress = ""
             self.streamingText = ""
             self.streamingReasoning = nil
@@ -838,7 +853,7 @@ final class TerminalChatViewModel: ObservableObject {
         isRunningCapabilityTests = false
     }
 
-    /// «Continuar» on the newest reply the background cut off, while no turn runs.
+    /// «Continuar» on the newest reply the app cut off, while no turn runs.
     func canContinue(_ entry: TerminalEntry) -> Bool {
         guard entry.resumeSource != nil, let index = entries.firstIndex(where: { $0.id == entry.id }) else {
             return false
@@ -872,6 +887,28 @@ final class TerminalChatViewModel: ObservableObject {
         cancel(because: .background)
     }
 
+    /// A critical memory event: only a turn whose model is about to be unloaded stops.
+    func interruptForMemory(isManual: Bool) {
+        guard isUsingModelOnDisk, pendingStop == nil else { return }
+        cancel(because: .memory(isManual: isManual))
+    }
+
+    /// Says that a memory event unloaded the model, or could not. Nothing when the next message would not load one.
+    func noteUnloaded(_ text: String) {
+        guard selectedChoice?.holdsModelMemory == true else { return }
+        guard case .memory = pendingStop, let work else { return appendUnloadNotice(text) }
+        // The cut turn says first why it stopped.
+        Task {
+            await work.value
+            appendUnloadNotice(text)
+        }
+    }
+
+    private func appendUnloadNotice(_ text: String) {
+        appendNotice(text, isError: false)
+        saveConversation()
+    }
+
     private func cancel(because cause: StopCause) {
         guard isBusy else { return }
         pendingStop = cause
@@ -884,7 +921,7 @@ final class TerminalChatViewModel: ObservableObject {
 
     private func run(_ turn: ReplyTurn, engine: any ReplyEngine, isLocal: Bool, choiceID: String) async {
         var failure: String?
-        // The device-conditions guard also throws GenerationInterrupted; only the background offers «Continuar».
+        // The device-conditions guard also throws GenerationInterrupted, but offers no «Continuar».
         var stoppedByDevice = false
         resetSplit()
         do {
@@ -895,8 +932,9 @@ final class TerminalChatViewModel: ObservableObject {
             }
         } catch let interrupted as GenerationInterrupted {
             if !interrupted.partialText.isEmpty { replaceSplit(with: interrupted.partialText) }
-            stoppedByDevice = pendingStop == nil && interrupted.reason != .appBackgrounded
-            pendingStop = pendingStop ?? .background
+            let isForMemory = interrupted.reason == .memoryPressure
+            stoppedByDevice = pendingStop == nil && !isForMemory && interrupted.reason != .appBackgrounded
+            pendingStop = pendingStop ?? (isForMemory ? .memory(isManual: false) : .background)
         } catch is CancellationError {
             pendingStop = pendingStop ?? .user
         } catch {
@@ -917,7 +955,7 @@ final class TerminalChatViewModel: ObservableObject {
         reasoning?.wasInterrupted = endedInsideReasoning && !endedOnItsOwn
         reasoning?.wasCut = endedOnItsOwn && engine.lastReplyReasoningCut
         let offersContinue = ChatContinuation.isOffered(
-            cutByBackground: pendingStop == .background && !stoppedByDevice, isLocalEngine: isLocal,
+            cutByApp: pendingStop?.isByApp == true && !stoppedByDevice, isLocalEngine: isLocal,
             isTestQuestion: activeTestQuestion != nil, hasImage: turn.image != nil,
             isPaste: turn.pastedOutputBytes != nil)
         let testGrade = settleTestQuestion(
@@ -1080,6 +1118,7 @@ final class TerminalChatViewModel: ObservableObject {
         switch cause {
         case .user: String(localized: "Detenido.")
         case .background: String(localized: "Interrumpido: la app pasó a segundo plano.")
+        case .memory(let isManual): MemoryPressureText.replyStopped(isManual: isManual)
         }
     }
 

@@ -435,9 +435,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// costs roughly 30 bytes per token — ~60 KB at 2048 — so context length is the only real
     /// ceiling worth respecting.
     ///
-    /// Note this is NOT llama.cpp's `n_ubatch`, which governs the GPU-side prefill split and is the
-    /// knob published benchmarks tune; LocalLLMClient does not expose it. The win here is fewer
-    /// round trips, not a larger GPU batch, so expect a smaller effect than those numbers suggest.
+    /// This is not llama.cpp's `n_ubatch`, the GPU-side split that published benchmarks tune; that one
+    /// is `physicalBatch`.
     private func batchSize(context: Int) -> Int {
         min(context, experts == .gpu ? 2048 : Self.offloadBatch)
     }

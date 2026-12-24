@@ -12,11 +12,13 @@ struct ExpertCacheControls: View {
     @ObservedObject private var manager = ModelManager.shared
     /// Re-reads the stored setting after a change; the preferences are not observable.
     @State private var revision = 0
+    /// Only redraws: the app can turn the cache off by itself while this is on screen.
+    @AppStorage(ExpertCacheTurnedOffStore.defaultsKey) private var turnedOff: Data?
     /// Going to the background unloads the model, which is when its last use is written.
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let _ = (revision, scenePhase)
+        let _ = (revision, scenePhase, turnedOff)
         let profile = HardwareProfile.current()
         let sizing = LocalModelCatalog.sizingModel(for: local, catalogueID: choice.catalogueID)
         if LocalModelCatalog.offersExpertCache(sizing, profile: profile) {
@@ -62,6 +64,9 @@ struct ExpertCacheControls: View {
             }
             .accessibilityIdentifier("model.expertCache.reads")
         }
+        if let record = ExpertCacheTurnedOffStore().value(for: local.id) {
+            ExpertCacheTurnedOffNotice(modelID: local.id, record: record, onChange: onChange)
+        }
         note(ExpertCacheText.footer, identifier: "model.expertCache.footer")
         if let memory = summary.memoryNote {
             note(memory, identifier: "model.expertCache.memory")
@@ -94,6 +99,7 @@ struct ExpertCacheControls: View {
     }
 
     private func select(_ setting: ExpertCacheSetting) {
+        ExpertCacheTurnedOffStore().forget(modelID: local.id)
         ExpertCachePreferences().set(setting, for: local.id)
         revision += 1
         onChange()

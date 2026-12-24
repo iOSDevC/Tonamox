@@ -389,7 +389,30 @@ passes over its core. `Model.acceptsExpertCache()` says whether the file is a mi
 and `HardwareAnalyzer.expertCacheFits(_:placement:profile:)` whether the chosen size fits. `ExpertCacheUse.last(for:)`
 gives the hits and misses once the model is freed. At temperature 0 the text can differ from a run without the cache,
 because the cached experts run on the GPU. Checked on a Mac with synthetic models only, the looped one included; not
-measured on a device.
+measured on a device. An app can have a model with this cache unloaded when the system warns of low memory: see
+[Memory Pressure Response]({{ '/guide/memory' | relative_url }}#memory-pressure-response).
+
+### Memory warnings in Tonamox Remote
+
+The app reacts to low memory with `ModelManager`'s
+[`.releaseLastModel`]({{ '/guide/memory' | relative_url }}#memory-pressure-response), also when only one model is
+loaded. Remote and Apple Intelligence replies go on: they hold none of the app's model memory.
+
+- **Critical.** The local reply stops and keeps its text, with **Continue** as after a trip to the background; the
+  model is unloaded and loads again with the next message. A capability run stops: the test in progress goes back to
+  “Not run”, without a grade, and the run is not saved. The web server stays open without a model until **Load the
+  Model**, another selection, a later chat turn or the return from the background; its requests fail meanwhile.
+- **Warning with the expert cache on.** The reply ends first, then the model is unloaded, and it loads without the
+  cache next time. A capability run ends after the test in progress, or before it if it had not started to use the
+  model, and says when the next levels were left out. Without the cache a warning is only logged.
+- **Files and Debug › Memory Warnings** lists the last 20 events with the memory of the app and of the whole iPhone
+  before the unload and up to 4 minutes after it. **React to Memory Warnings** (on by default) turns the reaction off;
+  events are still logged.
+- Five quick taps on the header **Memory When Leaving the App** in the same page show **Measurements**, a diagnostic
+  screen: storage reads, the expert cache on and off, the critical warning and an expert trace. It is off by default,
+  its results stay on the iPhone until you share them, and it has not been run on an iPhone yet.
+- Not checked on an iPhone: whether iOS sends a critical event before it closes the app, whether the memory is freed
+  in time, and whether iOS gives the figures of the whole iPhone.
 
 ### KV cache per layer type and mixtures of experts
 
@@ -716,20 +739,21 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       (Apple Intelligence, locked with a short reason when unavailable). After the reply settings, one **Files and
       Debug** row (only **Files** in Release builds) opens its own page with the files section, **Memory When Leaving
       the App** (the last 10 times the app was left with a model in memory, loading or still being freed, and whether
-      that memory was freed) and, in DEBUG builds, **Debug** (Echo). Downloaded draft heads (`dspark-…`, `dflash`,
-      `eagle3`, `draft`, an `mtp-` prefix) are never listed. **Remote** shows **In the Cloud** (each preset once its key
-      is saved, and **Own Server** when its address is on the internet; each row shows the model id and its trailing
-      info button picks it), **On Your Local Network** (**Own Server** on a private address; its info button opens
-      **Providers** on “Other OpenAI-Compatible”) and a **Providers** row. **Own Server** is listed once it has an
-      address and a model, or a key. With no key saved and no server, **Remote** shows “No Providers Connected”, a line
-      saying every message asks before it leaves the iPhone, and an **Add Provider** button that opens **Providers**
-      with every card collapsed. Claude and OpenAI are no longer listed without a key. A locked row shows a lock and a
-      short state (“API key missing”, “Choose a model”, “Cloud not allowed”, “Not set up”, “Remote sending off”);
-      tapping it permits the cloud, opens **Providers** or the model page, or opens **API Keys and Remote Sending**.
-      Both tabs then show the reply settings, **Files** (**Downloaded Models** and **Shared Storage**) and **Test This
-      Model**, which opens **Capability Tests**. With nothing downloaded, **Downloaded** shows **Explore Models** as a
-      button. The chip is never disabled; during a capability run the rows refuse a switch and a footer says why, and
-      permitting the cloud from a locked row keeps the current model.
+      that memory was freed), **Memory Warnings** with their switch (see
+      [Memory warnings](#memory-warnings-in-tonamox-remote)) and, in DEBUG builds, **Debug** (Echo). Downloaded
+      draft heads (`dspark-…`, `dflash`, `eagle3`, `draft`, an `mtp-` prefix) are never listed. **Remote** shows **In
+      the Cloud** (each preset once its key is saved, and **Own Server** when its address is on the internet; each row
+      shows the model id and its trailing info button picks it), **On Your Local Network** (**Own Server** on a private
+      address; its info button opens **Providers** on “Other OpenAI-Compatible”) and a **Providers** row. **Own Server**
+      is listed once it has an address and a model, or a key. With no key saved and no server, **Remote** shows “No
+      Providers Connected”, a line saying every message asks before it leaves the iPhone, and an **Add Provider** button
+      that opens **Providers** with every card collapsed. Claude and OpenAI are no longer listed without a key. A locked
+      row shows a lock and a short state (“API key missing”, “Choose a model”, “Cloud not allowed”, “Not set up”,
+      “Remote sending off”); tapping it permits the cloud, opens **Providers** or the model page, or opens **API Keys
+      and Remote Sending**. Both tabs then show the reply settings, **Files** (**Downloaded Models** and **Shared
+      Storage**) and **Test This Model**, which opens **Capability Tests**. With nothing downloaded, **Downloaded**
+      shows **Explore Models** as a button. The chip is never disabled; during a capability run the rows refuse a switch
+      and a footer says why, and permitting the cloud from a locked row keeps the current model.
     - **Explore Models** (pushed inside the sheet, which switches to its large height) has the sections below, filter
       chips (All, Light, Agents, Systems) over the recommended cards and a local search by name, format or quantization
       ("q4km" finds Q4_K_M). Installed models are not on this page: they are under **Downloaded** in the sheet. Opening
@@ -810,33 +834,33 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       text selection near the edge were not exercised.
     - **Saved conversations.** A chat is saved on the iPhone once it has a prompt: when a turn starts, so the prompt
       survives if iOS closes the app during the reply, when it ends (also when it was stopped by going to the
-      background), when the app becomes inactive and before you leave it. A local reply cut off by the background keeps
-      its partial text and, while it is the newest reply and the same model is selected, offers **Continue**, which
-      sends the question and the partial answer as a new turn (nothing is resent by itself; not for Test Mode, image or
-      paste turns, nor after the conversation is reopened). Only text is saved (prompts, replies, reasoning, pasted
-      output, captured command lines, notices, web-search marks and remote usage captions); an image turn keeps only a
-      flag and shows “[image not saved]” when reopened. Each conversation is one JSON file plus a rebuildable
-      `index.json` in `Application Support/TerminalHistory` of the app's own container (`TerminalHistoryStore`; never
-      the App Group, so the other example apps cannot read it), written atomically with Complete file protection
-      requested and the folder excluded from iCloud and computer backups. Complete protection under device lock is not
-      verified on a device. The drawer groups them as Today, Yesterday and Earlier by calendar day, titled with the
-      first line of the first prompt (at most 60 characters), with the model name under it; the open one is highlighted
-      (VoiceOver reads “Open”). A swipe or long press on a row offers **Delete Conversation** (asks first); **History:
-      Delete All** deletes every file, including ones this version cannot open. At most 200 conversations and 2 MiB of
-      text each (`HistoryLimits.standard`): at either limit the save is refused and said in the note above the composer,
-      nothing is deleted on its own, and the conversation stays open in memory. A file written by a newer version of the
-      app, or a damaged one, is listed as unreadable and never overwritten. A launch starts a new conversation. A
-      reopened conversation is still single-turn: the note “Each message is sent on its own” says the next prompt goes
-      to the model without the earlier turns. Not saved: image bytes, and a conversation from the moment it contains a
-      Test Mode question sent from a chip or its graded reply (nothing on screen says so; an earlier saved copy keeps
-      the turns before it). Prompts typed with the Test Mode toggle on are saved until then. Limits: a save refused
-      while leaving a conversation (limit reached, unreadable file, iPhone locked) loses its unsaved turns; a save that
-      fails while the iPhone is locked is retried at the next save (the next turn's start or end, the app becoming
-      inactive or returning to the foreground, or leaving the conversation); a crash before then loses those turns. A
-      chat whose reply was cut by the app closing reopens with the prompt alone and does not say so. Checked on the
-      simulator: save, relaunch, reopen, delete one and delete all, the restore of a hand-written file with command
-      rows, and the app killed during a reply; a reply stopped by going to the background was not checked in the saved
-      file.
+      background), when the app becomes inactive and before you leave it. A local reply cut off by the background, or by
+      a critical memory event, keeps its partial text and, while it is the newest reply and the same model is selected,
+      offers **Continue**, which sends the question and the partial answer as a new turn (nothing is resent by
+      itself; not for Test Mode, image or paste turns, nor after the conversation is reopened). Only text is saved
+      (prompts, replies, reasoning, pasted output, captured command lines, notices, web-search marks and remote usage
+      captions); an image turn keeps only a flag and shows “[image not saved]” when reopened. Each conversation is one
+      JSON file plus a rebuildable `index.json` in `Application Support/TerminalHistory` of the app's own container
+      (`TerminalHistoryStore`; never the App Group, so the other example apps cannot read it), written atomically with
+      Complete file protection requested and the folder excluded from iCloud and computer backups. Complete protection
+      under device lock is not verified on a device. The drawer groups them as Today, Yesterday and Earlier by calendar
+      day, titled with the first line of the first prompt (at most 60 characters), with the model name under it; the
+      open one is highlighted (VoiceOver reads “Open”). A swipe or long press on a row offers **Delete Conversation**
+      (asks first); **History: Delete All** deletes every file, including ones this version cannot open. At most 200
+      conversations and 2 MiB of text each (`HistoryLimits.standard`): at either limit the save is refused and said in
+      the note above the composer, nothing is deleted on its own, and the conversation stays open in memory. A file
+      written by a newer version of the app, or a damaged one, is listed as unreadable and never overwritten. A launch
+      starts a new conversation. A reopened conversation is still single-turn: the note “Each message is sent on its
+      own” says the next prompt goes to the model without the earlier turns. Not saved: image bytes, and a conversation
+      from the moment it contains a Test Mode question sent from a chip or its graded reply (nothing on screen says so;
+      an earlier saved copy keeps the turns before it). Prompts typed with the Test Mode toggle on are saved until then.
+      Limits: a save refused while leaving a conversation (limit reached, unreadable file, iPhone locked) loses its
+      unsaved turns; a save that fails while the iPhone is locked is retried at the next save (the next turn's start or
+      end, the app becoming inactive or returning to the foreground, or leaving the conversation); a crash before then
+      loses those turns. A chat whose reply was cut by the app closing reopens with the prompt alone and does not say
+      so. Checked on the simulator: save, relaunch, reopen, delete one and delete all, the restore of a hand-written
+      file with command rows, and the app killed during a reply; a reply stopped by going to the background was not
+      checked in the saved file.
     - **With VoiceOver** or another accessibility client, the chat shows the last 10 to 19 messages and **Show Earlier
       Messages** above them brings 20 more; sending a message hides the older ones again. The end of a reply or a task
       is announced, also when it comes back empty, is stopped or fails; if the app is not active, the announcement waits
@@ -1625,6 +1649,10 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       It applies the next time the model loads. “Last use: …” gives the reply's hit rate and the GiB loaded; it appears
       once that model has been unloaded, and only while size and read mode are still the ones it ran with.
       `ExpertCacheSetting` in `TerminalBridgeKit`. Speed and memory on an iPhone are not measured.
+      The app turns the cache off by itself in two cases, and says so with a button that gives back the size and the
+      read mode: after a [memory event](#memory-warnings-in-tonamox-remote) that unloads the model, and at the next
+      launch when the app ended with the model in memory or loading. In the second case it cannot tell why: iOS, a
+      crash, a forced close and a stop from Xcode look the same.
     - **Context window**: before a local turn decodes, `ReplyBudget` (in `TerminalBridgeKit`) checks that the prompt,
       the reasoning budget and the answer fit the loaded model's window (`Tonamox.contextWindow`: llama.cpp's `n_ctx`
       for GGUF, the rotating cache for MLX, chosen at load from free memory, so it varies by device and moment). The

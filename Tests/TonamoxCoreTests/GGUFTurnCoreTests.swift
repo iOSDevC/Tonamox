@@ -27,6 +27,9 @@ final class GGUFTurnCoreTests: XCTestCase {
         private(set) var textDecodes: [String] = []
         /// Pieces the next replies sample, in order; the generator ends when it runs out.
         var script: [String] = []
+        /// As a memory with recurrent state answers, or a sliding window past the cut.
+        var refusesRemoval = false
+        private(set) var removals = 0
 
         init(reuse: GGUFPromptReuse, window: Int) {
             self.reuse = reuse
@@ -36,7 +39,8 @@ final class GGUFTurnCoreTests: XCTestCase {
         var position: Int32 { Int32(tokens.count) }
 
         func removeCache(from start: Int32) -> Bool {
-            guard start >= 0, start <= position else { return false }
+            removals += 1
+            guard !refusesRemoval, start >= 0, start <= position else { return false }
             tokens.removeSubrange(Int(start)...)
             queued.removeAll()
             return true
@@ -113,9 +117,11 @@ final class GGUFTurnCoreTests: XCTestCase {
     }
 
     private static func run(_ messages: [LlamaChatMessage], on core: Core, cache: ScriptedTurnCache,
-                            resident: String?, reply: [String], maxTokens: Int = 64) async throws -> Ran {
+                            resident: String?, reply: [String], maxTokens: Int = 64,
+                            reasoning: ReasoningPlan = .automatic) async throws -> Ran {
         cache.script = reply
-        let request = Core.Request(messages: messages, maxTokens: maxTokens, renderer: renderer, resident: resident)
+        let request = Core.Request(messages: messages, maxTokens: maxTokens, renderer: renderer, resident: resident,
+                                   reasoning: reasoning)
         let (events, sink) = AsyncThrowingStream<Core.Event, any Error>.makeStream()
         await core.run(request, into: sink)
         var prefill: Core.Prefill?
@@ -132,9 +138,12 @@ final class GGUFTurnCoreTests: XCTestCase {
         return Ran(prefill: try XCTUnwrap(prefill), completed: completed, raw: raw)
     }
 
-    private static func makeCore(window: Int = 4096) throws -> (Core, ScriptedTurnCache) {
-        let cache = ScriptedTurnCache(reuse: chatML, window: window)
-        let core = try Core(windowSize: window, reuse: chatML) { cache }
+    private static func makeCore(window: Int = 4096, tail: GGUFCacheTail = .removable) throws
+        -> (Core, ScriptedTurnCache) {
+        let reuse = GGUFPromptReuse(boundaries: chatML.boundaries, tail: tail)
+        let cache = ScriptedTurnCache(reuse: reuse, window: window)
+        cache.refusesRemoval = tail == .fixed
+        let core = try Core(windowSize: window, reuse: reuse) { cache }
         return (core, cache)
     }
 
@@ -233,5 +242,176 @@ final class GGUFTurnCoreTests: XCTestCase {
         XCTAssertEqual(third.prefill.reused,
                        second.prefill.prompt.utf8.count - Self.generationPrompt.utf8.count)
         XCTAssertEqual(cache.tokens, Self.fresh(third.prefill.prompt))
+    }
+
+    // MARK: - Memory that cannot be cut
+
+    private static let edited: [LlamaChatMessage] = [.system("Be brief."), .user("Hi here")]
+
+    /// `text` split before each of its special tokens, as a marked prefill of at most eight decodes it.
+    private static func segments(_ text: String) -> [String] {
+        let bytes = Array(text.utf8)
+        let starts = chatML.boundaryStarts(in: text)
+        return zip(starts, starts.dropFirst() + [bytes.count]).map { String(decoding: bytes[$0..<$1], as: UTF8.self) }
+    }
+
+    /// The text decodes of the turns run since `earlier`.
+    private static func decodes(of cache: ScriptedTurnCache, after earlier: Int) -> [String] {
+        Array(cache.textDecodes.dropFirst(earlier))
+    }
+
+    func testRecurrentStateTakesTheSecondMessageInOneDecodeLikeTheFirst() async throws {
+        let (core, cache) = try Self.makeCore(tail: .fixed)
+        // The reply samples a special token, which a memory that can be cut would mark.
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil,
+                                       reply: ["<think>", "ok", "</think>", "Hi"])
+        XCTAssertEqual(cache.textDecodes, [first.prefill.prompt])
+
+        // The template dropped the reasoning, so the prompt does not extend the cache.
+        let next = Self.firstTurn + [.assistant("Hi"), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), [second.prefill.prompt])
+        XCTAssertEqual(second.prefill.reused, 0)
+        XCTAssertEqual(cache.removals, 0, "a removal that always fails is not tried")
+        XCTAssertEqual(cache.tokens, Self.fresh(second.prefill.prompt) + ["Ok"])
+    }
+
+    func testRecurrentStateNeverTriesToCutAtASampledSpecialToken() async throws {
+        let (core, cache) = try Self.makeCore(tail: .fixed)
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil,
+                                       reply: ["<think>", "ok", "</think>", "Hi"])
+        // The prompt repeats the sampled special tokens and differs only after them.
+        let next = Self.firstTurn + [.assistant("<think>ok</think>Bye"), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: [])
+        XCTAssertTrue(second.prefill.prompt.contains("<think>ok</think>Bye"))
+        XCTAssertEqual(cache.removals, 0)
+        XCTAssertEqual(second.prefill.reused, 0)
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), [second.prefill.prompt])
+    }
+
+    func testRecurrentStateKeepsAnExactContinuationAndDecodesTheRestInOnePiece() async throws {
+        let (core, cache) = try Self.makeCore(tail: .fixed)
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hel", "lo"])
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+
+        XCTAssertEqual(second.prefill.reused, first.resident.utf8.count)
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), [second.prefill.decoded])
+
+        let third = try await Self.run(next + [.assistant(second.raw), .user("More")], on: core, cache: cache,
+                                       resident: second.resident, reply: [])
+        XCTAssertEqual(third.prefill.reused, second.resident.utf8.count)
+        XCTAssertEqual(Self.decodes(of: cache, after: 2), [third.prefill.decoded])
+    }
+
+    func testRecurrentStateTakesAForcedReasoningCloseInOneDecode() async throws {
+        let reasoning = ReasoningPlan(rendersWithoutThinking: false, budget: 2, openedTag: "<think>")
+        for tail in [GGUFCacheTail.fixed, .removable] {
+            let (core, cache) = try Self.makeCore(tail: tail)
+            let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+            let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+            let second = try await Self.run(next, on: core, cache: cache, resident: first.resident,
+                                            reply: ["a", "b", "Ok"], reasoning: reasoning)
+            let prefills = tail == .fixed ? 2 : 1 + Self.segments(second.prefill.decoded).count
+            let forced = Self.decodes(of: cache, after: prefills)
+            XCTAssertTrue(forced.joined().contains("</think>"), "\(tail)")
+            XCTAssertEqual(forced.count, tail == .fixed ? 1 : 2, "\(tail): \(forced)")
+        }
+    }
+
+    func testAMemoryThatCanBeCutStillSplitsEveryPromptButTheFirst() async throws {
+        let (core, cache) = try Self.makeCore()
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), Self.segments(second.prefill.decoded))
+        XCTAssertGreaterThan(Self.segments(second.prefill.decoded).count, 1)
+
+        let decoded = cache.textDecodes.count
+        let changed = Self.firstTurn + [.assistant(first.raw), .user("Other")]
+        let third = try await Self.run(changed, on: core, cache: cache, resident: second.resident, reply: [])
+        XCTAssertGreaterThan(third.prefill.reused, first.resident.utf8.count, "cut at the edited message's turn")
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), Self.segments(third.prefill.decoded))
+        XCTAssertEqual(cache.removals, 1)
+    }
+
+    /// An architecture with recurrent state that ``PinnedRuntimes`` does not list.
+    func testTheFirstRefusedRemovalEndsTheSplitsOfAMemoryThoughtRemovable() async throws {
+        let (core, cache) = try Self.makeCore()
+        cache.refusesRemoval = true
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), Self.segments(second.prefill.decoded), "nothing refused yet")
+
+        var decoded = cache.textDecodes.count
+        let changed = Self.firstTurn + [.assistant(first.raw), .user("Other")]
+        let third = try await Self.run(changed, on: core, cache: cache, resident: second.resident, reply: ["Yes"])
+        XCTAssertEqual(cache.removals, 1)
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), [third.prefill.prompt], "the refused turn already")
+
+        decoded = cache.textDecodes.count
+        let fourth = try await Self.run(changed + [.assistant(third.raw), .user("More")], on: core, cache: cache,
+                                        resident: third.resident, reply: ["Ok"])
+        XCTAssertEqual(fourth.prefill.reused, third.resident.utf8.count)
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), [fourth.prefill.decoded])
+
+        decoded = cache.textDecodes.count
+        let fifth = try await Self.run(Self.edited, on: core, cache: cache, resident: fourth.resident, reply: [])
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), [fifth.prefill.prompt])
+        XCTAssertEqual(cache.removals, 1, "no removal is tried again")
+    }
+
+    func testASlidingWindowThatRefusesACutKeepsSplittingAndCanAcceptTheNext() async throws {
+        let (core, cache) = try Self.makeCore(tail: .windowed)
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+
+        cache.refusesRemoval = true
+        var decoded = cache.textDecodes.count
+        let changed = Self.firstTurn + [.assistant(first.raw), .user("Other")]
+        let third = try await Self.run(changed, on: core, cache: cache, resident: second.resident, reply: ["Yes"])
+        XCTAssertEqual(third.prefill.reused, 0)
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), Self.segments(third.prefill.prompt))
+
+        cache.refusesRemoval = false
+        decoded = cache.textDecodes.count
+        let fourth = try await Self.run(next, on: core, cache: cache, resident: third.resident, reply: [])
+        XCTAssertGreaterThan(fourth.prefill.reused, 0)
+        XCTAssertEqual(Self.decodes(of: cache, after: decoded), Self.segments(fourth.prefill.decoded))
+        XCTAssertEqual(cache.removals, 2)
+    }
+
+    /// From the file's header to the decode calls, through the plan the backends load with.
+    func testTheArchitectureInTheHeaderDecidesWhetherPromptsAreSplit() async throws {
+        for (architecture, splits) in [("qwen4exp", false), ("qwen35moe", false), ("mamba", false), ("qwen3", true)] {
+            let url = try Self.modelFile(architecture: architecture)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let planned = await GGUFTurnEngines.plan(url: url, tools: []).reuse
+            try await Self.assertSecondPrompt(of: url, reuse: planned, splits: splits, architecture)
+            try await Self.assertSecondPrompt(of: url, reuse: nil, splits: splits, architecture)
+        }
+    }
+
+    private static func modelFile(architecture: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tail \(UUID().uuidString).gguf")
+        let types: [Int32] = [2] + chatML.boundaries.map { _ in 3 }
+        try GGUFFixture.make(strings: [("general.architecture", architecture)], ids: [],
+                             tokens: ["<unk>"] + chatML.boundaries,
+                             extras: [("tokenizer.ggml.token_type", .int32s(types))]).write(to: url)
+        return url
+    }
+
+    private static func assertSecondPrompt(of url: URL, reuse: GGUFPromptReuse?, splits: Bool,
+                                           _ architecture: String) async throws {
+        let cache = ScriptedTurnCache(reuse: chatML, window: 4096)
+        let core = try await Core.load(url: url, parameter: .init(context: 4096), reuse: reuse) { _, _ in cache }
+        let first = try await run(firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+        let next = firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await run(next, on: core, cache: cache, resident: first.resident, reply: [])
+        XCTAssertEqual(second.prefill.reused, first.resident.utf8.count, architecture)
+        XCTAssertEqual(decodes(of: cache, after: 1),
+                       splits ? segments(second.prefill.decoded) : [second.prefill.decoded], architecture)
     }
 }

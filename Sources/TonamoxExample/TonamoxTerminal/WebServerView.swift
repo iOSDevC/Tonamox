@@ -246,6 +246,24 @@ struct WebServerView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("webServer.modelProblem")
         }
+        if let notice = controller.memoryNotice {
+            Text(verbatim: notice)
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("webServer.memoryNotice")
+            Button {
+                controller.loadModelAgain()
+            } label: {
+                Label {
+                    Text(verbatim: MemoryPressureText.loadModel)
+                } icon: {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(chat.isRunningCapabilityTests)
+            .accessibilityIdentifier("webServer.loadModelAgain")
+        }
     }
 
     @ViewBuilder

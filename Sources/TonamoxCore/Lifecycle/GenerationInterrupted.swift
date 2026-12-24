@@ -1,7 +1,7 @@
 import Foundation
 
 /// Thrown when Tonamox itself stops a generation before the model finished: the app moved to the background,
-/// or a ``DeviceConditions`` guard reached ``DeviceConditions/Level/block``.
+/// a ``DeviceConditions`` guard reached ``DeviceConditions/Level/block``, or ``ModelManager`` freed the memory.
 ///
 /// ``partialText`` holds what was produced and is always truncated. A streaming call has already yielded that
 /// text before it finishes with this error.
@@ -12,6 +12,9 @@ public struct GenerationInterrupted: Error, LocalizedError, Sendable, Equatable 
         case appBackgrounded
         /// The ``DeviceConditions`` guard assessed the device at ``DeviceConditions/Level/block``.
         case deviceConditions(DeviceConditions.Assessment)
+        /// ``ModelManager`` unloaded the model on a critical memory event, with
+        /// ``MemoryPressurePolicy/releaseLastModel``.
+        case memoryPressure
     }
 
     public let reason: Trigger
@@ -29,6 +32,8 @@ public struct GenerationInterrupted: Error, LocalizedError, Sendable, Equatable 
             "Generation stopped because the app moved to the background."
         case .deviceConditions(let assessment):
             "Generation stopped: \(assessment.summary)."
+        case .memoryPressure:
+            "Generation stopped to free memory."
         }
     }
 }

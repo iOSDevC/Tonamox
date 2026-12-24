@@ -76,6 +76,19 @@ public enum PinnedRuntimes {
     /// llama.cpp loads a flagged table of this size or less in full (`lazy_read::add`, `auto_min_size`).
     static let llamaCppLazyTableThreshold: Int64 = 4 << 30
 
+    /// b13580 architectures whose memory holds recurrent state: `llm_arch_is_recurrent`, then `llm_arch_is_hybrid`
+    /// (`src/llama-arch.cpp`). Review at each pin move.
+    static let llamaCppRecurrentStateArchitectures: Set<String> = [
+        "mamba", "mamba2", "rwkv6", "rwkv6qwen2", "rwkv7", "arwkv7",
+        "jamba", "falcon-h1", "plamo2", "granitehybrid", "lfm2", "lfm2moe", "lfm3", "quark", "zaya1", "nemotron_h",
+        "nemotron_h_moe", "metis16", "qwen3next", "nemochonk", "kimi-linear", "bailingmoe3", "kimi-k3", "kimi-k31",
+        "raon1", "glm5-next", "qwen35", "qwen35moe", "clover_moe", "qwen4exp", "deepseek4", "deepseek41",
+        "minimax-01", "zonos3", "inkling2", "inkling2_loop",
+    ]
+    /// b13580 architectures that get a sliding window when the file has no `attention.sliding_window`. Review at each
+    /// pin move: `grep -rn "n_swa *=" src/models`.
+    static let llamaCppDefaultWindowArchitectures: Set<String> = ["gemma2", "llama4"]
+
     /// Speculative-decoding draft heads: shipped next to a model, never a model on their own.
     static let llamaCppDraftArchitectures: Set<String> = ["eagle3", "dflash", "gemma4-assistant"]
 

@@ -1,5 +1,33 @@
 import Foundation
 
+// MARK: - GGUFCacheTail
+
+/// Whether a model's llama.cpp memory can drop the end of its cache (``GGUFResumableCache/removeCache(from:)``).
+enum GGUFCacheTail: Sendable, Equatable {
+    /// Attention only: it always can, so a refusal means recurrent state in an architecture not listed as such.
+    case removable
+    /// A sliding window refuses a cut it has moved past and can accept the next one. Also an unlisted architecture
+    /// with both a window and recurrent state, and an unknown one: their refusals cannot be told apart.
+    case windowed
+    /// Recurrent state, alone or beside attention: it never can.
+    case fixed
+
+    init(architecture: String?, slidingWindow: Int?) {
+        guard let architecture else {
+            self = .windowed
+            return
+        }
+        if PinnedRuntimes.llamaCppRecurrentStateArchitectures.contains(architecture) {
+            self = .fixed
+        } else if let slidingWindow {
+            self = slidingWindow > 0 ? .windowed : .removable
+        } else {
+            let hasDefault = PinnedRuntimes.llamaCppDefaultWindowArchitectures.contains(architecture)
+            self = hasDefault ? .windowed : .removable
+        }
+    }
+}
+
 // MARK: - GGUFPromptReuse
 
 /// Whether a turn can keep the KV cache the turn before left: its prompt must start with exactly the text the cache
@@ -12,9 +40,17 @@ import Foundation
 struct GGUFPromptReuse: Sendable, Equatable {
     /// Texts of the vocabulary's special tokens (``GGUFChatMetadata/controlTokenTexts``); empty never reuses.
     let boundaries: [String]
+    let tail: GGUFCacheTail
 
-    init(boundaries: [String]) {
+    init(boundaries: [String], tail: GGUFCacheTail = .removable) {
         self.boundaries = boundaries.filter { !$0.isEmpty }
+        self.tail = tail
+    }
+
+    /// `nil` metadata, a header that could not be read, never reuses.
+    init(metadata: GGUFChatMetadata?) {
+        self.init(boundaries: metadata?.controlTokenTexts ?? [],
+                  tail: GGUFCacheTail(architecture: metadata?.architecture, slidingWindow: metadata?.slidingWindow))
     }
 
     /// The part of `prompt` still to decode when the cache holds `resident`; `nil` when the cache cannot be kept.

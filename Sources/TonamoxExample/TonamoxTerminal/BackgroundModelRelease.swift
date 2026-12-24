@@ -22,6 +22,8 @@ enum BackgroundModelRelease {
 
     /// Always releases; ``BackgroundReleaseLog`` gets an entry only when `context` had a model.
     static func begin(_ context: BackgroundReleaseContext, defaults: UserDefaults = .standard) {
+        // Leaving the screen is a normal exit, whatever closes the app from here on.
+        ExpertCacheMarkStore(defaults: defaults).clear()
         let activity = BackgroundActivity.begin(named: "TonamoxModelRelease")
         let start = ContinuousClock.now
         let entry = context.loggedActivity.map {
@@ -55,7 +57,7 @@ enum BackgroundModelRelease {
     }
 }
 
-private extension BackgroundReleaseOutcome {
+extension BackgroundReleaseOutcome {
     init(_ release: ModelRelease) {
         self = switch release {
         case .released: .released

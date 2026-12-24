@@ -25,7 +25,7 @@ On-device LLMs can consume significant RAM. Tonamox has multiple layers of prote
 2. **`ModelManager` LRU cache** — evicts the least-recently-used model when RAM is needed
 3. **`MemoryBudgetManager`** (layer-streaming backend only) — checks available memory every 32 tokens during generation and stops early if RAM becomes critical. When the OS reports *unknown* — which on iOS is exactly what happens once the process is at or over its jetsam limit — this is treated as **pressure**, never as "plenty free". Full-load llama.cpp and MLX do not check memory mid-generation.
 4. **`BackgroundLifecycle`** — when an iOS app enters the background, cancels every running local generation (text and Core ML images) and refuses new ones until it returns. Installed when a model loads. See [Background Lifecycle](#background-lifecycle-ios).
-5. **Memory pressure listener** — `DispatchSource.makeMemoryPressureSource` + `UIApplication.didReceiveMemoryWarningNotification` trigger immediate eviction of non-active models
+5. **Memory pressure listener** — `DispatchSource.makeMemoryPressureSource` + `UIApplication.didReceiveMemoryWarningNotification` trigger immediate eviction of non-active models; an app can also let the last one go. See [Memory Pressure Response](#memory-pressure-response).
 6. **`DeviceConditions`** (opt-in) — stops a generation on critical heat, and optionally in Low Power Mode or on a low battery. See [Device conditions](#device-conditions).
 
 ---
@@ -67,6 +67,35 @@ When iOS sends a memory warning, `ModelManager` immediately evicts all models **
 ModelManager.shared.evict(.qwen35_2b_slim_text)
 ModelManager.shared.evictAll()
 ```
+
+That last model stays loaded by default, even at the critical level, because your app may still hold the `Tonamox`
+that `load` returned. An app that can load its model again can let it go too:
+
+```swift
+ModelManager.shared.memoryPressurePolicy = .releaseLastModel   // default: .keepMostRecent
+ModelManager.shared.memoryPressureHost = host                  // optional; held weakly
+```
+
+| Level | What `.releaseLastModel` adds |
+|-------|-------------------------------|
+| Critical | Stops the running generations, cancels the loads in progress and unloads every model |
+| Warning | Unloads a model that has an expert cache once its replies end; without one, nothing |
+
+- A stopped generation throws `GenerationInterrupted` with `reason == .memoryPressure` and the text produced so far.
+- An instance kept from before the unload throws `TonamoxError.modelNotLoaded`: call `load` again.
+- A model loaded with `tools` is never in the manager's cache: its instance belongs to your app. A critical signal
+  stops its generation but does not unload it, so release it yourself, for example from your `MemoryPressureHost`.
+- Signals within 30 seconds of the first one are a single `MemoryPressureEvent`. A critical signal after a warning
+  still acts, and so does a warning that finds an expert cache loaded since.
+- A `MemoryPressureHost` is told about every event before anything is stopped, and about each release. Its
+  `afterReplies(_:)` decides when the unload after a warning runs.
+- `respondToMemoryPressure(_:)` runs the same handler by hand, and `SystemMemoryReading.current()` reads the memory of
+  the app and of the whole device.
+
+Not checked on an iPhone yet: how often iOS sends a critical signal before it closes an app, and whether the memory is
+freed in time. A prompt being prefilled by llama.cpp cannot be interrupted, so its model is freed later.
+
+Tonamox Remote uses `.releaseLastModel`; see [Models]({{ '/guide/models' | relative_url }}#memory-warnings-in-tonamox-remote).
 
 ---
 

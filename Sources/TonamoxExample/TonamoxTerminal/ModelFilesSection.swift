@@ -42,6 +42,8 @@ struct ModelFilesSection: View {
 /// «Memoria al salir de la app»: the last releases, updated while one is still running.
 struct BackgroundReleasesSection: View {
     @AppStorage(BackgroundReleaseLog.defaultsKey) private var stored: Data?
+    @AppStorage(MeasurementPreferences.revealedKey) private var showsMeasurements = false
+    @State private var taps = RevealTaps()
 
     var body: some View {
         let releases = BackgroundReleaseLog(data: stored).entries
@@ -52,9 +54,18 @@ struct BackgroundReleasesSection: View {
             ForEach(releases, content: row)
         } header: {
             Text(verbatim: BackgroundReleaseText.section)
+                .onTapGesture(perform: countTap)
+                .accessibilityRespondsToUserInteraction(false)
         } footer: {
             Text(verbatim: BackgroundReleaseText.footer)
         }
+    }
+
+    /// Five quick taps show «Mediciones», which few people need.
+    private func countTap() {
+        guard taps.tap(at: .now), !showsMeasurements else { return }
+        showsMeasurements = true
+        AccessibilityNotification.Announcement(MeasurementText.revealed).post()
     }
 
     private func row(_ entry: BackgroundRelease) -> some View {
@@ -78,6 +89,7 @@ struct ModelFilesPage<DebugRows: View>: View {
     @ObservedObject var chat: TerminalChatViewModel
     let onOpenSharedStorage: () -> Void
     @ViewBuilder let debugRows: DebugRows
+    @AppStorage(MeasurementPreferences.revealedKey) private var showsMeasurements = false
 
     var body: some View {
         let hasDebug = !chat.catalog.debugChoices.isEmpty
@@ -90,7 +102,18 @@ struct ModelFilesPage<DebugRows: View>: View {
                     Text(verbatim: ModelGroup.debug.title)
                 }
             }
+            if showsMeasurements {
+                Section {
+                    NavigationLink {
+                        MeasurementView(chat: chat)
+                    } label: {
+                        Label(MeasurementText.title, systemImage: "gauge.with.dots.needle.bottom.50percent")
+                    }
+                    .accessibilityIdentifier("model.measurements")
+                }
+            }
             BackgroundReleasesSection()
+            MemoryEventsSection()
         }
         .navigationTitle(ModelBrowserText.filesPageTitle(hasDebug: hasDebug))
         .navigationBarTitleDisplayMode(.inline)

@@ -59,4 +59,39 @@ final class GGUFPromptReuseTests: XCTestCase {
                                      extras: [("tokenizer.ggml.token_type", .int32s([3]))])
         XCTAssertEqual(try GGUFChatMetadata.parse(short).controlTokenTexts, [], "one type per token or none")
     }
+
+    // MARK: - Whether the cache can be cut, from the GGUF
+
+    private static func tail(_ architecture: String?, window: UInt32? = nil) throws -> GGUFCacheTail {
+        let strings = architecture.map { [("general.architecture", $0)] } ?? []
+        let ids = window.map { [("\(architecture ?? "").attention.sliding_window", $0)] } ?? []
+        let data = GGUFFixture.make(strings: strings, ids: ids, tokens: ["<unk>"])
+        return GGUFPromptReuse(metadata: try GGUFChatMetadata.parse(data)).tail
+    }
+
+    func testRecurrentAndHybridArchitecturesCannotBeCutWithOrWithoutAWindow() throws {
+        for architecture in PinnedRuntimes.llamaCppRecurrentStateArchitectures {
+            XCTAssertEqual(try Self.tail(architecture), .fixed, architecture)
+        }
+        XCTAssertEqual(try Self.tail("inkling2", window: 512), .fixed)
+        XCTAssertEqual(PinnedRuntimes.llamaCppRecurrentStateArchitectures.count, 36)
+        XCTAssertTrue(PinnedRuntimes.llamaCppRecurrentStateArchitectures
+            .isSubset(of: PinnedRuntimes.llamaCppArchitectures), "names as llama.cpp spells them")
+    }
+
+    func testAWindowInTheFileOrTheEnginesDefaultMakesItWindowed() throws {
+        XCTAssertEqual(try Self.tail("gemma3", window: 512), .windowed)
+        XCTAssertEqual(try Self.tail("gemma2"), .windowed)
+        XCTAssertEqual(try Self.tail("llama4"), .windowed)
+        XCTAssertEqual(try Self.tail("llama4", window: 0), .removable)
+        XCTAssertEqual(try Self.tail("qwen3"), .removable)
+        XCTAssertEqual(try Self.tail("llama"), .removable)
+        XCTAssertTrue(PinnedRuntimes.llamaCppDefaultWindowArchitectures
+            .isSubset(of: PinnedRuntimes.llamaCppArchitectures))
+    }
+
+    func testWithoutAnArchitectureTheCauseOfARefusalIsUnknown() throws {
+        XCTAssertEqual(try Self.tail(nil), .windowed)
+        XCTAssertEqual(GGUFPromptReuse(metadata: nil), GGUFPromptReuse(boundaries: [], tail: .windowed))
+    }
 }

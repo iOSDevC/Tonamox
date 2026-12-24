@@ -1,13 +1,14 @@
 import Foundation
 
-/// «Continuar» on a chat reply that the app going to the background cut off. Nothing is resent by itself: the owner
-/// taps it, and the chat is single-turn, so the continuation prompt carries the question and the partial answer.
+/// «Continuar» on a chat reply that the app cut off, on going to the background or on a critical memory event. Nothing
+/// is resent by itself: the owner taps it, and the chat is single-turn, so the continuation prompt carries the
+/// question and the partial answer.
 public enum ChatContinuation {
-    /// Offered on a local reply cut by the background. Test Mode is graded per question, an image would not be sent
+    /// Offered on a local reply cut by the app. Test Mode is graded per question, an image would not be sent
     /// again and a paste turn's budget counts its pasted output apart, so none of them offers it.
-    public static func isOffered(cutByBackground: Bool, isLocalEngine: Bool, isTestQuestion: Bool, hasImage: Bool,
+    public static func isOffered(cutByApp: Bool, isLocalEngine: Bool, isTestQuestion: Bool, hasImage: Bool,
                                  isPaste: Bool) -> Bool {
-        cutByBackground && isLocalEngine && !isTestQuestion && !hasImage && !isPaste
+        cutByApp && isLocalEngine && !isTestQuestion && !hasImage && !isPaste
     }
 
     /// Only on the newest reply, while no turn runs and the picker still holds the model that was cut: another model

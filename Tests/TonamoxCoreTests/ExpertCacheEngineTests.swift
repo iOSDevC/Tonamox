@@ -219,7 +219,8 @@ struct ExpertCacheLoadTests {
 
     private func load(_ expertCache: ExpertCacheLoad?, makeContext: @escaping () throws -> FakeContext) async throws
         -> Core {
-        try await Core.load(url: Self.missing, parameter: .default, boundaries: [], expertCache: expertCache) { _, _ in
+        try await Core.load(url: Self.missing, parameter: .default, reuse: .init(boundaries: []),
+                            expertCache: expertCache) { _, _ in
             try makeContext()
         }
     }

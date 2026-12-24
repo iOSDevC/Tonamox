@@ -121,6 +121,7 @@ struct TerminalChatView: View {
                     TestModePanel(chat: chat)
                 }
                 arrivalsBadge
+                ExpertCacheClosureBanner(chat: chat)
                 composer
             }
             // On the content and on each toolbar item: the bar is UIKit and ignores a modifier on the stack.

@@ -15,6 +15,10 @@ struct GGUFChatMetadata: Sendable, Equatable {
     /// What ``GGUFControlTokenEscaper`` breaks in untrusted user and tool content: every control-type text plus the
     /// unknown and user-defined texts the template itself writes; whitespace-only texts excluded.
     var untrustedEscapeTexts: [String] = []
+    /// `general.architecture`.
+    var architecture: String?
+    /// The architecture's `attention.sliding_window`, in tokens.
+    var slidingWindow: Int?
 
     enum ReadError: LocalizedError, Equatable {
         case notGGUF
@@ -130,9 +134,12 @@ struct GGUFChatMetadata: Sendable, Equatable {
         let texts = try tokenTexts(at: [0, ids.bos, ids.eos, ids.sep, ids.pad], in: tokenList, cursor: cursor)
         let template = strings["tokenizer.chat_template"].flatMap { $0.isEmpty ? nil : $0 }
         let typed = try controlTexts(in: tokenList, types: tokenTypes, cursor: cursor)
+        let architecture = strings["general.architecture"]
         return GGUFChatMetadata(template: template, specialTokens: specialTokens(ids: ids) { texts[$0] ?? "" },
                                 controlTokenTexts: typed.map(\.text),
-                                untrustedEscapeTexts: escapeTexts(typed, template: template))
+                                untrustedEscapeTexts: escapeTexts(typed, template: template),
+                                architecture: architecture,
+                                slidingWindow: architecture.flatMap { integers["\($0).attention.sliding_window"] })
     }
 
     /// llama.cpp's `LLAMA_TOKEN_TYPE_CONTROL`.

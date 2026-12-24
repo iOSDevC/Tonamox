@@ -262,9 +262,13 @@ none of it.
   each decoded part, and at sampled pieces that are exactly a special token's text, so a kept part can hold tokens
   the model sampled in earlier replies. A turn with nothing resident (the first turn, the turn after a cut reply,
   or `reusesPromptCache` off) prefills in one decode without marks, as before, because llama.cpp's results depend
-  on how a prompt is batched; regenerating the first reply therefore re-prefills. Memory that cannot drop part of
-  its cache (recurrent, or hybrid past its rollback) re-prefills in full. Checked with a scripted cache only; no
-  run on a real model yet. Anything else re-prefills the whole prompt after an empty cache, as before:
+  on how a prompt is batched; regenerating the first reply therefore re-prefills. Models with recurrent state
+  (Mamba, RWKV, and hybrids such as Qwen 3.5, Qwen4 and LFM2) cannot drop part of their cache: they keep it only for
+  an exact extension and otherwise re-prefill in full, and every prompt, or new part of one, is decoded without marks
+  and without splits at special tokens (a long one still goes in batches). They are recognized by the architecture in
+  the GGUF header. For an architecture that is not on the list, marks end at the first cut its memory refuses, unless
+  the file has a sliding window. Checked with a scripted cache only; no run on a real model yet. Anything else
+  re-prefills the whole prompt after an empty cache, as before:
   - a reply cut by `maxTokens`, `shouldStop`, cancellation or backgrounding, or a turn that failed;
   - a history that does not carry the reply exactly as it was returned (Tonamox's history methods store it as
     returned), unless a marked special token lies in the part both prompts share;

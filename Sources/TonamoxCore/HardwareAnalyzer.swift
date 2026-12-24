@@ -132,15 +132,7 @@ public struct HardwareProfile: Sendable {
     /// swapping. Returns `nil` if the kernel query fails, so the caller can fall
     /// back to the old heuristic.
     static func macReclaimableMemoryGB() -> Double? {
-        var stats = vm_statistics64_data_t()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &stats) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return nil }
+        guard let stats = hostMemoryPages() else { return nil }
         let pages = Double(stats.free_count) + Double(stats.inactive_count) + Double(stats.purgeable_count)
         let pageSize = Double(sysconf(_SC_PAGESIZE))   // vm_page_size is a mutable global — not Sendable
         return pages * pageSize / 1_073_741_824

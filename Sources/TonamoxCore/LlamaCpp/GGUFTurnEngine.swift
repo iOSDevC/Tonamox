@@ -8,8 +8,9 @@ import Synchronization
 /// Runs one GGUF chat turn at a time over a whole conversation, on a model loaded once. A turn whose prompt extends
 /// exactly what the KV cache holds decodes only the new part (``GGUFPromptReuse``); one that changes it keeps the
 /// cache up to the last marked special token both share and decodes the rest (``GGUFResidentTrack``), and that kept
-/// part can hold tokens the model sampled in earlier replies. Any other turn starts from an empty KV cache and decode
-/// batch.
+/// part can hold tokens the model sampled in earlier replies. A model with recurrent state cannot drop part of its
+/// cache, so it keeps only an exact extension (``GGUFCacheTail``). Any other turn starts from an empty KV cache and
+/// decode batch.
 ///
 /// Not reentrant: the backends serialise turns with a ``DecodeGate``. A turn that returns early (cancelled, or
 /// stopped by `shouldStop`) can leave its decode finishing in the background; the next turn waits for it.
@@ -143,7 +144,7 @@ enum GGUFTurnEngines {
     /// The engine ``load(url:parameter:tools:expertCache:)`` builds for `renderer`.
     static func engine(url: URL, parameter: LlamaClient.Parameter, renderer: LlamaPromptRenderer,
                        expertCache: ExpertCacheLoad? = nil) async throws -> any GGUFTurnEngine {
-        try await engine(url: url, parameter: parameter, plan: await plan(for: renderer, boundaries: nil),
+        try await engine(url: url, parameter: parameter, plan: await plan(for: renderer, reuse: nil),
                          expertCache: expertCache)
     }
 
@@ -153,7 +154,7 @@ enum GGUFTurnEngines {
         guard plan.ownsContext || expertCache == nil else { throw ExpertCacheError.toolFormat }
         do {
             if plan.ownsContext {
-                let core = try await LlamaTurnCore.load(url: url, parameter: parameter, boundaries: plan.boundaries,
+                let core = try await LlamaTurnCore.load(url: url, parameter: parameter, reuse: plan.reuse,
                                                         expertCache: expertCache)
                 return LlamaTurnEngine(renderer: plan.renderer, core: core)
             }
@@ -168,8 +169,8 @@ enum GGUFTurnEngines {
     /// What picking an engine needs from the file.
     struct Plan: Sendable {
         let renderer: LlamaPromptRenderer
-        /// The vocabulary's special-token texts; `nil` reads them from the file when the context loads.
-        let boundaries: [String]?
+        /// What the file says about keeping the KV cache; `nil` reads it when the context loads.
+        let reuse: GGUFPromptReuse?
         /// No tools, or calls written in `<tool_call>` tags: the engine drives its own `Context`.
         let ownsContext: Bool
     }
@@ -178,11 +179,11 @@ enum GGUFTurnEngines {
     /// template and probing its call format grow with the template.
     nonisolated static func plan(url: URL, tools: [any LLMTool]) async -> Plan {
         let metadata = try? GGUFChatMetadata.read(from: url)
-        return await plan(for: renderer(for: metadata, tools: tools), boundaries: metadata?.controlTokenTexts ?? [])
+        return await plan(for: renderer(for: metadata, tools: tools), reuse: GGUFPromptReuse(metadata: metadata))
     }
 
-    nonisolated static func plan(for renderer: LlamaPromptRenderer, boundaries: [String]?) async -> Plan {
-        Plan(renderer: renderer, boundaries: boundaries,
+    nonisolated static func plan(for renderer: LlamaPromptRenderer, reuse: GGUFPromptReuse?) async -> Plan {
+        Plan(renderer: renderer, reuse: reuse,
              ownsContext: renderer.tools.isEmpty || renderer.asksForTaggedToolCalls)
     }
 
@@ -465,7 +466,8 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
 
         var reserve: Int { replyReserve ?? maxTokens }
         /// Without a resident (first turn, reuse off, or after a cut) the prompt decodes in one call:
-        /// llama.cpp is not batch-invariant, so splitting it could change a temperature-0 reply.
+        /// llama.cpp is not batch-invariant, so splitting it could change a temperature-0 reply. With one it is still
+        /// one call when the memory cannot be cut (``GGUFResidentTrack/keepsMarks``).
         var marksPrefill: Bool { resident != nil }
     }
 
@@ -610,13 +612,12 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
 }
 
 extension GGUFTurnCore {
-    /// Loads the model off the main actor. `boundaries` are the vocabulary's special-token texts, read from the file
-    /// when `nil`. With an `expertCache`, every context the core creates, now or later, gets its variables.
-    static func load(url: URL, parameter: LlamaClient.Parameter, boundaries: [String]? = nil,
+    /// Loads the model off the main actor. `reuse` is read from the file's header when `nil`. With an `expertCache`,
+    /// every context the core creates, now or later, gets its variables.
+    static func load(url: URL, parameter: LlamaClient.Parameter, reuse: GGUFPromptReuse? = nil,
                      expertCache: ExpertCacheLoad? = nil,
                      makeContext: @escaping (URL, LlamaClient.Parameter) throws -> Cache) async throws -> GGUFTurnCore {
-        let texts = boundaries ?? (try? GGUFChatMetadata.read(from: url))?.controlTokenTexts ?? []
-        let reuse = GGUFPromptReuse(boundaries: texts)
+        let reuse = reuse ?? GGUFPromptReuse(metadata: try? GGUFChatMetadata.read(from: url))
         guard let expertCache else {
             return try GGUFTurnCore(windowSize: parameter.context, reuse: reuse) { try makeContext(url, parameter) }
         }
@@ -629,9 +630,9 @@ extension GGUFTurnCore {
 }
 
 extension GGUFTurnCore where Cache == LocalLLMClientLlama.Context {
-    static func load(url: URL, parameter: LlamaClient.Parameter, boundaries: [String]? = nil,
+    static func load(url: URL, parameter: LlamaClient.Parameter, reuse: GGUFPromptReuse? = nil,
                      expertCache: ExpertCacheLoad? = nil) async throws -> LlamaTurnCore {
-        try await load(url: url, parameter: parameter, boundaries: boundaries, expertCache: expertCache) {
+        try await load(url: url, parameter: parameter, reuse: reuse, expertCache: expertCache) {
             try LocalLLMClientLlama.Context(url: $0, parameter: $1)
         }
     }

@@ -71,6 +71,20 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### TonamoxTerminal: chat, models and downloads
 
+- **Low memory with one model loaded.** On a critical memory event Tonamox Remote stops the local reply, keeps its text,
+  offers «Continuar» / “Continue” and unloads the model. A capability run stops without grading the test in progress,
+  and the web server stays open without a model until «Cargar el modelo» / “Load the Model”. On a warning, a model with
+  the expert cache on is unloaded after its reply. Remote and Apple Intelligence replies go on. «Archivos y
+  depuración» logs the last 20 events with the memory before and after, and has a switch to only log them.
+  - **Expert cache.** Both kinds of event turn it off for that model, and so does a launch that finds that the app ended
+    with it in use; one button turns it on again with the same size and read mode.
+  - Checked with fake models in the tests and, without the expert cache, with a synthetic one in the Simulator. Not run
+    on an iPhone, nor with a real model.
+- **«Mediciones» / “Measurements”**, a hidden diagnostic screen in Tonamox Remote: storage reads, the expert cache on
+  and off with the same context window, the critical memory warning and an expert trace, exported as Markdown or JSON
+  with the first difference between the replies. Its verdict changes no setting. A switch, off by default, adds CPU
+  time, memory and data read to each capability test. The critical warning and the export were tried in the Simulator,
+  the comparison and the trace were not; nothing was run on an iPhone.
 - **«Tarea» / “Task” mode** in the Tonamox Remote chat. A message becomes two steps: the iPhone's model drafts the
   answer and a remote one corrects it, or, for «Pegar salida», the iPhone extracts the errors and a remote one explains
   them, so the pasted output itself is not sent. The chip's menu picks the second step's destination: only this iPhone (the
@@ -590,6 +604,8 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Breaking changes
 
+- **`GenerationInterrupted.Trigger` gains `.memoryPressure`**: an exhaustive `switch` over it needs the case. It is
+  thrown only when the app sets `ModelManager.memoryPressurePolicy` to `.releaseLastModel`.
 - **Bundled catalogue replaced (2026-11-26).** 41 `Model` constants are now unavailable, so code that uses one no
   longer compiles; see Removed.
 - **`ReasoningOptions.ThinkingMode` gains `.enabled`**: an exhaustive `switch` written for `.automatic` and
@@ -710,6 +726,14 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Added
 
+- `ModelManager.memoryPressurePolicy`: with `.releaseLastModel` a critical memory signal stops the running generations,
+  cancels the loads and unloads every model, and a warning unloads a model that has an expert cache once its replies
+  end. The default, `.keepMostRecent`, keeps the last model loaded as before. `memoryPressureHost`
+  (`MemoryPressureHost`) hears every `MemoryPressureEvent` and its release, `respondToMemoryPressure(_:)` runs the
+  handler by hand, and `SystemMemoryReading.current()` gives the memory of the app and of the whole device. Not run on
+  an iPhone. See [Memory Pressure Response](docs/guide/memory.md#memory-pressure-response).
+- `ProcessUsage`, `FilePages`, `StorageReader` and `ExpertCacheTrace`: CPU time and pages read, the pages of a file in
+  memory, timed reads of a file, and llama.cpp's record of expert lookups. Diagnostics, tried on a Mac only.
 - Catalogue: Muse Glimmer 1.5 30B Uncensored (`muse_glimmer_1_5_30b_gguf`, aimlapi/Muse-Glimmer-1.5-30B-Uncensored-GGUF
   IQ2_XXS, 7.4 GB file, text only, abliterated so `isUncensored`). The checker rates it too large for every iPhone
   preset (12 GB included; layer streaming is off on iOS) and good to excellent on Macs with 16 GB or more. Its
@@ -1711,15 +1735,21 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   with a scripted cache, not yet on a real model); the kept part can hold tokens the model sampled earlier. It uses
   two additions to the LocalLLMClient fork (`../LocalLLMClient-tonamox`): `Context.removeCache(from:)`, which drops the
   cache from a position and returns `false` when it cannot, and a public read-only `Context.position`. When the trim
-  is refused (recurrent memory, or hybrid past its rollback) or the decode after it fails, the turn re-prefills the
-  whole prompt. Any other turn starts from an empty KV cache and re-prefills the history in one decode, and so does
-  every turn after a reply that was cut. Tool rounds on templates with native tool turns (Qwen2.5's) reuse the
-  cache the same way while another round may run; on templates without tool support each round's results join the
-  reply's assistant turn, so every round re-prefills. After a ~2,400-token system prompt, Qwen2.5-0.5B's time to the
-  first token stayed near 50 ms instead of about 800 ms (M1 Pro). A reused turn keeps the reply's tokens as sampled
-  and as llama.cpp computed them one at a time; a full prefill re-tokenizes the reply text (usually, not always, to
-  the same tokens) and computes it in one batch, so at temperature 0 a reused turn can now and then pick a different
-  token.
+  is refused or the decode after it fails, the turn re-prefills the whole prompt. Any other turn starts from an empty
+  KV cache and re-prefills the history in one decode, and so does every turn after a reply that was cut. Tool rounds on
+  templates with native tool turns (Qwen2.5's) reuse the cache the same way while another round may run; on templates
+  without tool support each round's results join the reply's assistant turn, so every round re-prefills. After a
+  ~2,400-token system prompt, Qwen2.5-0.5B's time to the first token stayed near 50 ms instead of about 800 ms (M1 Pro).
+  A reused turn keeps the reply's tokens as sampled and as llama.cpp computed them one at a time; a full prefill
+  re-tokenizes the reply text (usually, not always, to the same tokens) and computes it in one batch, so at temperature
+  0 a reused turn can now and then pick a different token.
+- GGUF models with recurrent state (Mamba, RWKV, and hybrids such as Qwen 3.5, Qwen4 and LFM2) decode every prompt, or
+  its new part, without splitting it at special tokens; a long one still goes in batches. After a reply that ended by
+  itself, the next prompt used to be split before up to 8 special tokens so that part of the cache could be kept later,
+  which their memory never allows. An exact continuation is still reused. They are recognized by the architecture in the
+  file's header; for one that is not listed, the splits end at the first cut its memory refuses, unless the file has a
+  sliding window. A reply at temperature 0 can differ from the one before this change. Checked with a scripted cache;
+  not run on a real model, and no time was measured.
 - `tonamox ask` uses a local llama-server, Ollama or Magnitude by default, or OpenAI, Anthropic or a custom endpoint when named.
 - Without a configured App Group, behaviour is close to before but not identical: `ConversationStore` and the
   document index wait up to 3 s (`busy_timeout`) for another connection's lock instead of failing at once with

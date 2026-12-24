@@ -302,11 +302,19 @@ struct CapabilityTestView: View {
                 statusLine(CapabilityText.stoppedInBackground(finished: report.finishedCount,
                                                               total: report.includedProbes.count),
                            symbol: "pause.circle", identifier: "probes.stoppedInBackground")
+            case .stoppedForMemory(let isManual):
+                statusLine(CapabilityText.stoppedForMemory(finished: report.finishedCount,
+                                                           total: report.includedProbes.count, isManual: isManual),
+                           symbol: "memorychip", identifier: "probes.stoppedForMemory")
             case .finished where !report.isSavable:
                 statusLine(CapabilityText.unsavedBusy, symbol: "exclamationmark.circle",
                            identifier: "probes.unsavedBusy")
             case .idle, .running, .finished:
                 EmptyView()
+            }
+            if runner.phase == .finished, case .memory(let isManual)? = runner.skippedLevelsCause {
+                statusLine(CapabilityText.nextLevelsNotRun(isManual: isManual), symbol: "memorychip",
+                           identifier: "probes.nextLevelsNotRun")
             }
             if runner.canRetryFailed {
                 Button {

@@ -144,7 +144,11 @@ public enum BackgroundReleaseText {
 
     /// "23 dic 2026, 10:15:03".
     public static func title(_ entry: BackgroundRelease) -> String {
-        AppLanguage.current.select(es: timesES, en: timesEN, ko: timesKO, zh: timesZH).string(from: entry.startedAt)
+        time(entry.startedAt)
+    }
+
+    static func time(_ date: Date) -> String {
+        AppLanguage.current.select(es: timesES, en: timesEN, ko: timesKO, zh: timesZH).string(from: date)
     }
 
     /// `launchID` is the current launch: only its own unfinished release can still be running.
@@ -191,7 +195,7 @@ public enum BackgroundReleaseText {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private static func duration(_ milliseconds: Int) -> String {
+    static func duration(_ milliseconds: Int) -> String {
         guard milliseconds >= 1000 else { return "\(milliseconds) ms" }
         return CapabilityText.secondsText(Double(milliseconds) / 1000) ?? ""
     }

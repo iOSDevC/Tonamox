@@ -574,6 +574,9 @@ public struct ExpertCacheUse: Sendable, Hashable, Codable {   // read from llama
     var directReadBytes: Int?             // nil without a direct reader
     var directReadsFailed: Bool; var uncachedLayers: Int
 }
+public enum ExpertCacheTrace {            // a diagnostic: it slows every token, so never measure speed with it on
+    static var file: URL?                 // where the next load with a cache writes the experts looked up; nil = off
+}
 public enum ExpertCacheError { case tooLarge(requestedBytes: Int),
                                unsupported(architecture: String),   // no architecture today
                                unavailableHere, toolFormat, engineRefused(detail: String?) }
@@ -662,7 +665,7 @@ public enum BackendKind: String, Sendable {
 ```swift
 func evict(_ model: Model)               // every sampling setting the model is loaded with
 func evictAll()
-func evictAllButMostRecent()             // also runs on memory pressure or a memory warning
+func evictAllButMostRecent()             // also runs on every memory pressure signal or memory warning
 func release(_ instance: Tonamox)      // unloads one instance; drops the cache entry only if it is the shared one
 private(set) var memoryBudget: Int       // max instances kept loaded (1–4; one per model and sampling setting),
                                          // sized once from available memory
@@ -697,6 +700,52 @@ or `release(_:)`, that is still in memory counts in the next wait. `InferenceBac
 `func awaitRelease(timeout: Duration) async -> ModelRelease` (default `.released`, for backends that free everything
 in `unload()`), `var hasUnreleasedModels: Bool` (default `false`; implement both) and an extension method
 `unloadAndAwaitRelease(timeout:)`.
+
+### Memory pressure
+
+```swift
+var memoryPressurePolicy: MemoryPressurePolicy                // default .keepMostRecent
+weak var memoryPressureHost: (any MemoryPressureHost)?
+// Runs the system's own handler by hand and returns when its release has ended
+@discardableResult func respondToMemoryPressure(_ level: MemoryPressureLevel) async -> MemoryPressureEvent
+
+public enum MemoryPressureLevel: String, Sendable, Codable { case warning, critical }
+
+public enum MemoryPressurePolicy: Sendable {
+    case keepMostRecent      // the most recently used model stays loaded, whatever the level
+    case releaseLastModel    // critical: stop and unload everything; warning: unload a model with an expert cache
+}
+
+public struct MemoryPressureEvent: Sendable, Identifiable, Equatable {
+    enum Signal: String { case pressureSource, appWarning, manual }
+    enum Reaction: String { case none, releaseAfterReplies, stopAndRelease }
+    let id: UUID; let startedAt: Date
+    let origin: Signal                 // the first signal's
+    var level: MemoryPressureLevel     // the highest so far
+    var planned: Reaction              // the event's so far, about the last model; .none still evicts the older ones
+    var current: Reaction              // what the newest signal sets off; .none for a repeated one
+    var signalCount: Int
+    var expertCacheModelIDs: [String]  // Model.id, loaded or loading with an expert cache
+}
+
+public enum MemoryPressurePhase: Sendable, Equatable {
+    case began, escalated, repeated, releasing
+    case released(ModelRelease)
+    case releaseSkipped      // the replies ended with the model already gone or the policy changed: nothing unloaded
+}
+
+@MainActor public protocol MemoryPressureHost: AnyObject {
+    func memoryPressure(_ event: MemoryPressureEvent, _ phase: MemoryPressurePhase)          // default: nothing
+    func afterReplies(_ release: @escaping @MainActor () async -> Void) async                // default: waits until idle
+}
+```
+
+An event lasts 30 seconds from its first signal: later signals join it, and a critical one still acts after a warning,
+as does a warning that finds an expert cache loaded since. A model loaded with tools belongs to the caller: its
+generation is stopped, but the app must release it itself, for example from its `MemoryPressureHost`.
+A manual call is always a new event, except while a stop-and-release runs, which it joins. The host is told before
+anything is stopped. `afterReplies(_:)` must call `release` once no reply uses the models; override it when your app
+queues its own turns. Guide: [Memory Pressure Response]({{ '/guide/memory' | relative_url }}#memory-pressure-response).
 
 ### GGUF Download Progress
 
@@ -1301,6 +1350,37 @@ public struct HardwareProfile: Sendable {
     /// iOS: the app's memory limit, os_proc_available_memory() + phys_footprint, capped at 74% of RAM.
     /// Does not shrink while a model is loaded. nil when iOS reports unknown, and on macOS.
     static func memoryLimitBytes() -> Int?
+}
+
+// One reading; a figure the system does not give is nil. wiredBytes and freeBytes are the whole device's.
+public struct SystemMemoryReading: Sendable, Equatable {
+    let footprintBytes: Int?             // the app's phys_footprint
+    let availableBytes: Int?             // HardwareProfile.availableMemoryBytes()
+    let wiredBytes: Int?
+    let freeBytes: Int?
+    static func current() -> SystemMemoryReading
+}
+
+// This process since it started. Subtract two readings.
+public struct ProcessUsage: Sendable, Equatable {
+    let cpuSeconds: Double
+    let mappedPageIns: Int?              // pages of mapped files read from storage; nil while the count is 0.
+                                         // Uncached reads (StorageReadMethod.uncached, direct expert reads) are left out
+    static func current() -> ProcessUsage?
+}
+
+public enum FilePages {                  // the file is only opened for reading
+    static func residentBytes(of file: URL) -> Int?       // how much of it is in memory; nil when unknown
+    static func drop(_ file: URL) -> Bool                 // asks the system to let go; read residentBytes afterwards
+}
+
+public enum StorageReadMethod: String { case fault, readAhead, uncached }
+public enum StorageReader {
+    // Reads each piece once. nil: the file cannot be read, a piece is outside it or not page-aligned, or cancelled.
+    static func read(_ file: URL, offsets: [Int], pieceBytes: Int, method: StorageReadMethod,
+                     threads: Int) async -> Pass?
+    struct Pass { let bytes: Int; let seconds: Double; let cpuSeconds: Double?; let pageInsCounted: Int?
+                  let residentBytesBefore: Int?; let failedPieces: Int; let checksum: Int }
 }
 
 public struct ModelCompatibility: Sendable {
@@ -2133,6 +2213,7 @@ public struct GenerationInterrupted: Error, LocalizedError, Sendable, Equatable 
     enum Trigger: Sendable, Equatable {
         case appBackgrounded
         case deviceConditions(DeviceConditions.Assessment)
+        case memoryPressure      // ModelManager's .releaseLastModel policy, on a critical signal
     }
     let reason: Trigger
     let partialText: String      // what was produced; always truncated, always "" for images

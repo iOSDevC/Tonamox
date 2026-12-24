@@ -15,6 +15,8 @@ struct TonamoxTerminalApp: App {
     @State private var webServer: WebServerController
     @State private var screenSwitch = ChatScreenAwakeController()
     @State private var thermal: ThermalStateMonitor
+    @State private var memoryPressure: MemoryPressureController
+    @State private var measurements: MeasurementRunner
     @State private var wasReplyingWhenInactive = false
 
     init() {
@@ -38,6 +40,7 @@ struct TonamoxTerminalApp: App {
         ReasoningSetting.migrateToPerModelThinking(.standard)
         CapabilityChartStyle.migrate(.standard)
         BackgroundReleaseLog.importSingleRecord(in: .standard)
+        MemoryPressureController.turnOffCacheLeftOn()
         _bridge = StateObject(wrappedValue: BridgeServer())
         // Never started here: the web server starts only from its screen, in this launch.
         let webServer = WebServerController()
@@ -52,6 +55,14 @@ struct TonamoxTerminalApp: App {
         capabilities.thermal = thermal
         capabilities.onDiskModelUsed = { webServer.reloadIfCopyWasReplaced() }
         _capabilities = StateObject(wrappedValue: capabilities)
+        let memoryPressure = MemoryPressureController(chat: chat, webServer: webServer, capabilities: capabilities)
+        _memoryPressure = State(initialValue: memoryPressure)
+        let measurements = MeasurementRunner(chat: chat, webServer: webServer, capabilities: capabilities,
+                                             thermal: thermal, memoryPressure: memoryPressure)
+        webServer.refusesToStart = { [weak measurements] in
+            measurements?.isRunning == true ? MeasurementText.running : nil
+        }
+        _measurements = State(initialValue: measurements)
         #if DEBUG
         ExportSmoke.runIfRequested(store: capabilities.archive)
         DownloadActivityController.shared.startPreviewIfRequested()
@@ -66,6 +77,8 @@ struct TonamoxTerminalApp: App {
             TerminalChatView(bridge: bridge, chat: chat, keyboard: keyboard, webServer: webServer,
                              capabilities: capabilities, screenSwitch: screenSwitch)
                 .environment(thermal)
+                .environment(memoryPressure)
+                .environment(measurements)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // First of all: the calls below cancel loads and replies.
@@ -75,12 +88,14 @@ struct TonamoxTerminalApp: App {
             screenSwitch.sceneChanged(isActive: phase == .active)
             // Before the eviction below: a battery attempt in flight is cut off and retried on return.
             capabilities.sceneChanged(to: phase)
+            measurements.sceneChanged(isActive: phase == .active)
             switch phase {
             case .active:
                 bridge.start()
                 keyboard.resumeIfStarted()
                 // The SDK reopens the port by itself; the served model was evicted with the rest.
                 webServer.returnedToForeground()
+                memoryPressure.returnedToForeground()
                 chat.returnedToForeground()
             case .background:
                 // The helper sees the connection reset at once instead of waiting for a heartbeat timeout.
@@ -89,6 +104,7 @@ struct TonamoxTerminalApp: App {
                 // Nothing leaves the device for a request the user cannot see.
                 HybridSettings.shared.consent.declinePending()
                 webServer.enteredBackground()
+                memoryPressure.leftApp()
                 BackgroundModelRelease.begin(release)
             case .inactive:
                 wasReplyingWhenInactive = isReplying

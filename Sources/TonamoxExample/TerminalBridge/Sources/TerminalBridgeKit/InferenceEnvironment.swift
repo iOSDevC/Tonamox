@@ -375,6 +375,8 @@ public enum BatteryRunEnding: String, Codable, Hashable, Sendable, CaseIterable 
     /// Stopped by the owner, or rows left unreached.
     case incomplete
     case stoppedInBackground
+    /// A memory event stopped it.
+    case stoppedForMemory
     /// The engine failed after a finished probe.
     case stopped
 }

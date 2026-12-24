@@ -171,17 +171,17 @@ import Testing
 
 @Suite struct ChatContinuationTests {
     @Test func offeredOnlyForALocalBackgroundCut() {
-        #expect(ChatContinuation.isOffered(cutByBackground: true, isLocalEngine: true, isTestQuestion: false,
+        #expect(ChatContinuation.isOffered(cutByApp: true, isLocalEngine: true, isTestQuestion: false,
                                            hasImage: false, isPaste: false))
-        #expect(!ChatContinuation.isOffered(cutByBackground: false, isLocalEngine: true, isTestQuestion: false,
+        #expect(!ChatContinuation.isOffered(cutByApp: false, isLocalEngine: true, isTestQuestion: false,
                                             hasImage: false, isPaste: false))
-        #expect(!ChatContinuation.isOffered(cutByBackground: true, isLocalEngine: false, isTestQuestion: false,
+        #expect(!ChatContinuation.isOffered(cutByApp: true, isLocalEngine: false, isTestQuestion: false,
                                             hasImage: false, isPaste: false))
-        #expect(!ChatContinuation.isOffered(cutByBackground: true, isLocalEngine: true, isTestQuestion: true,
+        #expect(!ChatContinuation.isOffered(cutByApp: true, isLocalEngine: true, isTestQuestion: true,
                                             hasImage: false, isPaste: false))
-        #expect(!ChatContinuation.isOffered(cutByBackground: true, isLocalEngine: true, isTestQuestion: false,
+        #expect(!ChatContinuation.isOffered(cutByApp: true, isLocalEngine: true, isTestQuestion: false,
                                             hasImage: true, isPaste: false))
-        #expect(!ChatContinuation.isOffered(cutByBackground: true, isLocalEngine: true, isTestQuestion: false,
+        #expect(!ChatContinuation.isOffered(cutByApp: true, isLocalEngine: true, isTestQuestion: false,
                                             hasImage: false, isPaste: true))
     }
 

@@ -3,9 +3,9 @@ layout: docs
 title: 메모리 관리
 description: "iOS와 macOS에서 Tonamox가 RAM을 관리하는 방식입니다. LRU 캐시, 메모리 압력, 메모리 부족 방지를 다룹니다."
 lang: ko
-source_rev: 5641a15513bcf8d8e30aaacd7d06dec46b7a59c8
-source_hash: c3f943269741ed58
-source_date: "2026-12-23"
+source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
+source_hash: ba937cec45ef44ff
+source_date: "2026-12-24"
 search_exclude: true
 ---
 
@@ -29,7 +29,7 @@ search_exclude: true
 2. **`ModelManager` LRU 캐시** — RAM이 필요할 때 가장 오래전에 사용한 모델을 메모리에서 제거합니다.
 3. **`MemoryBudgetManager`**(레이어 단위 실행 백엔드만 해당) — 생성하는 동안 32토큰마다 사용 가능한 메모리를 확인하고, RAM이 위험한 수준이 되면 일찍 중단합니다. OS가 *알 수 없음*으로 보고하면 ‘여유가 충분함’이 아니라 항상 **메모리 압력** 상태로 처리합니다. iOS에서는 프로세스가 jetsam 한도에 도달했거나 한도를 넘었을 때 바로 이렇게 보고합니다. 전체 로드 방식의 llama.cpp와 MLX는 생성 도중에 메모리를 확인하지 않습니다.
 4. **`BackgroundLifecycle`** — iOS 앱이 백그라운드로 전환되면 실행 중인 모든 로컬 생성(텍스트 및 Core ML 이미지)을 취소하고, 앱이 돌아올 때까지 새 생성을 거부합니다. 모델이 로드될 때 설치됩니다. [백그라운드 수명 주기](#background-lifecycle-ios) 섹션을 참고하십시오.
-5. **메모리 압력 리스너** — `DispatchSource.makeMemoryPressureSource` 및 `UIApplication.didReceiveMemoryWarningNotification` 신호를 받으면 사용 중이 아닌 모델을 즉시 메모리에서 제거합니다.
+5. **메모리 압력 리스너** — `DispatchSource.makeMemoryPressureSource` 및 `UIApplication.didReceiveMemoryWarningNotification` 신호를 받으면 사용 중이 아닌 모델을 즉시 메모리에서 제거합니다. 앱에서 마지막 모델까지 제거하도록 설정할 수도 있습니다. [메모리 압력 대응](#memory-pressure-response) 섹션을 참고하십시오.
 6. **`DeviceConditions`**(직접 켜야 작동) — 발열이 위험한 수준이면 생성을 중단하고, 선택에 따라 저전력 모드이거나 배터리가 부족할 때도 중단합니다. [기기 상태](#device-conditions) 섹션을 참고하십시오.
 
 ---
@@ -69,6 +69,29 @@ iOS가 메모리 경고를 보내면 `ModelManager` 타입은 **가장 최근에
 ModelManager.shared.evict(.qwen35_2b_slim_text)
 ModelManager.shared.evictAll()
 ```
+
+이 마지막 모델은 기본적으로 위험 수준에서도 로드된 상태로 유지됩니다. `load` 메서드가 반환한 `Tonamox` 인스턴스를 앱에서 계속 가지고 있을 수 있기 때문입니다. 모델을 다시 로드할 수 있는 앱은 마지막 모델도 해제하도록 설정할 수 있습니다.
+
+```swift
+ModelManager.shared.memoryPressurePolicy = .releaseLastModel   // default: .keepMostRecent
+ModelManager.shared.memoryPressureHost = host                  // optional; held weakly
+```
+
+| 수준 | `.releaseLastModel` 정책에서 추가되는 동작 |
+|-------|-------------------------------|
+| 위험 | 실행 중인 생성을 중단하고, 진행 중인 로드를 취소하고, 모든 모델을 해제합니다 |
+| 경고 | 전문가 캐시가 있는 모델은 답변이 끝난 뒤 해제합니다. 캐시가 없으면 추가 동작이 없습니다 |
+
+- 중단된 생성은 `reason == .memoryPressure` 값과 그때까지 생성된 텍스트를 담은 `GenerationInterrupted` 오류를 발생시킵니다.
+- 해제 전부터 가지고 있던 인스턴스는 `TonamoxError.modelNotLoaded` 오류를 발생시킵니다. `load` 메서드를 다시 호출하십시오.
+- `tools`와 함께 로드한 모델은 관리자의 캐시에 저장되지 않으며, 그 인스턴스는 앱이 소유합니다. 위험 신호는 해당 생성을 중단하지만 모델을 해제하지는 않으므로 앱에서 직접 해제하십시오. 예를 들어 `MemoryPressureHost` 객체에서 해제할 수 있습니다.
+- 첫 신호 후 30초 이내에 온 신호는 하나의 `MemoryPressureEvent` 이벤트로 묶입니다. 경고 뒤에 온 위험 신호에는 그대로 대응하며, 그사이 전문가 캐시가 로드되었다면 다시 온 경고에도 대응합니다.
+- `MemoryPressureHost` 프로토콜을 구현한 객체는 무언가를 중단하기 전에 모든 이벤트를 전달받고, 해제될 때마다 알림을 받습니다. 경고 뒤의 해제를 언제 실행할지는 `afterReplies(_:)` 메서드에서 정합니다.
+- `respondToMemoryPressure(_:)` 메서드는 같은 코드를 직접 실행하며, `SystemMemoryReading.current()` 메서드는 앱과 기기 전체의 메모리를 읽습니다.
+
+iOS가 앱을 종료하기 전에 위험 신호를 얼마나 자주 보내는지, 메모리가 제때 해제되는지는 아직 iPhone에서 확인하지 않았습니다. llama.cpp가 처리 중인 프롬프트는 중단할 수 없으므로 해당 모델은 나중에 해제됩니다.
+
+Tonamox Remote는 `.releaseLastModel` 정책을 사용합니다. [모델]({{ '/guide/models' | relative_url }}#memory-warnings-in-tonamox-remote) 가이드를 참고하십시오.
 
 ---
 

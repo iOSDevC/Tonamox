@@ -134,11 +134,14 @@ final class CapabilityRunner: ObservableObject {
         case stopped(String)
         /// The app went to the background more often than one probe retries; the rows not reached are `notRun`.
         case stoppedInBackground
+        /// A memory event ended the run. `isManual`: the app ran the handler itself.
+        case stoppedForMemory(isManual: Bool)
     }
 
-    enum StopCause {
+    enum StopCause: Equatable {
         case user
         case background
+        case memory(isManual: Bool)
     }
 
     /// No delta within this time of the request: covers the load and the turnstile queue.
@@ -223,6 +226,10 @@ final class CapabilityRunner: ObservableObject {
     private var replySeconds = ReplyLength.probeTimeLimit(answerTokens: ReplyLength.short.tokens,
                                                           reasoningTokens: ReasoningSetting.medium.budget)
     private var pendingStop: StopCause?
+    /// A memory event ends the run once the probe in progress has its grade.
+    private var stopAfterProbe: StopCause?
+    /// Why the next levels of the run were not started after one that ended; nil when none was left out.
+    @Published private(set) var skippedLevelsCause: StopCause?
     /// Active time only: spans while the app is inactive or in the background count toward no limit.
     private var attemptClock: ProbeActiveClock?
     /// `attemptClock`'s reading at the first delta.
@@ -597,6 +604,19 @@ final class CapabilityRunner: ObservableObject {
         work?.cancel()
     }
 
+    /// A memory event. A run on an engine that is not on disk goes on.
+    func interruptForMemory(level: MemoryEventLevel, cacheWasOn: Bool, isManual: Bool) {
+        guard isUsingModelOnDisk, pendingStop == nil else { return }
+        switch BatteryMemoryStop.decision(level: level, cacheWasOn: cacheWasOn, isPaused: pauseGate.isPaused,
+                                          isWaiting: activeEngine?.isWaitingForTurn ?? false) {
+        case .stopNow: cancel(.memory(isManual: isManual))
+        case .stopAfterProbe: stopAfterProbe = .memory(isManual: isManual)
+        case .goOn: break
+        }
+    }
+
+    var isUsingModelOnDisk: Bool { isRunning && runChoice?.holdsModelMemory == true }
+
     private func launch(engine: any ReplyEngine, indices: [Int], continuesToNextLevel: Bool, temperature: Double?) {
         attemptTemperature = temperature
         pauseGate.clear()
@@ -604,6 +624,8 @@ final class CapabilityRunner: ObservableObject {
         savedRun = nil
         ClaudeJudgeService.shared.clearNotes(scope: Self.judgeScope)
         pendingStop = nil
+        stopAfterProbe = nil
+        skippedLevelsCause = nil
         previousAttemptCutOff = false
         activeEngine = engine
         openSession()
@@ -633,8 +655,10 @@ final class CapabilityRunner: ObservableObject {
 
     /// The level after the current one, only when the current one ended savable and nobody stopped the run.
     private func nextLevel() -> CapabilityLevel? {
-        guard phase == .finished, pendingStop == nil, !Task.isCancelled, levelPosition + 1 < runLevels.count,
-              let runChoice, makeReport(for: runChoice).isSavable else { return nil }
+        guard phase == .finished, levelPosition + 1 < runLevels.count else { return nil }
+        if case .memory? = pendingStop ?? stopAfterProbe { skippedLevelsCause = pendingStop ?? stopAfterProbe }
+        guard pendingStop == nil, stopAfterProbe == nil, !Task.isCancelled, let runChoice,
+              makeReport(for: runChoice).isSavable else { return nil }
         return runLevels[levelPosition + 1]
     }
 
@@ -658,7 +682,7 @@ final class CapabilityRunner: ObservableObject {
         var elapsed: [Double] = []
         var repeated = RepeatedProbeErrors()
         for (position, index) in indices.enumerated() {
-            if Task.isCancelled { break }
+            if Task.isCancelled || stopAfterProbe != nil { break }
             let outcome = await runProbe(at: index, engine: engine)
             if case .stop(let reason) = outcome {
                 failure = reason
@@ -695,9 +719,9 @@ final class CapabilityRunner: ObservableObject {
             return
         }
         guard let runChoice, makeReport(for: runChoice).isComplete else {
-            let inBackground = pendingStop == .background
-            closeSession(inBackground ? .stoppedInBackground : .incomplete)
-            phase = inBackground ? .stoppedInBackground : .incomplete
+            let ending = unfinishedEnding
+            closeSession(ending.run)
+            phase = ending.phase
             return
         }
         // Closed before the report is built: a saved report is later compared with a rebuilt one.
@@ -708,6 +732,15 @@ final class CapabilityRunner: ObservableObject {
             let report = makeReport(for: runChoice)
             archive.save(report)
             if archive.report(modelKey: key, level: level) == report { savedRun = (key, level, report.date) }
+        }
+    }
+
+    /// How a run that left probes without an outcome ended.
+    private var unfinishedEnding: (phase: RunPhase, run: BatteryRunEnding) {
+        switch pendingStop ?? stopAfterProbe {
+        case .background: (.stoppedInBackground, .stoppedInBackground)
+        case .memory(let isManual): (.stoppedForMemory(isManual: isManual), .stoppedForMemory)
+        case .user, nil: (.incomplete, .incomplete)
         }
     }
 
@@ -741,6 +774,7 @@ final class CapabilityRunner: ObservableObject {
             if rows.indices.contains(index) { rows[index].attempts = counted.isEmpty ? nil : counted }
         }
         while busyAttempts <= Self.busyRetries {
+            if stopAfterProbe != nil { return .cancelled }
             if pauseForThermal(at: index, wasStarted: false) {
                 countInterruption(Self.thermalPause, into: &counted)
                 guard await waitWhilePaused() else { return .cancelled }
@@ -848,7 +882,7 @@ final class CapabilityRunner: ObservableObject {
         let activeSeconds = attemptClock?.elapsed(at: .now) ?? .zero
         let seconds = Self.seconds(activeSeconds)
         let measured = ProbePerf(stats: engine.lastReplyStats, start: startSample, end: .current(),
-                                 thermalPeak: thermal?.endAttempt())
+                                 thermalPeak: thermal?.endAttempt(), resources: engine.lastReplyResources)
         let perf = attemptClock?.measuresPerf == false ? nil : measured
         // Checked first, even over a finished reply: a paused attempt leaves no grade, time, perf or retry behind.
         // Thermal before background, so a run under both waits for «Reanudar».
@@ -1052,7 +1086,7 @@ final class CapabilityRunner: ObservableObject {
         InterruptedProbe(probeID: rows[index].id, rowIndex: index, levelPosition: levelPosition, wasStarted: wasStarted)
     }
 
-    /// False when a stop or the background ended the run during the pause.
+    /// False when a stop, the background or a memory event ended the run during the pause.
     private func waitWhilePaused() async -> Bool {
         while pauseGate.isPaused {
             // A cut that returns after `.active` was handled would otherwise wait for a return that already came.
@@ -1067,7 +1101,7 @@ final class CapabilityRunner: ObservableObject {
                 return false
             }
         }
-        return !Task.isCancelled && pendingStop == nil
+        return !Task.isCancelled && pendingStop == nil && stopAfterProbe == nil
     }
 
     /// The row goes back to queued as if the attempt never started.
@@ -1326,7 +1360,7 @@ final class CapabilityRunner: ObservableObject {
         }
         let complete = rows.allSatisfy { $0.hasRun && $0.phase != .finished(.error) }
         guard complete, let runChoice else {
-            phase = pendingStop == .background ? .stoppedInBackground : .incomplete
+            phase = unfinishedEnding.phase
             return
         }
         phase = .finished
@@ -1432,7 +1466,7 @@ final class CapabilityRunner: ObservableObject {
             savedRun = nil
         case .finished:
             resaveFinishedRun(runChoice)
-        case .incomplete, .stopped, .stoppedInBackground:
+        case .incomplete, .stopped, .stoppedInBackground, .stoppedForMemory:
             if isComplete { finish(failure: nil) }
         case .idle, .running, .loadFailed:
             break

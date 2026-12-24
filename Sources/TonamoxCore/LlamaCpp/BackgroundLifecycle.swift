@@ -82,15 +82,20 @@ public final class BackgroundLifecycle {
         interruptions[id] = nil
     }
 
+    /// Stops every registered generation; each throws ``GenerationInterrupted`` with `trigger`.
+    package func interruptRunning(_ trigger: GenerationInterrupted.Trigger) {
+        for interrupt in interruptions.values {
+            interrupt(trigger)
+        }
+    }
+
     /// Generations registered right now.
     package var runningGenerations: Int { interruptions.count }
 
     private func enterBackground() {
         isPaused = true
         // Cancel before evicting, so no generation is mid-token on a model being unloaded.
-        for interrupt in interruptions.values {
-            interrupt(.appBackgrounded)
-        }
+        interruptRunning(.appBackgrounded)
         if aggressiveMemorySaving {
             ModelManager.shared.evictAllButMostRecent()
         }

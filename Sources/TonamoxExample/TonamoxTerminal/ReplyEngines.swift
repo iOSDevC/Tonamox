@@ -82,6 +82,11 @@ protocol ReplyEngine: AnyObject {
     /// The load the last reply did, or that it found the model loaded; nil for engines that load nothing here. Set even
     /// when the reply was cut off, during its load too.
     var lastReplyLoad: BatteryModelLoad? { get }
+    /// What the last reply used, its load left out; nil while «Mediciones» does not record it and for engines that load
+    /// nothing here. Read once its stream ended.
+    var lastReplyResources: ProbeResources? { get }
+    /// The last reply has not got its turn to use the model yet; false for engines that never wait for one here.
+    var isWaitingForTurn: Bool { get }
     /// Waits for the last reply's producer: a stop ends the stream before the producer records what was billed.
     func finishLastReply() async
 }
@@ -96,6 +101,8 @@ extension ReplyEngine {
     var lastReplySentInClear: Bool { false }
     var lastReplyRuntime: BackendRuntimeReport? { nil }
     var lastReplyLoad: BatteryModelLoad? { nil }
+    var lastReplyResources: ProbeResources? { nil }
+    var isWaitingForTurn: Bool { false }
     func finishLastReply() async {}
 }
 
@@ -189,7 +196,9 @@ struct SharedModelCache: ResidentModelCache {
     }
 
     func releaseAll() async -> Bool {
-        await ModelManager.shared.evictAllAndWait(timeout: .seconds(30)) == .released
+        guard await ModelManager.shared.evictAllAndWait(timeout: .seconds(30)) == .released else { return false }
+        ExpertCacheMarkStore().clear()
+        return true
     }
 
     func releaseAllButMostRecent() {
@@ -197,7 +206,20 @@ struct SharedModelCache: ResidentModelCache {
     }
 
     func load(_ weights: Model) async throws -> Tonamox {
-        try await ModelManager.shared.load(weights, temperature: temperature, topP: topP, onProgress: onProgress)
+        // Before the load, which can already use up the memory and end the app.
+        let marks = ExpertCacheMarkStore()
+        if weights.expertCache == nil {
+            marks.clear()
+        } else {
+            marks.write(ExpertCacheMark(modelID: weights.id, modelTitle: weights.displayName, startedAt: .now))
+        }
+        do {
+            return try await ModelManager.shared.load(weights, temperature: temperature, topP: topP,
+                                                      onProgress: onProgress)
+        } catch {
+            marks.clear()
+            throw error
+        }
     }
 }
 
@@ -212,6 +234,10 @@ final class TonamoxReplyEngine: ReplyEngine {
     private let answerTokens: Int
     private let temperature: Float
     private let topP: Float?
+    /// Only for a measurement: replaces the stored setting, and the reply leaves no speed on the model's card.
+    private let cacheOverride: ExpertCacheSetting?
+    /// Only with `cacheOverride`: replaces the stored window.
+    private let windowOverride: Int?
     private var loading: Model?
     private(set) var lastReplyReasoningCut = false
     private(set) var lastReplyLimit: ReplyBudget.Clamp?
@@ -222,9 +248,14 @@ final class TonamoxReplyEngine: ReplyEngine {
     var lastReplyStats: GenerationStats? { statsSlot.latest }
     private var loadSlot = LatestReplySlot<BatteryModelLoad>()
     var lastReplyLoad: BatteryModelLoad? { loadSlot.latest }
+    private var resourcesSlot = LatestReplySlot<ProbeResources>()
+    var lastReplyResources: ProbeResources? { resourcesSlot.latest }
+    private var turnSlot = LatestReplySlot<Bool>()
+    var isWaitingForTurn: Bool { turnSlot.latest == false }
 
     init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ResolvedReasoning, engine: ReasoningEngineKind,
-         answerTokens: Int, temperature: Float, topP: Float? = nil) {
+         answerTokens: Int, temperature: Float, topP: Float? = nil, cacheOverride: ExpertCacheSetting? = nil,
+         windowOverride: Int? = nil) {
         self.choiceID = choiceID
         self.turnstile = turnstile
         self.reasoning = reasoning
@@ -232,6 +263,8 @@ final class TonamoxReplyEngine: ReplyEngine {
         self.answerTokens = answerTokens
         self.temperature = temperature
         self.topP = topP
+        self.cacheOverride = cacheOverride
+        self.windowOverride = windowOverride
     }
 
     /// The resolved choice's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
@@ -276,6 +309,8 @@ final class TonamoxReplyEngine: ReplyEngine {
         -> AsyncThrowingStream<String, Error> {
         let replyID = statsSlot.begin()
         let loadID = loadSlot.begin()
+        let resourcesID = resourcesSlot.begin()
+        let turnID = turnSlot.begin()
         let weights = try LocalModelCatalog.readyModel(for: choiceID)
         if turn.image != nil, let refusal = ChatImageSupport.refusal(for: .localModel(
             acceptsImages: weights.capabilities.contains(.vision), isGGUF: weights.format == .gguf)) {
@@ -292,18 +327,32 @@ final class TonamoxReplyEngine: ReplyEngine {
         let choiceID = self.choiceID
         let temperature = self.temperature
         let topP = self.topP
+        let cacheOverride = self.cacheOverride
+        let windowOverride = self.windowOverride
+        let recordsResources = cacheOverride != nil || MeasurementPreferences.recordsBatteryFigures
         lastReplyReasoningCut = false
         lastReplyLimit = nil
         lastReplyFilledWindow = nil
         lastReplyCutAt = nil
+        turnSlot.publish(false, for: turnID)
         return AsyncThrowingStream { continuation in
             let producer = Task { @MainActor [weak self] in
+                defer { self?.turnSlot.publish(nil, for: turnID) }
                 do {
                     if turnstile.isBusy { progress(Self.waitingText) }
                     // The load waits in the turnstile too: it unloads every other cached model first, which must not
                     // happen while the server decodes on one. `generate` returns only after the decode stopped, so a
                     // stopped turn frees the turnstile only when the context is free.
                     try await turnstile.run {
+                        self?.turnSlot.publish(true, for: turnID)
+                        // A memory event may have turned the cache off while this turn waited.
+                        let turnedOff = ExpertCacheTurnedOffStore().value(for: weights.id) != nil
+                        let weights = if let cacheOverride {
+                            weights.withExpertCache(ExpertCacheOptions(cacheOverride))
+                                .withContextWindow(windowOverride ?? weights.contextWindowOverride)
+                        } else {
+                            turnedOff ? weights.withExpertCache(nil) : weights
+                        }
                         self?.loading = weights
                         defer { self?.loading = nil }
                         let llm: Tonamox
@@ -321,12 +370,20 @@ final class TonamoxReplyEngine: ReplyEngine {
                         // A cancelled load can still return an instance; don't generate with it.
                         try Task.checkCancellation()
                         self?.lastReplyRuntime = llm.runtimeReport
+                        let recordResources = { (meter: ReplyMeter?) in
+                            guard let meter else { return }
+                            let reused = llm.lastGenerationStats?.cachedPromptBytes
+                            self?.resourcesSlot.publish(meter.finish(cachedPromptBytes: reused), for: resourcesID)
+                        }
                         if let image {
+                            let meter = recordsResources ? ReplyMeter() : nil
                             try await Self.generateVision(llm, image: image, prompt: prompt,
                                                           systemPrompt: systemPrompt, answerTokens: answerTokens) {
                                 continuation.yield($0)
                             }
+                            recordResources(meter)
                             self?.statsSlot.publish(llm.lastGenerationStats, for: replyID)
+                            guard cacheOverride == nil else { return }
                             MeasuredDecodeStore.record(
                                 llm.lastGenerationStats, for: choiceID, reasoningCounts: false,
                                 contextWindow: llm.contextWindow, thinks: false)
@@ -346,15 +403,18 @@ final class TonamoxReplyEngine: ReplyEngine {
                         let opened = llm.promptOpenedReasoningTag(for: options) ?? ""
                         if !opened.isEmpty { continuation.yield(opened) }
                         do {
+                            let meter = recordsResources ? ReplyMeter() : nil
                             try await llm.generate(prompt, systemPrompt: systemPrompt,
                                                    maxTokens: budget.answerTokens,
                                                    reasoning: options) { continuation.yield($0) }
+                            recordResources(meter)
                             self?.lastReplyReasoningCut = llm.lastReasoningTurn?.wasCut ?? false
                             self?.lastReplyFilledWindow = Self.filledWindow(of: llm, prompt: prompt,
                                                                             systemPrompt: systemPrompt,
                                                                             answerLimit: budget.answerTokens)
                             self?.lastReplyCutAt = Self.cutAt(of: llm, answerLimit: budget.answerTokens)
                             self?.statsSlot.publish(llm.lastGenerationStats, for: replyID)
+                            guard cacheOverride == nil else { return }
                             MeasuredDecodeStore.record(
                                 llm.lastGenerationStats, for: choiceID,
                                 reasoningCounts: llm.reasoningSupport.enforcesBudget,

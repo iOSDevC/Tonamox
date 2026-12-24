@@ -44,7 +44,8 @@ public enum ModelLoadState: Equatable {
 /// 2. **In-flight deduplication** — concurrent requests for the same model and sampling
 ///    share a single download/load `Task`, avoiding redundant work.
 /// 3. **Memory-pressure handling** — listens for OS memory warnings
-///    (`DispatchSource` + `UIApplication` notifications) and evicts models proactively.
+///    (`DispatchSource` + `UIApplication` notifications) and evicts every model but the most recent one, or that one
+///    too with ``MemoryPressurePolicy/releaseLastModel``.
 /// 4. **Dual-backend support** — transparently routes MLX and GGUF models
 ///    to the appropriate backend via ``BackendRouter``.
 ///
@@ -119,19 +120,36 @@ public final class ModelManager: ObservableObject {
     /// Max models to keep in RAM simultaneously (adaptive, based on device RAM).
     public private(set) var memoryBudget: Int
 
+    // MARK: Memory pressure state
+
+    /// What memory pressure does to the last loaded model. ``MemoryPressurePolicy/keepMostRecent`` by default, on
+    /// every platform.
+    public var memoryPressurePolicy: MemoryPressurePolicy = .keepMostRecent
+    /// Told about every memory event, with either policy.
+    public weak var memoryPressureHost: (any MemoryPressureHost)?
+
+    var pressure = MemoryPressureState()
+    let lifecycle: BackgroundLifecycle
+    let now: @MainActor () -> ContinuousClock.Instant
+
     typealias InstanceMaker = @MainActor (Model, SamplingSettings, [any LLMTool], GGUFExpertPlacement) -> Tonamox
     private let makeInstance: InstanceMaker
 
-    /// `makeInstance` replaces the router's backends in tests; everyone else uses ``shared``.
-    init(makeInstance: @escaping InstanceMaker = { Tonamox(model: $0, sampling: $1, tools: $2, experts: $3) }) {
+    /// `makeInstance` replaces the router's backends in tests, and the rest their signals and clock; everyone else
+    /// uses ``shared``.
+    init(makeInstance: @escaping InstanceMaker = { Tonamox(model: $0, sampling: $1, tools: $2, experts: $3) },
+         lifecycle: BackgroundLifecycle = .shared, observesSystemMemory: Bool = true,
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.makeInstance = makeInstance
+        self.lifecycle = lifecycle
+        self.now = now
         self.memoryBudget = Self.detectMemoryBudget()
-        observeMemoryPressure()
+        if observesSystemMemory { observeMemoryPressure() }
     }
 
     // MARK: - Memory pressure
 
-    /// Registers for OS memory warnings and evicts LRU models to free RAM.
+    /// The signals keep their order: both arrive on the main queue and are handled there, without a task.
     private func observeMemoryPressure() {
         #if os(iOS) || os(tvOS)
         NotificationCenter.default.addObserver(
@@ -139,9 +157,7 @@ public final class ModelManager: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleMemoryPressure()
-            }
+            MainActor.assumeIsolated { self?.receiveMemoryPressure(.warning, from: .appWarning) }
         }
         #endif
 
@@ -149,9 +165,10 @@ public final class ModelManager: ObservableObject {
             eventMask: [.warning, .critical],
             queue: .main
         )
-        source.setEventHandler { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.handleMemoryPressure()
+        source.setEventHandler { [weak self, weak source] in
+            MainActor.assumeIsolated {
+                let isCritical = source?.data.contains(.critical) ?? false
+                self?.receiveMemoryPressure(isCritical ? .critical : .warning, from: .pressureSource)
             }
         }
         source.resume()
@@ -160,9 +177,13 @@ public final class ModelManager: ObservableObject {
 
     private var memoryPressureSource: Any?
 
-    private func handleMemoryPressure() {
-        evictAllButMostRecent()
+    /// The ids of the models loaded, or loading, with an expert cache.
+    var expertCacheModelIDs: [String] {
+        let keys = Array(cache.keys) + Array(inFlight.keys)
+        return Set(keys.filter { $0.expertCache != nil }.map(\.base.id)).sorted()
     }
+
+    var hasLoadedExpertCache: Bool { cache.keys.contains { $0.expertCache != nil } }
 
     /// Evict every loaded model except the most-recently-used one, freeing RAM while keeping
     /// the active model warm. Owned here because it needs the private LRU order; called both

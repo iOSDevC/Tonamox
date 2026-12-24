@@ -192,6 +192,8 @@ public enum InferenceEnvironmentText {
         case .incomplete: language.pick(es: "incompleta", en: "incomplete", ko: "미완료", zh: "未完成")
         case .stoppedInBackground: language.pick(es: "detenida en segundo plano", en: "stopped in the background",
                                                  ko: "백그라운드에서 중단됨", zh: "在后台停止")
+        case .stoppedForMemory: language.pick(es: "detenida por un aviso de memoria", en: "stopped by a memory warning",
+                                              ko: "메모리 경고로 중단됨", zh: "因内存警告停止")
         case .stopped: language.pick(es: "detenida por un fallo del motor", en: "stopped by an engine failure",
                                      ko: "엔진 오류로 중단됨", zh: "因引擎故障停止")
         case nil: language.pick(es: "sin final registrado", en: "no recorded end", ko: "종료 기록 없음", zh: "未记录结束情况")

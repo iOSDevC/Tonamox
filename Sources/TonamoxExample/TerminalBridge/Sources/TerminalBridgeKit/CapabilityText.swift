@@ -277,6 +277,36 @@ public enum CapabilityText {
             zh: "已停止：App已进入后台（\(finished)/\(total)）。未保存。")
     }
 
+    /// `isManual`: the app ran the handler itself, so iOS warned of nothing.
+    public static func stoppedForMemory(finished: Int, total: Int, isManual: Bool) -> String {
+        isManual
+            ? AppLanguage.current.pick(
+                es: "Detenida: prueba manual del aviso de memoria (\(finished) de \(total)). No se ha guardado.",
+                en: "Stopped: manual test of the memory warning (\(finished) of \(total)). Not saved.",
+                ko: "중단됨: 메모리 경고 수동 테스트(\(total)개 중 \(finished)개). 저장되지 않았습니다.",
+                zh: "已停止：手动测试内存警告（\(finished)/\(total)）。未保存。")
+            : AppLanguage.current.pick(
+                es: "Detenida: iOS avisó de poca memoria (\(finished) de \(total)). No se ha guardado.",
+                en: "Stopped: iOS warned of low memory (\(finished) of \(total)). Not saved.",
+                ko: "중단됨: iOS에서 메모리 부족을 알렸습니다(\(total)개 중 \(finished)개). 저장되지 않았습니다.",
+                zh: "已停止：iOS发出内存不足警告（\(finished)/\(total)）。未保存。")
+    }
+
+    /// The level on screen ended, but a memory event kept the next ones from running.
+    public static func nextLevelsNotRun(isManual: Bool) -> String {
+        isManual
+            ? AppLanguage.current.pick(
+                es: "Los niveles siguientes no se ejecutaron: prueba manual del aviso de memoria.",
+                en: "The next levels were not run: manual test of the memory warning.",
+                ko: "다음 레벨은 실행되지 않았습니다: 메모리 경고 수동 테스트.",
+                zh: "后续级别未运行：手动测试内存警告。")
+            : AppLanguage.current.pick(
+                es: "Los niveles siguientes no se ejecutaron: iOS avisó de poca memoria.",
+                en: "The next levels were not run: iOS warned of low memory.",
+                ko: "다음 레벨은 실행되지 않았습니다: iOS에서 메모리 부족을 알렸습니다.",
+                zh: "后续级别未运行：iOS发出内存不足警告。")
+    }
+
     public static var unsavedBusy: String {
         AppLanguage.current.pick(
             es: "Algunas pruebas no se pudieron ejecutar (servidor ocupado o error): no se ha guardado. Reintenta "

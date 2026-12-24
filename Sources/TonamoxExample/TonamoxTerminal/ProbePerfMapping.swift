@@ -31,14 +31,15 @@ nonisolated enum ProcessMemory {
 extension ProbePerf {
     /// Nil when the engine gave no stats: the battery never fills in numbers it was not given.
     init?(stats: GenerationStats?, start: ProbeDeviceSample, end: ProbeDeviceSample,
-          thermalPeak: ProbeThermalState? = nil) {
+          thermalPeak: ProbeThermalState? = nil, resources: ProbeResources? = nil) {
         guard let stats else { return nil }
         self.init(source: ProbePerfSource(stats.source), backend: stats.backend.rawValue,
                   timeToFirstToken: stats.timeToFirstToken, prefillTokensPerSecond: stats.prefillTokensPerSecond,
                   decodeTokensPerSecond: stats.decodeTokensPerSecond, promptTokens: stats.promptTokens,
                   generatedTokens: stats.generatedTokens, thermalAtStart: start.thermal, thermalAtEnd: end.thermal,
                   footprintBytesAtStart: start.footprintBytes, footprintBytesAtEnd: end.footprintBytes,
-                  intervals: stats.decodeIntervals.map(ProbeDecodeIntervals.init), thermalPeak: thermalPeak)
+                  intervals: stats.decodeIntervals.map(ProbeDecodeIntervals.init), thermalPeak: thermalPeak,
+                  resources: resources)
     }
 }
 
