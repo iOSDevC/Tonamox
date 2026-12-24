@@ -1,0 +1,138 @@
+/* Languages of the site: loaded by both layouts, after their own styles.
+   Uses only the tokens that design-system.css and landing.html both define. */
+
+/* ---- Fonts and line breaking ------------------------------- */
+/* html:lang() instead of :root, to win over the :root of the layouts. */
+html:lang(ko) {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+}
+
+html:lang(zh-Hans) {
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+}
+
+/* keep-all only in Korean: in Chinese it would stop lines from breaking. */
+html:lang(ko) body { word-break: keep-all; overflow-wrap: break-word; }
+html:lang(zh-Hans) body { line-break: strict; overflow-wrap: break-word; }
+
+html:lang(ko) :is(h1, h2, h3, h4, .hero h1),
+html:lang(zh-Hans) :is(h1, h2, h3, h4, .hero h1) { letter-spacing: normal; line-height: 1.3; }
+
+html:lang(ko) :is(.sidebar-section-title, .docs-pagination-label, .section-label, .hero-badge, th),
+html:lang(zh-Hans) :is(.sidebar-section-title, .docs-pagination-label, .section-label, .hero-badge, th) { letter-spacing: normal; }
+
+html:lang(ko) .docs-content #markdown-toc::before,
+html:lang(zh-Hans) .docs-content #markdown-toc::before { letter-spacing: normal; }
+
+html:lang(ko) :is(.docs-content p, .docs-content li),
+html:lang(zh-Hans) :is(.docs-content p, .docs-content li) { line-height: 1.8; }
+
+/* These scripts have no italics. */
+html:lang(ko) em,
+html:lang(zh-Hans) em { font-style: normal; font-weight: 600; }
+
+html:lang(ko) .hero h1 em,
+html:lang(zh-Hans) .hero h1 em { font-weight: inherit; }
+
+/* ---- Language switcher ------------------------------------- */
+.i18n-switcher {
+  position: relative;
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.i18n-switcher summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-xs);
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+
+.i18n-switcher summary::-webkit-details-marker { display: none; }
+.i18n-switcher summary:hover,
+.i18n-switcher[open] summary { color: var(--text); background: var(--surface-2); }
+
+.i18n-switcher summary:focus-visible,
+.i18n-switcher a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.i18n-switcher ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 140px;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.i18n-switcher a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--radius-xs);
+  color: var(--text-2);
+}
+
+.i18n-switcher a:hover { color: var(--text); background: var(--border); opacity: 1; }
+.i18n-switcher a[aria-current] { color: var(--accent); font-weight: 600; }
+
+/* Room for the switcher: GitHub keeps its icon and its aria-label. */
+@media (max-width: 860px) {
+  .i18n-switcher ~ :is(.nav-github, .ds-nav-github) { font-size: 0; gap: 0; padding: 9px; }
+  .nav-links:has(~ .i18n-switcher) a { padding: 6px; }
+}
+
+@media (max-width: 350px) {
+  .i18n-switcher summary span { display: none; }
+}
+
+/* ---- Long inline code --------------------------------------- */
+/* The layout never wraps it and body hides the overflow: the end of a command could not be read. */
+.docs-content :is(p, li) code:not(pre code) { white-space: normal; overflow-wrap: break-word; }
+
+/* ---- Tables on narrow screens ------------------------------- */
+@media (max-width: 540px) {
+  .docs-content :is(thead th, tbody td) { padding: 10px; }
+}
+
+/* ---- English fallback in a translated menu ----------------- */
+.i18n-tag {
+  margin-left: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--border-hover);
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--text-2);
+}
+
+/* ---- Notice on translated pages ---------------------------- */
+.i18n-notice {
+  max-width: var(--max-w);
+  margin: 0 auto;
+  padding: 14px 24px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.docs-content .i18n-notice { margin: 0 0 24px; padding: 0; }
+.docs-content .i18n-notice p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
+
+.i18n-notice.is-stale,
+.docs-content .i18n-notice.is-stale {
+  padding: 12px 16px;
+  border-left: 3px solid var(--orange);
+  background: var(--surface);
+}
+
+.i18n-notice.is-stale strong { color: var(--text); }

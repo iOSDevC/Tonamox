@@ -1,0 +1,24 @@
+{%- comment -%} A language without this page goes to its landing; without a landing it is not listed. {%- endcomment -%}
+{%- assign i18n_count = 0 -%}
+{%- assign i18n_current = "English" -%}
+{%- capture i18n_items -%}
+  {%- for i18n_language in site.data.i18n.languages -%}
+    {%- if i18n_language.code == lang -%}{%- assign i18n_current = i18n_language.name -%}{%- endif -%}
+    {%- include i18n/version.html code=i18n_language.code -%}
+    {%- assign i18n_target = i18n_version | default: i18n_home -%}
+    {%- if i18n_target -%}
+      {%- assign i18n_count = i18n_count | plus: 1 %}
+          <li><a href="{{ i18n_target.url | relative_url }}" lang="{{ i18n_language.code }}" hreflang="{{ i18n_language.code }}"{% if i18n_language.code == lang %} aria-current="page"{% endif %}>{{ i18n_language.name }}</a></li>
+    {%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if i18n_count > 1 -%}
+<details class="i18n-switcher">
+        <summary aria-label="{{ t.ui.language | default: en.ui.language | default: "Language" | escape }}: {{ i18n_current }}">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>{{ i18n_current }}</span>
+        </summary>
+        <ul>{{ i18n_items }}
+        </ul>
+      </details>
+{%- endif -%}

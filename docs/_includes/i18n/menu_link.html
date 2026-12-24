@@ -1,0 +1,7 @@
+{%- comment -%} p: an English page. {%- endcomment -%}
+{%- include i18n/resolve.html p=include.p -%}
+<a href="{{ r_page.url | relative_url }}"{% if r_fallback %} lang="en" hreflang="en"{% endif %}
+   class="sidebar-link {% if page.url == r_page.url %}active{% endif %}"
+   data-title="{{ r_page.title | downcase | escape }}{% if lang != "en" %} {{ include.p.title | downcase | escape }}{% endif %}">
+  {{ r_page.title }} {% if r_fallback %}<span class="i18n-tag">EN</span>{% endif %}
+</a>

@@ -1,5 +1,6 @@
+{%- include i18n/init.html -%}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -755,6 +756,7 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+      overflow-wrap: anywhere;
       transition: border-color 0.2s, background 0.2s;
       color: inherit;
     }
@@ -866,6 +868,7 @@
       .features-grid { grid-template-columns: repeat(2, 1fr); }
       .arch-row { grid-template-columns: 1fr; max-width: 400px; }
       .arch-row::before { display: none; }
+      .platform-item { padding: 12px 14px; font-size: 12px; }
     }
 
     @media (max-width: 720px) {
@@ -874,7 +877,6 @@
       .code-nav { flex-direction: row; flex-wrap: wrap; position: static; }
       .modules-grid { grid-template-columns: 1fr; }
       .platform-strip-inner { flex-wrap: wrap; }
-      .platform-item { padding: 12px 14px; font-size: 12px; }
       section { padding: 64px 16px; }
       .hero { padding: 72px 16px 64px; }
     }
@@ -885,6 +887,7 @@
       .hero h1 { letter-spacing: -0.025em; }
     }
   </style>
+  {% include i18n/head.html %}
 </head>
 <body>
 
@@ -893,21 +896,27 @@
   ============================================================ -->
   <header class="nav" role="banner">
     <div class="nav-inner">
-      <a href="{{ '/' | relative_url }}" class="nav-logo" aria-label="TONAMOX home">
+      {% capture nav_html %}
+      <a href="{{ '/' | relative_url }}" class="nav-logo" aria-label="{{ t.ui.home_label | default: en.ui.home_label | default: "TONAMOX home" | escape }}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
         </svg>
         TONAMOX
       </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="{{ '/guide/quickstart' | relative_url }}">Quick Start</a>
-        <a href="{{ '/guide/' | relative_url }}">Guide</a>
-        <a href="{{ '/guide/hybrid' | relative_url }}">Hybrid</a>
-        <a href="{{ '/api/' | relative_url }}">API</a>
-        <a href="{{ '/guide/models' | relative_url }}">Models</a>
-        <a href="{{ '/guide/benchmarks' | relative_url }}">Benchmarks</a>
+      <nav class="nav-links" aria-label="{{ t.ui.primary_nav | default: en.ui.primary_nav | default: "Primary" | escape }}">
+        <a href="{{ '/guide/quickstart' | relative_url }}">{{ t.ui.nav_quickstart | default: en.ui.nav_quickstart | default: "Quick Start" }}</a>
+        <a href="{{ '/guide/' | relative_url }}">{{ t.ui.nav_guide | default: en.ui.nav_guide | default: "Guide" }}</a>
+        <a href="{{ '/guide/hybrid' | relative_url }}">{{ t.ui.nav_hybrid | default: en.ui.nav_hybrid | default: "Hybrid" }}</a>
+        <a href="{{ '/api/' | relative_url }}">{{ t.ui.nav_api | default: en.ui.nav_api | default: "API" }}</a>
+        <a href="{{ '/guide/models' | relative_url }}">{{ t.ui.nav_models | default: en.ui.nav_models | default: "Models" }}</a>
+        <a href="{{ '/guide/benchmarks' | relative_url }}">{{ t.ui.nav_benchmarks | default: en.ui.nav_benchmarks | default: "Benchmarks" }}</a>
       </nav>
-      <a href="https://github.com/iOSDevC/Tonamox" class="nav-github" target="_blank" rel="noopener" aria-label="View on GitHub">
+      {% endcapture %}
+      {% include i18n/localize_links.html html=nav_html %}{{ localized }}
+
+      {% include i18n/switcher.html %}
+
+      <a href="https://github.com/iOSDevC/Tonamox" class="nav-github" target="_blank" rel="noopener" aria-label="{{ t.ui.github_label | default: en.ui.github_label | default: "View on GitHub" | escape }}">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/>
           <path d="M9 18c-4.51 2-5-2-7-2"/>
@@ -917,6 +926,9 @@
     </div>
   </header>
 
+  {% include i18n/notice.html %}
+
+  {% capture body_html %}
   <!-- ============================================================
        HERO
   ============================================================ -->
@@ -926,51 +938,49 @@
 
       <div class="hero-badge" role="status">
         <span class="badge-pulse" aria-hidden="true"></span>
-        Swift Package Manager &nbsp;&middot;&nbsp; iOS 18+ &nbsp;&middot;&nbsp; macOS 15+ &nbsp;&middot;&nbsp; AGPL-3.0 or commercial
+        {{ t.landing.hero_badge | default: en.landing.hero_badge | default: "Swift Package Manager &nbsp;&middot;&nbsp; iOS 18+ &nbsp;&middot;&nbsp; macOS 15+ &nbsp;&middot;&nbsp; AGPL-3.0 or commercial" }}
       </div>
 
       <h1 id="hero-heading">
-        On-device inference.<br>
-        <em>Local by default.</em>
+        {{ t.landing.hero_title | default: en.landing.hero_title | default: page.title }}
       </h1>
 
       <p class="hero-sub">
-        Run Qwen3.5, Gemma 4, LFM3 and Granite entirely on iPhone, iPad, and Mac.
-        MLX on the Apple Silicon GPU. llama.cpp/GGUF for models up to 70B.
-        Your data stays on the device unless you opt into hybrid escalation or, from OS 27,
-        present Apple's Image Playground sheet, which runs on Private Cloud Compute.
+        {{ t.landing.hero_sub | default: en.landing.hero_sub | default: page.description }}
       </p>
 
       <div class="hero-actions">
         <a href="{{ '/guide/quickstart' | relative_url }}" class="btn-primary">
-          Get Started
+          {{ t.landing.hero_start | default: en.landing.hero_start | default: "Get Started" }}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
           </svg>
         </a>
-        <a href="{{ '/guide/models' | relative_url }}" class="btn-secondary">Browse Models</a>
+        <a href="{{ '/guide/models' | relative_url }}" class="btn-secondary">{{ t.landing.hero_browse | default: en.landing.hero_browse | default: "Browse Models" }}</a>
       </div>
 
-      <div class="install-box" role="region" aria-label="Install command">
+      <div class="install-box" role="region" aria-label="{{ t.landing.install_label | default: en.landing.install_label | default: "Install command" | escape }}">
         <span class="install-label">Package.swift</span>
         <code class="install-code">.package(url: "https://github.com/iOSDevC/Tonamox", revision: "&lt;commit SHA from development&gt;")</code>
-        <button class="copy-btn" onclick="copyInstall(this)" aria-label="Copy install command">Copy</button>
+        <button class="copy-btn" data-copy="{{ t.ui.copy | default: en.ui.copy | default: "Copy" | escape }}" data-copied="{{ t.ui.copied | default: en.ui.copied | default: "Copied" | escape }}" data-failed="{{ t.ui.failed | default: en.ui.failed | default: "Failed" | escape }}" onclick="copyInstall(this)" aria-label="{{ t.landing.copy_label | default: en.landing.copy_label | default: "Copy install command" | escape }}">{{ t.ui.copy | default: en.ui.copy | default: "Copy" }}</button>
       </div>
 
     </div>
   </section>
 
+  {% comment %} Without en.json these sections would be empty boxes. {% endcomment %}
+  {% if en.landing %}
   <!-- ============================================================
        PLATFORM STRIP
   ============================================================ -->
-  <div class="platform-strip" role="complementary" aria-label="Platform support">
+  <div class="platform-strip" role="complementary" aria-label="{{ t.landing.platforms_label | default: en.landing.platforms_label | escape }}">
     <div class="platform-strip-inner">
       <div class="platform-item"><strong>iOS</strong> 18+</div>
       <div class="platform-item"><strong>macOS</strong> 15+</div>
       <div class="platform-item"><strong>visionOS</strong> 2+</div>
       <div class="platform-item"><strong>Swift</strong> 6.1+</div>
       <div class="platform-item"><strong>MLX</strong> + llama.cpp</div>
-      <div class="platform-item"><strong>AGPL-3.0</strong> or commercial</div>
+      <div class="platform-item">{{ t.landing.platforms_license | default: en.landing.platforms_license }}</div>
     </div>
   </div>
 
@@ -981,15 +991,15 @@
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">Architecture</span>
-        <h2 id="arch-heading">One API. Two engines. Zero configuration.</h2>
-        <p>BackendRouter inspects model format and device memory to select the optimal engine automatically.</p>
+        <span class="section-label">{{ t.landing.arch_label | default: en.landing.arch_label }}</span>
+        <h2 id="arch-heading">{{ t.landing.arch_title | default: en.landing.arch_title }}</h2>
+        <p>{{ t.landing.arch_sub | default: en.landing.arch_sub }}</p>
       </div>
 
-      <div class="arch-diagram" role="img" aria-label="Backend routing diagram">
+      <div class="arch-diagram" role="img" aria-label="{{ t.landing.arch_diagram_label | default: en.landing.arch_diagram_label | escape }}">
 
         <div class="arch-top">
-          <div class="arch-node">Your App</div>
+          <div class="arch-node">{{ t.landing.arch_your_app | default: en.landing.arch_your_app }}</div>
           <div class="arch-line-v"></div>
           <div class="arch-node router">BackendRouter</div>
           <div class="arch-line-v"></div>
@@ -1003,10 +1013,10 @@
               <span class="arch-tag t-mlx">MLX</span>
               <h4>MLXBackend</h4>
               <div class="arch-card-meta">
-                <span>Apple Silicon GPU</span>
-                <span>Up to 35B on a Mac</span>
+                <span>{{ t.landing.arch_mlx_1 | default: en.landing.arch_mlx_1 }}</span>
+                <span>{{ t.landing.arch_mlx_2 | default: en.landing.arch_mlx_2 }}</span>
                 <span>iOS + macOS</span>
-                <span>19 (14B) &ndash; 218 (0.6B) tok/s, mlx-lm on an M1 Pro</span>
+                <span>{{ t.landing.arch_mlx_4 | default: en.landing.arch_mlx_4 }}</span>
               </div>
             </div>
           </div>
@@ -1017,10 +1027,10 @@
               <span class="arch-tag t-gguf">GGUF</span>
               <h4>LlamaCppBackend</h4>
               <div class="arch-card-meta">
-                <span>Full Metal offload</span>
-                <span>1B &ndash; 70B models</span>
-                <span>iOS + macOS, when it fits</span>
-                <span>~12 &ndash; 14 tok/s at 12B&ndash;14B, llama-bench on an M1 Pro</span>
+                <span>{{ t.landing.arch_gguf_1 | default: en.landing.arch_gguf_1 }}</span>
+                <span>{{ t.landing.arch_gguf_2 | default: en.landing.arch_gguf_2 }}</span>
+                <span>{{ t.landing.arch_gguf_3 | default: en.landing.arch_gguf_3 }}</span>
+                <span>{{ t.landing.arch_gguf_4 | default: en.landing.arch_gguf_4 }}</span>
               </div>
             </div>
           </div>
@@ -1028,14 +1038,14 @@
           <div class="arch-branch">
             <div class="arch-line-v"></div>
             <div class="arch-card">
-              <span class="arch-tag t-stream">Streaming</span>
+              <span class="arch-tag t-stream">{{ t.landing.arch_stream_tag | default: en.landing.arch_stream_tag }}</span>
               <h4>LayerStreaming</h4>
               <div class="arch-card-meta">
-                <span>mmap demand-paging</span>
-                <span>7B &ndash; 14B, meant for Macs</span>
-                <span>On iOS only if loaded directly</span>
-                <span>~1 GB budget for a 7B&ndash;8B (iOS estimate)</span>
-                <span>2 &ndash; 6 tok/s on iOS (illustrative)</span>
+                <span>{{ t.landing.arch_stream_1 | default: en.landing.arch_stream_1 }}</span>
+                <span>{{ t.landing.arch_stream_2 | default: en.landing.arch_stream_2 }}</span>
+                <span>{{ t.landing.arch_stream_3 | default: en.landing.arch_stream_3 }}</span>
+                <span>{{ t.landing.arch_stream_4 | default: en.landing.arch_stream_4 }}</span>
+                <span>{{ t.landing.arch_stream_5 | default: en.landing.arch_stream_5 }}</span>
               </div>
             </div>
           </div>
@@ -1052,8 +1062,8 @@
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">Features</span>
-        <h2 id="features-heading">Everything you need for on-device AI</h2>
+        <span class="section-label">{{ t.landing.features_label | default: en.landing.features_label }}</span>
+        <h2 id="features-heading">{{ t.landing.features_title | default: en.landing.features_title }}</h2>
       </div>
 
       <div class="features-grid">
@@ -1064,8 +1074,8 @@
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
-          <h3>Fully Private</h3>
-          <p>Inference runs on-device by default. Prompts, images and documents leave the device only through hybrid escalation (off by default, consent-gated) or, from OS 27, Apple's Image Playground sheet, which runs on Private Cloud Compute (the Example asks first).</p>
+          <h3>{{ t.landing.feature_private_title | default: en.landing.feature_private_title }}</h3>
+          <p>{{ t.landing.feature_private_body | default: en.landing.feature_private_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1074,8 +1084,8 @@
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
             </svg>
           </div>
-          <h3>GPU-Accelerated</h3>
-          <p>MLX backend runs entirely on the Apple Silicon GPU. Around 30 tok/s for Qwen3 1.7B on iPhone 15 Pro (an illustrative figure; see Benchmarks).</p>
+          <h3>{{ t.landing.feature_gpu_title | default: en.landing.feature_gpu_title }}</h3>
+          <p>{{ t.landing.feature_gpu_body | default: en.landing.feature_gpu_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1086,8 +1096,8 @@
               <polyline points="2 12 12 17 22 12"/>
             </svg>
           </div>
-          <h3>Layer Streaming</h3>
-          <p>Loads a GGUF that does not fit in memory. Meant for Macs: on iPhone and iPad the compatibility checker reports such a model as won&rsquo;t run, and it streams only if you load it directly. The OS pages weights from disk on demand; for a 7B&ndash;8B at the 2048-token iOS context, the memory budget is about 1 GB, a 250 MB safety margin included (an estimate, not a device measurement).</p>
+          <h3>{{ t.landing.feature_streaming_title | default: en.landing.feature_streaming_title }}</h3>
+          <p>{{ t.landing.feature_streaming_body | default: en.landing.feature_streaming_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1098,8 +1108,8 @@
               <path d="m14.5 4-5 16"/>
             </svg>
           </div>
-          <h3>Swift 6 API</h3>
-          <p>@MainActor-isolated and async/await throughout, with AsyncThrowingStream for token streaming; built in Swift 6 language mode. Loaders take <code>temperature</code> and <code>topP</code>. Tools on an MLX vision or document model, and a JSON/GBNF constraint on any backend but <code>LlamaCppBackend</code>, throw instead of being ignored.</p>
+          <h3>{{ t.landing.feature_swift6_title | default: en.landing.feature_swift6_title }}</h3>
+          <p>{{ t.landing.feature_swift6_body | default: en.landing.feature_swift6_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1110,8 +1120,8 @@
               <line x1="12" x2="12" y1="19" y2="22"/>
             </svg>
           </div>
-          <h3>Voice Pipeline</h3>
-          <p>Turn-based voice with on-device STT, LLM streaming, and sentence-level TTS pipelining. Zero network calls.</p>
+          <h3>{{ t.landing.feature_voice_title | default: en.landing.feature_voice_title }}</h3>
+          <p>{{ t.landing.feature_voice_body | default: en.landing.feature_voice_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1124,8 +1134,8 @@
               <line x1="10" x2="13" y1="9" y2="9"/>
             </svg>
           </div>
-          <h3>Document RAG</h3>
-          <p>Index PDF, DOCX, plain text and Markdown locally, and images through a vision model you pass in. FTS5 keyword pre-filter plus cosine re-ranking. No external database.</p>
+          <h3>{{ t.landing.feature_rag_title | default: en.landing.feature_rag_title }}</h3>
+          <p>{{ t.landing.feature_rag_body | default: en.landing.feature_rag_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1135,8 +1145,8 @@
               <path d="m13 12-3 5h4l-3 5"/>
             </svg>
           </div>
-          <h3>Hybrid Escalation</h3>
-          <p>Local-first and opt-in. Escalate a hard turn to your own llama-server / Ollama box or a bring-your-own-key Anthropic or OpenAI endpoint — with token-saving compression, best-effort PII redaction for cloud targets, cost accounting, and a consent gate shown the exact payload that is sent. Off by default.</p>
+          <h3>{{ t.landing.feature_hybrid_title | default: en.landing.feature_hybrid_title }}</h3>
+          <p>{{ t.landing.feature_hybrid_body | default: en.landing.feature_hybrid_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1145,8 +1155,8 @@
               <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
             </svg>
           </div>
-          <h3>Native Tools</h3>
-          <p>SystemToolRegistry discovers the built-in on-device ML tools, which use models that ship with the OS — Vision OCR, image classification, barcodes and faces; NaturalLanguage language ID, entities, sentiment and embeddings; sound classification; and Create ML text-classifier training. Your own Core ML models run through CoreMLModelTool, created per model file.</p>
+          <h3>{{ t.landing.feature_tools_title | default: en.landing.feature_tools_title }}</h3>
+          <p>{{ t.landing.feature_tools_body | default: en.landing.feature_tools_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1156,8 +1166,8 @@
               <path d="M12 19h8"/>
             </svg>
           </div>
-          <h3>tonamox CLI</h3>
-          <p>A headless integration harness — <code>tonamox providers</code>, <code>tools</code>, <code>ask</code>, <code>ocr</code>, <code>ml</code>, <code>imagegen</code>, <code>models</code> and <code>bench</code>. Build it from source with <code>swift build -c release --product tonamox</code>; the Homebrew tap is not published yet.</p>
+          <h3>{{ t.landing.feature_cli_title | default: en.landing.feature_cli_title }}</h3>
+          <p>{{ t.landing.feature_cli_body | default: en.landing.feature_cli_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1168,8 +1178,8 @@
               <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>
             </svg>
           </div>
-          <h3>Image Generation</h3>
-          <p>Core ML Stable Diffusion on iPhone and Mac: SD 2.1 built in after a one-time ~1.07 GB download, or an SD 1.x/2.x folder from Hugging Face that CoreMLDiffusionInspector rates runnable, pinned to the commit it inspected (adopted models are unmeasured on iPhone). Prompts and images stay on the device. FLUX + LoRA via mflux on macOS.</p>
+          <h3>{{ t.landing.feature_imagegen_title | default: en.landing.feature_imagegen_title }}</h3>
+          <p>{{ t.landing.feature_imagegen_body | default: en.landing.feature_imagegen_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1180,8 +1190,8 @@
               <path d="m8 11 2 2 4-4"/>
             </svg>
           </div>
-          <h3>Will It Run?</h3>
-          <p>ModelCompatibilityChecker reads a Hugging Face repo's config and weight headers and says whether the pinned runtimes can run it on a device, and why not. ModelDownloads fetches it with resume; TonamoxUI's Hugging Face browser puts search and download in your app.</p>
+          <h3>{{ t.landing.feature_compat_title | default: en.landing.feature_compat_title }}</h3>
+          <p>{{ t.landing.feature_compat_body | default: en.landing.feature_compat_body }}</p>
         </div>
 
         <div class="feature-card">
@@ -1191,8 +1201,8 @@
               <path d="M12 18h.01"/>
             </svg>
           </div>
-          <h3>iOS Lifecycle</h3>
-          <p>Generations stop when the app backgrounds and throw GenerationInterrupted with the text so far. On iOS a model is judged against the app's memory limit, and cached models are evicted, least recently used first, until it fits.</p>
+          <h3>{{ t.landing.feature_lifecycle_title | default: en.landing.feature_lifecycle_title }}</h3>
+          <p>{{ t.landing.feature_lifecycle_body | default: en.landing.feature_lifecycle_body }}</p>
         </div>
 
       </div>
@@ -1206,27 +1216,27 @@
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">API</span>
-        <h2 id="code-heading">Clean, composable Swift API</h2>
-        <p>The same async/await interface across all backends and model sizes.</p>
+        <span class="section-label">{{ t.landing.code_label | default: en.landing.code_label }}</span>
+        <h2 id="code-heading">{{ t.landing.code_title | default: en.landing.code_title }}</h2>
+        <p>{{ t.landing.code_sub | default: en.landing.code_sub }}</p>
       </div>
 
       <div class="code-layout">
 
-        <nav class="code-nav" aria-label="Code examples">
-          <div class="code-nav-item active" role="tab" aria-selected="true"  onclick="switchTab('text',    this)">Text Chat</div>
-          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('gguf',    this)">Large Model</div>
-          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('vision',  this)">Vision &amp; OCR</div>
-          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('voice',   this)">Voice</div>
-          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('rag',     this)">Document RAG</div>
+        <nav class="code-nav" aria-label="{{ t.landing.code_nav_label | default: en.landing.code_nav_label | escape }}">
+          <div class="code-nav-item active" role="tab" aria-selected="true"  onclick="switchTab('text',    this)">{{ t.landing.code_text_tab | default: en.landing.code_text_tab }}</div>
+          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('gguf',    this)">{{ t.landing.code_gguf_tab | default: en.landing.code_gguf_tab }}</div>
+          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('vision',  this)">{{ t.landing.code_vision_tab | default: en.landing.code_vision_tab }}</div>
+          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('voice',   this)">{{ t.landing.code_voice_tab | default: en.landing.code_voice_tab }}</div>
+          <div class="code-nav-item"        role="tab" aria-selected="false" onclick="switchTab('rag',     this)">{{ t.landing.code_rag_tab | default: en.landing.code_rag_tab }}</div>
         </nav>
 
         <div class="code-panels" aria-live="polite">
 
           <!-- TEXT -->
           <div class="code-panel active" id="panel-text" role="tabpanel">
-            <p class="code-panel-title">Text generation</p>
-            <p class="code-panel-desc">MLX backend, GPU-accelerated on Apple Silicon. Qwen3 1.7B runs at around 22&ndash;60 tok/s from iPhone 15 to an M3 Pro Mac (illustrative; see Benchmarks).</p>
+            <p class="code-panel-title">{{ t.landing.code_text_title | default: en.landing.code_text_title }}</p>
+            <p class="code-panel-desc">{{ t.landing.code_text_desc | default: en.landing.code_text_desc }}</p>
             <div class="code-block">
               <div class="code-chrome">
                 <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
@@ -1257,8 +1267,8 @@
 
           <!-- GGUF -->
           <div class="code-panel" id="panel-gguf" role="tabpanel">
-            <p class="code-panel-title">Large model &mdash; GGUF</p>
-            <p class="code-panel-desc">llama.cpp backend. Download tracked automatically by ModelManager.</p>
+            <p class="code-panel-title">{{ t.landing.code_gguf_title | default: en.landing.code_gguf_title }}</p>
+            <p class="code-panel-desc">{{ t.landing.code_gguf_desc | default: en.landing.code_gguf_desc }}</p>
             <div class="code-block">
               <div class="code-chrome">
                 <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
@@ -1289,8 +1299,8 @@
 
           <!-- VISION -->
           <div class="code-panel" id="panel-vision" role="tabpanel">
-            <p class="code-panel-title">Vision &amp; OCR</p>
-            <p class="code-panel-desc">Multimodal image analysis and structured document extraction.</p>
+            <p class="code-panel-title">{{ t.landing.code_vision_title | default: en.landing.code_vision_title }}</p>
+            <p class="code-panel-desc">{{ t.landing.code_vision_desc | default: en.landing.code_vision_desc }}</p>
             <div class="code-block">
               <div class="code-chrome">
                 <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
@@ -1314,8 +1324,8 @@
 
           <!-- VOICE -->
           <div class="code-panel" id="panel-voice" role="tabpanel">
-            <p class="code-panel-title">Voice pipeline</p>
-            <p class="code-panel-desc">On-device STT &rarr; LLM &rarr; TTS. Sentence-level pipelining, zero network calls.</p>
+            <p class="code-panel-title">{{ t.landing.code_voice_title | default: en.landing.code_voice_title }}</p>
+            <p class="code-panel-desc">{{ t.landing.code_voice_desc | default: en.landing.code_voice_desc }}</p>
             <div class="code-block">
               <div class="code-chrome">
                 <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
@@ -1345,8 +1355,8 @@ session.<span class="f">cancel</span>()      <span class="c">// stop recording, 
 
           <!-- RAG -->
           <div class="code-panel" id="panel-rag" role="tabpanel">
-            <p class="code-panel-title">Document RAG</p>
-            <p class="code-panel-desc">FTS5 + cosine re-ranking in SQLite. No external vector database required.</p>
+            <p class="code-panel-title">{{ t.landing.code_rag_title | default: en.landing.code_rag_title }}</p>
+            <p class="code-panel-desc">{{ t.landing.code_rag_desc | default: en.landing.code_rag_desc }}</p>
             <div class="code-block">
               <div class="code-chrome">
                 <div class="chrome-dots"><span class="chrome-dot r"></span><span class="chrome-dot y"></span><span class="chrome-dot g"></span></div>
@@ -1386,61 +1396,61 @@ print(answer.text)
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">Models</span>
-        <h2 id="models-heading">Curated model catalog</h2>
-        <p>MLX models download on first load; GGUF files download through ModelManager.shared.load. Downloads live in Application Support, excluded from backups, and each large file is checked against the SHA-256 Hugging Face publishes.</p>
+        <span class="section-label">{{ t.landing.models_label | default: en.landing.models_label }}</span>
+        <h2 id="models-heading">{{ t.landing.models_title | default: en.landing.models_title }}</h2>
+        <p>{{ t.landing.models_sub | default: en.landing.models_sub }}</p>
       </div>
 
-      <div class="table-wrap" role="region" aria-label="Model catalog">
+      <div class="table-wrap" role="region" aria-label="{{ t.landing.models_table_label | default: en.landing.models_table_label | escape }}">
         <table class="model-table">
           <thead>
             <tr>
-              <th scope="col">Model</th>
-              <th scope="col">Backend</th>
-              <th scope="col">Size</th>
-              <th scope="col">Best for</th>
+              <th scope="col">{{ t.landing.models_col_model | default: en.landing.models_col_model }}</th>
+              <th scope="col">{{ t.landing.models_col_backend | default: en.landing.models_col_backend }}</th>
+              <th scope="col">{{ t.landing.models_col_size | default: en.landing.models_col_size }}</th>
+              <th scope="col">{{ t.landing.models_col_best | default: en.landing.models_col_best }}</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>.qwen35_2b_slim_text<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b_slim_text<span class="star" aria-label="{{ t.landing.models_recommended | default: en.landing.models_recommended | escape }}">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
               <td>1.0 GB</td>
-              <td>Default text, balanced</td>
+              <td>{{ t.landing.models_best_slim | default: en.landing.models_best_slim }}</td>
             </tr>
             <tr>
               <td>.qwen35_4b</td>
               <td><span class="tag tag-mlx">MLX</span></td>
               <td>2.9 GB</td>
-              <td>Higher quality text</td>
+              <td>{{ t.landing.models_best_4b | default: en.landing.models_best_4b }}</td>
             </tr>
             <tr>
-              <td>.qwen35_2b<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b<span class="star" aria-label="{{ t.landing.models_recommended | default: en.landing.models_recommended | escape }}">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
               <td>1.6 GB</td>
-              <td>Default vision</td>
+              <td>{{ t.landing.models_best_2b | default: en.landing.models_best_2b }}</td>
             </tr>
             <tr>
-              <td>.qwen35_2b_ocr<span class="star" aria-label="recommended">&#9733;</span></td>
+              <td>.qwen35_2b_ocr<span class="star" aria-label="{{ t.landing.models_recommended | default: en.landing.models_recommended | escape }}">&#9733;</span></td>
               <td><span class="tag tag-mlx">MLX</span></td>
               <td>1.6 GB</td>
-              <td>Receipt / document OCR</td>
+              <td>{{ t.landing.models_best_ocr | default: en.landing.models_best_ocr }}</td>
             </tr>
             <tr>
-              <td>.qwen35_4b_gguf<span class="star" aria-label="recommended">&#9733;</span></td>
-              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
+              <td>.qwen35_4b_gguf<span class="star" aria-label="{{ t.landing.models_recommended | default: en.landing.models_recommended | escape }}">&#9733;</span></td>
+              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">{{ t.landing.models_tag_stream | default: en.landing.models_tag_stream }}</span></td>
               <td>2.9 GB</td>
-              <td>GGUF text &mdash; Mac and iOS</td>
+              <td>{{ t.landing.models_best_4b_gguf | default: en.landing.models_best_4b_gguf }}</td>
             </tr>
             <tr>
               <td>.lfm3_1_7b_gguf</td>
-              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
+              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">{{ t.landing.models_tag_stream | default: en.landing.models_tag_stream }}</span></td>
               <td>1.0 GB</td>
-              <td>Agents and tool calling</td>
+              <td>{{ t.landing.models_best_lfm3 | default: en.landing.models_best_lfm3 }}</td>
             </tr>
             <tr>
               <td>.gemma4_e2b_gguf</td>
-              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">Stream</span></td>
+              <td><span class="tag tag-gguf">GGUF</span>&nbsp;<span class="tag tag-stream">{{ t.landing.models_tag_stream | default: en.landing.models_tag_stream }}</span></td>
               <td>3.3 GB</td>
               <td>Google Gemma 4 E2B</td>
             </tr>
@@ -1449,7 +1459,7 @@ print(answer.text)
       </div>
 
       <div class="table-footer">
-        <a href="{{ '/guide/models' | relative_url }}" class="btn-secondary">View full catalog</a>
+        <a href="{{ '/guide/models' | relative_url }}" class="btn-secondary">{{ t.landing.models_all | default: en.landing.models_all }}</a>
       </div>
 
     </div>
@@ -1462,9 +1472,9 @@ print(answer.text)
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">Modules</span>
-        <h2 id="modules-heading">Import only what you need</h2>
-        <p>Start with TonamoxCore and add capabilities incrementally.</p>
+        <span class="section-label">{{ t.landing.modules_label | default: en.landing.modules_label }}</span>
+        <h2 id="modules-heading">{{ t.landing.modules_title | default: en.landing.modules_title }}</h2>
+        <p>{{ t.landing.modules_sub | default: en.landing.modules_sub }}</p>
       </div>
 
       <div class="modules-grid">
@@ -1486,9 +1496,9 @@ print(answer.text)
               <p class="module-name">import TonamoxCore</p>
             </div>
           </div>
-          <p>Inference engine, model management, conversation persistence, and hardware analysis. Required by every module except TonamoxAppleIntelligence.</p>
+          <p>{{ t.landing.module_core_body | default: en.landing.module_core_body }}</p>
           <span class="module-link">
-            API Reference
+            {{ t.landing.module_link_api | default: en.landing.module_link_api }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1506,9 +1516,9 @@ print(answer.text)
               <p class="module-name">import TonamoxUI</p>
             </div>
           </div>
-          <p>Prebuilt SwiftUI views: <code>TextChatTab</code>, <code>VisionTab</code> and <code>OCRTab</code> to place in your own <code>TabView</code>, <code>ModelSection</code> (a model list section that downloads through <code>ModelDownloads</code>), and a Hugging Face browser: search, per-device verdicts and downloads.</p>
+          <p>{{ t.landing.module_ui_body | default: en.landing.module_ui_body }}</p>
           <span class="module-link">
-            API Reference
+            {{ t.landing.module_link_api | default: en.landing.module_link_api }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1527,9 +1537,9 @@ print(answer.text)
               <p class="module-name">import TonamoxVoice</p>
             </div>
           </div>
-          <p>Turn-based voice pipeline. SFSpeechRecognizer &rarr; LLM streaming &rarr; AVSpeechSynthesizer, with sentence-level pipelining.</p>
+          <p>{{ t.landing.module_voice_body | default: en.landing.module_voice_body }}</p>
           <span class="module-link">
-            API Reference
+            {{ t.landing.module_link_api | default: en.landing.module_link_api }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1549,9 +1559,9 @@ print(answer.text)
               <p class="module-name">import TonamoxDocs</p>
             </div>
           </div>
-          <p>Local RAG pipeline. Index PDF, DOCX, text and, with a vision model, images. FTS5 + cosine re-ranking stored in SQLite. No external dependencies.</p>
+          <p>{{ t.landing.module_docs_body | default: en.landing.module_docs_body }}</p>
           <span class="module-link">
-            API Reference
+            {{ t.landing.module_link_api | default: en.landing.module_link_api }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1570,9 +1580,9 @@ print(answer.text)
               <p class="module-name">import TonamoxImageGen</p>
             </div>
           </div>
-          <p>Text-to-image. Core ML Stable Diffusion on iPhone and Mac (SD 2.1 built in, ~1.07 GB once, or an SD 1.x/2.x model adopted from Hugging Face), FLUX + LoRA via mflux on macOS, and egress-safe settings for Apple's Image Playground sheet.</p>
+          <p>{{ t.landing.module_imagegen_body | default: en.landing.module_imagegen_body }}</p>
           <span class="module-link">
-            Guide
+            {{ t.landing.module_link_guide | default: en.landing.module_link_guide }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1590,9 +1600,9 @@ print(answer.text)
               <p class="module-name">import TonamoxAgents</p>
             </div>
           </div>
-          <p>Reusable multi-agent orchestration. The AgentCrew pipeline on FoundationModels; when your EscalationPolicy allows (off by default), its Architect step escalates to a bigger model if its local draft looks weak. iOS 27 / macOS 27 / visionOS 27.</p>
+          <p>{{ t.landing.module_agents_body | default: en.landing.module_agents_body }}</p>
           <span class="module-link">
-            Guide
+            {{ t.landing.module_link_guide | default: en.landing.module_link_guide }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1610,9 +1620,9 @@ print(answer.text)
               <p class="module-name">import TonamoxAppleIntelligence</p>
             </div>
           </div>
-          <p>Apple FoundationModels agents, tool-calling, and @Generable structured output. Requires iOS 27 / macOS 27 / visionOS 27 with Apple Intelligence.</p>
+          <p>{{ t.landing.module_apple_body | default: en.landing.module_apple_body }}</p>
           <span class="module-link">
-            Source
+            {{ t.landing.module_link_source | default: en.landing.module_link_source }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1628,9 +1638,9 @@ print(answer.text)
     <div class="section-inner">
 
       <div class="section-header">
-        <span class="section-label">License</span>
-        <h2 id="license-heading">AGPL-3.0 or commercial</h2>
-        <p>Tonamox is dual-licensed: under the GNU Affero General Public License, or under a commercial license from the copyright holder.</p>
+        <span class="section-label">{{ t.landing.license_label | default: en.landing.license_label }}</span>
+        <h2 id="license-heading">{{ t.landing.license_title | default: en.landing.license_title }}</h2>
+        <p>{{ t.landing.license_sub | default: en.landing.license_sub }}</p>
       </div>
 
       <div class="modules-grid">
@@ -1644,11 +1654,11 @@ print(answer.text)
               </svg>
             </div>
             <div>
-              <h3>Open source</h3>
+              <h3>{{ t.landing.license_open_title | default: en.landing.license_open_title }}</h3>
               <p class="module-name">AGPL-3.0-or-later</p>
             </div>
           </div>
-          <p>An app or package that links Tonamox and is distributed must be released under AGPL-3.0-compatible terms, with its source available. If you modify Tonamox and let people use it over a network, you must offer them the source of your version too.</p>
+          <p>{{ t.landing.license_open_body | default: en.landing.license_open_body }}</p>
           <span class="module-link">
             LICENSE
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
@@ -1663,13 +1673,13 @@ print(answer.text)
               </svg>
             </div>
             <div>
-              <h3>Commercial license</h3>
-              <p class="module-name">from iOSDevC</p>
+              <h3>{{ t.landing.license_commercial_title | default: en.landing.license_commercial_title }}</h3>
+              <p class="module-name">{{ t.landing.license_commercial_name | default: en.landing.license_commercial_name }}</p>
             </div>
           </div>
-          <p>For uses where the AGPL's terms don't fit, such as a closed-source app, an App Store release, or a network service whose source you don't publish. The AGPL's conditions conflict with the App Store's terms.</p>
+          <p>{{ t.landing.license_commercial_body | default: en.landing.license_commercial_body }}</p>
           <span class="module-link">
-            Contact iOSDevC
+            {{ t.landing.license_commercial_link | default: en.landing.license_commercial_link }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1683,13 +1693,13 @@ print(answer.text)
               </svg>
             </div>
             <div>
-              <h3>Dependencies and models</h3>
-              <p class="module-name">their own licenses</p>
+              <h3>{{ t.landing.license_deps_title | default: en.landing.license_deps_title }}</h3>
+              <p class="module-name">{{ t.landing.license_deps_name | default: en.landing.license_deps_name }}</p>
             </div>
           </div>
-          <p>Dependencies keep their own licenses (MIT, Apache-2.0, BSD); all are compatible with AGPL-3.0 and with the commercial license. Models downloaded at run time are not part of Tonamox and carry their own licenses; check each model card before you use or redistribute one.</p>
+          <p>{{ t.landing.license_deps_body | default: en.landing.license_deps_body }}</p>
           <span class="module-link">
-            Third-party notices
+            {{ t.landing.license_deps_link | default: en.landing.license_deps_link }}
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </span>
         </a>
@@ -1697,13 +1707,15 @@ print(answer.text)
       </div>
 
       <div class="hero-actions" style="margin:32px 0 0;">
-        <a href="{{ '/license' | relative_url }}" class="btn-secondary">License details</a>
-        <a href="https://github.com/iOSDevC/Tonamox#license" class="btn-secondary" target="_blank" rel="noopener">README: License</a>
-        <a href="https://github.com/iOSDevC/Tonamox/blob/development/CONTRIBUTING.md" class="btn-secondary" target="_blank" rel="noopener">Contributing</a>
+        <a href="{{ '/license' | relative_url }}" class="btn-secondary">{{ t.landing.license_details | default: en.landing.license_details }}</a>
+        <a href="https://github.com/iOSDevC/Tonamox#license" class="btn-secondary" target="_blank" rel="noopener">{{ t.landing.license_readme | default: en.landing.license_readme }}</a>
+        <a href="https://github.com/iOSDevC/Tonamox/blob/development/CONTRIBUTING.md" class="btn-secondary" target="_blank" rel="noopener">{{ t.landing.license_contributing | default: en.landing.license_contributing }}</a>
       </div>
 
     </div>
   </section>
+
+  {% endif %}
 
   <!-- ============================================================
        FOOTER
@@ -1716,17 +1728,20 @@ print(answer.text)
         </svg>
         TONAMOX
       </div>
-      <nav class="footer-links" aria-label="Footer">
-        <a href="{{ '/guide/quickstart' | relative_url }}">Quick Start</a>
-        <a href="{{ '/guide/installation' | relative_url }}">Installation</a>
-        <a href="{{ '/guide/models' | relative_url }}">Models</a>
-        <a href="{{ '/guide/benchmarks' | relative_url }}">Benchmarks</a>
-        <a href="{{ '/license' | relative_url }}">License</a>
+      <nav class="footer-links" aria-label="{{ t.ui.footer_nav | default: en.ui.footer_nav | default: "Footer" | escape }}">
+        <a href="{{ '/guide/quickstart' | relative_url }}">{{ t.ui.nav_quickstart | default: en.ui.nav_quickstart | default: "Quick Start" }}</a>
+        <a href="{{ '/guide/installation' | relative_url }}">{{ t.ui.nav_installation | default: en.ui.nav_installation | default: "Installation" }}</a>
+        <a href="{{ '/guide/models' | relative_url }}">{{ t.ui.nav_models | default: en.ui.nav_models | default: "Models" }}</a>
+        <a href="{{ '/guide/benchmarks' | relative_url }}">{{ t.ui.nav_benchmarks | default: en.ui.nav_benchmarks | default: "Benchmarks" }}</a>
+        <a href="{{ '/license' | relative_url }}">{{ t.ui.nav_license | default: en.ui.nav_license | default: "License" }}</a>
         <a href="https://github.com/iOSDevC/Tonamox" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <p class="footer-copy">AGPL-3.0-or-later or commercial license &nbsp;&middot;&nbsp; &copy; 2026 iOSDevC &nbsp;&middot;&nbsp; Built with Swift 6.1 on Apple Silicon.</p>
+      <p class="footer-copy">{{ t.ui.footer_copy | default: en.ui.footer_copy | default: "AGPL-3.0-or-later or commercial license &nbsp;&middot;&nbsp; &copy; 2026 iOSDevC &nbsp;&middot;&nbsp; Built with Swift 6.1 on Apple Silicon." }}</p>
     </div>
   </footer>
+
+  {% endcapture %}
+  {% include i18n/localize_links.html html=body_html %}{{ localized }}
 
   <!-- ============================================================
        JAVASCRIPT
@@ -1750,12 +1765,11 @@ print(answer.text)
     function copyInstall(btn) {
       var text = '.package(url: "https://github.com/iOSDevC/Tonamox", revision: "<commit SHA from development>")';
       navigator.clipboard.writeText(text).then(function() {
-        var original = btn.textContent;
-        btn.textContent = "Copied";
-        setTimeout(function() { btn.textContent = original; }, 2000);
+        btn.textContent = btn.dataset.copied;
+        setTimeout(function() { btn.textContent = btn.dataset.copy; }, 2000);
       }).catch(function() {
-        btn.textContent = "Failed";
-        setTimeout(function() { btn.textContent = "Copy"; }, 2000);
+        btn.textContent = btn.dataset.failed;
+        setTimeout(function() { btn.textContent = btn.dataset.copy; }, 2000);
       });
     }
   </script>

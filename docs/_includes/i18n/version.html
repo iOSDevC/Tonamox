@@ -1,0 +1,7 @@
+{%- comment -%} code: a language. Sets i18n_version to this page in it, and i18n_home to its landing; nil when absent. {%- endcomment -%}
+{%- assign i18n_dir = "" -%}
+{%- if include.code != "en" -%}{%- assign i18n_dir = include.code | append: "/" -%}{%- endif -%}
+{%- assign i18n_path = i18n_dir | append: src_path -%}
+{%- assign i18n_version = site.html_pages | where: "path", i18n_path | first -%}
+{%- assign i18n_path = i18n_dir | append: "index.md" -%}
+{%- assign i18n_home = site.html_pages | where: "path", i18n_path | first -%}

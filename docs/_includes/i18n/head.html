@@ -1,0 +1,16 @@
+{%- comment -%} Last in <head>, so i18n.css wins over the styles of the layout. {%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/i18n.css' | relative_url }}">
+{%- assign i18n_count = 0 -%}
+{%- capture i18n_alternates -%}
+  {%- for i18n_language in site.data.i18n.languages -%}
+    {%- include i18n/version.html code=i18n_language.code -%}
+    {%- if i18n_version -%}
+      {%- assign i18n_count = i18n_count | plus: 1 %}
+  <link rel="alternate" hreflang="{{ i18n_language.code }}" href="{{ i18n_version.url | absolute_url }}">
+      {%- if i18n_language.code == "en" %}
+  <link rel="alternate" hreflang="x-default" href="{{ i18n_version.url | absolute_url }}">
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if i18n_count > 1 -%}{{ i18n_alternates }}{%- endif %}

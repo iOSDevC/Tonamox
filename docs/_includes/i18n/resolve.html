@@ -1,0 +1,8 @@
+{%- comment -%} p: an English page. Sets r_page to its translation, or to p with r_fallback true. {%- endcomment -%}
+{%- assign r_path = lang_dir | append: include.p.path -%}
+{%- assign r_page = lang_pages | where: "path", r_path | first -%}
+{%- assign r_fallback = false -%}
+{%- unless r_page -%}
+  {%- assign r_page = include.p -%}
+  {%- if lang != "en" -%}{%- assign r_fallback = true -%}{%- endif -%}
+{%- endunless -%}

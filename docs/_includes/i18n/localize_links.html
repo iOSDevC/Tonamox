@@ -1,0 +1,12 @@
+{%- comment -%} html: text whose links point to English pages. Sets localized, with links to the translations that exist. {%- endcomment -%}
+{%- assign localized = include.html -%}
+{%- for i18n_p in lang_pages -%}
+  {%- assign i18n_from = i18n_p.path | remove_first: lang_dir | remove: "index.md" | remove: ".md" | prepend: "/" | relative_url -%}
+  {%- assign i18n_to = i18n_p.url | remove: ".html" | relative_url -%}
+  {%- assign i18n_a = 'href="' | append: i18n_from | append: '"' -%}
+  {%- assign i18n_b = 'href="' | append: i18n_to | append: '"' -%}
+  {%- assign localized = localized | replace: i18n_a, i18n_b -%}
+  {%- assign i18n_a = 'href="' | append: i18n_from | append: '#' -%}
+  {%- assign i18n_b = 'href="' | append: i18n_to | append: '#' -%}
+  {%- assign localized = localized | replace: i18n_a, i18n_b -%}
+{%- endfor -%}

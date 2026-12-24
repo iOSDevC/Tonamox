@@ -1,0 +1,45 @@
+{
+  "site": "https://iosdevc.github.io/Tonamox",
+  "languages": ["es", "ko", "zh-Hans"],
+  "scaffold_with_review_notice": ["ko", "zh-Hans"],
+  "active_tiers": [1],
+  "pages": [
+    { "source": "docs/index.md", "tier": 1 },
+    { "source": "README.md", "tier": 1, "intro_until": "Highlights", "sections": ["Requirements", "Installation", "License"] },
+    { "source": "docs/guide/index.md", "tier": 1 },
+    { "source": "docs/guide/quickstart.md", "tier": 1 },
+    { "source": "docs/guide/installation.md", "tier": 1 },
+
+    { "source": "docs/guide/hybrid.md", "tier": 2 },
+    { "source": "docs/guide/server.md", "tier": 2 },
+    { "source": "docs/guide/conversations.md", "tier": 2 },
+    { "source": "docs/guide/voice.md", "tier": 2 },
+
+    { "source": "docs/guide/backends.md", "tier": 3 },
+    { "source": "docs/guide/imagegen.md", "tier": 3 },
+    { "source": "docs/guide/cli.md", "tier": 3 },
+    { "source": "docs/guide/ml-tools.md", "tier": 3 },
+    { "source": "docs/guide/memory.md", "tier": 3 },
+    { "source": "docs/guide/finetuning.md", "tier": 3 },
+    { "source": "docs/guide/rag.md", "tier": 3 },
+    { "source": "docs/guide/mcp.md", "tier": 3 },
+    { "source": "docs/guide/web-search.md", "tier": 3 },
+    { "source": "docs/guide/benchmarks.md", "tier": 3 }
+  ],
+  "english_only": [
+    { "source": "docs/guide/models.md", "reason": "Catalogue: long, and it changes with most features" },
+    { "source": "docs/guide/distributed.md", "reason": "Research notes, no API ships" },
+    { "source": "docs/api/index.md", "reason": "Symbol reference" },
+    { "source": "docs/api/core.md", "reason": "Symbol reference" },
+    { "source": "docs/api/ui.md", "reason": "Symbol reference" },
+    { "source": "docs/api/voice.md", "reason": "Symbol reference" },
+    { "source": "docs/api/rag.md", "reason": "Symbol reference" },
+    { "source": "docs/api/server.md", "reason": "Symbol reference" },
+    { "source": "docs/license.md", "reason": "Legal text: one authoritative version" },
+    { "source": "CHANGELOG.md", "reason": "Changes with every feature" },
+    { "source": "CONTRIBUTING.md", "reason": "For maintainers and contributors" },
+    { "source": "docs/RELEASING.md", "reason": "For maintainers" },
+    { "source": "docs/HOMEBREW.md", "reason": "For maintainers" },
+    { "source": "docs/branding/tonamox/README.md", "reason": "For maintainers" }
+  ]
+}

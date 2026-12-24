@@ -1,0 +1,6 @@
+[
+  { "code": "en", "name": "English" },
+  { "code": "es", "name": "Español" },
+  { "code": "ko", "name": "한국어" },
+  { "code": "zh-Hans", "name": "简体中文" }
+]

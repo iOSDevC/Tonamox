@@ -1,0 +1,12 @@
+{%- comment -%} Empty on English pages. Print it after localize_links, or its link to English is rewritten.
+  notice.not_reviewed exists only in the languages that no native speaker has read, so it has no English fallback. {%- endcomment -%}
+{%- if lang != "en" -%}
+{%- assign i18n_text = t.notice.translated | default: en.notice.translated | replace: "{date}", page.source_date -%}
+{%- assign i18n_stale = false -%}
+{%- if site.data.i18n_status.stale contains page.path -%}{%- assign i18n_stale = true -%}{%- endif -%}
+<div class="i18n-notice{% if i18n_stale %} is-stale{% endif %}" role="note">
+  {%- if i18n_stale -%}<p><strong>{{ t.notice.stale | default: en.notice.stale }}</strong></p>{%- endif -%}
+  <p>{{ i18n_text }}{% if src_page %} <a href="{{ src_page.url | relative_url }}" hreflang="en">{{ t.notice.read_english | default: en.notice.read_english }}</a>{% endif %}</p>
+  {%- if t.notice.not_reviewed and t.notice.not_reviewed != "" -%}<p>{{ t.notice.not_reviewed }}</p>{%- endif -%}
+</div>
+{%- endif -%}

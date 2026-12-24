@@ -64,11 +64,14 @@ in [HOMEBREW.md](HOMEBREW.md); this page is the order of operations for a releas
 
 ## Docs
 
-12. Replace the `revision: "<commit SHA from main>"` placeholders in `README.md`,
+12. Replace the `revision: "<commit SHA from development>"` placeholders in `README.md`,
     `docs/guide/installation.md` and `docs/guide/quickstart.md` with the release commit, for example
     `revision: "<full SHA of v1.4.0>" // v1.4.0`, so a copied snippet resolves to the release. Do the same for
-    both occurrences in `docs/_layouts/landing.html` (the escaped `&lt;commit SHA from main&gt;` in the install
+    both occurrences in `docs/_layouts/landing.html` (the escaped `&lt;commit SHA from development&gt;` in the install
     block and the copy button's string), coordinating with whoever owns the landing page.
+    Then copy the snippets to the translations, `python3 scripts/docs_i18n.py sync <lang> <page>` for `README`,
+    `guide/installation` and `guide/quickstart` in each language, and run
+    `python3 scripts/docs_i18n.py check --committed`.
 13. The site rebuilds from `main` on push; check the installation and license pages after it does.
 
 ## Credentials

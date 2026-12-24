@@ -1,0 +1,16 @@
+{%- comment -%} Include first in every layout: the other i18n includes read these variables. No lang means English. {%- endcomment -%}
+{%- assign lang = page.lang | default: "en" -%}
+{%- assign en = site.data.i18n.en -%}
+{%- assign t = site.data.i18n[lang] -%}
+{%- assign lang_dir = "" -%}
+{%- assign src_path = page.path -%}
+{%- assign src_page = page -%}
+{%- comment -%} Never where: "lang", nil: it returns every page. {%- endcomment -%}
+{%- assign lang_pages = "" | split: "," -%}
+{%- if lang != "en" -%}
+  {%- assign lang_dir = lang | append: "/" -%}
+  {%- assign src_path = page.path | remove_first: lang_dir -%}
+  {%- assign src_page = site.html_pages | where: "path", src_path | first -%}
+  {%- assign lang_pages = site.html_pages | where: "lang", lang -%}
+{%- endif -%}
+{%- assign en_pages = site.html_pages | where_exp: "i18n_p", "i18n_p.lang == nil" | where: "layout", "docs" -%}

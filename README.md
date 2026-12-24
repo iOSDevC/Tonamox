@@ -4,6 +4,8 @@
 
 # TONAMOX
 
+[English](README.md) · [Español](README.es.md) · [한국어](README.ko.md) · [简体中文](README.zh-Hans.md)
+
 > TONAMOX was published as AuraLocal until October 2026. On-disk folders keep the `AuraLocal` name (`<Application Support>/AuraLocal/…`, `Caches/AuraLocal/…`) so models, conversations and caches downloaded by earlier builds stay readable.
 
 Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming for memory-constrained devices).
@@ -80,7 +82,7 @@ The [example apps](#demo-app-dmg) in the iPhone Simulator, before any model is d
 - **Swift 6.1+** (C++ interoperability mode enabled — required by llama.cpp)
 - `Increased Memory Limit` **and** `Extended Virtual Addressing` entitlements (both required for models > 500 MB — the second one is what makes mmap/layer-streaming actually work on iOS)
 
-> **Note:** The C++ interoperability requirement means all targets that import `TonamoxCore` must enable `.interoperabilityMode(.Cxx)` in their `Package.swift` `swiftSettings`. In an Xcode app target, set the build setting `SWIFT_OBJC_INTEROP_MODE = objcxx` (as `Examples/ModelFinder/project.yml` does).
+> **Note:** The C++ interoperability requirement means all targets that import `TonamoxCore`, or a module built on it, must enable `.interoperabilityMode(.Cxx)` in their `Package.swift` `swiftSettings`. In an Xcode app target, set the build setting `SWIFT_OBJC_INTEROP_MODE = objcxx` (as `Examples/ModelFinder/project.yml` does).
 
 ---
 
@@ -96,7 +98,7 @@ The [example apps](#demo-app-dmg) in the iPhone Simulator, before any model is d
 > - **It cannot be a package dependency.** SwiftPM refuses a package fetched by URL that depends on a local package,
 >   with a commit rule and with a branch rule.
 >
-> `development` at `11077e8` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp b8851), so the steps below are
+> `development` at `dffb18c` still declares the upstream LocalLLMClient 0.5.0 (llama.cpp b8851), so the steps below are
 > for that commit, or for a later one once the fork is published. Its model catalog and APIs are older than the ones
 > described here. The terminal bridge (`Sources/TonamoxExample/TerminalBridge`) is a separate package with no
 > dependencies, and it builds without the fork.
