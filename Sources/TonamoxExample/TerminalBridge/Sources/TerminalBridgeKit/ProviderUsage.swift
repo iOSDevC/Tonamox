@@ -292,17 +292,23 @@ public struct RemoteUsageFacts: Hashable, Sendable {
 public enum RemoteUsageLine {
     public static var cacheHit: String {
         AppLanguage.current.pick(es: "0 $ · respuesta guardada, no se envió nada",
-                                 en: "$0 · saved reply, nothing was sent")
+                                 en: "$0 · saved reply, nothing was sent",
+                                 ko: "$0 · 저장된 답변, 아무것도 보내지 않음", zh: "$0 · 已保存的回答，未发送任何内容")
     }
-    public static var unknownCost: String { AppLanguage.current.pick(es: "coste desconocido", en: "unknown cost") }
-    public static var priceTable: String { AppLanguage.current.pick(es: "precio de tabla", en: "table price") }
-    public static var estimated: String { AppLanguage.current.pick(es: "estimado", en: "estimated") }
+    public static var unknownCost: String { AppLanguage.current.pick(es: "coste desconocido", en: "unknown cost",
+                                                                     ko: "비용 알 수 없음", zh: "费用未知") }
+    public static var priceTable: String { AppLanguage.current.pick(es: "precio de tabla", en: "table price",
+                                                                    ko: "가격표 기준", zh: "价格表价格") }
+    public static var estimated: String { AppLanguage.current.pick(es: "estimado", en: "estimated",
+                                                                   ko: "추정", zh: "估算") }
 
     public static func text(_ facts: RemoteUsageFacts, now: Date) -> String {
         if facts.fromCache { return cacheHit }
         var parts: [String] = []
         if let input = facts.inputTokens, let output = facts.outputTokens {
-            parts.append("\(MoneyText.count(input)) → \(MoneyText.count(output)) tokens")
+            let flow = "\(MoneyText.count(input)) → \(MoneyText.count(output))"
+            parts.append(AppLanguage.current.pick(es: "\(flow) tokens", en: "\(flow) tokens",
+                                                  ko: "\(flow)토큰", zh: "\(flow)个token"))
         }
         return (parts + details(facts, now: now)).joined(separator: " · ")
     }
@@ -315,17 +321,22 @@ public enum RemoteUsageLine {
         if let input = facts.inputTokens, let output = facts.outputTokens {
             parts.append(language.pick(
                 es: "\(MoneyText.count(input)) tokens de entrada y \(MoneyText.count(output)) de salida",
-                en: "\(MoneyText.count(input)) input tokens and \(MoneyText.count(output)) output"))
+                en: "\(MoneyText.count(input)) input tokens and \(MoneyText.count(output)) output",
+                ko: "입력 \(MoneyText.count(input))토큰, 출력 \(MoneyText.count(output))토큰",
+                zh: "输入\(MoneyText.count(input))个token，输出\(MoneyText.count(output))个token"))
         }
-        return language.pick(es: "Uso: ", en: "Usage: ") + (parts + details(facts, now: now)).joined(separator: "; ")
-            .replacingOccurrences(of: "≈", with: language.pick(es: "unos", en: "about"))
+        return language.pick(es: "Uso: ", en: "Usage: ", ko: "사용량: ", zh: "用量：")
+            + (parts + details(facts, now: now)).joined(separator: language.pick(es: "; ", en: "; ", ko: "; ", zh: "；"))
+            .replacingOccurrences(of: "≈", with: language.pick(es: "unos", en: "about", ko: "약", zh: "约"))
     }
 
     private static func details(_ facts: RemoteUsageFacts, now: Date) -> [String] {
         var parts: [String] = []
         if facts.inputTokens != nil, facts.outputTokens != nil, let cached = facts.cachedInputTokens, cached > 0 {
             parts.append(AppLanguage.current.pick(es: "\(MoneyText.count(cached)) en caché",
-                                                  en: "\(MoneyText.count(cached)) cached"))
+                                                  en: "\(MoneyText.count(cached)) cached",
+                                                  ko: "캐시 \(MoneyText.count(cached))",
+                                                  zh: "缓存\(MoneyText.count(cached))"))
         }
         parts.append(cost(facts))
         if let diem = facts.costDiem, diem > 0 { parts.append(MoneyText.diem(diem)) }
@@ -336,15 +347,21 @@ public enum RemoteUsageLine {
 
     static func cost(_ facts: RemoteUsageFacts) -> String {
         switch facts.costOrigin {
-        case .localNetwork: return AppLanguage.current.pick(es: "0 $ (tu red)", en: "$0 (your network)")
+        case .localNetwork: return AppLanguage.current.pick(es: "0 $ (tu red)", en: "$0 (your network)",
+                                                            ko: "$0(로컬 네트워크)", zh: "$0（本地网络）")
         case .unknown: return unknownCost
         case .reported(let name):
-            return facts.costUSD.map { MoneyText.usd($0) + " (\(name))" } ?? unknownCost
+            return facts.costUSD.map { noted(MoneyText.usd($0), name) } ?? unknownCost
         case .priceTable:
-            return facts.costUSD.map { MoneyText.usd($0) + " (\(priceTable))" } ?? unknownCost
+            return facts.costUSD.map { noted(MoneyText.usd($0), priceTable) } ?? unknownCost
         case .estimate:
-            return facts.costUSD.map { "≈ " + MoneyText.usd($0) + " (\(estimated))" } ?? unknownCost
+            return facts.costUSD.map { noted("≈ " + MoneyText.usd($0), estimated) } ?? unknownCost
         }
+    }
+
+    private static func noted(_ amount: String, _ note: String) -> String {
+        AppLanguage.current.pick(es: "\(amount) (\(note))", en: "\(amount) (\(note))",
+                                 ko: "\(amount)(\(note))", zh: "\(amount)（\(note)）")
     }
 
     static func balanceText(_ balance: ProviderBalance) -> String? {
@@ -352,8 +369,7 @@ public enum RemoteUsageLine {
             .compactMap { $0 }
         guard !parts.isEmpty else { return nil }
         let language = AppLanguage.current
-        return language.pick(es: "saldo ≈ ", en: "balance ≈ ")
-            + parts.joined(separator: language.pick(es: " y ", en: " and "))
+        return language.pick(es: "saldo ≈ ", en: "balance ≈ ", ko: "잔액 ≈ ", zh: "余额 ≈ ") + language.list(parts)
     }
 
     /// Only when a limit is at or below 20 % of itself, or on a 429.
@@ -380,7 +396,9 @@ public enum LowBalanceRule {
         let threshold = MoneyText.balanceUSD(thresholdUSD)
         return AppLanguage.current.pick(
             es: "Saldo bajo en \(providerName): quedan ≈ \(balance) (avisas por debajo de \(threshold)).",
-            en: "Low balance on \(providerName): ≈ \(balance) left (you are warned below \(threshold)).")
+            en: "Low balance on \(providerName): ≈ \(balance) left (you are warned below \(threshold)).",
+            ko: "\(providerName)의 잔액이 부족합니다. ≈ \(balance) 남음(\(threshold) 미만이면 경고).",
+            zh: "\(providerName)余额不足：剩余 ≈ \(balance)（低于\(threshold)时提醒你）。")
     }
 
     /// A stored value that is not a positive number reads as the default.
@@ -394,11 +412,13 @@ public enum LowBalanceRule {
 public enum ProviderAccountText {
     public static var veniceNotSeen: String {
         AppLanguage.current.pick(es: "Saldo aún no visto: aparece tras el primer mensaje.",
-                                 en: "Balance not seen yet: it appears after the first message.")
+                                 en: "Balance not seen yet: it appears after the first message.",
+                                 ko: "아직 확인된 잔액이 없습니다. 첫 번째 메시지를 보낸 후 표시됩니다.", zh: "尚无余额信息：将在发送第一条消息后显示。")
     }
     public static var claudeNoBalance: String {
         AppLanguage.current.pick(es: "Anthropic no da el saldo a una clave normal.",
-                                 en: "Anthropic does not give the balance to a regular key.")
+                                 en: "Anthropic does not give the balance to a regular key.",
+                                 ko: "Anthropic은 일반 키에 잔액을 제공하지 않습니다.", zh: "Anthropic不会向普通密钥提供余额信息。")
     }
     public static let claudeBillingURL: URL = {
         guard let url = URL(string: "https://platform.claude.com/settings/billing") else {
@@ -408,21 +428,27 @@ public enum ProviderAccountText {
     }()
     public static var claudeBillingLink: String {
         AppLanguage.current.pick(es: "Ver saldo y facturación en la consola de Claude",
-                                 en: "See Balance and Billing in the Claude Console")
+                                 en: "See Balance and Billing in the Claude Console",
+                                 ko: "Claude 콘솔에서 잔액 및 청구 보기", zh: "在Claude控制台中查看余额和账单")
     }
     public static var thresholdTitle: String {
-        AppLanguage.current.pick(es: "Avisar con saldo por debajo de", en: "Warn with balance below")
+        AppLanguage.current.pick(es: "Avisar con saldo por debajo de", en: "Warn with balance below",
+                                 ko: "경고 기준 잔액", zh: "余额提醒下限")
     }
     public static var thresholdFooter: String {
         AppLanguage.current.pick(
             es: "Un aviso por sesión de gasto cuando el saldo en USD de Venice, tras un mensaje, baja de esta cifra. "
                 + "El saldo sale de las cabeceras de cada respuesta y es aproximado.",
             en: "One warning per spending session when the Venice USD balance, after a message, drops below this "
-                + "figure. The balance comes from each reply's headers and is approximate.")
+                + "figure. The balance comes from each reply's headers and is approximate.",
+            ko: "메시지를 보낸 후 Venice의 USD 잔액이 이 금액 미만으로 떨어지면 비용 집계 세션마다 한 번 경고합니다. 잔액은 각 답변의 헤더에서 가져오며 근사치입니다.",
+            zh: "发送消息后，如果Venice的USD余额低于此数值，每个费用统计会话提醒一次。余额来自每条回答的标头，为近似值。")
     }
     /// "Avisar con saldo por debajo de 1,00 $".
     public static func thresholdLabel(_ usd: Decimal) -> String {
-        thresholdTitle + " " + MoneyText.balanceUSD(usd)
+        let figure = MoneyText.balanceUSD(usd)
+        return AppLanguage.current.pick(es: "\(thresholdTitle) \(figure)", en: "\(thresholdTitle) \(figure)",
+                                        ko: "\(thresholdTitle): \(figure)", zh: "\(thresholdTitle)：\(figure)")
     }
 
     /// Older than this, or from an earlier launch, a balance is history, not the current one.
@@ -434,7 +460,8 @@ public enum ProviderAccountText {
         let age = ProviderAccountText.age(since: snapshot.observedAt, now: now)
         if snapshot.isExhausted {
             return language.pick(es: "Saldo agotado según la última respuesta (\(age)).",
-                                 en: "Balance used up according to the last reply (\(age)).")
+                                 en: "Balance used up according to the last reply (\(age)).",
+                                 ko: "마지막 답변에 따르면 잔액이 소진되었습니다(\(age)).", zh: "根据上次回答，余额已用完（\(age)）。")
         }
         let balance = [snapshot.balance.usd.map { MoneyText.balanceUSD($0) },
                        snapshot.balance.diem.map { MoneyText.diem($0) }].compactMap { $0 }
@@ -442,9 +469,11 @@ public enum ProviderAccountText {
         let figures = balance.joined(separator: " · ")
         let isStale = snapshot.launchID != launchID || now.timeIntervalSince(snapshot.observedAt) > staleAfter
         return isStale
-            ? language.pick(es: "Último saldo visto \(age): ≈ \(figures).", en: "Last balance seen \(age): ≈ \(figures).")
+            ? language.pick(es: "Último saldo visto \(age): ≈ \(figures).", en: "Last balance seen \(age): ≈ \(figures).",
+                            ko: "마지막으로 확인한 잔액(\(age)): ≈ \(figures).", zh: "上次看到的余额（\(age)）：≈ \(figures)。")
             : language.pick(es: "Saldo ≈ \(figures) · tras el mensaje de \(age).",
-                            en: "Balance ≈ \(figures) · after the message \(age).")
+                            en: "Balance ≈ \(figures) · after the message \(age).",
+                            ko: "잔액 ≈ \(figures) · \(age) 메시지 기준.", zh: "余额 ≈ \(figures) · 上次消息后的数值（\(age)）。")
     }
 
     /// The requests figure only from this launch and before its bucket refills: Anthropic's refills within minutes,
@@ -452,8 +481,8 @@ public enum ProviderAccountText {
     public static func claude(sessionCostUSD: Decimal, snapshot: ProviderAccountSnapshot?, now: Date,
                               launchID: String) -> String {
         let language = AppLanguage.current
-        var text = claudeNoBalance + language.pick(es: " Esta sesión (incluye el juez): ",
-                                                   en: " This session (judge included): ")
+        var text = language.pick(es: "Esta sesión (incluye el juez): ", en: "This session (judge included): ",
+                                 ko: "이 세션(평가 모델 포함): ", zh: "本次会话（包括裁判模型）：")
             + MoneyText.usd(sessionCostUSD)
         if let snapshot, snapshot.launchID == launchID, now.timeIntervalSince(snapshot.observedAt) <= staleAfter,
            let requests = snapshot.rateLimits.first(where: { $0.metric == .requests }), let limit = requests.limit,
@@ -461,9 +490,11 @@ public enum ProviderAccountText {
             let left = MoneyText.count(requests.remaining)
             let total = MoneyText.count(limit)
             text += language.pick(es: " · quedan \(left) de \(total) peticiones",
-                                  en: " · \(left) of \(total) requests left")
+                                  en: " · \(left) of \(total) requests left",
+                                  ko: " · 요청 \(total)회 중 \(left)회 남음", zh: " · 剩余\(left)次请求，共\(total)次")
         }
-        return text + "."
+        let period = language.pick(es: ".", en: ".", ko: ".", zh: "。")
+        return language.sentences([claudeNoBalance, text + period])
     }
 
     /// "quedan 3 peticiones (se reponen en 40 s)".
@@ -488,38 +519,68 @@ public enum ProviderAccountText {
             case .outputTokens: one ? "output token" : "output tokens"
             }
             base = "\(count) \(unit) left"
+        case .ko:
+            base = switch limit.metric {
+            case .requests: "요청 \(count)회 남음"
+            case .tokens: "\(count)토큰 남음"
+            case .inputTokens: "입력 \(count)토큰 남음"
+            case .outputTokens: "출력 \(count)토큰 남음"
+            }
+        case .zhHans:
+            base = switch limit.metric {
+            case .requests: "剩余\(count)次请求"
+            case .tokens: "剩余\(count)个token"
+            case .inputTokens: "剩余\(count)个输入token"
+            case .outputTokens: "剩余\(count)个输出token"
+            }
         }
         guard let reset = limit.resetsAt else { return base }
         let wait = duration(max(0, reset.timeIntervalSince(now)))
         let refill = switch (AppLanguage.current, bucketRefill) {
-        case (.es, true): "se reponen del todo en \(wait)"
-        case (.es, false): "se reponen en \(wait)"
-        case (.en, true): "fully refilled in \(wait)"
-        case (.en, false): "refilled in \(wait)"
+        case (.es, true): " (se reponen del todo en \(wait))"
+        case (.es, false): " (se reponen en \(wait))"
+        case (.en, true): " (fully refilled in \(wait))"
+        case (.en, false): " (refilled in \(wait))"
+        case (.ko, true): "(\(wait) 후 전부 다시 채워짐)"
+        case (.ko, false): "(\(wait) 후 다시 채워짐)"
+        case (.zhHans, true): "（\(wait)后完全恢复）"
+        case (.zhHans, false): "（\(wait)后恢复）"
         }
-        return base + " (\(refill))"
+        return base + refill
     }
 
     /// "hace 5 min", "hace 2 h", "hace 3 días"; under a minute, "hace un momento".
     public static func age(since date: Date, now: Date) -> String {
         let seconds = max(0, now.timeIntervalSince(date))
         let language = AppLanguage.current
-        if seconds < 60 { return language.pick(es: "hace un momento", en: "a moment ago") }
-        if seconds < 86_400 { return language.pick(es: "hace " + duration(seconds), en: duration(seconds) + " ago") }
+        if seconds < 60 { return language.pick(es: "hace un momento", en: "a moment ago", ko: "방금 전", zh: "刚刚") }
+        if seconds < 86_400 {
+            let time = duration(seconds)
+            return language.pick(es: "hace \(time)", en: "\(time) ago", ko: "\(time) 전", zh: "\(time)前")
+        }
         let days = Int(seconds / 86_400)
         return switch (language, days == 1) {
         case (.es, true): "hace 1 día"
         case (.es, false): "hace \(days) días"
         case (.en, true): "1 day ago"
         case (.en, false): "\(days) days ago"
+        case (.ko, _): "\(days)일 전"
+        case (.zhHans, _): "\(days)天前"
         }
     }
 
     static func duration(_ seconds: TimeInterval) -> String {
         let whole = Int(seconds.rounded())
-        if whole < 60 { return "\(whole) s" }
-        if whole < 3600 { return "\(whole / 60) min" }
-        return "\(whole / 3600) h"
+        let language = AppLanguage.current
+        if whole < 60 {
+            return language.pick(es: "\(whole) s", en: "\(whole) s", ko: "\(whole)초", zh: "\(whole)秒")
+        }
+        if whole < 3600 {
+            let minutes = whole / 60
+            return language.pick(es: "\(minutes) min", en: "\(minutes) min", ko: "\(minutes)분", zh: "\(minutes)分钟")
+        }
+        let hours = whole / 3600
+        return language.pick(es: "\(hours) h", en: "\(hours) h", ko: "\(hours)시간", zh: "\(hours)小时")
     }
 }
 
@@ -537,9 +598,9 @@ enum MoneyText {
         dollars(balances.string(from: value as NSDecimalNumber) ?? "\(value)")
     }
 
-    /// The sign after the figure in Spanish, before it in English.
+    /// The sign after the figure in Spanish, before it in the others.
     private static func dollars(_ figure: String) -> String {
-        AppLanguage.current.pick(es: figure + " $", en: "$" + figure)
+        AppLanguage.current.pick(es: "\(figure) $", en: "$\(figure)", ko: "$\(figure)", zh: "$\(figure)")
     }
 
     static func diem(_ value: Decimal) -> String {
@@ -568,7 +629,9 @@ enum MoneyText {
         return formatter
     }()
 
-    private static var costs: NumberFormatter { AppLanguage.current == .en ? costsEN : costsES }
+    private static var costs: NumberFormatter {
+        AppLanguage.current.select(es: costsES, en: costsEN, ko: costsEN, zh: costsEN)
+    }
 
     private static let balancesES: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -588,7 +651,9 @@ enum MoneyText {
         return formatter
     }()
 
-    private static var balances: NumberFormatter { AppLanguage.current == .en ? balancesEN : balancesES }
+    private static var balances: NumberFormatter {
+        AppLanguage.current.select(es: balancesES, en: balancesEN, ko: balancesEN, zh: balancesEN)
+    }
 
     private static let countsES: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -606,7 +671,9 @@ enum MoneyText {
         return formatter
     }()
 
-    private static var counts: NumberFormatter { AppLanguage.current == .en ? countsEN : countsES }
+    private static var counts: NumberFormatter {
+        AppLanguage.current.select(es: countsES, en: countsEN, ko: countsEN, zh: countsEN)
+    }
 }
 
 /// Provider limit errors worth naming, read from a non-2xx body.
@@ -643,6 +710,41 @@ public enum RemoteLimitKind: String, Hashable, Sendable {
         switch AppLanguage.current {
         case .es: spanishSentence(providerName: name, code: code, consoleURL: consoleURL)
         case .en: englishSentence(providerName: name, code: code, consoleURL: consoleURL)
+        case .ko: koreanSentence(providerName: name, code: code, consoleURL: consoleURL)
+        case .zhHans: chineseSentence(providerName: name, code: code, consoleURL: consoleURL)
+        }
+    }
+
+    private func koreanSentence(providerName name: String, code: String, consoleURL: URL?) -> String {
+        let console = consoleURL.map { " (콘솔: \($0.absoluteString))" } ?? ""
+        return switch self {
+        case .insufficientBalance:
+            "\(name)의 잔액이 소진되었습니다\(code). 계속하려면 크레딧을 충전하십시오.\(console)"
+        case .keyUSDSpendLimit:
+            "\(name)에서 키가 USD 비용 한도에 도달했습니다\(code). 콘솔에서 한도를 높이십시오.\(console)"
+        case .keyDiemSpendLimit:
+            "\(name)에서 키가 DIEM 비용 한도에 도달했습니다\(code). 콘솔에서 한도를 높이십시오.\(console)"
+        case .missingCredentials:
+            "\(name)에서 유효한 키를 받지 못했습니다\(code). 저장된 키를 확인하십시오."
+        case .monthlySpendCap:
+            "\(name)에서 현재 등급의 월별 비용 한도에 도달했습니다\(code). 콘솔에서 등급을 높이거나 다음 달까지 기다리십시오."
+        case .rampLimit:
+            "사용량이 늘어나는 동안 \(name)에서 속도를 제한합니다\(code). 잠시 후 다시 시도하십시오."
+        case .userSpendLimit:
+            "\(name)에서 사용자가 설정한 비용 한도에 도달했습니다\(code). 계속하려면 콘솔에서 한도를 높이십시오."
+        }
+    }
+
+    private func chineseSentence(providerName name: String, code: String, consoleURL: URL?) -> String {
+        let console = consoleURL.map { "（控制台：\($0.absoluteString)）" } ?? ""
+        return switch self {
+        case .insufficientBalance: "你在\(name)的余额已用完\(code)。请充值后继续。\(console)"
+        case .keyUSDSpendLimit: "密钥已达到其在\(name)的USD费用上限\(code)。请在控制台中提高上限。\(console)"
+        case .keyDiemSpendLimit: "密钥已达到其在\(name)的DIEM费用上限\(code)。请在控制台中提高上限。\(console)"
+        case .missingCredentials: "\(name)未收到有效的密钥\(code)。请检查已保存的密钥。"
+        case .monthlySpendCap: "已达到\(name)对你当前级别设定的每月费用上限\(code)。请在控制台中提升级别，或等到下个月。"
+        case .rampLimit: "\(name)会在你的用量增长期间限制速度\(code)。请稍后再试。"
+        case .userSpendLimit: "你已达到自己在\(name)设置的费用上限\(code)。请在其控制台中提高上限后继续。"
         }
     }
 

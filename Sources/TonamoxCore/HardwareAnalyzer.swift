@@ -593,15 +593,16 @@ public enum HardwareAnalyzer {
 
     // MARK: Expert offload
 
-    /// Metal compute buffers with expert offload, in GB. A guess: the real size depends on the vocabulary and the
-    /// physical batch, and is not measured on a device.
+    /// Metal compute buffers with expert offload, in GB. A guess, not measured on a device: Inkling 2 alone needs about
+    /// 2 copies of the logits × 256-token micro-batch × vocabulary × 4 bytes, over 0.3 GB past 157,000 tokens.
     public static let offloadComputeBufferGB = 0.3
     /// llama.cpp context and framework overhead with expert offload, in GB.
     public static let offloadOverheadGB = 0.2
     /// Share of the budget the resident part may take.
     static let offloadBudgetShare = 0.8
-    /// Contexts expert offload picks from: the reference app runs Inkling 2 Mini at 1,024 tokens.
-    static let offloadContextRange = 1024...2048
+    /// Contexts expert offload picks from: the reference app runs Inkling 2 Mini at 1,024 tokens, and a pasted log of
+    /// 45 lines leaves no room for an answer at 2,048.
+    static let offloadContextRange = 1024...4096
 
     /// The plan when `model` is a GGUF mixture of experts with a measured footprint (``ExpertRouting/expertSizeMB``)
     /// whose resident part fits under ``offloadBudgetShare`` of `availableGB` at 1,024 tokens or more, and whose
@@ -669,7 +670,9 @@ public enum HardwareAnalyzer {
             guard let plan = plain.expertOffload else {
                 return [.excellent, .good, .marginal].contains(plain.fitLevel) ? .ignored : .streamsLayers
             }
-            return .allocates(placement: .cpu, window: plan.contextLength)
+            let window = model.contextWindowOverride == nil
+                ? offloadContextWindow(for: model, availableGB: available) : plan.contextLength
+            return .allocates(placement: .cpu, window: window)
         case .cpu, .cpuFirstLayers:
             let window = model.contextWindowOverride.map { chosenContextWindow($0, for: model) }
                 ?? (placement == .cpu ? offloadContextWindow(for: model, availableGB: available)
@@ -678,9 +681,10 @@ public enum HardwareAnalyzer {
         }
     }
 
-    /// Context window with the routed experts mapped from the file: the largest of 1,024 to 2,048 tokens (512-token
+    /// Context window with the routed experts mapped from the file: the largest of 1,024 to 4,096 tokens (512-token
     /// steps) whose cache fits next to the resident weights under ``offloadBudgetShare``, else 1,024; never past
-    /// ``Model/maxContextLength``. Without a measured footprint, ``recommendedContextWindow(for:availableGB:)``.
+    /// ``Model/maxContextLength``, and past 2,048 only when ``Model/expertCache`` fits too. Without a measured
+    /// footprint, ``recommendedContextWindow(for:availableGB:)``.
     ///
     /// - Parameter availableGB: override the live memory reading (for tests).
     public static func offloadContextWindow(for model: Model, availableGB: Double? = nil) -> Int {
@@ -699,7 +703,11 @@ public enum HardwareAnalyzer {
         let ceiling = model.maxContextLength.flatMap { $0 > 0 ? $0 : nil } ?? .max
         let candidates = stride(from: offloadContextRange.upperBound, through: offloadContextRange.lowerBound, by: -512)
             .map { min($0, ceiling) }
-        return candidates.first { model.estimatedKVCacheGB(contextLength: $0) < room }
+        // Past 2,048 the window also leaves room for the expert cache, so a longer automatic one never refuses it.
+        let expertCacheGB = model.expertCache?.allocatedGB ?? 0
+        return candidates.first {
+            model.estimatedKVCacheGB(contextLength: $0) < ($0 > 2048 ? room - expertCacheGB : room)
+        }
     }
 
     /// Assess a single model against the hardware profile.

@@ -16,16 +16,20 @@ public enum PerfMetric: String, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .totalTime: language.pick(es: "Tiempo total", en: "Total time")
-        case .medianSeconds: language.pick(es: "Mediana por prueba", en: "Median per test")
-        case .p90Seconds: language.pick(es: "p90 por prueba", en: "p90 per test")
-        case .timeToFirstToken: language.pick(es: "Primer token (mediana)", en: "First token (median)")
-        case .decodeRate: language.pick(es: "Decode (mediana)", en: "Decode (median)")
-        case .prefillRate: language.pick(es: "Prefill (mediana)", en: "Prefill (median)")
-        case .generatedTokens: language.pick(es: "Tokens generados", en: "Tokens generated")
-        case .peakMemory: language.pick(es: "Memoria máxima", en: "Peak memory")
-        case .worstThermal: language.pick(es: "Térmico peor", en: "Worst thermal")
-        case .coverage: language.pick(es: "Datos del motor", en: "Engine data")
+        case .totalTime: language.pick(es: "Tiempo total", en: "Total time", ko: "총 시간", zh: "总时间")
+        case .medianSeconds: language.pick(es: "Mediana por prueba", en: "Median per test", ko: "테스트당 중앙값",
+                                           zh: "每项测试中位数")
+        case .p90Seconds: language.pick(es: "p90 por prueba", en: "p90 per test", ko: "테스트당 p90", zh: "每项测试p90")
+        case .timeToFirstToken: language.pick(es: "Primer token (mediana)", en: "First token (median)",
+                                              ko: "첫 토큰(중앙값)", zh: "首个token（中位数）")
+        case .decodeRate: language.pick(es: "Decode (mediana)", en: "Decode (median)", ko: "디코딩(중앙값)", zh: "解码（中位数）")
+        case .prefillRate: language.pick(es: "Prefill (mediana)", en: "Prefill (median)", ko: "프리필(중앙값)",
+                                         zh: "预填充（中位数）")
+        case .generatedTokens: language.pick(es: "Tokens generados", en: "Tokens generated", ko: "생성된 토큰",
+                                             zh: "生成的token")
+        case .peakMemory: language.pick(es: "Memoria máxima", en: "Peak memory", ko: "최대 메모리", zh: "内存峰值")
+        case .worstThermal: language.pick(es: "Térmico peor", en: "Worst thermal", ko: "최고 발열 단계", zh: "最高发热状态")
+        case .coverage: language.pick(es: "Datos del motor", en: "Engine data", ko: "엔진 데이터", zh: "引擎数据")
         }
     }
 
@@ -33,16 +37,16 @@ public enum PerfMetric: String, CaseIterable, Sendable {
     public var shortTitle: String {
         let language = AppLanguage.current
         return switch self {
-        case .totalTime: language.pick(es: "Total", en: "Total")
-        case .medianSeconds: language.pick(es: "Mediana", en: "Median")
-        case .p90Seconds: language.pick(es: "p90", en: "p90")
-        case .timeToFirstToken: language.pick(es: "1.er token", en: "1st token")
-        case .decodeRate: language.pick(es: "Decode", en: "Decode")
-        case .prefillRate: language.pick(es: "Prefill", en: "Prefill")
-        case .generatedTokens: language.pick(es: "Tokens", en: "Tokens")
-        case .peakMemory: language.pick(es: "Memoria", en: "Memory")
-        case .worstThermal: language.pick(es: "Térmico", en: "Thermal")
-        case .coverage: language.pick(es: "Con datos", en: "With data")
+        case .totalTime: language.pick(es: "Total", en: "Total", ko: "총 시간", zh: "总时间")
+        case .medianSeconds: language.pick(es: "Mediana", en: "Median", ko: "중앙값", zh: "中位数")
+        case .p90Seconds: language.pick(es: "p90", en: "p90", ko: "p90", zh: "p90")
+        case .timeToFirstToken: language.pick(es: "1.er token", en: "1st token", ko: "첫 토큰", zh: "首个token")
+        case .decodeRate: language.pick(es: "Decode", en: "Decode", ko: "디코딩", zh: "解码")
+        case .prefillRate: language.pick(es: "Prefill", en: "Prefill", ko: "프리필", zh: "预填充")
+        case .generatedTokens: language.pick(es: "Tokens", en: "Tokens", ko: "토큰", zh: "token数")
+        case .peakMemory: language.pick(es: "Memoria", en: "Memory", ko: "메모리", zh: "内存")
+        case .worstThermal: language.pick(es: "Térmico", en: "Thermal", ko: "발열", zh: "发热")
+        case .coverage: language.pick(es: "Con datos", en: "With data", ko: "데이터 있음", zh: "有数据")
         }
     }
 
@@ -79,7 +83,9 @@ public enum PerfMetric: String, CaseIterable, Sendable {
         case .peakMemory: CapabilityPerfText.memory(summary.peakFootprintBytes)
         case .worstThermal: CapabilityPerfText.thermal(summary.worstThermal)
         case .coverage: AppLanguage.current.pick(es: "\(summary.perfProbes) de \(summary.countedProbes)",
-                                                 en: "\(summary.perfProbes) of \(summary.countedProbes)")
+                                                 en: "\(summary.perfProbes) of \(summary.countedProbes)",
+                                                 ko: "\(summary.countedProbes)개 중 \(summary.perfProbes)개",
+                                                 zh: "\(summary.perfProbes)/\(summary.countedProbes)")
             + (summary.timedOutProbes > 0 ? " · " + CapabilityPerfText.timedOut(summary.timedOutProbes) : "")
         }
     }
@@ -202,7 +208,9 @@ public enum CapabilityPerfComparison {
             es: "Una prueba con tiempo agotado o saltada cuenta el tiempo hasta el corte: esos tiempos son un mínimo y "
                 + "no se marcan como el más rápido.",
             en: "A timed-out or skipped test counts the time until the cut: those times are a minimum and are not "
-                + "marked as the fastest.")
+                + "marked as the fastest.",
+            ko: "시간이 초과되거나 건너뛴 테스트는 중단될 때까지의 시간으로 계산합니다. 이 시간은 최솟값이므로 가장 빠른 값으로 표시하지 않습니다.",
+            zh: "超时或跳过的测试按截止时的用时计算：这些时间只是最小值，不会标为最快。")
     }
 
     /// ``lowerBoundNote`` when some model ran out of time on a shared probe of `level`.
@@ -219,16 +227,20 @@ public enum CapabilityPerfComparison {
         case (.es, false): "Se comparan las \(count) pruebas que todos ejecutaron."
         case (.en, true): "The only test every model ran is compared."
         case (.en, false): "The \(count) tests every model ran are compared."
+        case (.ko, _): "모든 모델에서 실행된 테스트 \(count)개를 비교합니다."
+        case (.zhHans, _): "比较所有模型都运行过的\(count)项测试。"
         }
     }
 
     /// «Tiempo total: A 12 min 04 s, el más rápido; B 25 min 10 s».
     public static func spokenRow(_ row: PerfComparisonRow, models: [ComparedModel]) -> String {
+        let language = AppLanguage.current
+        let gap = language.pick(es: " ", en: " ", ko: " ", zh: "，")
+        let fastest = language.pick(es: ", el más rápido", en: ", the fastest", ko: ", 가장 빠름", zh: "，最快")
         let cells = zip(row.cells, models).map { cell, model in
-            model.title + " " + cell.spokenValue
-                + (cell.isFastest ? AppLanguage.current.pick(es: ", el más rápido", en: ", the fastest") : "")
+            model.title + gap + cell.spokenValue + (cell.isFastest ? fastest : "")
         }
-        return row.metric.title + ": " + cells.joined(separator: "; ")
+        return language.labelled(row.metric.title, cells.joined(separator: language.clauseSemicolon))
     }
 
     // MARK: PDF
@@ -239,7 +251,9 @@ public enum CapabilityPerfComparison {
 
     /// The text under the block: the «◆» legend, ``lowerBoundNote`` when it applies, then the caveat.
     public static func legend(_ note: String?) -> String {
-        CapabilityPerfText.fasterLegend + ". " + (note.map { $0 + " " } ?? "") + CapabilityPerfText.caveat
+        let language = AppLanguage.current
+        return language.sentences([language.withPeriod(CapabilityPerfText.fasterLegend), note,
+                                   CapabilityPerfText.caveat].compactMap { $0 })
     }
 
     /// ``lowerBoundNote`` when it applies to any charted level.

@@ -34,7 +34,7 @@ extension FindingFact {
             return fitVerdict.map { Self.fitTitle($0, target: target) }
                 ?? String(localized: "Too large for \(device)", bundle: .module)
         case .auxiliaryOnly(let role, _):
-            let name = ModelArtifactKind.auxiliary(role).localizedLabel.lowercased()
+            let name = SentenceGlue.current.midSentence(ModelArtifactKind.auxiliary(role).localizedLabel)
             return String(localized: "No model file, only a \(name)", bundle: .module)
         case .possibleAdapter: return String(localized: "Might be an adapter (LoRA)", bundle: .module)
         case .filesNotVersions: return String(localized: "Files not offered as versions", bundle: .module)
@@ -76,7 +76,7 @@ extension FindingFact {
         case .modelTypeUnsupported(let type, _, _):
             return String(localized: "model_type `\(type)` is not supported", bundle: .module)
         case .unmappedWeightPrefixes(let prefixes, _, _):
-            let list = prefixes.map { "`\($0.name).`" }.joined(separator: ", ")
+            let list = SentenceGlue.current.list(prefixes.map { "`\($0.name).`" })
             return String(localized: "Weights under \(list) will not load", bundle: .module)
         case .unloadableTowers: return String(localized: "Vision or audio towers will not load", bundle: .module)
         case .staleWeightIndex: return String(localized: "Stale weight index", bundle: .module)
@@ -90,7 +90,7 @@ extension FindingFact {
         case .ropeRejected(let rope): return String(localized: "rope_scaling `\(rope)` is rejected", bundle: .module)
         case .ropeUnsupported(let rope, _): return String(localized: "rope_scaling `\(rope)` crashes the app", bundle: .module)
         case .longropeIncomplete(let missing, _):
-            let keys = missing.joined(separator: ", ")
+            let keys = SentenceGlue.current.list(missing)
             return String(localized: "longrope is missing \(keys)", bundle: .module)
         case .longropeComplete: return String(localized: "longrope rope_scaling is complete", bundle: .module)
         case .noTokenizer: return String(localized: "No tokenizer files", bundle: .module)
@@ -138,7 +138,7 @@ extension FindingFact {
             return String(localized: "\(fit.localizedSummary) on \(device) — before any conversion.", bundle: .module)
         case .fit(let subject, let fit, let tally):
             let base = Self.fitDetail(subject: subject, fit: fit, device: device)
-            return tally.map { base + " " + $0.localizedText } ?? base
+            return tally.map { SentenceGlue.current.sentences([base, $0.localizedText]) } ?? base
         case .noVersionFits(let smallest):
             let name = smallest.name ?? "?"
             let needed = smallest.requiredGB.map { "\(CheckerNumbers.decimal($0, digits: 1)) GB" } ?? "?"
@@ -147,7 +147,8 @@ extension FindingFact {
             let detail = smallest.singleFileOnly
                 ? String(localized: "The smallest single-file version (\(name)) needs ≈\(needed); the budget is \(budget). \(source)", bundle: .module)
                 : String(localized: "The smallest version (\(name)) needs ≈\(needed); the budget is \(budget). \(source)", bundle: .module)
-            return smallest.needsLayerStreaming ? detail + " " + HFFitText.layerStreamingOff : detail
+            return smallest.needsLayerStreaming
+                ? SentenceGlue.current.sentences([detail, HFFitText.layerStreamingOff]) : detail
         case .auxiliaryOnly(_, let files):
             let list = Self.code(files)
             return String(localized: "Every GGUF here is auxiliary (\(list)): it helps a model but is not one, so there is nothing to chat with.", bundle: .module)
@@ -155,12 +156,17 @@ extension FindingFact {
             let cause = Self.signalText(signal, evidence: evidence)
             return String(localized: "\(cause) suggests an adapter, but no file header could confirm it. An adapter cannot be loaded on its own and Tonamox does not apply adapters; a merged model works. The versions below are listed as model files.", bundle: .module)
         case .filesNotVersions(let files):
-            let list = files.map { "`\($0.path)` (\($0.kind.localizedLabel.lowercased()))" }.joined(separator: ", ")
+            let glue = SentenceGlue.current
+            let list = glue.list(files.map { file in
+                glue.note(glue.midSentence(file.kind.localizedLabel), after: "`\(file.path)`")
+            })
             return String(localized: "\(list): not model weights Tonamox can load on their own, so they are not counted as versions.", bundle: .module)
         case .draftHeadsIgnored(let files):
-            let list = files.map { file in
-                "`\(file.path)`" + (file.sizeBytes.map { " (\(CheckerNumbers.gigabytes($0)))" } ?? "")
-            }.joined(separator: ", ")
+            let glue = SentenceGlue.current
+            let list = glue.list(files.map { file in
+                let name = "`\(file.path)`"
+                return file.sizeBytes.map { glue.note(CheckerNumbers.gigabytes($0), after: name) } ?? name
+            })
             return String(localized: "\(list): speculative-decoding draft weights for a target model. Tonamox does not run speculative decoding, so they are not offered as versions.", bundle: .module)
         case .probableAdapter(let base, let evidence):
             let merged = Self.mergedHint(base)
@@ -170,7 +176,7 @@ extension FindingFact {
                 String(localized: "An adapter modifies a base model (`\($0)`) and cannot be loaded on its own; Tonamox does not apply adapters.", bundle: .module)
             } ?? String(localized: "An adapter modifies a base model and cannot be loaded on its own; Tonamox does not apply adapters.", bundle: .module)
             let header = String(localized: "A merged model's GGUF header says `general.type` = `model`.", bundle: .module)
-            return [said, what, merged, header].joined(separator: " ")
+            return SentenceGlue.current.sentences([said, what, merged, header])
         case .adapter(let base, let signal, let evidence):
             let what = base.map {
                 String(localized: "This repo is an adapter (LoRA) that modifies a base model (`\($0)`). It cannot be loaded on its own, and Tonamox does not apply adapters.", bundle: .module)
@@ -179,18 +185,19 @@ extension FindingFact {
                 let cause = Self.signalText(signal, evidence: evidence)
                 return String(localized: "Decided by \(cause).", bundle: .module)
             }
-            return [what, Self.mergedHint(base), decided].compactMap { $0 }.joined(separator: " ")
+            return SentenceGlue.current.sentences([what, Self.mergedHint(base), decided].compactMap { $0 })
         case .kvSlidingWindow(let kv): return Self.kvDetail(kv)
         case .kvFullSize(let kv): return Self.kvDetail(kv)
         case .mixtureOfExperts(let perToken, let routed, let activeGB, let decode):
             let read = CheckerNumbers.decimal(activeGB, digits: 2)
             let active = CheckerNumbers.integer(perToken)
             let all = CheckerNumbers.integer(routed)
-            var text = String(localized: "A token reads ≈\(read) GB of the weights (non-expert tensors plus \(active)/\(all) of the experts).", bundle: .module)
+            var parts = [String(localized: "A token reads ≈\(read) GB of the weights (non-expert tensors plus \(active)/\(all) of the experts).", bundle: .module)]
             if let speed = decode?.localizedDecodeText {
-                text += " " + String(localized: "Decode \(speed) on \(device).", bundle: .module)
+                parts.append(String(localized: "Decode \(speed) on \(device).", bundle: .module))
             }
-            return text + " " + String(localized: "The range stays uncalibrated until a MoE is measured.", bundle: .module)
+            parts.append(String(localized: "The range stays uncalibrated until a MoE is measured.", bundle: .module))
+            return SentenceGlue.current.sentences(parts)
         case .mlxWeights(let runtime):
             return String(localized: "Safetensors with MLX quantization or the `mlx` tag — loaded by mlx-swift-lm \(runtime).", bundle: .module)
         case .alsoShipsGGUF:
@@ -208,15 +215,15 @@ extension FindingFact {
                 parts.append(String(localized: "It is quantized with `\(method)`, which MLX does not read.", bundle: .module))
             }
             parts.append(String(localized: "Tonamox's catalog loads MLX conversions and GGUF only; look for an mlx-community or GGUF build of this model.", bundle: .module))
-            return parts.joined(separator: " ")
+            return SentenceGlue.current.sentences(parts)
         case .noLoadableWeights(let extensions):
             guard !extensions.isEmpty else {
                 return String(localized: "The repo ships no weight files. Tonamox loads MLX safetensors (mlx-swift-lm) and GGUF (llama.cpp).", bundle: .module)
             }
-            let shipped = extensions.map { ".\($0)" }.joined(separator: ", ")
+            let shipped = SentenceGlue.current.list(extensions.map { ".\($0)" })
             return String(localized: "The repo ships \(shipped). Tonamox loads MLX safetensors (mlx-swift-lm) and GGUF (llama.cpp).", bundle: .module)
         case .notGenerative(let reasons):
-            let list = reasons.map(\.localizedText).joined(separator: "; ")
+            let list = SentenceGlue.current.alternatives(reasons.map(\.localizedText))
             return String(localized: "It classifies, embeds or fills masks — \(list). Tonamox's runtimes chat with text generators only.", bundle: .module)
         case .configUnreadable(let problem):
             let message = problem.localizedMessage
@@ -234,17 +241,18 @@ extension FindingFact {
             return String(localized: "LLMTypeRegistry / VLMTypeRegistry in mlx-swift-lm \(runtime).", bundle: .module)
         case .modelTypeUnsupported(let type, let runtime, let text):
             let detail = String(localized: "Neither LLMTypeRegistry nor VLMTypeRegistry in mlx-swift-lm \(runtime) has `\(type)`, so `createModel` throws `unsupportedModelType`.", bundle: .module)
-            return text.map {
-                detail + " " + String(localized: "`text_config.model_type` `\($0)` is registered, but the factories dispatch on the top-level key.", bundle: .module)
-            } ?? detail
+            guard let text else { return detail }
+            let nested = String(localized: "`text_config.model_type` `\(text)` is registered, but the factories dispatch on the top-level key.", bundle: .module)
+            return SentenceGlue.current.sentences([detail, nested])
         case .unmappedWeightPrefixes(let prefixes, let type, let evidence):
             let list = Self.tensorList(prefixes, suffix: ".*")
-            return String(localized: "\(list) are not mapped for `\(type)`.", bundle: .module) + " " + CoreText.evidence(evidence)
+            let unmapped = String(localized: "\(list) are not mapped for `\(type)`.", bundle: .module)
+            return SentenceGlue.current.sentences([unmapped, CoreText.evidence(evidence)])
         case .unloadableTowers(let towers, let type, let runtime):
             let list = Self.tensorList(towers, suffix: ".*")
             return String(localized: "\(list): `\(type)` is registered only in LLMTypeRegistry, and its pinned text model has no such modules. In mlx-swift-lm \(runtime) only the gemma4 and qwen3_5 LLM sanitizers drop towers (both types load through VLMModelFactory here), so `update(parameters:verify: [.all])` throws `unhandledKeys`. Look for a text-only (`-lm-`) conversion.", bundle: .module)
         case .staleWeightIndex(let referenced):
-            let list = referenced.joined(separator: ", ")
+            let list = SentenceGlue.current.list(referenced)
             return String(localized: "model.safetensors.index.json references \(list), which the repo does not ship. mlx-swift-lm never reads the index (`loadWeights` loads every *.safetensors), so the checker used the shipped files' headers instead.", bundle: .module)
         case .extraSafetensors(let files):
             let list = Self.tensorList(files, suffix: "")
@@ -252,7 +260,7 @@ extension FindingFact {
                 ? String(localized: "\(list) is not in model.safetensors.index.json. Tonamox's downloader fetches every top-level file and mlx-swift-lm's `loadWeights` merges every *.safetensors in the snapshot, so their tensors reach `update(parameters:verify: [.all])` unhandled and it throws.", bundle: .module)
                 : String(localized: "\(list) are not in model.safetensors.index.json. Tonamox's downloader fetches every top-level file and mlx-swift-lm's `loadWeights` merges every *.safetensors in the snapshot, so their tensors reach `update(parameters:verify: [.all])` unhandled and it throws.", bundle: .module)
         case .weightMapMissingFiles(let shown, let total):
-            let list = shown.joined(separator: ", ")
+            let list = SentenceGlue.current.list(shown)
             return total == 1 ? String(localized: "\(list) is referenced but not in the repo.", bundle: .module)
                 : String(localized: "\(list) are referenced but not in the repo.", bundle: .module)
         case .weightsInSubfolder:
@@ -268,13 +276,13 @@ extension FindingFact {
         case .ropeRejected:
             return String(localized: "LlamaConfiguration (MLXLLM/Models/Llama.swift) requires `factor` and a type of linear / dynamic / llama3, and `initializeRope` then `fatalError`s on `dynamic`.", bundle: .module)
         case .ropeUnsupported(_, let supported):
-            let list = supported.joined(separator: ", ")
+            let list = SentenceGlue.current.list(supported)
             return String(localized: "MLXLMCommon/RoPEUtils.swift `initializeRope` handles \(list) and calls `fatalError(\"Unsupported RoPE type\")` for anything else.", bundle: .module)
         case .longropeIncomplete(_, let required):
-            let list = required.joined(separator: ", ")
+            let list = SentenceGlue.current.list(required)
             return String(localized: "`initializeRope` `fatalError`s when a longrope config lacks any of \(list).", bundle: .module)
         case .longropeComplete(let required):
-            let list = required.joined(separator: ", ")
+            let list = SentenceGlue.current.list(required)
             return String(localized: "It carries \(list), which RoPEUtils requires.", bundle: .module)
         case .noTokenizer:
             return String(localized: "Neither tokenizer.json, tokenizer.model nor tokenizer_config.json is in the repo root.", bundle: .module)
@@ -290,7 +298,7 @@ extension FindingFact {
         case .architectureKnown(_, let build):
             return String(localized: "Listed in llama.cpp \(build) (src/llama-arch.cpp).", bundle: .module)
         case .everyQuantSplit(let labels), .splitQuantsUnusable(let labels):
-            let list = labels.joined(separator: ", ")
+            let list = SentenceGlue.current.list(labels)
             return String(localized: "\(list). The repo does not list every part, or not under the names llama.cpp expects, so they cannot be downloaded.", bundle: .module)
         case .ggufHeaderUnreadable(let problem, let listed):
             let message = problem.localizedMessage
@@ -375,13 +383,16 @@ extension FindingFact {
             let detail = String(localized: "\(name): resident ≈ \(resident) of \(budget) GB (\(weights) GB of non-expert weights, \(cache) GB of KV cache and state at \(context) tokens, \(buffers) GB of buffers); the routed experts (≈ \(mapped) GB) stay mapped from flash and are read per token. Context capped at \(context) tokens. Decode is slower and depends on the storage; prompt processing runs the experts on the CPU. Not measured on a device.", bundle: .module)
             guard let lookupTableGB = fit.lookupTableGB else { return detail }
             let table = CheckerNumbers.decimal(lookupTableGB, digits: 1)
-            return detail + " " + String(localized: "Another \(table) GB are read from storage as needed.", bundle: .module)
+            let extra = String(localized: "Another \(table) GB are read from storage as needed.", bundle: .module)
+            return SentenceGlue.current.sentences([detail, extra])
         }
         let detail = String(localized: "\(name): \(fit.localizedSummary) on \(device).", bundle: .module)
         switch FindingFact.fit(subject, fit, tally: nil).fitVerdict {
-        case .layerStreamingOff?: return detail + " " + HFFitText.layerStreamingOff
-        case .layerStreamingOnly?: return detail + " " + String(localized: "Decode is much slower than a full load.", bundle: .module)
-        case .tight?: return detail + " " + String(localized: "Under 20 % headroom.", bundle: .module)
+        case .layerStreamingOff?: return SentenceGlue.current.sentences([detail, HFFitText.layerStreamingOff])
+        case .layerStreamingOnly?:
+            return SentenceGlue.current.sentences([detail, String(localized: "Decode is much slower than a full load.", bundle: .module)])
+        case .tight?:
+            return SentenceGlue.current.sentences([detail, String(localized: "Under 20 % headroom.", bundle: .module)])
         case .sizeAsShipped?, .tooLarge?, .fits?, .fitsWithExpertOffload?, .versionsFit?, nil: return detail
         }
     }
@@ -414,7 +425,8 @@ extension FindingFact {
         let sizes = kv.peakBytes == kv.decodingBytes
             ? String(localized: "At \(context) tokens: \(peak) MB (\(uniform) MB if every layer kept it).", bundle: .module)
             : String(localized: "At \(context) tokens: \(peak) MB at the prefill peak, \(CheckerNumbers.megabytes(kv.decodingBytes)) MB once decoding starts (\(uniform) MB if every layer kept it).", bundle: .module)
-        return parts.joined(separator: ", ") + ". " + sizes
+        let glue = SentenceGlue.current
+        return glue.sentences([glue.closed(glue.clauses(parts)), sizes])
     }
 
     private static func kvDetail(_ kv: KVFullSize) -> String {
@@ -442,7 +454,8 @@ extension FindingFact {
             let headerShape = "\(uniform.heads) × \(uniform.width)"
             return String(localized: "At \(context) tokens: \(sampled) MB (\(all) MB with every layer at \(headerShape)).", bundle: .module)
         } ?? String(localized: "At \(context) tokens: \(sampled) MB.", bundle: .module)
-        return parts.joined(separator: ", ") + ". " + sizes
+        let glue = SentenceGlue.current
+        return glue.sentences([glue.closed(glue.clauses(parts)), sizes])
     }
 
     private static func mergedHint(_ base: String?) -> String {
@@ -453,20 +466,21 @@ extension FindingFact {
     /// `Hugging Face tags (lora)`.
     private static func signalText(_ signal: ArtifactSignal?, evidence: String?) -> String {
         let name = signal?.localizedLabel ?? String(localized: "A signal", bundle: .module)
-        return evidence.map { "\(name) (\($0))" } ?? name
+        return evidence.map { SentenceGlue.current.note($0, after: name) } ?? name
     }
 
     private static func code(_ names: [String]) -> String {
-        names.map { "`\($0)`" }.joined(separator: ", ")
+        SentenceGlue.current.list(names.map { "`\($0)`" })
     }
 
     private static func tensorList(_ items: [TensorPrefixCount], suffix: String) -> String {
-        items.map { item in
+        SentenceGlue.current.list(items.map { item in
             let name = "`\(item.name)\(suffix)`"
             guard let tensors = item.tensors else { return name }
             let count = CheckerNumbers.integer(tensors)
-            return name + " " + String(localized: "(\(count) tensors)", bundle: .module)
-        }.joined(separator: ", ")
+            let note = String(localized: "(\(count) tensors)", bundle: .module)
+            return SentenceGlue.current == .latin ? name + " " + note : name + note
+        })
     }
 }
 
@@ -487,7 +501,7 @@ extension VersionTally {
         if layerStreamingOff > 0 {
             parts.append(String(localized: "\(CheckerNumbers.integer(layerStreamingOff)) only by layer streaming, which is off on iPhone and iPad", bundle: .module))
         }
-        return parts.joined(separator: ", ") + "."
+        return SentenceGlue.current.closed(SentenceGlue.current.clauses(parts))
     }
 }
 
@@ -496,10 +510,10 @@ extension NonGenerativeReason {
         switch self {
         case .pipeline(let tag): String(localized: "pipeline `\(tag)`", bundle: .module)
         case .architectures(let names):
-            String(localized: "architecture \(names.map { "`\($0)`" }.joined(separator: ", "))", bundle: .module)
+            String(localized: "architecture \(SentenceGlue.current.list(names.map { "`\($0)`" }))", bundle: .module)
         case .encoderModelType(let type): String(localized: "encoder model type `\(type)`", bundle: .module)
         case .embeddingTags(let tags):
-            String(localized: "tags \(tags.map { "`\($0)`" }.joined(separator: ", "))", bundle: .module)
+            String(localized: "tags \(SentenceGlue.current.list(tags.map { "`\($0)`" }))", bundle: .module)
         case .embeddingName(let name): String(localized: "an embedding model by name (`\(name)`)", bundle: .module)
         }
     }
@@ -542,7 +556,7 @@ extension FetchProblem {
         case 404?:
             return String(localized: "\(resource): not found (HTTP 404)", bundle: .module)
         case let code?:
-            return "\(resource): HTTP \(code)"
+            return SentenceGlue.current.labeled(resource, "HTTP \(code)")
         case nil:
             break
         }

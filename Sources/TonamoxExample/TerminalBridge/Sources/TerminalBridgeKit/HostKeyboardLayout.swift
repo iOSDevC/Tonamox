@@ -35,9 +35,9 @@ public struct LayoutVerification: Hashable, Sendable {
     public let evidence: String?
     /// What was typed, as the badge names it ("lo que tecleó…"). Nil falls back to a count.
     public var scope: String? { scopeNames?.text }
-    let scopeNames: BilingualText?
+    let scopeNames: LocalizedCopy?
 
-    init(verifiedCharacters: Set<Character>, evidence: String?, scope: BilingualText? = nil) {
+    init(verifiedCharacters: Set<Character>, evidence: String?, scope: LocalizedCopy? = nil) {
         self.verifiedCharacters = verifiedCharacters
         self.evidence = evidence
         scopeNames = scope
@@ -52,18 +52,26 @@ public struct LayoutVerification: Hashable, Sendable {
 
     public var summary: String {
         let language = AppLanguage.current
-        if isFullyVerified { return language.pick(es: "Verificada en hardware.", en: "Verified on hardware.") }
+        if isFullyVerified {
+            return language.pick(es: "Verificada en hardware.", en: "Verified on hardware.",
+                                 ko: "하드웨어에서 확인했습니다.", zh: "已在硬件上验证。")
+        }
         if verifiedCharacters.isEmpty {
-            return language.pick(es: "No verificada en hardware.", en: "Not verified on hardware.")
+            return language.pick(es: "No verificada en hardware.", en: "Not verified on hardware.",
+                                 ko: "하드웨어에서 확인하지 않았습니다.", zh: "未在硬件上验证。")
         }
         if let scope {
             return language.pick(es: "Verificado en hardware solo \(scope). El resto, no.",
-                                 en: "Verified on hardware only \(scope). The rest, not.")
+                                 en: "Verified on hardware only \(scope). The rest, not.",
+                                 ko: "하드웨어에서 다음만 확인함: \(scope). 나머지는 확인하지 않았습니다.",
+                                 zh: "在硬件上仅验证了\(scope)。其余部分未验证。")
         }
         let count = verifiedCharacters.count
         let total = HostKeyboardLayout.printableASCII.count
         return language.pick(es: "Verificados en hardware \(count) de \(total) caracteres. El resto, no.",
-                             en: "Verified on hardware: \(count) of \(total) characters. The rest, not.")
+                             en: "Verified on hardware: \(count) of \(total) characters. The rest, not.",
+                             ko: "하드웨어에서 \(total)자 중 \(count)자를 확인했습니다. 나머지는 확인하지 않았습니다.",
+                             zh: "已在硬件上验证\(count)个字符，共\(total)个。其余字符未验证。")
     }
 
     /// Distinct characters of `text` outside verifiedCharacters, in order of first appearance.
@@ -82,8 +90,8 @@ public struct HostKeyboardLayout: Identifiable, Sendable {
     public var title: String { names.text }
     /// What the user selects as input source on the computer, as that OS names it in each language.
     public var hostInputSource: String { inputSourceNames.text }
-    let names: BilingualText
-    let inputSourceNames: BilingualText
+    let names: LocalizedCopy
+    let inputSourceNames: LocalizedCopy
     public let permittedModifiers: HIDModifierSet
     public let verification: LayoutVerification
     public let probeLine: String
@@ -93,8 +101,8 @@ public struct HostKeyboardLayout: Identifiable, Sendable {
     init(
         id: HostKeyboardLayoutID,
         host: HostOS,
-        names: BilingualText,
-        inputSourceNames: BilingualText,
+        names: LocalizedCopy,
+        inputSourceNames: LocalizedCopy,
         permittedModifiers: HIDModifierSet,
         verification: LayoutVerification,
         probeLine: String,

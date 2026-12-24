@@ -58,7 +58,15 @@ public struct NetworkOutputLine: Hashable, Sendable {
                 + "este reenvío por cable USB. Sin él, curl envía la salida al propio ordenador y no llega al iPhone.",
             en: "The server listens only on 127.0.0.1: before running the command, keep this USB cable forward "
                 + "running on the computer. Without it, curl sends the output to the computer itself and it never "
-                + "reaches the iPhone."))
+                + "reaches the iPhone.",
+            ko: """
+                서버는 127.0.0.1에서만 연결을 받습니다. 명령어를 실행하기 전에 컴퓨터에서 이 USB 케이블 포트 포워딩을 실행해 두십시오. \
+                포트 포워딩이 없으면 curl이 출력을 컴퓨터 자체로 보내므로 iPhone에 도달하지 않습니다.
+                """,
+            zh: """
+                服务器仅在127.0.0.1上监听：运行命令之前，请先在电脑上运行此USB连接线端口转发，并保持其运行。否则，curl会将输出发送到电脑自身，\
+                无法到达iPhone。
+                """))
     }
 }
 
@@ -72,33 +80,65 @@ public enum NetworkOutputRefusal: Error, Hashable, Sendable {
     case invalidSuffix
 
     static var sendWithout: String {
-        AppLanguage.current.pick(es: " Se puede enviar sin el envío por red.",
-                                 en: " It can be sent without network sending.")
+        AppLanguage.current.pick(es: "Se puede enviar sin el envío por red.",
+                                 en: "It can be sent without network sending.",
+                                 ko: "네트워크 전송 없이 보낼 수 있습니다.", zh: "可以不使用网络发送，直接发送命令。")
     }
 
-    /// Says how to go on where there is a way. The capture rule's own text stays as `CaptureRefusal` writes it.
+    /// Says how to go on where there is a way.
     public var message: String {
+        let language = AppLanguage.current
+        return switch self {
+        case .rule(let refusal):
+            refusal.canBeSentWithoutCapture ? language.sentences([reason, Self.sendWithout]) : reason
+        case .tooLong: language.sentences([reason, Self.sendWithout])
+        case .windows, .invalidSuffix: reason
+        }
+    }
+
+    private var reason: String {
         switch (self, AppLanguage.current) {
-        case (.rule(let refusal), let language):
-            language.pick(es: "Sin envío por red (mismas reglas que «Capturar salida»): ",
-                          en: "No network sending (same rules as “Capture Output”): ")
-                + refusal.message.replacingOccurrences(of: CaptureRefusal.sendWithoutCapture, with: Self.sendWithout)
+        case (.rule(let refusal), .es): "Sin envío por red (mismas reglas que «Capturar salida»): \(refusal.reason)"
+        case (.rule(let refusal), .en): "No network sending (same rules as “Capture Output”): \(refusal.reason)"
+        case (.rule(let refusal), .ko): "네트워크 전송을 사용할 수 없음(‘출력 캡처’와 같은 규칙): \(refusal.reason)"
+        case (.rule(let refusal), .zhHans): "无法使用网络发送（规则与“捕获输出”相同）。\(refusal.reason)"
         case (.windows, .es):
             "El envío por red usa curl y una tubería de shell POSIX; en Windows (PowerShell) no funciona. Elige macOS "
                 + "o Linux como sistema del ordenador si es el caso."
         case (.windows, .en):
             "Network sending uses curl and a POSIX shell pipe; it does not work on Windows (PowerShell). Choose "
                 + "macOS or Linux as the computer's system if that is the case."
+        case (.windows, .ko):
+            """
+            네트워크 전송은 curl과 POSIX 셸 파이프를 사용하므로 Windows(PowerShell)에서는 작동하지 않습니다. 컴퓨터가 macOS 또는 \
+            Linux라면 ‘컴퓨터 운영 체제’에서 해당 항목을 선택하십시오.
+            """
+        case (.windows, .zhHans):
+            "网络发送使用curl和POSIX shell管道，在Windows（PowerShell）上无法使用。如果你的电脑运行的是macOS或Linux，请在“电脑系统”中选择对应的系统。"
         case (.tooLong(let bytes, let suffixBytes), .es):
             "Con el envío por red la línea ocuparía \(bytes) bytes; el máximo es \(CommandTextPolicy.maxBytes) y el "
-                + "final con el enlace ocupa \(suffixBytes)." + Self.sendWithout
+                + "final con el enlace ocupa \(suffixBytes)."
         case (.tooLong(let bytes, let suffixBytes), .en):
             "With network sending the line would take \(bytes) bytes; the maximum is \(CommandTextPolicy.maxBytes) "
-                + "and the ending with the link takes \(suffixBytes)." + Self.sendWithout
+                + "and the ending with the link takes \(suffixBytes)."
+        case (.tooLong(let bytes, let suffixBytes), .ko):
+            """
+            네트워크 전송을 사용하면 이 줄의 크기가 \(bytes)바이트가 됩니다. 최대 크기는 \(CommandTextPolicy.maxBytes)바이트이며, \
+            링크가 포함된 끝부분이 \(suffixBytes)바이트를 차지합니다.
+            """
+        case (.tooLong(let bytes, let suffixBytes), .zhHans):
+            """
+            使用网络发送时，此行将占用\(bytes)字节；上限为\(CommandTextPolicy.maxBytes)字节，\
+            而带有链接的结尾部分占用\(suffixBytes)字节。
+            """
         case (.invalidSuffix, .es):
             "El enlace del servidor no tiene la forma esperada; no se ha añadido nada."
         case (.invalidSuffix, .en):
             "The server's link does not have the expected form; nothing was added."
+        case (.invalidSuffix, .ko):
+            "서버 링크가 예상한 형식이 아닙니다. 아무것도 추가하지 않았습니다."
+        case (.invalidSuffix, .zhHans):
+            "服务器链接的格式不符合预期；未添加任何内容。"
         }
     }
 }
@@ -138,6 +178,54 @@ public enum NetworkTicketPhase: Hashable, Sendable {
         switch AppLanguage.current {
         case .es: spanishText(now: now, time: time)
         case .en: englishText(now: now, time: time)
+        case .ko: koreanText(now: now, time: time)
+        case .zhHans: chineseText(now: now, time: time)
+        }
+    }
+
+    private func koreanText(now: Date, time: (Date) -> String) -> String {
+        switch self {
+        case .open(let expiresAt) where now >= expiresAt:
+            """
+            링크가 \(time(expiresAt))에 만료되어 서버에서 더 이상 받지 않습니다. 새 링크를 받으려면 \
+            ‘네트워크를 통해 iPhone으로 출력 보내기’를 껐다가 다시 켜십시오.
+            """
+        case .open(let expiresAt):
+            """
+            일회성 링크이며 \(time(expiresAt))에 만료됩니다. 컴퓨터에서 명령어를 실행하면 출력이 이 iPhone에 도착하고, 사용자가 \
+            검토한 후에 모델로 보냅니다. 링크는 비밀이지만 명령어가 실행되는 동안 컴퓨터의 ‘ps’에 표시되며, 줄을 복사하면 유니버설 \
+            클립보드를 통해 전달됩니다(2분). 다른 프로그램이 먼저 사용하면 경고가 표시됩니다.
+            """
+        case .used(let receivedAt, false):
+            "링크 사용됨: 출력이 \(time(receivedAt))에 도착했습니다. 같은 링크로 다시 보내면 거부됩니다."
+        case .used(let receivedAt, true):
+            """
+            링크 사용됨: 출력이 \(time(receivedAt))에 도착했으며, 그 후 같은 링크로 다시 보낸 내용은 거부되었습니다. \
+            다른 프로그램이나 기기가 링크를 보았을 수 있습니다. 받은 출력이 본인의 것인지 확인하십시오.
+            """
+        case .cancelledByServerStop:
+            "링크 취소됨: 웹 서버가 중단되었습니다. 이미 줄을 입력했다면 실행할 때 curl이 실패합니다."
+        }
+    }
+
+    private func chineseText(now: Date, time: (Date) -> String) -> String {
+        switch self {
+        case .open(let expiresAt) where now >= expiresAt:
+            "链接已于\(time(expiresAt))过期：服务器不再接受此链接。请关闭“通过网络将输出发送到iPhone”，然后重新打开，以获取新链接。"
+        case .open(let expiresAt):
+            """
+            一次性链接，将于\(time(expiresAt))过期。在电脑上运行命令后，输出会到达此iPhone，由你检查后再发送给模型。链接是保密的，\
+            但命令运行期间会显示在电脑的“ps”中；如果拷贝此行，链接还会经过通用剪贴板（2分钟）。如果其他程序先使用了链接，你会看到警告。
+            """
+        case .used(let receivedAt, false):
+            "链接已使用：输出已于\(time(receivedAt))到达。使用同一链接再次发送会被拒绝。"
+        case .used(let receivedAt, true):
+            """
+            链接已使用：输出已于\(time(receivedAt))到达，之后使用同一链接的另一次发送被拒绝。其他程序或设备可能看到了此链接：\
+            请确认收到的输出确实来自你的命令。
+            """
+        case .cancelledByServerStop:
+            "链接已取消：网页服务器已停止。如果你已经输入此行，运行时curl会失败。"
         }
     }
 
@@ -237,7 +325,9 @@ public struct NetworkPaste: Hashable, Sendable {
             es: "La salida recibida por red no tiene texto visible después de quitar códigos de control. No se ha "
                 + "enviado nada al modelo.",
             en: "The output received over the network has no visible text after removing control codes. Nothing was "
-                + "sent to the model.")
+                + "sent to the model.",
+            ko: "네트워크로 받은 출력에서 제어 코드를 제거한 후 남은 텍스트가 없습니다. 모델에 아무것도 보내지 않았습니다.",
+            zh: "通过网络收到的输出在移除控制代码后没有可见文本。未向模型发送任何内容。")
     }
 
     /// `text` is the server's lossy UTF-8 decoding (U+FFFD for invalid sequences, NUL removed); the sanitiser
@@ -256,22 +346,32 @@ public struct NetworkPaste: Hashable, Sendable {
     public var provenanceLines: [String] {
         let language = AppLanguage.current
         var lines = [
-            language.pick(es: "Enlace: ", en: "Link: ") + language.quoted(facts.label),
-            language.pick(es: "Enviada desde: ", en: "Sent from: ") + facts.peer,
-            language.pick(es: "Recibidos: \(facts.receivedBytes) bytes", en: "Received: \(facts.receivedBytes) bytes"),
+            language.pick(es: "Enlace: «\(facts.label)»", en: "Link: “\(facts.label)”", ko: "링크: ‘\(facts.label)’",
+                          zh: "链接：“\(facts.label)”"),
+            language.pick(es: "Enviada desde: \(facts.peer)", en: "Sent from: \(facts.peer)",
+                          ko: "보낸 곳: \(facts.peer)", zh: "发送自：\(facts.peer)"),
+            language.pick(es: "Recibidos: \(facts.receivedBytes) bytes", en: "Received: \(facts.receivedBytes) bytes",
+                          ko: "수신: \(facts.receivedBytes)바이트", zh: "已接收：\(facts.receivedBytes)字节"),
         ]
         if let status = facts.exitStatus {
-            lines.append(language.pick(es: "Estado de salida: ", en: "Exit status: ") + "\(status)")
+            lines.append(language.pick(es: "Estado de salida: \(status)", en: "Exit status: \(status)",
+                                       ko: "종료 상태: \(status)", zh: "退出状态：\(status)"))
         }
         if facts.invalidSequences > 0 {
-            lines.append(language.pick(es: "Secuencias UTF-8 no válidas sustituidas: ",
-                                       en: "Invalid UTF-8 sequences replaced: ") + "\(facts.invalidSequences)")
+            let count = facts.invalidSequences
+            lines.append(language.pick(es: "Secuencias UTF-8 no válidas sustituidas: \(count)",
+                                       en: "Invalid UTF-8 sequences replaced: \(count)",
+                                       ko: "대치된 잘못된 UTF-8 시퀀스: \(count)개", zh: "已替换的无效UTF-8序列：\(count)个"))
         }
         let cut = switch (language, output.wasCut) {
         case (.es, true): "Recortada: sí, al modelo solo llegan los últimos \(output.byteCount) bytes"
         case (.es, false): "Recortada: no"
         case (.en, true): "Truncated: yes, only the last \(output.byteCount) bytes reach the model"
         case (.en, false): "Truncated: no"
+        case (.ko, true): "잘림: 예. 마지막 \(output.byteCount)바이트만 모델에 전달됩니다"
+        case (.ko, false): "잘림: 아니요"
+        case (.zhHans, true): "已截断：是，只有最后\(output.byteCount)字节会到达模型"
+        case (.zhHans, false): "已截断：否"
         }
         lines.append(cut)
         return lines
@@ -284,7 +384,9 @@ public struct NetworkPaste: Hashable, Sendable {
                 es: "Llegó de un equipo que no es el permitido (o aún no había ninguno): puede no ser la salida que "
                     + "esperas.",
                 en: "It came from a device that is not the allowed one (or there was none yet): it may not be the "
-                    + "output you expect."))
+                    + "output you expect.",
+                ko: "허용된 기기가 아닌 다른 기기에서 왔거나, 아직 허용된 기기가 없을 때 도착했습니다. 예상한 출력이 아닐 수 있습니다.",
+                zh: "此输出来自未获允许的设备（或当时还没有允许的设备）：可能不是你预期的输出。"))
         }
         if facts.laterPostRefused {
             warnings.append(AppLanguage.current.pick(
@@ -292,7 +394,15 @@ public struct NetworkPaste: Hashable, Sendable {
                     + "pudo verlo (por ejemplo en «ps»). Esta salida puede no ser la de tu orden.",
                 en: "Someone posted with this link again, at the same time or later, and it was refused: another "
                     + "program or device may have seen it (for example in “ps”). This output may not be your "
-                    + "command's."))
+                    + "command's.",
+                ko: """
+                    누군가 동시에 또는 나중에 이 링크로 다시 보냈으며 그 내용은 거부되었습니다. 다른 프로그램이나 기기가 링크를 보았을 \
+                    수 있습니다(예: ‘ps’에서). 이 출력은 사용자의 명령어에서 나온 것이 아닐 수 있습니다.
+                    """,
+                zh: """
+                    有人在同一时间或之后再次使用此链接发送内容，已被拒绝：其他程序或设备可能看到了此链接（例如在“ps”中）。\
+                    此输出可能并非来自你的命令。
+                    """))
         }
         return warnings
     }
@@ -359,6 +469,8 @@ public struct IncomingOutputQueue<Item: Identifiable & Sendable>: Sendable where
         case (.es, false): "\(waiting.count) salidas recibidas"
         case (.en, true): "1 output received"
         case (.en, false): "\(waiting.count) outputs received"
+        case (.ko, _): "받은 출력 \(waiting.count)개"
+        case (.zhHans, _): "已收到\(waiting.count)个输出"
         }
         let lost = switch (AppLanguage.current, dropped) {
         case (_, 0): ""
@@ -366,6 +478,8 @@ public struct IncomingOutputQueue<Item: Identifiable & Sendable>: Sendable where
         case (.es, _): " (se descartaron \(dropped) antiguas)"
         case (.en, 1): " (1 old one dropped)"
         case (.en, _): " (\(dropped) old ones dropped)"
+        case (.ko, _): "(오래된 출력 \(dropped)개 폐기됨)"
+        case (.zhHans, _): "（已丢弃\(dropped)个旧输出）"
         }
         return count + lost
     }

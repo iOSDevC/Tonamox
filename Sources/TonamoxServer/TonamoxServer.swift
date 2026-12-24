@@ -336,6 +336,11 @@ public final class TonamoxServer {
         generations.values.filter { !kept.contains($0.modelID) }.forEach { $0.interrupt(.modelChanged) }
     }
 
+    /// Ends the running and queued replies of clients whose key or session is gone.
+    func interruptGenerations(of clientIDs: Set<UUID>, with reason: APIError) {
+        generations.values.filter { $0.clientID.map(clientIDs.contains) ?? false }.forEach { $0.interrupt(reason) }
+    }
+
     /// The turnstile a served model shares with the app, so the app's own chat waits its turn too.
     public func turnstile(for modelID: String) -> GenerationTurnstile? {
         models.first { $0.info.id == modelID }?.base.turnstile
@@ -364,7 +369,8 @@ public final class TonamoxServer {
         return IssuedAPIKey(client: stored.info, secret: token.text)
     }
 
-    /// Revokes an API key or ends a paired browser's session.
+    /// Revokes an API key or ends a paired browser's session. Its running and queued replies end with
+    /// `invalid_api_key`.
     public func revoke(_ id: ClientInfo.ID) {
         if pairedTokens.contains(where: { $0.id == id }) { return endBrowserSession(id) }
         // Still unreadable: `keys` is empty, so nothing below saves over the stored list.
@@ -372,6 +378,7 @@ public final class TonamoxServer {
         let remaining = keys.filter { $0.id != id }
         guard remaining.count != keys.count else { return }
         keys = remaining
+        interruptGenerations(of: [id], with: .invalidKey)
         do {
             try credentials.save(remaining)
         } catch {
@@ -442,17 +449,20 @@ public final class TonamoxServer {
     var boundPortForHost: UInt16? { boundPort }
 }
 
-/// One running served request: cancelled by a client disconnect, suspension, `stop()` or a model change.
+/// One running or queued served request: cancelled by a client disconnect, suspension, `stop()`, a model change or
+/// the end of its client's key or session.
 @MainActor
 final class GenerationControl {
     let modelID: String
+    let clientID: UUID?
     private(set) var interruption: APIError?
     private(set) var peerGone = false
     private var consumer: Task<Void, Error>?
     private var settled: (@Sendable () async -> Void)?
 
-    init(modelID: String) {
+    init(modelID: String, clientID: UUID?) {
         self.modelID = modelID
+        self.clientID = clientID
     }
 
     func track(_ response: ServedResponse) -> AsyncThrowingStream<ServedChatEvent, Error> {
@@ -470,6 +480,12 @@ final class GenerationControl {
         consumer = task
         if interruption != nil || peerGone { task.cancel() }
         try await task.value
+    }
+
+    /// Throws when the request was interrupted or its peer left, so its generation must not start.
+    func checkWanted() throws {
+        if let interruption { throw interruption }
+        if peerGone { throw CancellationError() }
     }
 
     func interrupt(_ error: APIError) {

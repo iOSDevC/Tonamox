@@ -100,6 +100,54 @@ enum EnvironmentFixtures {
         #expect(decoded.topP == 0.95)
     }
 
+    private static let measuredLoad = BatteryModelLoad.measured(
+        ModelLoadFigures(seconds: 12.34, availableBeforeBytes: 8_100_000_000, availableAfterBytes: 3_200_000_000))
+
+    @Test(arguments: [measuredLoad, .alreadyLoaded, .unfinished, .measured(ModelLoadFigures(seconds: 0.5))])
+    func theLoadOfARunRoundTrips(_ load: BatteryModelLoad) throws {
+        var run = EnvironmentFixtures.run("a")
+        run.recordLoad(load)
+        let decoded = try JSONDecoder().decode(BatteryRun.self, from: JSONEncoder().encode(run))
+        #expect(decoded == run && decoded.firstLoad == load)
+    }
+
+    @Test func aRunSavedWithoutALoadOrWithADamagedOneStillOpens() throws {
+        let run = EnvironmentFixtures.run("a")
+        var object = try EnvironmentFixtures.json(run)
+        #expect(object["firstLoad"] == nil)
+        #expect(try EnvironmentFixtures.decode(BatteryRun.self, from: object) == run)
+        let damaged: [Any] = ["12 s", ["alreadyLoaded": false], ["measured": ["seconds": "x"]]]
+        for value in damaged {
+            object["firstLoad"] = value
+            #expect(try EnvironmentFixtures.decode(BatteryRun.self, from: object).firstLoad == nil)
+        }
+    }
+
+    @Test func aRunKeepsItsFirstLoad() {
+        var run = EnvironmentFixtures.run("a")
+        run.recordLoad(nil)
+        #expect(run.firstLoad == nil)
+        run.recordLoad(Self.measuredLoad)
+        run.recordLoad(.alreadyLoaded)
+        run.recordLoad(.measured(ModelLoadFigures(seconds: 2)))
+        run.recordLoad(nil)
+        #expect(run.firstLoad == Self.measuredLoad)
+    }
+
+    @Test func aReloadIsNotTheLoadOfARunThatFoundTheModelLoaded() {
+        var run = EnvironmentFixtures.run("a")
+        run.recordLoad(.alreadyLoaded)
+        run.recordLoad(Self.measuredLoad)
+        #expect(run.firstLoad == .alreadyLoaded)
+    }
+
+    @Test func aReloadAfterACutLoadIsNotTheLoadOfTheRun() {
+        var run = EnvironmentFixtures.run("a")
+        run.recordLoad(.unfinished)
+        run.recordLoad(Self.measuredLoad)
+        #expect(run.firstLoad == .unfinished)
+    }
+
     @Test func environmentWithoutAnEngineDoesNotDecode() throws {
         var object = try EnvironmentFixtures.json(EnvironmentFixtures.gguf())
         object["engine"] = 7

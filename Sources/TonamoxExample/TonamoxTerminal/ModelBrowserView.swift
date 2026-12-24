@@ -263,7 +263,7 @@ struct ModelBrowserView: View {
         let title = downloadControls(entry) == nil ? ModelBrowserText.seeAndDownload : ModelBrowserText.seeDownload
         let action = ModelCardAction(
             title: title,
-            accessibilityLabel: title + ": " + card.name,
+            accessibilityLabel: AppLanguage.current.labelled(title, card.name),
             identifier: "model.catalogue." + card.id.replacingOccurrences(of: "catalogue:", with: ""),
             isDisabled: chat.isRunningCapabilityTests,
             perform: open

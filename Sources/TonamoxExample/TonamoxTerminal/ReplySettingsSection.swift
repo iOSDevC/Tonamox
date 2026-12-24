@@ -49,7 +49,7 @@ struct ReplySettingsSection: View {
                 }
                 .disabled(chat.isBusy || chat.isRunningCapabilityTests || chat.webSearchBlockedByModel)
                 .accessibilityLabel(Text(verbatim: webSource?.isSimulated == true
-                    ? WebSearchChatText.toggleTitle + ", " + WebSearchChatText.simulatedBadge
+                    ? AppLanguage.current.phrases([WebSearchChatText.toggleTitle, WebSearchChatText.simulatedBadge])
                     : WebSearchChatText.toggleTitle))
                 .accessibilityHint(Text(verbatim: chat.webSearchBlockedByModel
                     ? WebSearchChatText.uncensoredModelAccessibility : WebSearchChatText.toggleFooter))

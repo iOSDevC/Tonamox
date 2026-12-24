@@ -43,6 +43,8 @@ extension WebSearchChatText {
             "Esta aprobación cubre \(searches) búsquedas, solo para este mensaje; el siguiente vuelve a preguntar."
         case (.en, true): "This approval covers 1 search, for this message only; the next one asks again."
         case (.en, false): "This approval covers \(searches) searches, for this message only; the next one asks again."
+        case (.ko, _): "이 승인은 이 메시지의 검색 \(searches)회에만 적용됩니다. 다음 메시지에서는 다시 묻습니다."
+        case (.zhHans, _): "此次批准仅涵盖本条消息的\(searches)次搜索；下一条消息会再次询问。"
         }
     }
 }

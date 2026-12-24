@@ -52,7 +52,7 @@ public struct ExpertCacheOptions: Sendable, Hashable, Codable {
 public enum ExpertCacheError: LocalizedError, Equatable {
     /// It does not fit in memory, free memory is unknown, or the replaced copy was not freed in time.
     case tooLarge(requestedBytes: Int)
-    /// llama.cpp's cache does not work with this architecture.
+    /// llama.cpp's cache does not work with this architecture. The pinned engine has none, so no load throws it.
     case unsupported(architecture: String)
     /// The simulator runs no GPU layers.
     case unavailableHere
@@ -79,28 +79,16 @@ public enum ExpertCacheError: LocalizedError, Equatable {
     }
 }
 
-// MARK: - Architecture
+// MARK: - Support
 
 extension Model {
-    /// Whether this is a GGUF mixture of experts on disk whose architecture works with the expert cache. Reads the
-    /// file's header on every call; `false` when there is no file or its header does not parse.
+    /// Whether this is a GGUF mixture of experts on disk, which the expert cache needs. Reads the file's header on
+    /// every call; `false` when there is no file or its header does not parse.
     public func acceptsExpertCache() -> Bool {
-        guard format == .gguf, let header = localHeader, let architecture = header.architecture,
-              (header.expertCount ?? 0) > 1 else { return false }
-        return !PinnedRuntimes.llamaCppExpertCacheExclusions.contains(architecture)
-    }
-
-    /// Why no size of expert cache can work here, for a load that would use one; `nil` when one can, or when there is
-    /// no header to read yet.
-    func expertCacheSupportRefusal(onSimulator: Bool = Self.runsOnSimulator) -> ExpertCacheError? {
-        if onSimulator { return .unavailableHere }
-        guard let architecture = localHeader?.architecture,
-              PinnedRuntimes.llamaCppExpertCacheExclusions.contains(architecture) else { return nil }
-        return .unsupported(architecture: architecture)
-    }
-
-    private var localHeader: GGUFHeader? {
-        resolvedFileURL.flatMap { LocalGGUF.readHeader(of: $0) }
+        guard format == .gguf, let header = resolvedFileURL.flatMap({ LocalGGUF.readHeader(of: $0) }) else {
+            return false
+        }
+        return (header.expertCount ?? 0) > 1
     }
 
     static var runsOnSimulator: Bool {

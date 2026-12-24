@@ -179,7 +179,9 @@ class HubRouteStub: URLProtocol, @unchecked Sendable {
             var redirected = request
             redirected.url = next
             client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
-            // A delegate that refuses the redirect gets this response; a followed one never reads it.
+            // Only a delegate that refuses the redirect needs this response. On a starved Mac it can overtake a
+            // redirect that is being followed, and the caller then reads the 302.
+            guard task?.delegate is NoRedirectDelegate else { return }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
             return

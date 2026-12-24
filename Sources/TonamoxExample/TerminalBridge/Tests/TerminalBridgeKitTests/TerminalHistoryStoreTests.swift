@@ -56,6 +56,21 @@ private func conversations(_ count: Int) -> [HistoryConversation] {
         #expect(scratch.names() == [conversation.id.uuidString + ".json", "index.json"])
     }
 
+    @Test func aChatSavedWithOnlyItsPromptIsReplacedByTheOneWithTheReply() async throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        let store = TerminalHistoryStore(directory: scratch.history)
+        let whole = HistoryFixtures.conversation()
+        var started = whole
+        started.entries = Array(whole.entries.prefix(1))
+        #expect(started.entries.map(\.author) == [.user])
+        #expect(await store.save(started, persistence: .persistent) == .saved(started.row))
+        #expect(await TerminalHistoryStore(directory: scratch.history).load(started.id) == .loaded(started))
+        #expect(await store.save(whole, persistence: .persistent) == .saved(whole.row))
+        #expect(await store.load(whole.id) == .loaded(whole))
+        #expect(try await store.listing().rows.map(\.id) == [whole.id])
+    }
+
     @Test func temporaryAndTestModeChatsNeverReachTheDisk() async throws {
         let scratch = ScratchDirectory()
         defer { scratch.remove() }

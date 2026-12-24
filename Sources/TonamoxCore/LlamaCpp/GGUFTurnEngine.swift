@@ -130,7 +130,7 @@ enum GGUFTurnEngines {
         reasoning.budget != nil && reasoning.openedTag != nil ? total : answer
     }
 
-    /// Loads the model once, off the main actor. Without tools, or with tools the model writes as `<tool_call>` JSON,
+    /// Loads the model once, off the main actor. Without tools, or with tools the model writes in `<tool_call>` tags,
     /// the engine drives a bare `Context` and keeps its KV cache between turns and rounds; other tool-call formats
     /// need LocalLLMClient's parser, which only a `LlamaClient` owns. Pass `expertCache` only when `parameter` asks
     /// for one.
@@ -170,7 +170,7 @@ enum GGUFTurnEngines {
         let renderer: LlamaPromptRenderer
         /// The vocabulary's special-token texts; `nil` reads them from the file when the context loads.
         let boundaries: [String]?
-        /// No tools, or tools written as `<tool_call>` JSON: the engine drives its own `Context`.
+        /// No tools, or calls written in `<tool_call>` tags: the engine drives its own `Context`.
         let ownsContext: Bool
     }
 
@@ -226,7 +226,7 @@ final class DecodeActivity: Sendable {
 /// reset the KV cache and batch and prefill the whole conversation; then sample. The decode runs in a task of its own, so a cancelled caller returns at once even while
 /// LocalLLMClient has the generator parked (it pauses on `willResignActive`).
 ///
-/// With tools the model writes its calls as `<tool_call>` JSON (``LlamaPromptRenderer/asksForTaggedToolCalls``) and
+/// With tools the model writes its calls in `<tool_call>` tags (``LlamaPromptRenderer/asksForTaggedToolCalls``) and
 /// ``ToolCallTagParser`` reads them. Each reply that asks for tools is a round: ``ToolLoopDriver`` runs its calls,
 /// and the reply exactly as the model wrote it, tags included, joins the conversation with one tool turn per result,
 /// so the next reply's prompt extends what the KV cache holds.
@@ -377,7 +377,7 @@ final class LlamaTurnEngine: GGUFTurnEngine {
         self.decoder = decoder
         defer { decoder.cancel() }
 
-        var parser = renderer.tools.isEmpty ? nil : ToolCallTagParser()
+        var parser = renderer.toolCallParser
         var raw = ""
         var prefilled: LlamaTurnCore.Prefill?
         var completed = false
@@ -677,7 +677,7 @@ struct ContextPieces<Cache: GGUFTurnCache>: PieceSource {
 
 // MARK: - LlamaToolTurnEngine
 
-/// The tool-calling turn for call formats other than `<tool_call>` JSON (``LlamaPromptRenderer/asksForTaggedToolCalls``):
+/// The tool-calling turn for call formats ``ToolCallTagParser`` does not read (``LlamaPromptRenderer/asksForTaggedToolCalls``):
 /// LocalLLMClient's parser on a `LlamaClient`, fed `.plain` prompts (which clear the KV cache) rendered with real roles.
 /// Each reply that asks for tools is a round: ``ToolLoopDriver`` runs its calls, the round (the reply's calls and
 /// their results) joins the conversation, and the whole conversation is prefilled again for the next reply, up to

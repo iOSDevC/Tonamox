@@ -27,6 +27,7 @@ import Testing
         stores.networkPending = [line]
         stores.refusedTickets = [ticket]
         stores.helperRefusedLocally = [line]
+        stores.recordPaste("salida", command: "ls")
         return stores
     }
 
@@ -40,6 +41,7 @@ import Testing
         #expect(stores.pendingPaste == nil && stores.pendingPasteNonce == nil)
         #expect(stores.networkLines.isEmpty && stores.networkRefusals.isEmpty && stores.networkPhases.isEmpty)
         #expect(stores.networkPending.isEmpty && stores.refusedTickets.isEmpty && stores.helperRefusedLocally.isEmpty)
+        #expect(stores.pasteRecords.isEmpty)
     }
 
     @Test func eachStoreAloneMakesTheSessionNonEmpty() throws {
@@ -50,12 +52,20 @@ import Testing
             { $0.pendingPaste = nil }, { $0.pendingPasteNonce = nil }, { $0.networkLines = [:] },
             { $0.networkRefusals = [:] }, { $0.networkPhases = [:] }, { $0.networkPending = [] },
             { $0.refusedTickets = [] }, { $0.helperRefusedLocally = [] },
+            { $0.pasteRecords = [] },
         ]
         let keptOne = clears.indices.map { kept in
             clears.indices.filter { $0 != kept }.reduce(into: full) { stores, index in clears[index](&stores) }
         }
         #expect(keptOne.allSatisfy { !$0.isEmpty })
         #expect(clears.reduce(into: full) { stores, clear in clear(&stores) }.isEmpty)
+    }
+
+    @Test func onlyTheNewestPastesAreKept() {
+        var stores = ChatSessionStores()
+        for number in 1...25 { stores.recordPaste("salida \(number)", command: "ls") }
+        #expect(stores.pasteRecords.map(\.output) == (6...25).map { "salida \($0)" })
+        #expect(stores.pasteRecords.allSatisfy { $0.command == "ls" })
     }
 
     @Test func ticketIDsComeFromTheNetworkLines() throws {

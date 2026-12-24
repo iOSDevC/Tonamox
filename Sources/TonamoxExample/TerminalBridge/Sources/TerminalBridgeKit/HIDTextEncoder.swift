@@ -11,10 +11,19 @@ public struct UnmappableCharacter: Hashable, Sendable {
         self.offset = offset
     }
 
-    /// "«|» U+007C en la posición 4"
+    private var glyph: String { Unicode.Scalar(scalar).map { String(Character($0)) } ?? "?" }
+
+    /// "«|» U+007C en la posición 4", in Spanish in every language.
     public var message: String {
-        let glyph = Unicode.Scalar(scalar).map { String(Character($0)) } ?? "?"
-        return "«\(glyph)» \(CommandTextViolation.codePoint(scalar)) en la posición \(offset + 1)"
+         "«\(glyph)» \(CommandTextViolation.codePoint(scalar)) en la posición \(offset + 1)"
+    }
+
+    /// `message` in the app's language.
+    public var displayMessage: String {
+        let (code, position) = (CommandTextViolation.codePoint(scalar), offset + 1)
+        return AppLanguage.current.pick(es: message, en: "“\(glyph)” \(code) at position \(position)",
+                                        ko: "\(position)번째 위치의 ‘\(glyph)’(\(code))",
+                                        zh: "第\(position)个字符“\(glyph)”（\(code)）")
     }
 }
 

@@ -15,9 +15,11 @@ public enum TestModeOverrideAction: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .validate: AppLanguage.current.pick(es: "Marcar como válida", en: "Mark as Valid")
-        case .reject: AppLanguage.current.pick(es: "Marcar como incorrecta", en: "Mark as Incorrect")
-        case .undo: AppLanguage.current.pick(es: "Deshacer", en: "Undo")
+        case .validate: AppLanguage.current.pick(
+            es: "Marcar como válida", en: "Mark as Valid", ko: "유효로 표시", zh: "标记为有效")
+        case .reject: AppLanguage.current.pick(
+            es: "Marcar como incorrecta", en: "Mark as Incorrect", ko: "오답으로 표시", zh: "标记为错误")
+        case .undo: AppLanguage.current.pick(es: "Deshacer", en: "Undo", ko: "실행 취소", zh: "撤销")
         }
     }
 
@@ -33,10 +35,12 @@ public enum TestModeOverrideAction: Hashable, Sendable {
 /// What a reply row shows: the automatic grade and, when set, the owner's verdict over it.
 public struct TestModeOutcome: Hashable, Sendable {
     public static var validatedText: String {
-        AppLanguage.current.pick(es: "Válida (marcada a mano)", en: "Valid (marked by hand)")
+        AppLanguage.current.pick(es: "Válida (marcada a mano)", en: "Valid (marked by hand)",
+                                 ko: "유효(수동 표시)", zh: "有效（手动标记）")
     }
     public static var rejectedText: String {
-        AppLanguage.current.pick(es: "Incorrecta (marcada a mano)", en: "Incorrect (marked by hand)")
+        AppLanguage.current.pick(es: "Incorrecta (marcada a mano)", en: "Incorrect (marked by hand)",
+                                 ko: "오답(수동 표시)", zh: "错误（手动标记）")
     }
 
     public let automatic: TestModeGrade
@@ -77,8 +81,7 @@ public struct TestModeOutcome: Hashable, Sendable {
 
     /// Keeps the grader's word visible under a hand verdict.
     public var automaticNote: String? {
-        verdict == nil ? nil
-            : AppLanguage.current.pick(es: "Corrector automático: ", en: "Automatic grader: ") + automatic.text
+        verdict == nil ? nil : CapabilityText.automaticGrader(automatic.text)
     }
 
     public var actions: [TestModeOverrideAction] {

@@ -43,7 +43,8 @@ struct CalculationStep: Sendable {
     let operation: CalculationOperation
 }
 
-/// The quantity of the problem a given answer implies, worded «Implica <phrase> X <unit>».
+/// The quantity of the problem a given answer implies, worded «Implica <phrase> X <unit>»; Korean and Chinese
+/// phrases are nouns.
 struct ImpliedQuantity: Sendable {
     enum Relation: Sendable {
         case subtractedFrom(Double)
@@ -107,17 +108,22 @@ public struct CalculationDiagnosis: Hashable, Sendable {
         let language = AppLanguage.current
         var lines = [quantityLine(value, trace)]
         if let slip = trace.knownSlips.first(where: { abs($0.value - value) <= tolerance }) {
-            lines.append(number(slip.value, trace) + language.pick(es: " coincide con ", en: " matches ")
-                + slip.explanation + ".")
+            let (shown, explanation) = (number(slip.value, trace), slip.explanation)
+            lines.append(language.pick(es: "\(shown) coincide con \(explanation).",
+                                       en: "\(shown) matches \(explanation).",
+                                       ko: "\(shown)은(는) 다음 값과 일치합니다: \(explanation).",
+                                       zh: "\(shown)与以下结果吻合：\(explanation)。"))
         }
         // A step equal to the answered value is the answer itself, already in the first line.
         let answerStatuses = statuses(of: trace.steps.filter { abs($0.value - value) > tolerance }, in: answer)
         if answerStatuses.contains(where: { !$0.isMissing }) {
-            lines.append(stepsLine(language.pick(es: "En la respuesta: ", en: "In the reply: "), answerStatuses, trace,
-                                   truncated: false))
+            lines.append(stepsLine(language.pick(es: "En la respuesta: ", en: "In the reply: ", ko: "답변 내용: ",
+                                                 zh: "回答中："),
+                                   answerStatuses, trace, truncated: false))
         }
         if let reasoning, !reasoning.isEmpty, !trace.steps.isEmpty {
-            lines.append(stepsLine(language.pick(es: "En el razonamiento: ", en: "In the reasoning: "),
+            lines.append(stepsLine(language.pick(es: "En el razonamiento: ", en: "In the reasoning: ",
+                                                 ko: "추론 내용: ", zh: "推理中："),
                                    statuses(of: trace.steps, in: reasoning), trace, truncated: reasoningTruncated))
         }
         return CalculationDiagnosis(lines: lines)
@@ -131,13 +137,16 @@ public struct CalculationDiagnosis: Hashable, Sendable {
             let off = amount(abs(value - trace.answer), trace)
             let right = amount(trace.answer, trace)
             return language.pick(es: "Difiere en \(off) del resultado correcto (\(right)).",
-                                 en: "It is \(off) off the correct result (\(right)).")
+                                 en: "It is \(off) off the correct result (\(right)).",
+                                 ko: "올바른 결과(\(right))와의 차이: \(off).", zh: "与正确结果（\(right)）相差\(off)。")
         }
         let given = amount(implied.value(for: value), trace, unit: implied.unit)
         let expected = amount(implied.value(for: trace.answer), trace, unit: implied.unit)
         let gap = amount(abs(implied.value(for: value) - implied.value(for: trace.answer)), trace, unit: implied.unit)
         return language.pick(es: "Implica \(implied.phrase) \(given) (debía ser \(expected)): \(gap) de diferencia.",
-                             en: "It implies \(implied.phrase) \(given) (it should be \(expected)): \(gap) apart.")
+                             en: "It implies \(implied.phrase) \(given) (it should be \(expected)): \(gap) apart.",
+                             ko: "이 답변에 따른 \(implied.phrase): \(given)(올바른 값: \(expected)), 차이: \(gap).",
+                             zh: "按此答案推算，\(implied.phrase)为\(given)（应为\(expected)），相差\(gap)。")
     }
 
     private enum StepStatus {
@@ -160,39 +169,52 @@ public struct CalculationDiagnosis: Hashable, Sendable {
         for status in statuses {
             switch status {
             case .present(let step):
-                present.append(number(step.value, trace) + " (" + step.label + ")")
+                present.append(labelled(step, trace))
             case .otherValue(let step, let found):
-                other.append(language.pick(es: "aparece ", en: "shows ") + equation(step, result: found, trace)
-                    + language.pick(es: " (debía ser ", en: " (it should be ") + number(step.value, trace) + ")")
+                let (written, right) = (equation(step, result: found, trace), number(step.value, trace))
+                other.append(language.pick(es: "aparece \(written) (debía ser \(right))",
+                                           en: "shows \(written) (it should be \(right))",
+                                           ko: "적힌 식: \(written)(올바른 값: \(right))",
+                                           zh: "出现\(written)（应为\(right)）"))
             case .missing(let step):
-                missing.append(number(step.value, trace) + " (" + step.label + ")")
+                missing.append(labelled(step, trace))
             }
         }
         var pieces: [String] = []
         if !present.isEmpty {
-            let verb = present.count == 1 ? language.pick(es: "aparece ", en: "shows ")
-                : language.pick(es: "aparecen ", en: "show ")
-            pieces.append(verb + listed(present))
+            let values = language.list(present)
+            pieces.append(present.count == 1
+                ? language.pick(es: "aparece \(values)", en: "shows \(values)", ko: "나온 값: \(values)",
+                                zh: "出现\(values)")
+                : language.pick(es: "aparecen \(values)", en: "show \(values)", ko: "나온 값: \(values)",
+                                zh: "出现\(values)"))
         }
         pieces += other
         if !missing.isEmpty {
-            let verb = missing.count == 1 ? language.pick(es: "falta ", en: "missing: ")
-                : language.pick(es: "faltan ", en: "missing: ")
-            pieces.append(verb + listed(missing))
+            let values = language.list(missing)
+            pieces.append(missing.count == 1
+                ? language.pick(es: "falta \(values)", en: "missing: \(values)", ko: "빠진 값: \(values)",
+                                zh: "缺少\(values)")
+                : language.pick(es: "faltan \(values)", en: "missing: \(values)", ko: "빠진 값: \(values)",
+                                zh: "缺少\(values)"))
         }
-        let end = truncated ? language.pick(es: " (razonamiento recortado).", en: " (reasoning truncated).") : "."
-        return prefix + pieces.joined(separator: "; ") + end
+        let found = prefix + pieces.joined(separator: language.pick(es: "; ", en: "; ", ko: "; ", zh: "；"))
+        return truncated
+            ? language.pick(es: "\(found) (razonamiento recortado).", en: "\(found) (reasoning truncated).",
+                            ko: "\(found)(추론이 잘림).", zh: "\(found)（推理已截断）。")
+            : language.pick(es: "\(found).", en: "\(found).", ko: "\(found).", zh: "\(found)。")
+    }
+
+    /// "7,50 (3 cuadernos)".
+    private static func labelled(_ step: CalculationStep, _ trace: CalculationTrace) -> String {
+        let (value, label) = (number(step.value, trace), step.label)
+        return AppLanguage.current.pick(es: "\(value) (\(label))", en: "\(value) (\(label))",
+                                        ko: "\(value)(\(label))", zh: "\(value)（\(label)）")
     }
 
     private static func equation(_ step: CalculationStep, result: Double, _ trace: CalculationTrace) -> String {
         number(step.operands.0, trace) + " " + step.operation.symbol + " " + number(step.operands.1, trace) + " = "
             + number(result, trace)
-    }
-
-    /// «a», «a y b», «a, b y c».
-    private static func listed(_ items: [String]) -> String {
-        guard items.count > 1, let last = items.last else { return items.first ?? "" }
-        return items.dropLast().joined(separator: ", ") + AppLanguage.current.pick(es: " y ", en: " and ") + last
     }
 
     // MARK: Matching

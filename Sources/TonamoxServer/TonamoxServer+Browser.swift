@@ -25,11 +25,12 @@ extension TonamoxServer {
         log.record("pairing denied")
     }
 
-    /// Ends every paired browser's session; API keys are untouched.
+    /// Ends every paired browser's session, with its running and queued replies; API keys are untouched.
     public func disconnectAllSessions() {
         let ended = pairedTokens.map(\.id)
         guard !ended.isEmpty else { return }
         pairedTokens = []
+        interruptGenerations(of: Set(ended), with: .invalidKey)
         ended.forEach { emit(.browserSessionEnded($0)) }
         log.record("browser sessions ended")
     }
@@ -47,9 +48,10 @@ extension TonamoxServer {
         if !succeeded { emit(.pairingEnded(pending.request.id)) }
     }
 
-    func endBrowserSession(_ id: UUID) {
+    func endBrowserSession(_ id: UUID, reason: APIError = .invalidKey) {
         guard pairedTokens.contains(where: { $0.id == id }) else { return }
         pairedTokens.removeAll { $0.id == id }
+        interruptGenerations(of: [id], with: reason)
         emit(.browserSessionEnded(id))
     }
 

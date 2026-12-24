@@ -105,7 +105,9 @@ struct ThermalStateRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: ThermalIndicator.spokenLabel(level) + ". " + ThermalIndicator.batteryNote))
+        .accessibilityLabel(Text(verbatim: AppLanguage.current.sentences([
+            AppLanguage.current.withPeriod(ThermalIndicator.spokenLabel(level)), ThermalIndicator.batteryNote
+        ])))
         .accessibilityIdentifier(ThermalIndicator.batteryIdentifier)
     }
 }

@@ -96,27 +96,34 @@ public struct ReasoningLabel: Sendable, Hashable {
 
     /// The results-page line.
     public var reportText: String {
-        ReasoningSetting.sectionTitle + ": " + shortText + "."
+        let (title, details) = (ReasoningSetting.sectionTitle, shortText)
+        return AppLanguage.current.pick(es: "\(title): \(details).", en: "\(title): \(details).",
+                                        ko: "\(title): \(details).", zh: "\(title)：\(details)。")
     }
 
     /// The PDF settings cell: ``reportText`` without its prefix.
     public var shortText: String {
         let language = AppLanguage.current
         let state = switch think {
-        case .enabled: language.pick(es: "activado", en: "on")
-        case .disabled: language.pick(es: "desactivado", en: "off")
-        case .auto: language.pick(es: "según el modelo", en: "as the model decides")
+        case .enabled: language.pick(es: "activado", en: "on", ko: "켬", zh: "已打开")
+        case .disabled: language.pick(es: "desactivado", en: "off", ko: "끔", zh: "已关闭")
+        case .auto: language.pick(es: "según el modelo", en: "as the model decides",
+                                   ko: "자동(모델이 결정)", zh: "由模型决定")
         }
-        var parts = [language.pick(es: "Pensamiento ", en: "Thinking ") + state]
+        var parts = [language.pick(es: "Pensamiento \(state)", en: "Thinking \(state)",
+                                   ko: "생각하기 \(state)", zh: "思考\(state)")]
         switch effort {
         case .absent: break
-        case .modelDefault: parts.append(language.pick(es: "esfuerzo predeterminado", en: "default effort"))
+        case .modelDefault: parts.append(language.pick(es: "esfuerzo predeterminado", en: "default effort",
+                                                       ko: "기본 추론 강도", zh: "默认推理强度"))
         case .level(let value):
             let name = ReasoningControlText.levelName(value).lowercased()
-            parts.append(language.pick(es: "esfuerzo " + name, en: name + " effort"))
+            parts.append(language.pick(es: "esfuerzo " + name, en: name + " effort",
+                                       ko: "추론 강도 \(name)", zh: "推理强度：\(name)"))
         }
-        if let limit { parts.append(language.pick(es: "hasta \(limit) tokens", en: "up to \(limit) tokens")) }
-        return parts.joined(separator: ", ")
+        if let limit { parts.append(language.pick(es: "hasta \(limit) tokens", en: "up to \(limit) tokens",
+                                                  ko: "최대 \(limit)토큰", zh: "最多\(limit)个token")) }
+        return parts.joined(separator: language.clauseComma)
     }
 
     /// A stored label in today's spelling, so comparisons do not tell a legacy `off` from the same run labelled
@@ -171,11 +178,13 @@ public struct BatteryReasoning: Sendable, Equatable {
 
     /// The battery start sheet's line; nil when the run sends no reasoning control.
     public var startLine: String? {
-        label.map { $0.reportText + " " + Self.fromChatNote }
+        label.map { AppLanguage.current.sentences([$0.reportText, Self.fromChatNote]) }
     }
 
     public static var fromChatNote: String {
         AppLanguage.current.pick(es: "Es lo elegido en el chat para este modelo.",
-                                 en: "It is the chat's choice for this model.")
+                                 en: "It is the chat's choice for this model.",
+                                 ko: "대화에서 이 모델에 대해 선택한 설정입니다.",
+                                 zh: "这是在对话中为此模型选择的设置。")
     }
 }

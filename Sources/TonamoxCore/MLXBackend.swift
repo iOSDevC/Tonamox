@@ -9,12 +9,6 @@ import MLXLMCommon
 import os
 import Tokenizers
 
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
-
 // MARK: - MLXBackend
 
 /// Inference backend powered by Apple's MLX framework.
@@ -128,6 +122,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
 
     func load(onProgress: @escaping @MainActor (String) -> Void) async throws {
         guard modelContainer == nil else { return }
+        _ = MLXImageInput.leftoverSweep
 
         // Scale GPU cache limit proportionally to model size.
         let modelWeightsBytes = model.approximateSizeMB * 1024 * 1024
@@ -255,22 +250,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
                                      onToken: onToken)
         }
 
-        var tempURL: URL?
-        let capturedInput: UserInput
-        if let img = image, let url = saveImageToTemp(img) {
-            tempURL = url
-            capturedInput = UserInput(prompt: prompt, images: [.url(url)])
-        } else {
-            capturedInput = UserInput(prompt: prompt)
-        }
-
-        defer {
-            if let url = tempURL {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
-
-        nonisolated(unsafe) let unsafeInput = capturedInput
+        nonisolated(unsafe) let unsafeInput = try MLXImageInput.turn(prompt: prompt, image: image)
         let opened = activeReasoningProfile?.openedTag
         let request = MLXDecodeRequest(maxPieces: maxTokens, toolSpecs: nil, earlierText: "",
                                        reusesCache: image == nil && reusesTextCache,
@@ -489,20 +469,6 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
 
     nonisolated private static func message(_ entry: [String: String]) -> [String: any Sendable] {
         entry.mapValues { $0 as any Sendable }
-    }
-
-    private func saveImageToTemp(_ image: PlatformImage) -> URL? {
-        let url = FileManager.default.temporaryDirectory
-            .appending(path: "mlxedge_\(UUID().uuidString).jpg")
-#if canImport(UIKit)
-        guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
-#else
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let data = NSBitmapImageRep(cgImage: cgImage)
-            .representation(using: .jpeg, properties: [:]) else { return nil }
-#endif
-        try? data.write(to: url)
-        return url
     }
 }
 

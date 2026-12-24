@@ -18,6 +18,7 @@ struct TerminalComposer: View {
     var note: String?
     /// The «Pensamiento» chip under the field; nil for models without a reasoning switch.
     var reasoningChip: ReasoningChip?
+    var modeChip: TaskChip?
     let onAdd: () -> Void
     let onSend: () -> Void
     let onStop: () -> Void
@@ -40,11 +41,12 @@ struct TerminalComposer: View {
                     .accessibilityIdentifier("terminal.composerNote")
             }
             fieldRow
-            if let reasoningChip {
-                HStack {
-                    reasoningChip
-                    Spacer(minLength: 0)
+            if reasoningChip != nil || modeChip != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { chips }
+                    VStack(alignment: .leading, spacing: 0) { chips }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 8)
             }
         }
@@ -54,6 +56,12 @@ struct TerminalComposer: View {
         .overlay(shape.strokeBorder(Color(.separator), lineWidth: 0.5))
         .padding(.horizontal)
         .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var chips: some View {
+        reasoningChip
+        modeChip
     }
 
     private func attachmentRow(_ attachment: ChatAttachment) -> some View {
@@ -94,6 +102,8 @@ struct TerminalComposer: View {
                 isEnabled: isFieldEnabled
             )
             .frame(minHeight: 36)
+            // The text view draws outside its bounds after a long paste.
+            .clipped()
             .overlay(alignment: .leading) {
                 if draft.isEmpty {
                     Text(verbatim: ChatComposerText.placeholder)
@@ -205,7 +215,7 @@ struct AddToChatSheet: View {
 
     /// Why images cannot be added now; nil when both rows are enabled.
     private var imageBlocker: String? {
-        if chat.isRunningCapabilityTests { return CapabilityText.chatBusy }
+        if chat.isRunningCapabilityTests { return ChatComposerText.modelTestsBlockImages }
         return chat.imageRefusal
     }
 

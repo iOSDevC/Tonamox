@@ -25,11 +25,11 @@ public struct EngineBudget: Sendable, Hashable, Codable {
             answerTokens: answerTokens, keepRatio: keepRatio)
     }
 
-    /// Context tokens (~4 characters each) the engine may receive.
+    /// Context tokens the engine may receive: about 4 characters each, fewer in Korean and Chinese.
     public var contextTokens: Int {
         max(Self.minimumContextTokens, Int(Double(contextWindow) * keepRatio) - answerTokens)
     }
 
-    /// Characters that keep a text within ``contextTokens`` under the ~4 characters per token estimate.
+    /// The ``TokenEstimate/plainCharacters(in:)`` that keep a text within ``contextTokens``.
     var contextCharacters: Int { contextTokens * 4 }
 }

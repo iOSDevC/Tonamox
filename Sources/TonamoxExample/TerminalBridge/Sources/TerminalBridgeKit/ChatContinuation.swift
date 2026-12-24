@@ -20,26 +20,44 @@ public enum ChatContinuation {
     public static func prompt(question: String, partialAnswer: String) -> String {
         let partial = partialAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !partial.isEmpty else { return question }
+        let (intro, request) = framing
         return """
         \(question)
 
-        Tu respuesta anterior se interrumpió. Esto es lo que alcanzaste a escribir:
+        \(intro)
         <<<
         \(partialAnswer)
         >>>
-        Continúa exactamente donde se cortó, sin repetir lo ya escrito.
+        \(request)
         """
+    }
+
+    /// Part of the prompt: English keeps the Spanish sentences.
+    private static var framing: (intro: String, request: String) {
+        let spanish = (intro: "Tu respuesta anterior se interrumpió. Esto es lo que alcanzaste a escribir:",
+                       request: "Continúa exactamente donde se cortó, sin repetir lo ya escrito.")
+        return AppLanguage.current.select(
+            es: spanish, en: spanish,
+            ko: (intro: "이전 답변이 중단되었습니다. 중단되기 전까지 작성한 내용은 다음과 같습니다:",
+                 request: "이미 작성한 내용을 반복하지 말고, 끊긴 부분부터 정확히 이어서 쓰십시오."),
+            zh: (intro: "你之前的回答被中断了。以下是中断前已写的内容：",
+                 request: "请从中断处继续写，不要重复已写的内容。"))
     }
 }
 
 public enum ChatContinuationText {
-    public static var action: String { AppLanguage.current.pick(es: "Continuar", en: "Continue") }
+    public static var action: String { AppLanguage.current.pick(es: "Continuar", en: "Continue", ko: "계속", zh: "继续") }
     public static var hint: String {
         AppLanguage.current.pick(es: "Pide al modelo que siga la respuesta interrumpida desde donde se cortó.",
-                                 en: "Asks the model to carry on with the interrupted reply from where it stopped.")
+                                 en: "Asks the model to carry on with the interrupted reply from where it stopped.",
+                                 ko: "중단된 답변을 끊긴 부분부터 이어서 쓰도록 모델에 요청합니다.",
+                                 zh: "让模型从中断处继续未完成的回答。")
     }
-    /// The user bubble of the continuation turn; persisted with the conversation, so it stays Spanish.
-    public static let userLine = "Continuar la respuesta interrumpida"
+    /// The user bubble of the continuation turn; persisted with the conversation, so English keeps the Spanish text.
+    public static var userLine: String {
+        let spanish = "Continuar la respuesta interrumpida"
+        return AppLanguage.current.pick(es: spanish, en: spanish, ko: "중단된 답변 이어서 작성", zh: "继续中断的回答")
+    }
 
     public static func identifier(replyOrdinal: Int) -> String {
         "terminal.reply.continue.\(replyOrdinal)"

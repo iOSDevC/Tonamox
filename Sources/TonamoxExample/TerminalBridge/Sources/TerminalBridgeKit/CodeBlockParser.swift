@@ -6,7 +6,9 @@ public struct CommandCandidate: Identifiable, Hashable, Sendable {
         AppLanguage.current.pick(
             es: "Forma parte de un comando de varias líneas: no se puede escribir línea a línea. Pide una versión en "
                 + "una sola línea.",
-            en: "Part of a multi-line command: it cannot be typed line by line. Ask for a one-line version.")
+            en: "Part of a multi-line command: it cannot be typed line by line. Ask for a one-line version.",
+            ko: "여러 줄로 된 명령어의 일부이므로 한 줄씩 입력할 수 없습니다. 한 줄로 된 버전을 요청하십시오.",
+            zh: "属于多行命令的一部分，无法逐行输入。请让模型提供单行版本。")
     }
 
     public let id: UUID
@@ -95,6 +97,15 @@ public enum CodeBlockParser {
         }
         appendProse(&prose, to: &segments)
         return segments
+    }
+
+    /// `text` with every line that could open a fence escaped: Markdown shows it the same, ``parse(_:)`` finds no block.
+    public static func escapingFences(_ text: String) -> String {
+        splitLines(text).map { line in
+            guard let fence = openingFence(line) else { return line }
+            let marker = String(fence.marker)
+            return line.replacingOccurrences(of: marker, with: "\\" + marker)
+        }.joined(separator: "\n")
     }
 
     /// Candidates for the body lines of a shell block.

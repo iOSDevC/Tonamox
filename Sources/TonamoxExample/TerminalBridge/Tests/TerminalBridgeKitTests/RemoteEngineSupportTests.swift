@@ -126,13 +126,13 @@ import TerminalBridgeKit
 @Suite struct RemoteEngineReadinessTests {
     @Test func blockersComeInTheOrderTheUserFixesThem() {
         #expect(RemoteEngineReadiness.blocker(modeIsOff: true, isCloud: true, cloudAllowed: false, hasKey: false,
-                                              isConfigured: false)?.contains("«Off»") == true)
+                                              isConfigured: false)?.contains("«Desactivado»") == true)
         #expect(RemoteEngineReadiness.blocker(modeIsOff: false, isCloud: true, cloudAllowed: false, hasKey: false,
                                               isConfigured: false)?.contains("Configura el servidor") == true)
         #expect(RemoteEngineReadiness.blocker(modeIsOff: false, isCloud: true, cloudAllowed: false, hasKey: false,
                                               isConfigured: true)?.contains("Falta la clave") == true)
         #expect(RemoteEngineReadiness.blocker(modeIsOff: false, isCloud: true, cloudAllowed: false, hasKey: true,
-                                              isConfigured: true)?.contains("Allow cloud providers") == true)
+                                              isConfigured: true)?.contains("«Permitir proveedores en la nube»") == true)
     }
 
     @Test func readyEnginesHaveNoBlocker() {

@@ -12,6 +12,10 @@ public enum TerminalContextGroup: String, CaseIterable, Hashable, Sendable {
         case (.terminal, .en): "Terminal Use"
         case (.logic, .es): "Lógica"
         case (.logic, .en): "Logic"
+        case (.terminal, .ko): "터미널 사용"
+        case (.logic, .ko): "논리"
+        case (.terminal, .zhHans): "使用终端"
+        case (.logic, .zhHans): "逻辑"
         }
     }
 
@@ -27,6 +31,8 @@ public enum TerminalContextGroup: String, CaseIterable, Hashable, Sendable {
             es: terminal + " se ejecuta siempre con el contexto de terminal y " + logic
                 + " siempre sin él, sea cual sea el ajuste del chat.",
             en: terminal + " always runs with the terminal context and " + logic
-                + " always without it, whatever the chat setting.")
+                + " always without it, whatever the chat setting.",
+            ko: "\(terminal) 테스트는 항상 터미널 컨텍스트와 함께 실행되고, \(logic) 테스트는 항상 터미널 컨텍스트 없이 실행됩니다. 대화 설정과는 관계가 없습니다.",
+            zh: "\(terminal)始终在有终端上下文的情况下运行，\(logic)始终在没有终端上下文的情况下运行，与对话设置无关。")
     }
 }

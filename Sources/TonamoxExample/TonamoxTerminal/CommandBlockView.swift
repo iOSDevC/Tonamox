@@ -31,6 +31,7 @@ struct CommandBlockView: View {
                         position: position(of: candidate),
                         isPossiblyTruncated: entry.possiblyTruncated.contains(candidate.id),
                         offersCapture: entry.role != .capture,
+                        orderNote: orderNote(for: candidate),
                         chat: chat,
                         bridge: bridge,
                         keyboard: keyboard,
@@ -71,6 +72,13 @@ struct CommandBlockView: View {
         return BlockLine(id: index, text: text, candidate: candidate)
     }
 
+    /// Over the whole reply, whose lines may be spread over several blocks. The app's own lines carry no note.
+    private func orderNote(for candidate: CommandCandidate) -> String? {
+        guard entry.role == .assistant else { return nil }
+        return CommandBatchGate.note(
+            for: candidate.id, in: entry.segments.flatMap { TerminalChatViewModel.candidates(in: $0) })
+    }
+
     private func position(of candidate: CommandCandidate) -> String {
         "\(entry.replyOrdinal).\(entry.candidateIndex[candidate.id] ?? candidate.lineIndex)"
     }
@@ -85,6 +93,8 @@ struct CommandLineRow: View {
     let isPossiblyTruncated: Bool
     /// False for the app's own read-back and cleanup lines: capturing them would only nest captures.
     let offersCapture: Bool
+    /// Set when an earlier line of the reply should be sent, and its output pasted, first.
+    let orderNote: String?
     @ObservedObject var chat: TerminalChatViewModel
     @ObservedObject var bridge: BridgeServer
     @ObservedObject var keyboard: BluetoothKeyboard
@@ -186,7 +196,7 @@ struct CommandLineRow: View {
                 .padding(.vertical, 3)
                 .foregroundStyle(.orange)
                 .background(.orange.opacity(0.15), in: Capsule())
-                .accessibilityLabel(Text(verbatim: rule.title + ": " + rule.explanation))
+                .accessibilityLabel(Text(verbatim: AppLanguage.current.labelled(rule.title, rule.explanation)))
                 .accessibilityIdentifier("command.egress.\(position).\(rule.rawValue)")
         }
     }
@@ -212,7 +222,7 @@ struct CommandLineRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         ForEach(Array(candidate.violations.enumerated()), id: \.offset) { item in
-            Text(verbatim: item.element.message)
+            Text(verbatim: item.element.displayMessage)
                 .font(.caption)
                 .foregroundStyle(.red)
         }
@@ -220,6 +230,13 @@ struct CommandLineRow: View {
             Text("La respuesta terminó dentro del bloque: esta línea puede estar cortada.")
                 .font(.caption)
                 .foregroundStyle(.red)
+        }
+        if let orderNote {
+            Text(verbatim: orderNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("command.orderNote.\(position)")
         }
         if let macOnlyRefusal {
             Text(verbatim: macOnlyRefusal)
@@ -268,7 +285,9 @@ struct CommandLineRow: View {
                 CommandCodeRow(
                     text: network.line, isSecondary: true, textIdentifier: "command.networkLine.\(position)"
                 ) { actionCluster }
-                Text(verbatim: String(localized: "\(network.line.utf8.count) de \(CommandTextPolicy.maxBytes) bytes.") + " " + Self.networkNote)
+                Text(verbatim: AppLanguage.current.sentences([
+                    String(localized: "\(network.line.utf8.count) de \(CommandTextPolicy.maxBytes) bytes."), Self.networkNote
+                ]))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -575,9 +594,15 @@ struct CommandLineRow: View {
         }
     }
 
+    /// The last two outputs pasted for this command are equal.
+    private var repeatsWithoutChange: Bool {
+        CommandBatchGate.lastAttemptChangedNothing(candidate.text, pastes: chat.conversation.stores.pasteRecords)
+    }
+
     private func primaryAction() {
-        switch CommandWriteFlow.step(for: sendState, localWarnings: localWarnings, caution: lineCaution,
-                                     newID: UUID.init) {
+        let step = CommandWriteFlow.step(for: sendState, localWarnings: localWarnings, caution: lineCaution,
+                                         newID: UUID.init)
+        switch CommandBatchGate.step(step, afterNoChange: repeatsWithoutChange) {
         case .write(let writeID, let acknowledged):
             chat.write(candidate, writeID: writeID, acknowledged: acknowledged, confirmedCaution: nil, bridge: bridge)
         case .confirm(let writeID):
@@ -602,7 +627,12 @@ struct CommandLineRow: View {
         )
     }
 
+    private var asksOnlyForNoChange: Bool {
+        repeatsWithoutChange && pending.map(CommandBatchGate.isOnlyReason) == true
+    }
+
     private var confirmationTitle: String {
+        if asksOnlyForNoChange { return CommandBatchGate.noChangeTitle }
         if pending?.isRewrite == true { return String(localized: "¿Escribir de nuevo?") }
         if pending?.acknowledged.isEmpty == false { return String(localized: "Esta orden tiene avisos") }
         return LineCautionText.title(pending?.caution ?? .none)
@@ -610,7 +640,8 @@ struct CommandLineRow: View {
 
     private var confirmationMessage: String {
         let warnings = (pending?.acknowledged ?? []).map { Self.warningLine($0) }
-        let lead = pending?.isRewrite == true ? String(localized: "Se escribirá otra vez en la terminal.") : ""
+        let lead = asksOnlyForNoChange ? CommandBatchGate.noChangeMessage
+            : pending?.isRewrite == true ? String(localized: "Se escribirá otra vez en la terminal.") : ""
         let cautions = LineCautionText.lines(pending?.caution ?? .none)
         let tail = String(localized: "Se escribe sin pulsar Enter: revísala en la Mac antes de ejecutarla.")
         return ([lead] + cautions + warnings + [tail]).filter { !$0.isEmpty }.joined(separator: "\n")
@@ -633,7 +664,7 @@ struct CommandLineRow: View {
 
     static func warningLine(_ id: String) -> String {
         guard let rule = RiskyRule(rawValue: id) else { return "• " + id }
-        return "• " + rule.title + ": " + rule.explanation
+        return "• " + AppLanguage.current.labelled(rule.title, rule.explanation)
     }
 }
 
@@ -768,7 +799,7 @@ struct KeyboardLineControls: View {
     private var previewRefusal: String? {
         if isTypeable, let reason = chat.keyboardChannelRefusal(for: candidate, layout: layout) { return reason }
         guard case .failure(let refusal)? = preview else { return nil }
-        return refusal.message
+        return refusal.displayMessage
     }
 
     private var isEncodable: Bool {
@@ -1037,11 +1068,15 @@ enum CaptureNote {
     static func text(for host: HostOS) -> String {
         switch host {
         case .macOS:
-            String(localized: "Al terminar se copian al portapapeles de la Mac los últimos \(CaptureWrapper.readBackBytes) bytes: usa «Pegar salida» aquí. Eso sustituye lo que tenías copiado, no caduca en la Mac, cualquier programa de la Mac puede leerlo, Portapapeles Universal puede llevarlo a tus otros dispositivos y los gestores de historial lo guardan. El archivo sigue en el ordenador hasta que envíes «Limpiar capturas». Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N], no el del shell.")
-                + " " + undetectable
+            AppLanguage.current.sentences([
+                String(localized: "Al terminar se copian al portapapeles de la Mac los últimos \(CaptureWrapper.readBackBytes) bytes: usa «Pegar salida» aquí. Eso sustituye lo que tenías copiado, no caduca en la Mac, cualquier programa de la Mac puede leerlo, Portapapeles Universal puede llevarlo a tus otros dispositivos y los gestores de historial lo guardan. El archivo sigue en el ordenador hasta que envíes «Limpiar capturas». Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N], no el del shell."),
+                undetectable
+            ])
         case .linux:
-            String(localized: "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N].")
-                + " " + undetectable
+            AppLanguage.current.sentences([
+                String(localized: "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Se ejecuta en un subshell: no cambia la carpeta, las variables ni las opciones de la sesión, y su estado de salida es la línea [estado: N]."),
+                undetectable
+            ])
         case .windows:
             String(localized: "La salida se queda en un archivo del ordenador; no vuelve al iPhone sin software extra. Solo para PowerShell 5.1 o 7 (en cmd.exe no funciona). El estado de salida del shell pasa a ser el de la tubería. Los permisos del archivo no se han comprobado.")
         }

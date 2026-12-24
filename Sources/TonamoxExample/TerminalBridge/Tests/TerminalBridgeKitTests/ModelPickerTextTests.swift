@@ -160,7 +160,7 @@ import Testing
         #expect(RemoteLock.missingKey.shortReason == "Falta la clave API")
         #expect(RemoteLock.remoteOff.shortReason == "Envío remoto desactivado")
         #expect(RemoteLock.modelNotChosen.shortReason == "Elige un modelo")
-        for lock in [RemoteLock.remoteOff, .serverNotConfigured, .missingKey, .modelNotChosen, .cloudNotAllowed] {
+        for lock in [RemoteLock.remoteOff, .serverNotConfigured, .serverNotLocal, .missingKey, .modelNotChosen, .cloudNotAllowed] {
             #expect(lock.shortReason.count <= 26)
         }
     }

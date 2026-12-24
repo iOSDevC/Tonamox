@@ -189,10 +189,12 @@ public struct ClaudeJudgeRequest: Hashable, Sendable {
         return request
     }
 
-    /// Characters of the system, the user text and the schema at 2 to 4 per token, plus the message framing.
+    /// Characters of the system, the user text and the schema at 2 to 4 per token, plus the message framing. The high
+    /// end counts at least one token per Korean or Chinese character.
     public var estimatedInputTokens: ClosedRange<Int> {
         let characters = system.count + userText.count + Self.schemaCharacters
-        return (characters / 4 + Self.framingTokens)...(characters / 2 + Self.framingTokens)
+        let highest = [system, userText].reduce(Self.schemaCharacters) { $0 + TextTokenEstimate.highestCost(of: $1) }
+        return (characters / 4 + Self.framingTokens)...(highest / TextTokenEstimate.costPerToken + Self.framingTokens)
     }
 
     static let framingTokens = 64

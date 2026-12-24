@@ -328,24 +328,30 @@ public struct EffortOption: Sendable, Equatable, Identifiable {
 
 extension ReasoningControlText {
     public static var modelDefaultEffort: String {
-        AppLanguage.current.pick(es: "Predeterminado del modelo", en: "Model Default")
+        AppLanguage.current.pick(es: "Predeterminado del modelo", en: "Model Default", ko: "모델 기본값", zh: "模型默认值")
     }
     public static let chipSymbol = "atom"
     public static let lockSymbol = "lock.fill"
     public static var chipHint: String {
         AppLanguage.current.pick(es: "Activa o desactiva el razonamiento de este modelo.",
-                                 en: "Turns this model's reasoning on or off.")
+                                 en: "Turns this model's reasoning on or off.",
+                                 ko: "이 모델의 추론을 켜거나 끕니다.",
+                                 zh: "打开或关闭此模型的推理。")
     }
     public static var chipEffortHint: String {
         AppLanguage.current.pick(es: "Activa o desactiva el razonamiento. Mantén pulsado para elegir el esfuerzo.",
-                                 en: "Turns reasoning on or off. Touch and hold to choose the effort.")
+                                 en: "Turns reasoning on or off. Touch and hold to choose the effort.",
+                                 ko: "추론을 켜거나 끕니다. 길게 터치하면 추론 강도를 선택할 수 있습니다.",
+                                 zh: "打开或关闭推理。按住可选择推理强度。")
     }
     public static var globalThinkingOffFooter: String {
         AppLanguage.current.pick(
             es: "Viene del antiguo «Razonamiento: Desactivado». Se aplica a los modelos que permiten desactivarlo y "
                 + "en los que no elegiste otra cosa.",
             en: "Carried over from the former “Reasoning: Off”. It applies to models that allow turning it off and "
-                + "where you did not choose otherwise.")
+                + "where you did not choose otherwise.",
+            ko: "이전 설정인 ‘추론: 끔’에서 가져온 것입니다. 추론을 끌 수 있는 모델 중 따로 선택하지 않은 모델에 적용됩니다.",
+            zh: "沿用自以前的“推理：关闭”设置。适用于允许关闭推理且你没有另行选择的模型。")
     }
 
     /// The picker rows: the levels the model lists, its default marked; «Predeterminado del modelo» first when the
@@ -361,6 +367,8 @@ extension ReasoningControlText {
         switch AppLanguage.current {
         case .es: "La salida máxima incluye \(tokens) tokens de margen para el razonamiento del modelo."
         case .en: "The maximum output includes \(tokens) extra tokens for the model's reasoning."
+        case .ko: "최대 출력에는 모델의 추론을 위한 여유분 \(tokens)토큰이 포함됩니다."
+        case .zhHans: "最大输出包含为模型推理额外预留的\(tokens)个token。"
         }
     }
 }

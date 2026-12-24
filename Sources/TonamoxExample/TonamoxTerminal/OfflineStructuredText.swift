@@ -10,10 +10,17 @@ struct OfflineStructuredText: View {
     let markdown: String
 
     var body: some View {
-        StructuredText(markdown: markdown)
+        StructuredText(markdown, parser: CJKBoldMarkdownParser())
             .textual.imageAttachmentLoader(OfflineAttachmentLoader(placeholderStyle: .image))
             .textual.emojiAttachmentLoader(OfflineAttachmentLoader(placeholderStyle: .emoji))
             .environment(\.openURL, OpenURLAction { _ in .discarded })
+    }
+}
+
+/// Textual's own Markdown, plus the bold it leaves open next to Korean and Chinese.
+private struct CJKBoldMarkdownParser: MarkupParser {
+    func attributedString(for input: String) throws -> AttributedString {
+        CJKBold.repaired(try AttributedStringMarkdownParser.markdown().attributedString(for: input))
     }
 }
 

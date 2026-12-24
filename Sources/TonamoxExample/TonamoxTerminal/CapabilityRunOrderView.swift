@@ -72,7 +72,7 @@ struct CapabilityRunOrderView: View {
         } header: {
             Text(verbatim: level.label)
         } footer: {
-            Text(verbatim: CapabilityText.areasFooter + " " + CapabilityText.runOrderFooter)
+            Text(verbatim: AppLanguage.current.sentences([CapabilityText.areasFooter, CapabilityText.runOrderFooter]))
         }
     }
 
@@ -95,7 +95,7 @@ struct CapabilityRunOrderView: View {
         } header: {
             Text(verbatim: level.label)
         } footer: {
-            Text(verbatim: CapabilityText.areasFooter + " " + CapabilityText.sampleFooter)
+            Text(verbatim: AppLanguage.current.sentences([CapabilityText.areasFooter, CapabilityText.sampleFooter]))
         }
     }
 

@@ -38,11 +38,15 @@ public struct SavedModelVisibility: Equatable, Sendable {
 
 extension CapabilityText {
     public static var showDeletedModels: String {
-        AppLanguage.current.pick(es: "Mostrar modelos eliminados", en: "Show Deleted Models")
+        AppLanguage.current.pick(es: "Mostrar modelos eliminados", en: "Show Deleted Models",
+                                 ko: "삭제된 모델 표시", zh: "显示已删除的模型")
     }
-    public static var deletedModelMark: String { AppLanguage.current.pick(es: "Eliminado", en: "Deleted") }
+    public static var deletedModelMark: String {
+        AppLanguage.current.pick(es: "Eliminado", en: "Deleted", ko: "삭제됨", zh: "已删除")
+    }
     public static var deletedModelMarkLabel: String {
-        AppLanguage.current.pick(es: "Modelo eliminado del dispositivo", en: "Model deleted from the device")
+        AppLanguage.current.pick(es: "Modelo eliminado del dispositivo", en: "Model deleted from the device",
+                                 ko: "기기에서 삭제된 모델", zh: "已从设备中删除的模型")
     }
 
     /// Under the toggle: how many saved models are no longer on the device.
@@ -56,6 +60,10 @@ extension CapabilityText {
         case (.en, false, false): "\(count) deleted models hidden."
         case (.en, true, true): "1 deleted model shown."
         case (.en, false, true): "\(count) deleted models shown."
+        case (.ko, _, false): "삭제된 모델 \(count)개가 숨겨져 있습니다."
+        case (.ko, _, true): "삭제된 모델 \(count)개가 표시됩니다."
+        case (.zhHans, _, false): "已隐藏\(count)个已删除的模型。"
+        case (.zhHans, _, true): "已显示\(count)个已删除的模型。"
         }
     }
 
@@ -69,6 +77,8 @@ extension CapabilityText {
         case (.es, false): "\(button) borra también los resultados de los \(count) modelos ocultos."
         case (.en, true): "\(button) also deletes the results of the hidden model."
         case (.en, false): "\(button) also deletes the results of the \(count) hidden models."
+        case (.ko, _): "\(button) 버튼을 누르면 숨겨진 모델 \(count)개의 결과도 삭제됩니다."
+        case (.zhHans, _): "\(button)还会删除\(count)个已隐藏模型的结果。"
         }
     }
 }

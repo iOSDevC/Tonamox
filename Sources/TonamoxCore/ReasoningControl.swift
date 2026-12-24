@@ -51,7 +51,7 @@ public struct ReasoningCapabilities: Sendable, Hashable {
     /// ``ReasoningOptions/ThinkingMode/disabled`` switches thinking off in the template itself.
     public let canDisableThinking: Bool
     /// The backend closes a reasoning block at its budget. `false` for MLX vision models, Apple Intelligence, remote
-    /// models and a GGUF loaded with tools whose calls are not `<tool_call>` JSON.
+    /// models and a GGUF loaded with tools whose calls are not in `<tool_call>` tags (JSON or `<function=…>`).
     public let enforcesBudget: Bool
     /// Rendering the chat template with `enable_thinking = true` changes the prompt, so
     /// ``ReasoningOptions/ThinkingMode/enabled`` switches thinking on (Gemma 4, whose default is off).

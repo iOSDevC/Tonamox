@@ -258,7 +258,7 @@ final class WebServerController {
             served = try await load.value
             try requireForeground()
         } catch is CancellationError {
-            startError = String(localized: "Interrumpido: la app pasó a segundo plano.")
+            startError = Self.interruptedText
             return
         } catch {
             startError = TerminalChatViewModel.describe(error)
@@ -282,12 +282,17 @@ final class WebServerController {
             // The selection may have changed while the model loaded.
             if selectedChoice?.id != servedChoiceID { requestSwitch(on: created, force: false) }
         } catch is ServerFailure {
-            // `state` already says why; the screen shows it.
             clearSession()
+            let status = WebServerStatus(created.state, idleMinutes: Self.idleMinutes(created.configuration))
+            if !status.explainsFailedStart { startError = Self.interruptedText }
         } catch {
             clearSession()
             startError = TerminalChatViewModel.describe(error)
         }
+    }
+
+    private static var interruptedText: String {
+        String(localized: "Interrumpido: la app pasó a segundo plano.")
     }
 
     func stop() async {
@@ -639,9 +644,14 @@ final class WebServerController {
 
     // MARK: Ingest
 
+    /// ``APIKeyLabel`` takes Latin letters only, so Korean and Chinese use the English word.
+    private static var defaultTicketLabel: String {
+        AppLanguage.current.pick(es: "salida", en: "output", ko: "output", zh: "output")
+    }
+
     func makeTicket(label: String) async -> String? {
         guard let server, acceptsIngest else { return nil }
-        let clean = (try? APIKeyLabel.sanitize(label).get()) ?? "salida"
+        let clean = (try? APIKeyLabel.sanitize(label).get()) ?? Self.defaultTicketLabel
         do {
             tickets.append(try await server.ingest.makeTicket(label: clean))
             return nil

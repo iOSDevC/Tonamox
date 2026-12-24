@@ -9,9 +9,9 @@ public enum ClaudeVerdict: String, Codable, CaseIterable, Hashable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .correcta: language.pick(es: "Correcta", en: "Correct")
-        case .incorrecta: language.pick(es: "Incorrecta", en: "Incorrect")
-        case .dudosa: language.pick(es: "Dudosa", en: "Doubtful")
+        case .correcta: language.pick(es: "Correcta", en: "Correct", ko: "정답", zh: "正确")
+        case .incorrecta: language.pick(es: "Incorrecta", en: "Incorrect", ko: "오답", zh: "错误")
+        case .dudosa: language.pick(es: "Dudosa", en: "Doubtful", ko: "불확실", zh: "存疑")
         }
     }
 
@@ -50,13 +50,14 @@ public struct ClaudeJudgment: Codable, Hashable, Sendable {
 
     /// «Claude: Correcta (solo formato)», without the reason.
     public var verdictText: String {
-        "Claude: " + verdict.title
-            + (formattingOnly ? AppLanguage.current.pick(es: " (solo formato)", en: " (formatting only)") : "")
+        ClaudeJudgeText.fromClaude(verdict.title)
+            + (formattingOnly ? AppLanguage.current.pick(es: " (solo formato)", en: " (formatting only)",
+                                                         ko: "(형식 문제만 있음)", zh: "（仅格式问题）") : "")
     }
 
     /// «Modelo juez: Opus 5.5»; an id this build does not know is shown as is.
     public var judgeModelText: String {
-        AppLanguage.current.pick(es: "Modelo juez: ", en: "Judge model: ")
+        AppLanguage.current.pick(es: "Modelo juez: ", en: "Judge model: ", ko: "평가 모델: ", zh: "裁判模型：")
             + (ClaudeJudgeModel(rawValue: judgeModel)?.title ?? judgeModel)
     }
 

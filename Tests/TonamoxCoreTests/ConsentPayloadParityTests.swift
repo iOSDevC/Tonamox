@@ -40,7 +40,7 @@ final class ConsentPayloadParityTests: XCTestCase {
     private func route(
         _ target: RemoteTarget, policy: EscalationPolicy, gate: PayloadRecordingGate, question: String
     ) async throws -> HybridEscalator.Result? {
-        try await HybridEscalator(ledger: CostLedger()).routeAndEscalate(
+        try await HybridEscalator.connected().routeAndEscalate(
             policy: policy, systemPrompt: Self.systemPrompt,
             context: Self.context, question: question,
             localAnswer: "I'm not sure.", consent: gate, maxTokens: 64, targets: [target])
@@ -90,7 +90,6 @@ final class ConsentPayloadParityTests: XCTestCase {
     // MARK: - Parity
 
     func testOpenAICompatibleCloudSendsExactlyTheApprovedPayload() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let host = stubbedHost()
         let gate = PayloadRecordingGate()
         let question = makeQuestion()
@@ -109,7 +108,6 @@ final class ConsentPayloadParityTests: XCTestCase {
     }
 
     func testAnthropicCloudSendsExactlyTheApprovedPayload() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let host = stubbedHost()
         let gate = PayloadRecordingGate()
         let question = makeQuestion()

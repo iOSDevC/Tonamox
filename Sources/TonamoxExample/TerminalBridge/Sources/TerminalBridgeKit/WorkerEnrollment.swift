@@ -38,6 +38,39 @@ public enum WorkerEnrollmentRefusal: String, Codable, Error, Sendable, CaseItera
         switch AppLanguage.current {
         case .es: spanishMessage
         case .en: englishMessage
+        case .ko: koreanMessage
+        case .zhHans: chineseMessage
+        }
+    }
+
+    private var koreanMessage: String {
+        switch self {
+        case .windowClosed: "iPhone에서 Mac 연결 창이 열려 있지 않습니다."
+        case .windowExpired: "연결 창이 만료되었습니다(2분). iPhone에서 다시 여십시오."
+        case .busy:
+            "iPhone에 이미 다른 요청이 표시되어 있습니다. 이 Mac에서 보낸 요청이 아니면 iPhone에서 거부한 후 다시 시도하십시오."
+        case .denied: "iPhone에서 거부되었습니다."
+        case .replayed: "반복된 요청이므로 거부되었습니다."
+        case .tooManyRequests: "이 창에서 요청이 너무 많아 창이 닫혔습니다. iPhone에서 다시 여십시오."
+        case .unsupportedVersion: "iPhone과 Mac의 연결 버전이 다릅니다. 두 앱을 모두 업데이트하십시오."
+        case .malformed: "읽을 수 없는 요청입니다."
+        case .unknownRequest: "요청이 더 이상 대기 중이 아닙니다."
+        case .issueFailed: "iPhone에서 키를 만들 수 없습니다."
+        }
+    }
+
+    private var chineseMessage: String {
+        switch self {
+        case .windowClosed: "iPhone上没有打开用于连接Mac的窗口。"
+        case .windowExpired: "连接窗口已过期（2分钟）。请在iPhone上重新打开。"
+        case .busy: "iPhone上已显示另一个请求。如果该请求并非来自这台Mac，请在iPhone上拒绝，然后重试。"
+        case .denied: "已在iPhone上拒绝。"
+        case .replayed: "重复的请求：已拒绝。"
+        case .tooManyRequests: "此窗口中的请求过多，窗口已关闭。请在iPhone上重新打开。"
+        case .unsupportedVersion: "iPhone和Mac使用的连接协议版本不同：请更新这两个App。"
+        case .malformed: "无法读取的请求。"
+        case .unknownRequest: "该请求已不再等待处理。"
+        case .issueFailed: "iPhone无法创建密钥。"
         }
     }
 

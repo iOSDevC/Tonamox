@@ -17,7 +17,13 @@ struct ChatSession {
     var pendingImage: ChatAttachment?
     var isPreparingImage = false
     var pendingPasteSource: TerminalChatViewModel.PasteSource = .clipboard
+    /// Read once per paste, so its preview and its task are sized for the same window.
+    var pendingPasteWindow = TaskStepPrompt.defaultWindow
     var queuedPasteTurn: (prompt: String, entry: TerminalEntry)?
+    /// Set with `queuedPasteTurn` when a task takes the paste instead of a normal turn.
+    var queuedTaskPaste: TaskPaste?
+    /// The steps of the tasks run here, by `TerminalEntry.taskID`; never saved.
+    var taskReports: [UUID: TaskReport] = [:]
     /// Opened from the history: the model never sees the earlier turns, so the composer says so.
     var isRestored = false
     /// Something changed since the last save attempt.

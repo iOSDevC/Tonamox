@@ -14,13 +14,14 @@ public enum GeneratedRuleKind: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .exactNumber: AppLanguage.current.pick(es: "Número exacto", en: "Exact number")
-        case .oneWord: AppLanguage.current.pick(es: "Una palabra", en: "One word")
-        case .wordList: AppLanguage.current.pick(es: "Lista de palabras", en: "Word list")
-        case .jsonEquality: AppLanguage.current.pick(es: "JSON igual", en: "Equal JSON")
-        case .sqlStructure: AppLanguage.current.pick(es: "Estructura SQL", en: "SQL structure")
-        case .command: AppLanguage.current.pick(es: "Reglas de orden", en: "Command rules")
-        case .toolCall: AppLanguage.current.pick(es: "Llamada a herramienta", en: "Tool call")
+        case .exactNumber: AppLanguage.current.pick(es: "Número exacto", en: "Exact number", ko: "정확한 숫자", zh: "精确数值")
+        case .oneWord: AppLanguage.current.pick(es: "Una palabra", en: "One word", ko: "한 단어", zh: "一个词")
+        case .wordList: AppLanguage.current.pick(es: "Lista de palabras", en: "Word list", ko: "단어 목록", zh: "词语列表")
+        case .jsonEquality: AppLanguage.current.pick(es: "JSON igual", en: "Equal JSON", ko: "동일한 JSON", zh: "JSON一致")
+        case .sqlStructure: AppLanguage.current.pick(es: "Estructura SQL", en: "SQL structure", ko: "SQL 구조",
+                                                     zh: "SQL结构")
+        case .command: AppLanguage.current.pick(es: "Reglas de orden", en: "Command rules", ko: "명령어 규칙", zh: "命令规则")
+        case .toolCall: AppLanguage.current.pick(es: "Llamada a herramienta", en: "Tool call", ko: "도구 호출", zh: "工具调用")
         }
     }
 }

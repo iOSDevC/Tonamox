@@ -44,6 +44,51 @@ final class HybridCompressionTests: XCTestCase {
         XCTAssertGreaterThan(scores[1], scores[0])
     }
 
+    // MARK: - Korean and Chinese
+
+    func testTheChineseSentenceAboutTheQuestionIsKeptWithItsPeriod() {
+        let context = "网络连接正常，延迟很低。今天的天气很好，适合散步！我们下周去北京开会。午饭吃了米饭和鱼。"
+        let result = ContextCompressor().compress(context: context, question: "网络为什么很慢？", budgetTokens: 12)
+        XCTAssertEqual(result.keptText, "网络连接正常，延迟很低。")
+        XCTAssertLessThanOrEqual(result.compressedTokens, 12)
+    }
+
+    func testKeptChineseSentencesAreJoinedWithNothingBetweenThem() {
+        let context = "网络断开了！天气很好。服务器的网络正常吗？Restart the server now. 完成"
+        let result = ContextCompressor().compress(context: context, question: "网络 server", budgetTokens: 19)
+        XCTAssertEqual(result.keptText, "网络断开了！服务器的网络正常吗？Restart the server now. 完成")
+    }
+
+    func testTheKoreanSentenceAboutTheQuestionIsKeptDespiteItsParticle() {
+        let context = "네트워크가 자주 끊어집니다. 오늘은 날씨가 아주 좋습니다. 점심으로 김밥을 먹었습니다. 내일은 회의가 있습니다."
+        for question in ["네트워크 문제는 왜 생깁니까?", "네트워크는 정상입니까?", "왜 네트워크에 연결되지 않습니까?"] {
+            for text in [context, context.decomposedStringWithCanonicalMapping] {
+                let result = ContextCompressor().compress(context: text, question: question, budgetTokens: 14)
+                XCTAssertEqual(result.keptText, "네트워크가 자주 끊어집니다", question)
+            }
+        }
+    }
+
+    func testSentencesKeepOnlyFullWidthTerminators() {
+        XCTAssertEqual(ContextCompressor.sentences("你好。真的吗？！\n。好！ Fine. OK? "), ["你好。", "真的吗？！", "好！", "Fine", "OK"])
+        XCTAssertEqual(ContextCompressor.sentences("One. Two! Three?\nFour\r\nfive"), ["One", "Two", "Three", "Four\r\nfive"])
+    }
+
+    func testKeywordsOfKoreanAndChineseAreTheirFirstOrEveryPair() {
+        XCTAssertEqual(ContextCompressor.keywords("网络连接，好"), ["网络", "络连", "连接"])
+        XCTAssertEqual(ContextCompressor.keywords("네트워크가 연결을 확인합니다"), ["네트", "연결", "확인"])
+        XCTAssertEqual(ContextCompressor.keywords("docker컨테이너와 git저장소"), ["docker", "컨테", "저장"])
+        XCTAssertEqual(ContextCompressor.keywords("The Capital of España, 2026 foo"), ["capital", "españa", "2026"])
+        XCTAssertEqual(ContextCompressor.keywords("ネットワークの問題"), ["ネットワークの", "問題"])
+    }
+
+    func testPoliteKoreanEndingsAreNotKeywords() {
+        for word in ["합니다", "있습니다", "있습니까", "않습니다", "없습니까", "입니까", "됩니다"] {
+            XCTAssertEqual(ContextCompressor.keywords(word), [], word)
+        }
+        XCTAssertEqual(ContextCompressor.keywords("응답했습니다 서버입니다 습니다"), ["응답", "서버"])
+    }
+
     // MARK: - Response cache
 
     @MainActor

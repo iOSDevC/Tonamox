@@ -507,6 +507,8 @@
 				en,
 				Base,
 				es,
+				ko,
+				"zh-Hans",
 			);
 			mainGroup = FED51C562F5B7A7900D5040F;
 			minimizedProjectReferenceProxies = 1;

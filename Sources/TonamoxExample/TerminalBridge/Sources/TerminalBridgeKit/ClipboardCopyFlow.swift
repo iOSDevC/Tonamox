@@ -105,27 +105,40 @@ public enum ClipboardCopyRefusal: Error, Hashable, Sendable {
     /// The line's web mark or network/install class was not confirmed in a dialog.
     case unconfirmedCaution
 
-    static let nothingCopied = " No se ha copiado nada."
+    static var nothingCopied: String {
+        AppLanguage.current.pick(es: "No se ha copiado nada.", en: "Nothing was copied.",
+                                 ko: "아무것도 복사하지 않았습니다.", zh: "未拷贝任何内容。")
+    }
 
-    /// Spanish, always ends with "No se ha copiado nada."
+    /// Always ends by saying that nothing was copied.
     public var message: String {
+        let language = AppLanguage.current
+        let reason: String
         switch self {
         case .policy(let violations):
-            "La línea no cumple las reglas de texto: " + violations.map(\.message).joined(separator: "; ") + "."
-                + Self.nothingCopied
+            reason = CommandTextViolation.lineRulesReason(violations)
         case .unacknowledgedWarnings(let rules):
-            "Faltan por aceptar avisos: " + rules.map(\.title).joined(separator: ", ") + "." + Self.nothingCopied
+            let titles = RiskyRule.joinedTitles(rules)
+            reason = language.pick(es: "Faltan por aceptar avisos: \(titles).",
+                                   en: "Warnings still to accept: \(titles).",
+                                   ko: "아직 확인하지 않은 경고: \(titles).", zh: "尚未确认的警告：\(titles)。")
         case .channelBusy:
-            ClipboardCopyFlow.otherChannelBusyReason + Self.nothingCopied
+            reason = ClipboardCopyFlow.otherChannelBusyReason
         case .unconfirmedCaution:
-            LineCautionText.unconfirmed + Self.nothingCopied
+            reason = LineCautionText.unconfirmed
         }
+        return language.sentences([reason, Self.nothingCopied])
     }
 }
 
 /// The clipboard's copy decisions as pure functions, reusing `CommandWriteStep` and the acknowledgement rule.
 public enum ClipboardCopyFlow {
-    public static let otherChannelBusyReason = "Esta línea se está escribiendo por otro canal; espera a que termine."
+    public static var otherChannelBusyReason: String {
+        AppLanguage.current.pick(es: "Esta línea se está escribiendo por otro canal; espera a que termine.",
+                                 en: "This line is being typed through another channel; wait for it to finish.",
+                                 ko: "이 줄은 다른 방식으로 입력 중입니다. 끝날 때까지 기다리십시오.",
+                                 zh: "此行正在通过其他方式输入；请等待完成。")
+    }
 
     /// Asks on: unacknowledged local warnings or a caution (every copy, a copy re-arms the line), the helper or the
     /// keyboard typed or may have typed it. Copying again after a copy does not ask by itself. Busy channel: nothing.

@@ -116,6 +116,61 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertEqual(shape.layout.recurrentStateBytes, 24 * (2 * 8 * 128 + 2 * 2304) * 3 * 4)
     }
 
+    func testInklingCountsItsLoopSlotsAndItsExpertCacheOnce() throws {
+        let model = try XCTUnwrap(CompatibilityEvaluator.evaluate(try InklingFixture.snapshot(), on: .iPhone17Pro)
+            .suggestedEntry?.decodedModel())
+        let window = 1024
+        let perSlotKV = 2 * 2 * 8 * 128 * window
+        let convolution = 48 * (2 * 8 * 128 + 2 * 2304) * 3 * 4
+        let withoutCache = 1080.0 / 1024 + Double(48 * perSlotKV + convolution) / 1_073_741_824 + 0.5
+        XCTAssertEqual(HardwareAnalyzer.expertCacheResidentGB(model, placement: .cpu, window: window), withoutCache,
+                       accuracy: 0.001)
+
+        let cached = model.withExpertCache(ExpertCacheOptions(bytes: 2 << 30, reads: .mapped))
+        XCTAssertEqual(HardwareAnalyzer.expertCacheResidentGB(cached, placement: .cpu, window: window),
+                       withoutCache + 2, accuracy: 0.001)
+        let larger = model.withExpertCache(ExpertCacheOptions(bytes: 4 << 30, reads: .mapped))
+        let phone = HardwareProfile(totalMemoryGB: 12, availableMemoryGB: 6.4, deviceName: "test")
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(cached, profile: phone))
+        XCTAssertFalse(HardwareAnalyzer.expertCacheFits(larger, profile: phone))
+    }
+
+    /// The fit is judged against the app's whole limit and the load against the memory still free.
+    func testInklingThreeGiBCacheFitsTheLimitButNotTheMemoryLeft() throws {
+        let model = try XCTUnwrap(CompatibilityEvaluator.evaluate(try InklingFixture.snapshot(), on: .iPhone17Pro)
+            .suggestedEntry?.decodedModel())
+        let cached = model.withExpertCache(ExpertCacheOptions(bytes: 3 << 30))
+        let phone = HardwareProfile(totalMemoryGB: 12, availableMemoryGB: 6.4, deviceName: "test")
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(cached, profile: phone))
+        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: model, availableGB: 6.4), 4096)
+        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: cached, availableGB: 6.4), 2560)
+
+        func refusal(freeGiB: Double) -> ExpertCacheError? {
+            LlamaCppBackend.expertCacheRefusal(
+                for: cached, placement: .cpu,
+                window: HardwareAnalyzer.offloadContextWindow(for: cached, availableGB: freeGiB),
+                availableBytes: Int(freeGiB * 1_073_741_824))
+        }
+        XCTAssertEqual(refusal(freeGiB: 6.1), .tooLarge(requestedBytes: 3 << 30))
+        XCTAssertNil(refusal(freeGiB: 6.3))
+    }
+
+    func testCacheFitAgainstFreeMemoryAgreesWithTheLoad() throws {
+        let cached = try XCTUnwrap(CompatibilityEvaluator.evaluate(try InklingFixture.snapshot(), on: .iPhone17Pro)
+            .suggestedEntry?.decodedModel()).withExpertCache(ExpertCacheOptions(bytes: 3 << 30))
+        let readings: [Double?] = [6.4, 6.25, 6.07, 6.0, nil]
+        let fits = readings.map { reading in
+            HardwareAnalyzer.expertCacheFits(cached, placement: .cpu, profile: profile(reading ?? 0))
+        }
+        let loads = readings.map { reading in
+            let window = HardwareAnalyzer.offloadContextWindow(for: cached, availableGB: reading ?? 0)
+            return LlamaCppBackend.expertCacheRefusal(for: cached, placement: .cpu, window: window,
+                                                      availableBytes: reading.map { Int($0 * 1_073_741_824) }) == nil
+        }
+        XCTAssertEqual(fits, loads)
+        XCTAssertEqual(fits, [true, true, false, false, false])
+    }
+
     func testInklingIQ1SFitsWithExpertOffloadOnIPhone17Pro() throws {
         let report = CompatibilityEvaluator.evaluate(try InklingFixture.snapshot(), on: .iPhone17Pro)
         let fit = try XCTUnwrap(report.quantFits.first { $0.option.label == "IQ1_S" }?.memory)
@@ -125,9 +180,9 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertEqual(fit.requiredGB, plan.residentGB)
         XCTAssertEqual(plan.mappedExpertsGB, 5234.0 / 1024, accuracy: 0.01)
         XCTAssertEqual(plan.residentWeightsGB, 1080.0 / 1024, accuracy: 0.01)
-        XCTAssertEqual(plan.contextLength, 2048)
-        XCTAssertEqual(plan.residentGB, 1.9, accuracy: 0.1)
-        XCTAssertTrue(fit.summary.hasPrefix("Expert offload · 1.9 of 6.4 GB (+5.1 GB mapped)"), fit.summary)
+        XCTAssertEqual(plan.contextLength, 4096)
+        XCTAssertEqual(plan.residentGB, 2.31, accuracy: 0.01)
+        XCTAssertTrue(fit.summary.hasPrefix("Expert offload · 2.3 of 6.4 GB (+5.1 GB mapped)"), fit.summary)
 
         let finding = try XCTUnwrap(report.findings.first { $0.rule == "fit" })
         XCTAssertEqual(finding.level, .caveat)
@@ -219,10 +274,10 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertNil(HardwareAnalyzer.assess(model, profile: profile(6.4), allowsExpertOffload: false).expertOffload)
     }
 
-    func testOffloadWindowStaysWithin1024And2048Tokens() {
+    func testOffloadWindowStaysWithin1024And4096Tokens() {
         let model = moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234)
 
-        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: model, availableGB: 64), 2048)
+        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: model, availableGB: 64), 4096)
         XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: model, availableGB: 2.15), 1536)
         XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: model, availableGB: 1.0), 1024)
         XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234,
@@ -322,11 +377,21 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertTrue(message.contains("8192-token"), message)
     }
 
+    func testAutomaticWindowShrinksInsteadOfRefusingTheCache() throws {
+        let cached = cacheable.withExpertCache(try cache(2))
+        let free = (1669.0 / 1024 + 0.5 + cached.estimatedKVCacheGB(contextLength: 3072)
+            + (cached.expertCache?.allocatedGB ?? 0)) / HardwareAnalyzer.offloadBudgetShare
+
+        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: cacheable, availableGB: free), 4096)
+        XCTAssertEqual(HardwareAnalyzer.offloadContextWindow(for: cached, availableGB: free), 2560)
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(cached, profile: profile(free)))
+    }
+
     func testCacheIsBlamedWhenTheWindowFitsWithoutIt() throws {
         let phone = profile(5)
         let model = moe(sizeMB: 6563, residentMB: 1080, expertsMB: 5234).withExpertCache(try cache(2))
         let wide = model.withContextWindow(8192)
-        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(model, profile: phone), "precondition: fits at 2,048")
+        XCTAssertTrue(HardwareAnalyzer.expertCacheFits(model, profile: phone), "precondition: fits at the automatic window")
 
         XCTAssertNil(ModelManager.memoryRefusal(for: model, experts: .automatic, profile: phone))
         XCTAssertEqual(ModelManager.memoryRefusal(for: wide, experts: .automatic, profile: phone) as? ExpertCacheError,
@@ -419,7 +484,7 @@ final class ExpertOffloadTests: XCTestCase {
             XCTAssertEqual(parameter.options.physicalBatch, LlamaCppBackend.offloadPhysicalBatch)
             XCTAssertLessThanOrEqual(parameter.batch, LlamaCppBackend.offloadBatch)
         }
-        XCTAssertTrue((1024...2048).contains(loaded.context))
+        XCTAssertTrue((1024...4096).contains(loaded.context))
         XCTAssertEqual(LlamaCppBackend(model: .qwen35_4b_gguf).constrainedParameter(window: 1024, format: .json).options.experts,
                        .gpu)
     }
@@ -490,7 +555,8 @@ final class ExpertOffloadTests: XCTestCase {
         XCTAssertEqual(mac.fitLevel, .good)
         XCTAssertEqual(mac.requiredMemoryGB, 12.01, accuracy: 0.01)
         let plan = try XCTUnwrap(phone.expertOffload)
-        XCTAssertEqual(plan.residentGB, 2.5 + 0.5 + 0.11, accuracy: 0.01, "weights, framework and KV")
+        XCTAssertEqual(plan.contextLength, 4096)
+        XCTAssertEqual(plan.residentGB, 2.5 + 0.5 + 0.16, accuracy: 0.01, "weights, framework and KV")
         XCTAssertNotEqual(phone.fitLevel, .tooLarge)
     }
 

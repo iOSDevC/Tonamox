@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
 /// (together as the `hadImage` flag only);
 /// re-derived on load: `id`, `segments`, `replyOrdinal`, `candidateIndex`;
 /// never saved: `testQuestionID`, `testGrade`, `testGeneration` (a Test Mode conversation is not saved), image bytes,
-/// `resumeSource` (a restored reply offers no «Continuar»).
+/// `resumeSource` (a restored reply offers no «Continuar»), `taskID` (a restored task has no steps to show).
 struct TerminalEntry: Identifiable {
     enum Author {
         case user
@@ -29,7 +29,7 @@ struct TerminalEntry: Identifiable {
         /// "Salida pegada" or where a network output came from.
         var title = String(localized: "Salida pegada")
         let byteCount: Int
-        let prompt: String
+        var prompt: String
         /// The prompt names the last captured command.
         var includesCommand = false
     }
@@ -81,6 +81,17 @@ struct TerminalEntry: Identifiable {
     }
 
     var resumeSource: CutTurn?
+    /// The task this entry ended, a key of `ChatSession.taskReports`.
+    var taskID: UUID?
+
+    /// Its row has a text that VoiceOver can focus as a whole; the others are containers.
+    var isSingleElement: Bool {
+        switch role {
+        case .user: pasteDetail == nil
+        case .notice: true
+        case .assistant, .capture: false
+        }
+    }
 }
 
 /// Single-turn chat: each prompt goes alone to the engine. Persistent conversations are saved on the device as text
@@ -159,6 +170,7 @@ final class TerminalChatViewModel: ObservableObject {
         get { conversation.pendingPasteSource }
         set { conversation.pendingPasteSource = newValue }
     }
+    var pendingPasteWindow: Int { conversation.pendingPasteWindow }
     /// Network suffixes by candidate id; changed only while every channel of the line is idle, like a capture.
     private(set) var networkLines: [UUID: NetworkOutputLine] {
         get { conversation.stores.networkLines }
@@ -222,6 +234,13 @@ final class TerminalChatViewModel: ObservableObject {
     private enum StopCause {
         case user
         case background
+
+        var ending: ChatTurnEnding.Stop {
+            switch self {
+            case .user: .user
+            case .background: .interruption
+            }
+        }
     }
 
     private struct PreviewKey: Hashable {
@@ -263,6 +282,8 @@ final class TerminalChatViewModel: ObservableObject {
     /// A leading block can only start with the first chunk, so that is where the reasoning time starts.
     private var reasoningStart: ContinuousClock.Instant?
     private var reasoningEnd: ContinuousClock.Instant?
+    let taskMode = TaskModeController()
+    private var announcements = TurnAnnouncements()
     /// Shared with the web server: one decode at a time on the loaded model.
     private let turnstile: GenerationTurnstile
 
@@ -379,8 +400,8 @@ final class TerminalChatViewModel: ObservableObject {
         }
     }
 
-    /// Called when a turn ends, on `.inactive` and before the conversation is left. A refused save keeps the
-    /// in-memory copy and is retried by the next call.
+    /// Called when a turn starts and when it ends, on `.inactive` and before the conversation is left. A refused save
+    /// keeps the in-memory copy and is retried by the next call.
     func saveConversation() {
         guard conversation.needsSave else { return }
         conversation.needsSave = false
@@ -436,11 +457,12 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// With an image attached, an empty prompt sends ``ChatImageText/defaultQuestion``.
     func send(_ prompt: String) {
-        var trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = TypedText.prepared(prompt)
         guard !isBusy, !isRunningCapabilityTests, selectedChoice != nil else { return }
         if let pendingImage {
             if let imageRefusal {
                 appendNotice(imageRefusal, isError: true)
+                announce(.failed(imageRefusal, leftText: false))
                 return
             }
             if trimmed.isEmpty { trimmed = ChatImageText.defaultQuestion }
@@ -451,11 +473,92 @@ final class TerminalChatViewModel: ObservableObject {
         }
         guard !trimmed.isEmpty else { return }
         let entry = TerminalEntry(role: .user, text: trimmed)
-        if searchesWeb {
+        if taskMode.isOn, taskChipBlock == nil {
+            startTask(.draftAndReview, question: trimmed, userEntry: entry)
+        } else if searchesWeb {
             startWithWebSearch(question: trimmed, userEntry: entry)
         } else {
             start(prompt: trimmed, userEntry: entry)
         }
+    }
+
+    // MARK: Tasks
+
+    var taskChipBlock: TaskChatText.ChipBlock? {
+        TaskStartRule.chipBlock(hasImage: pendingImage != nil, isTestMode: isTestModeOn,
+                                isCapabilityRun: isRunningCapabilityTests)
+    }
+
+    /// Why the typed question cannot start the task the chip asks for; nil when it can or no task would run.
+    func taskRefusal(for question: String) -> String? {
+        guard taskMode.isOn, taskChipBlock == nil else { return nil }
+        return TaskModeController.refusal(for: TypedText.prepared(question), choice: selectedChoice)
+    }
+
+    /// The same for a paste, which never carries the attached image.
+    func pasteTaskRefusal(for question: String) -> String? {
+        guard runsPasteAsTask else { return nil }
+        return TaskModeController.refusal(for: TypedText.prepared(question), choice: selectedChoice)
+    }
+
+    /// Under the field: why Send is off or the task cannot start, then the chat's own note.
+    func composerNote(for question: String) -> String? {
+        TaskStartRule.composerNote(isTestingModel: isRunningCapabilityTests, refusal: taskRefusal(for: question),
+                                   note: composerNote)
+    }
+
+    var runsPasteAsTask: Bool { taskMode.isOn && !isTestModeOn && !isRunningCapabilityTests }
+
+    /// Runs a task. One that cannot start says why and never becomes a normal turn.
+    private func startTask(_ plan: TaskChatText.Template, question: String, paste: TaskPaste? = nil,
+                           userEntry: TerminalEntry) {
+        guard !isBusy, !isRunningCapabilityTests, let choice = selectedChoice else { return }
+        entries.append(userEntry)
+        if let refusal = TaskModeController.refusal(for: question, choice: choice) {
+            appendNotice(refusal, isError: true)
+            announce(.failed(refusal, leftText: false), for: .task)
+            return
+        }
+        activeWebOrigin = userEntry.webOrigin
+        isBusy = true
+        pendingStop = nil
+        resetSplit()
+        saveConversation()
+        let request = TaskRequest(plan: plan, question: question, paste: paste, choice: choice,
+                                  window: paste?.window ?? TaskModeController.window(for: choice),
+                                  usesResponseCache: !conversation.isTemporary)
+        work = Task {
+            let outcome = await taskMode.run(request, turnstile: turnstile) { [weak self] in self?.progress = $0 }
+            if let sent = outcome.shortenedPaste, let index = entries.firstIndex(where: { $0.id == userEntry.id }) {
+                entries[index].pasteDetail?.prompt = sent
+            }
+            finishTask(outcome)
+            if case .onDisk = choice.kind { onDiskModelUsed?() }
+            isBusy = false
+            progress = ""
+            work = nil
+            activeWebOrigin = nil
+            saveConversation()
+        }
+    }
+
+    private func finishTask(_ outcome: TaskTurnOutcome) {
+        conversation.taskReports[outcome.id] = outcome.report
+        let settled = outcome.accountings.compactMap { ProviderAccountStore.shared.settle($0) }
+        let usage = settled.compactMap(\.caption).last
+        let written = outcome.report.result.answer
+        let answer = TaskAnswer.bubbleText(written?.text ?? "", writtenBy: written?.stepID?.rawValue)
+        finishReply(answer, reasoning: nil, usage: usage, sentInClear: outcome.sentInClear, taskID: outcome.id)
+        for notice in settled.compactMap(\.lowBalanceNotice) { appendNotice(notice, isError: false) }
+        appendNotice(outcome.notice, isError: false, taskID: answer.isEmpty ? outcome.id : nil)
+        var stop: StopCause?
+        if case .stopped = outcome.report.result.ending {
+            let cause = pendingStop ?? (outcome.wasInterrupted ? .background : .user)
+            appendNotice(Self.notice(for: cause), isError: false)
+            stop = cause
+        }
+        if let failure = outcome.failure { appendNotice(failure, isError: true) }
+        announce(ChatTurnEnding(answer: answer, stop: stop?.ending, failure: outcome.failure), for: .task)
     }
 
     // MARK: Web search
@@ -499,17 +602,20 @@ final class TerminalChatViewModel: ObservableObject {
         isBusy = true
         pendingStop = nil
         progress = WebSearchChatText.progress
+        saveConversation()
         let configuration = WebSearchConfiguration(source: source, approver: WebSearchConsentGate.shared,
                                                    limits: .chatTurn)
         work = Task {
             let result = await WebSearchTurn.run(enabled: true, query: question, title: "Chat",
                                                  configuration: configuration)
+            let failure = await (source as? BraveChatSearchSource)?.failureNote.last
             let stopped = Task.isCancelled || self.pendingStop != nil
             let mark = Self.webMark(result, question: question)
             let blocked = self.webSearchBlockedByModel
             let refused = !stopped && mark != nil && !WebSearchChatPolicy.mayAnswerWithResults(
                 startedWith: searchedFor, current: self.selectedChoiceID, modelBlocksSearch: blocked)
-            let prompt = self.applyWebSearch(result, question: question, stopped: stopped || refused)
+            let prompt = self.applyWebSearch(result, failure: failure, question: question,
+                                             stopped: stopped || refused)
             var answered = userEntry
             answered.webOrigin = stopped || refused ? nil : mark
             if let index = self.entries.firstIndex(where: { $0.id == userEntry.id }) {
@@ -519,14 +625,18 @@ final class TerminalChatViewModel: ObservableObject {
             self.progress = ""
             self.work = nil
             if stopped {
-                self.appendNotice(Self.notice(for: self.pendingStop ?? .user), isError: false)
+                let cause = self.pendingStop ?? .user
+                self.appendNotice(Self.notice(for: cause), isError: false)
+                self.announce(ChatTurnEnding(answer: "", stop: cause.ending, failure: nil))
                 self.pendingStop = nil
                 self.saveConversation()
                 return
             }
             if refused {
-                self.appendNotice(blocked ? WebSearchChatText.uncensoredModelOff
-                                          : WebSearchChatText.modelChangedDuringSearch, isError: false)
+                let reason = blocked ? WebSearchChatText.uncensoredModelOff
+                    : WebSearchChatText.modelChangedDuringSearch
+                self.appendNotice(reason, isError: false)
+                self.announce(.failed(reason, leftText: false))
                 self.saveConversation()
                 return
             }
@@ -544,7 +654,8 @@ final class TerminalChatViewModel: ObservableObject {
     }
 
     /// Notes in the transcript what was sent and used, and returns the prompt for the turn.
-    private func applyWebSearch(_ result: WebSearchTurnResult, question: String, stopped: Bool) -> String {
+    private func applyWebSearch(_ result: WebSearchTurnResult, failure: BraveSearchFailure?, question: String,
+                                stopped: Bool) -> String {
         guard case .searched(let outcome, let entry) = result else { return question }
         if let entry {
             let digest: WebSearchDigest?
@@ -560,7 +671,8 @@ final class TerminalChatViewModel: ObservableObject {
         case .emptyQuery:
             appendNotice(WebSearchChatText.noQuery, isError: false)
         case .failed(let reason):
-            appendNotice(WebSearchChatText.failed(reason: reason), isError: false)
+            appendNotice(WebSearchChatText.failed(reason: failure?.text(spanish: reason) ?? reason),
+                         isError: false)
         }
         return question
     }
@@ -603,7 +715,6 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// A newer pick replaces one still being prepared, so the last pick wins rather than the last to finish.
     private func prepareAttachment(_ make: @escaping () async -> ChatAttachment?) {
-        // The MLX engine writes a temporary JPEG, so a temporary chat takes no image.
         guard conversation.persistenceKind.allowsImageAttach else { return }
         attachmentTask?.cancel()
         isPreparingImage = true
@@ -679,7 +790,9 @@ final class TerminalChatViewModel: ObservableObject {
                 temperature: sampling.temperature.map(Float.init) ?? ReplyEngines.defaultTemperature,
                 topP: sampling.topP.map(Float.init))
         } catch {
-            appendNotice(Self.describe(error), isError: true)
+            let reason = Self.describe(error)
+            appendNotice(reason, isError: true)
+            announce(.failed(reason, leftText: false))
             return false
         }
         activeTestQuestion = userEntry.testQuestionID.map { ($0, choice.id) }
@@ -695,6 +808,8 @@ final class TerminalChatViewModel: ObservableObject {
             bypassesResponseCache: conversation.isTemporary)
         let isOnDisk = if case .onDisk = choice.kind { true } else { false }
         let isLocal = if case .remote = choice.kind { false } else { true }
+        // iOS can close the app during a load or a long reply; the end of the turn saves again.
+        saveConversation()
         work = Task {
             await self.run(turn, engine: engine, isLocal: isLocal, choiceID: choice.id)
             if isOnDisk { self.onDiskModelUsed?() }
@@ -761,6 +876,7 @@ final class TerminalChatViewModel: ObservableObject {
         guard isBusy else { return }
         pendingStop = cause
         activeEngine?.cancelLoad()
+        taskMode.cancelLoad()
         // Closes a sheet already shown; the session forwards the cancel to a prompt that is not up yet.
         WebSearchConsentGate.shared.declinePending()
         work?.cancel()
@@ -832,6 +948,23 @@ final class TerminalChatViewModel: ObservableObject {
         }
         if let pendingStop { appendNotice(Self.notice(for: pendingStop), isError: false) }
         if let failure { appendNotice(failure, isError: true) }
+        announce(ChatTurnEnding(answer: splitter.answer, stop: pendingStop?.ending, failure: failure))
+    }
+
+    /// Once per turn, where it ends; never from ``appendNotice``, which a turn calls several times.
+    private func announce(_ ending: ChatTurnEnding, for subject: ChatTurnEnding.Subject = .reply) {
+        let isActive = UIApplication.shared.applicationState == .active
+        guard let sentence = announcements.ended(ending.announcement(for: subject), isAppActive: isActive) else { return }
+        AccessibilityNotification.Announcement(sentence).post()
+    }
+
+    /// Says how a turn ended while the app was not in front.
+    func returnedToForeground() {
+        guard let sentence = announcements.returnedToApp() else { return }
+        var spoken = AttributedString(sentence)
+        // VoiceOver reads the screen on return and would talk over a normal announcement.
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
     }
 
     private func resetSplit() {
@@ -902,7 +1035,8 @@ final class TerminalChatViewModel: ObservableObject {
         test: TestSettlement? = nil,
         usage: RemoteUsageCaption? = nil,
         sentInClear: Bool = false,
-        resumeSource: TerminalEntry.CutTurn? = nil
+        resumeSource: TerminalEntry.CutTurn? = nil,
+        taskID: UUID? = nil
     ) {
         let hasAnswer = !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // A graded turn always gets a bubble, so an empty answer still shows its grade.
@@ -916,6 +1050,7 @@ final class TerminalChatViewModel: ObservableObject {
         entry.remoteUsage = usage
         entry.sentInClear = sentInClear
         entry.resumeSource = resumeSource
+        entry.taskID = taskID
         // Commands come from the answer only: a fence inside the reasoning must never become a sendable line.
         entry.segments = hasAnswer ? CodeBlockParser.parse(reply) : []
         entry.replyOrdinal = replyCount
@@ -929,9 +1064,10 @@ final class TerminalChatViewModel: ObservableObject {
         entries.append(entry)
     }
 
-    private func appendNotice(_ text: String, isError: Bool) {
+    private func appendNotice(_ text: String, isError: Bool, taskID: UUID? = nil) {
         var notice = TerminalEntry(role: .notice, text: text)
         notice.isError = isError
+        notice.taskID = taskID
         entries.append(notice)
     }
 
@@ -994,7 +1130,10 @@ final class TerminalChatViewModel: ObservableObject {
         }
         guard line.caution.isSatisfied(by: confirmedCaution) else {
             commandStates[candidate.id] = .failed(
-                writeID: writeID, reason: LineCautionText.unconfirmed + " " + String(localized: "No se ha enviado nada."),
+                writeID: writeID,
+                reason: AppLanguage.current.sentences([
+                    LineCautionText.unconfirmed, String(localized: "No se ha enviado nada.")
+                ]),
                 helperWarnings: [])
             helperRefusedLocally.insert(candidate.id)
             return
@@ -1084,7 +1223,8 @@ final class TerminalChatViewModel: ObservableObject {
         if case .typing = keyboardState(for: candidate) { return }
         let lineID = candidate.id
         guard layout.id == expectedLayout else {
-            keyboardStates[lineID] = .failed(jobID: jobID, reason: KeyboardTypingRefusal.layoutChanged.message, sentReports: 0)
+            keyboardStates[lineID] = .failed(jobID: jobID, reason: KeyboardTypingRefusal.layoutChanged.displayMessage,
+                                             sentReports: 0)
             return
         }
         let line: OutgoingLine
@@ -1106,7 +1246,7 @@ final class TerminalChatViewModel: ObservableObject {
         case .success(let built):
             plan = built
         case .failure(let refusal):
-            keyboardStates[lineID] = .failed(jobID: jobID, reason: refusal.message, sentReports: 0)
+            keyboardStates[lineID] = .failed(jobID: jobID, reason: refusal.displayMessage, sentReports: 0)
             return
         }
         keyboardStates[lineID] = .typing(jobID: jobID, sentReports: 0, totalReports: plan.reports.count)
@@ -1398,6 +1538,18 @@ final class TerminalChatViewModel: ObservableObject {
         return helper || keys || copies
     }
 
+    /// The first message with a line being confirmed, sent or typed: its row owns the dialog and the stop button.
+    var firstEntryInUse: Int? {
+        entries.firstIndex { entry in
+            entry.segments.contains { Self.candidates(in: $0).contains(where: isInUse) }
+        }
+    }
+
+    private func isInUse(_ candidate: CommandCandidate) -> Bool {
+        if case .confirming = clipboardState(for: candidate) { return true }
+        return helperActivity(for: candidate) == .inProgress || keyboardActivity(for: candidate) == .inProgress
+    }
+
     // MARK: Clipboard
 
     func clipboardState(for candidate: CommandCandidate) -> ClipboardCopyState {
@@ -1486,6 +1638,7 @@ final class TerminalChatViewModel: ObservableObject {
         let first = PastedOutputPrompt.makeNonce()
         pendingPasteNonce = output.text.contains(first) ? PastedOutputPrompt.makeNonce() : first
         pendingPasteSource = source
+        conversation.pendingPasteWindow = TaskModeController.window(for: selectedChoice)
         pendingPaste = output
     }
 
@@ -1506,19 +1659,31 @@ final class TerminalChatViewModel: ObservableObject {
     /// The exact turn "Enviar al modelo" sends; nil when the nonce occurs in the output, question or command.
     func pastePrompt(question: String, command: String?) -> String? {
         guard let output = pendingPaste, let nonce = pendingPasteNonce else { return nil }
-        return PastedOutputPrompt.make(output: output, question: question, command: command, nonce: nonce)
+        if runsPasteAsTask { return pasteTaskPrompt(question: question, command: command)?.message }
+        return PastedOutputPrompt.make(output: output, question: TypedText.prepared(question), command: command,
+                                       nonce: nonce)
+    }
+
+    /// The first step of the task a paste starts; nil when no task would run or the question is too long.
+    func pasteTaskPrompt(question: String, command: String?) -> TaskStepPrompt.Prompt? {
+        guard runsPasteAsTask, let output = pendingPaste, let nonce = pendingPasteNonce else { return nil }
+        return TaskPaste(output: output, command: command, nonce: nonce, window: pendingPasteWindow)
+            .firstPrompt(question: TypedText.prepared(question))
     }
 
     /// Sends the pending paste as one delimited turn. The reply is parsed like any other: any command it
     /// proposes still needs a tap on a channel.
     func sendPastedOutput(question: String, command: String?) {
-        guard let output = pendingPaste, !isBusy, !isRunningCapabilityTests, selectedChoice != nil else { return }
+        guard let output = pendingPaste, !isBusy, !isRunningCapabilityTests, selectedChoice != nil,
+              pasteTaskRefusal(for: question) == nil else { return }
         guard let prompt = pastePrompt(question: question, command: command) else {
             discardPaste()
-            appendNotice(String(localized: "No se pudo delimitar la salida pegada; no se envió nada al modelo."), isError: true)
+            let reason = String(localized: "No se pudo delimitar la salida pegada; no se envió nada al modelo.")
+            appendNotice(reason, isError: true)
+            announce(.failed(reason, leftText: false), for: runsPasteAsTask ? .task : .reply)
             return
         }
-        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = TypedText.prepared(question)
         let keptCommand = command?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         var entry = TerminalEntry(role: .user, text: trimmed.isEmpty ? PastedOutputPrompt.defaultQuestion : trimmed)
         entry.pasteDetail = TerminalEntry.PastedTurn(
@@ -1528,6 +1693,10 @@ final class TerminalChatViewModel: ObservableObject {
         }
         entry.webOrigin = pasteWebOrigin(command: keptCommand ? command : nil)
         queuedPasteTurn = (prompt, entry)
+        conversation.stores.recordPaste(output.text, command: keptCommand ? command : nil)
+        conversation.queuedTaskPaste = runsPasteAsTask
+            ? TaskPaste(output: output, command: keptCommand ? command : nil, nonce: pendingPasteNonce,
+                        window: pendingPasteWindow) : nil
         discardPaste()
     }
 
@@ -1551,7 +1720,11 @@ final class TerminalChatViewModel: ObservableObject {
     func startQueuedPasteTurn() {
         guard let queued = queuedPasteTurn else { return }
         queuedPasteTurn = nil
-        start(prompt: queued.prompt, userEntry: queued.entry)
+        if let paste = conversation.queuedTaskPaste {
+            startTask(.diagnoseOutput, question: queued.entry.text, paste: paste, userEntry: queued.entry)
+        } else {
+            start(prompt: queued.prompt, userEntry: queued.entry)
+        }
     }
 }
 
@@ -1571,7 +1744,7 @@ enum ClipboardWriter {
     }
 }
 
-/// Spanish text for write failures and helper error codes.
+/// Text for write failures and helper error codes; the helper's own detail stays Spanish.
 enum WriteFailureText {
     static func describe(_ error: any Error) -> String {
         guard let failure = error as? PhoneWriteError else { return TerminalChatViewModel.describe(error) }
@@ -1579,9 +1752,9 @@ enum WriteFailureText {
         case .notConnected:
             return String(localized: "Sin conexión con la Mac.")
         case .policy(let violations):
-            return violations.map(\.message).joined(separator: "\n")
+            return violations.map(\.displayMessage).joined(separator: "\n")
         case .unacknowledgedWarnings(let rules):
-            let titles = rules.map(\.title).joined(separator: ", ")
+            let titles = RiskyRule.joinedTitles(rules)
             return String(localized: "Falta confirmar: \(titles)")
         case .rejected(let report):
             return describe(report)
@@ -1607,7 +1780,7 @@ enum WriteFailureText {
         case .foregroundNotShell:
             return detail
         case .screenFailed, .screenUnavailable, .unrecognized:
-            return base + " (" + detail + ")"
+            return AppLanguage.current.sentence(base, inBrackets: detail)
         default:
             return base
         }

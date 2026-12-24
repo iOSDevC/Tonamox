@@ -557,6 +557,13 @@
   })();
   // END ReasoningFallback
 
+  // BEGIN SendKey. No DOM: PageSendKeyTests evaluates this block alone.
+  // Safari ends a Korean or Chinese composition before the keydown of its Enter, which then only has the code 229.
+  function sendsOnEnter(event) {
+    return event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
+  }
+  // END SendKey
+
   // One entry per key, es and en on their own lines: BrowserPageTests parses this block.
   const STRINGS = {
     'doc.title': {
@@ -2619,7 +2626,7 @@
       else closeGuide();
     });
     byId('prompt').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      if (sendsOnEnter(event)) {
         event.preventDefault();
         send();
       }

@@ -330,11 +330,13 @@ extension Provenance {
 ///
 /// Masking is best-effort and runs on every free-text field (goal, step text, system prompts, engine and origin
 /// names, destination, verdict notes): escape sequences and invisible characters are removed first, then
-/// ``PIIRedactor`` (emails, `sk`/`pk`/`rk` keys, `AKIA` ids, `gh*` and `xox*` tokens, `Bearer` tokens) plus IPv4
-/// addresses (dotted quads such as a four-part version number are masked too). Times are written to the
-/// millisecond; ``RunTrace`` records them at that precision, so a decoded file equals the trace it came from.
-/// **Not masked:** usernames, `$HOME` and other paths, hostnames, IPv6 addresses, and keys or tokens without those
-/// prefixes, in pasted output or system prompts alike. Ids, token counts, labels and dates are written as recorded.
+/// ``PIIRedactor`` (emails; keys and tokens with the known prefixes of common providers, GitHub, Slack, Stripe, AWS
+/// and Tonamox; JWTs and `Bearer` tokens; private key blocks, also cut ones; URL passwords; long literals assigned to
+/// an upper-case name ending in SECRET, TOKEN, PASSWORD or KEY) plus IPv4 addresses (dotted quads such as a four-part
+/// version number are masked too). Times are written to the millisecond; ``RunTrace`` records them at that precision,
+/// so a decoded file equals the trace it came from.
+/// **Not masked:** usernames, `$HOME` and other paths, hostnames, IPv6 addresses, and keys or tokens in any other
+/// form, in pasted output or system prompts alike. Ids, token counts, labels and dates are written as recorded.
 public struct RunTraceExporter: Sendable {
     public static let stepsFileName = "steps.jsonl"
     public static let reviewFileName = "review.json"

@@ -139,7 +139,8 @@ public struct TextChatTab: View {
             Task { await vm.newConversation(model: m) }
         } label: {
             HStack {
-                Text(verbatim: blocker.map { "\(m.displayName) (\($0.label))" } ?? m.displayName)
+                Text(verbatim: blocker.map { SentenceGlue.current.note($0.label, after: m.displayName) }
+                    ?? m.displayName)
                 Spacer()
                 if m.isDownloaded {
                     Image(systemName: "checkmark.circle.fill")

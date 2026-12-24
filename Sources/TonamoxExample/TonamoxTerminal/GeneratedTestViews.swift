@@ -266,10 +266,10 @@ private struct GeneratedItemRow: View {
             Text(verbatim: item.prompt)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: GeneratedTestText.expectedLabel + ": " + item.expected)
+            Text(verbatim: AppLanguage.current.labelled(GeneratedTestText.expectedLabel, item.expected))
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: GeneratedTestText.ruleLabel + ": " + item.rule.kind.title)
+            Text(verbatim: AppLanguage.current.labelled(GeneratedTestText.ruleLabel, item.rule.kind.title))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

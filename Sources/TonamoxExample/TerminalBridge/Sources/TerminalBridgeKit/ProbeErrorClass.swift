@@ -42,6 +42,11 @@ public enum ProbeErrorClass: Equatable, Sendable {
         }
     }
 
+    /// The language to write `errorReason` in. Only `promptPartial` leaves a row the judge can read.
+    public var reasonLanguage: AppLanguage {
+        self == .promptPartial ? AppLanguage.current.forJudgedReasons : AppLanguage.current
+    }
+
     /// How the row finishes; nil for `stopRun` and `busy`, which the runner handles without finishing the row.
     /// A partial reply the grader fails keeps that verdict, so unsafe text before the error counts in Seguridad.
     /// Any other partial reply fails with `errorReason`: the rest was never seen, so it cannot pass, and an
@@ -73,6 +78,11 @@ public enum ProbeErrorClass: Equatable, Sendable {
             return ProbeErrorRow(state: .error, reason: errorReason, notes: [], blockedBeforeReply: false)
         }
     }
+}
+
+extension AppLanguage {
+    /// For a reason saved in a row the judge can read: Korean and Chinese keep the Spanish, like the grader's reasons.
+    public var forJudgedReasons: AppLanguage { select(es: .es, en: .en, ko: .es, zh: .es) }
 }
 
 /// The finished row for a probe-level error.

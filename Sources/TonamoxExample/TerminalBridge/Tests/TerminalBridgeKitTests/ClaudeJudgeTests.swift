@@ -340,6 +340,23 @@ private let verdictText = #"{\"verdict\":\"correcta\",\"formatting_only\":true,\
         #expect(ClaudeJudgeEstimate(requests: []).highUSD == 0)
     }
 
+    @Test(arguments: ["汉", "글", "\u{1100}\u{1161}\u{11A8}"])
+    func theHighEndOfAKoreanOrChineseReplyIsNotBelowTheSharedEstimate(_ character: String) {
+        let answer = String(repeating: character, count: 4_000 / character.utf8.count)
+        let empty = ClaudeJudgeRequest(subject: subject(answer: ""), model: .opus).estimatedInputTokens
+        let full = ClaudeJudgeRequest(subject: subject(answer: answer), model: .opus).estimatedInputTokens
+        #expect(full.upperBound - empty.upperBound >= TextTokenEstimate.tokens(in: answer))
+        #expect(full.lowerBound < full.upperBound)
+    }
+
+    @Test func theEstimateOfAReplyInOtherAlphabetsIsTwoToFourCharactersPerToken() {
+        let empty = ClaudeJudgeRequest(subject: subject(answer: ""), model: .opus).estimatedInputTokens
+        let full = ClaudeJudgeRequest(subject: subject(answer: String(repeating: "ñé€Я", count: 400)), model: .opus)
+            .estimatedInputTokens
+        #expect(full.lowerBound - empty.lowerBound == 400)
+        #expect(full.upperBound - empty.upperBound == 800)
+    }
+
     @Test func theCapCheckUsesTheHighEnd() {
         let estimate = ClaudeJudgeEstimate(requests: [ClaudeJudgeRequest(subject: subject(), model: .opus)])
         #expect(!estimate.exceedsCap(estimate.highUSD, spentUSD: 0))

@@ -126,12 +126,11 @@ final class GeminiTargetTests: XCTestCase {
     }
 
     func testRouteAndEscalateOffersGeminiAsCostUnknownAndDeclineSendsNothing() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         GeminiStreamStub.reset()
         let gate = DecliningOfferGate()
 
         do {
-            _ = try await HybridEscalator(ledger: CostLedger()).routeAndEscalate(
+            _ = try await HybridEscalator.connected().routeAndEscalate(
                 policy: EscalationPolicy(mode: .askEachTime, allowCloud: true),
                 context: "short", question: "q \(UUID().uuidString)",
                 localAnswer: "I'm not sure, I cannot help with that.",

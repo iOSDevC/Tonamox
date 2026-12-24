@@ -294,7 +294,8 @@ struct ClaudeJudgeControls: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(Text(verbatim: ClaudeJudgeText.cancel + ". " + progressText))
+            .accessibilityLabel(Text(verbatim: AppLanguage.current.sentences(
+                [AppLanguage.current.withPeriod(ClaudeJudgeText.cancel), progressText])))
             .accessibilityIdentifier(identifier + ".cancel")
         } else {
             Label {

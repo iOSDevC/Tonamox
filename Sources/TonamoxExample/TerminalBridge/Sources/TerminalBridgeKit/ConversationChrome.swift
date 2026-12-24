@@ -52,7 +52,9 @@ public enum StatusDot: Hashable, Sendable {
 /// The status the drawer button and the drawer's «Teclado Bluetooth» row show for the web server and the keyboard.
 public enum DrawerStatus {
     /// Spoken for a keyboard that is on and ready.
-    public static let keyboardReadyValue = "listo"
+    public static var keyboardReadyValue: String {
+        AppLanguage.current.pick(es: "listo", en: "ready", ko: "준비됨", zh: "已就绪")
+    }
 
     /// A keyboard problem shows on the drawer button, so it stays visible from the chat. Typing (`.busy`) is
     /// normal work, not a problem.
@@ -71,14 +73,16 @@ public enum DrawerStatus {
 
     public static func drawerButtonAccessibilityValue(webServer: WebServerStatus,
                                                       keyboard: KeyboardReadiness) -> String {
+        let language = AppLanguage.current
+        let colon = language.pick(es: ": ", en: ": ", ko: ": ", zh: "：")
         var parts: [String] = []
         if webServer.isActive || webServer.isProblem {
-            parts.append(SettingsMenuEntry.webServer.title + ": " + webServer.title)
+            parts.append(SettingsMenuEntry.webServer.title + colon + webServer.title)
         }
         if keyboardNeedsAttention(keyboard), let message = keyboard.message {
-            parts.append(SettingsMenuEntry.keyboard.title + ": " + message)
+            parts.append(SettingsMenuEntry.keyboard.title + colon + message)
         }
-        return parts.joined(separator: "; ")
+        return parts.joined(separator: language.pick(es: "; ", en: "; ", ko: "; ", zh: "；"))
     }
 
     /// Only while the keyboard is on: green when ready, orange otherwise, typing included.

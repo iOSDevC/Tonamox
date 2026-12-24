@@ -126,7 +126,7 @@ struct HFSearchDetailsSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(search.currentTarget.localizedSource)
                         if let filter = search.pipelineFilter {
-                            let tags = filter.pipelineTags.sorted().joined(separator: ", ")
+                            let tags = SentenceGlue.current.list(filter.pipelineTags.sorted())
                             Text(filter.admitsUndeclared
                                  ? String(localized: "Shows \(tags) and repos that declare no task.", bundle: .module)
                                  : String(localized: "Shows \(tags).", bundle: .module))
@@ -209,15 +209,17 @@ struct HFResultRow: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(caution.map { accessibilityText + " " + $0 } ?? accessibilityText)
+        .accessibilityLabel(caution.map { SentenceGlue.current.sentences([accessibilityText, $0]) }
+            ?? accessibilityText)
     }
 
     private var accessibilityText: String {
         guard let outcome else { return String(localized: "\(match.id). Checking compatibility.", bundle: .module) }
+        let glue = SentenceGlue.current
         let verdict = outcome.status.localizedLabel
         return match.gated
             ? String(localized: "\(match.id). \(verdict). \(outcome.localizedHeadline). Gated repository.", bundle: .module)
-            : "\(match.id). \(verdict). \(outcome.localizedHeadline)."
+            : glue.sentences([match.id, verdict, outcome.localizedHeadline].map(glue.closed))
     }
 }
 

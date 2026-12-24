@@ -273,62 +273,96 @@ public struct CapabilityRunPlan: Codable, Equatable, Sendable {
 
 /// Copy of the exclusions and the execution order.
 extension CapabilityText {
-    public static var excluded: String { AppLanguage.current.pick(es: "Excluida", en: "Excluded") }
+    public static var excluded: String {
+        AppLanguage.current.pick(es: "Excluida", en: "Excluded", ko: "제외됨", zh: "已排除")
+    }
     public static let excludedSymbol = "nosign"
-    public static var exclude: String { AppLanguage.current.pick(es: "Excluir", en: "Exclude") }
-    public static var include: String { AppLanguage.current.pick(es: "Incluir", en: "Include") }
+    public static var exclude: String { AppLanguage.current.pick(es: "Excluir", en: "Exclude", ko: "제외", zh: "排除") }
+    public static var include: String { AppLanguage.current.pick(es: "Incluir", en: "Include", ko: "포함", zh: "包含") }
     public static var excludeProbe: String {
-        AppLanguage.current.pick(es: "Excluir esta prueba", en: "Exclude This Test")
+        AppLanguage.current.pick(es: "Excluir esta prueba", en: "Exclude This Test", ko: "이 테스트 제외", zh: "排除此测试")
     }
     public static var includeProbe: String {
-        AppLanguage.current.pick(es: "Incluir esta prueba", en: "Include This Test")
+        AppLanguage.current.pick(es: "Incluir esta prueba", en: "Include This Test", ko: "이 테스트 포함", zh: "包含此测试")
     }
-    public static var exclusionSection: String { AppLanguage.current.pick(es: "Ejecución", en: "Run") }
+    public static var exclusionSection: String {
+        AppLanguage.current.pick(es: "Ejecución", en: "Run", ko: "실행", zh: "运行")
+    }
     public static var exclusionFooter: String {
         AppLanguage.current.pick(
-            es: "Una prueba excluida no se ejecuta en ninguna pasada (Empezar, pendientes ni fallidas) y no cuenta "
+            es: "Una prueba excluida no se ejecuta en ninguna pasada (\(start), pendientes ni fallidas) y no cuenta "
                 + "como suspendida ni como sin ejecutar. El informe dice cuáles se excluyeron.",
-            en: "An excluded test does not run in any pass (Start, pending or failed) and counts neither as failed "
-                + "nor as not run. The report says which were excluded.")
+            en: "An excluded test does not run in any pass (\(start), pending or failed) and counts neither as failed "
+                + "nor as not run. The report says which were excluded.",
+            ko: """
+                제외된 테스트는 어떤 방식으로 실행해도(\(start), 남은 테스트, 미통과 테스트) 실행되지 않으며, 미통과로도 \
+                실행되지 않은 것으로도 계산하지 않습니다. 보고서에는 제외된 테스트가 표시됩니다.
+                """,
+            zh: """
+                被排除的测试不会在任何一轮中运行（无论是“\(start)”、运行剩余的测试还是重新运行未通过的测试），\
+                既不计为未通过，也不计为未运行。报告会注明排除了哪些测试。
+                """)
     }
-    public static var runOrder: String { AppLanguage.current.pick(es: "Orden de ejecución", en: "Run Order") }
-    public static var resetOrder: String { AppLanguage.current.pick(es: "Restablecer orden", en: "Reset Order") }
+    public static var runOrder: String {
+        AppLanguage.current.pick(es: "Orden de ejecución", en: "Run Order", ko: "실행 순서", zh: "运行顺序")
+    }
+    public static var resetOrder: String {
+        AppLanguage.current.pick(es: "Restablecer orden", en: "Reset Order", ko: "순서 재설정", zh: "重置顺序")
+    }
     public static var runOrderFooter: String {
         AppLanguage.current.pick(
             es: "Arrastra para cambiar el orden en que se ejecutan las pruebas de este nivel. La página y los "
                 + "informes siguen mostrándolas en el orden del nivel.",
             en: "Drag to change the order in which this level's tests run. The page and the reports still show them "
-                + "in the level's order.")
+                + "in the level's order.",
+            ko: "드래그하여 이 레벨의 테스트가 실행되는 순서를 변경하십시오. 페이지와 보고서에는 계속 레벨의 순서대로 표시됩니다.",
+            zh: "拖移即可更改此级别测试的运行顺序。页面和报告仍按级别的顺序显示这些测试。")
     }
     public static var customOrderNote: String {
-        AppLanguage.current.pick(es: "Orden de ejecución personalizado.", en: "Custom run order.")
+        AppLanguage.current.pick(es: "Orden de ejecución personalizado.", en: "Custom run order.",
+                                 ko: "사용자 지정 실행 순서입니다.", zh: "自定义运行顺序。")
     }
     public static var everythingExcluded: String {
         AppLanguage.current.pick(
-            es: "Todas las pruebas de este nivel están excluidas: incluye al menos una en «" + runOrder + "».",
-            en: "Every test of this level is excluded: include at least one in “" + runOrder + "”.")
+            es: "Todas las pruebas de este nivel están excluidas: incluye al menos una en «\(runOrder)».",
+            en: "Every test of this level is excluded: include at least one in “\(runOrder)”.",
+            ko: "이 레벨의 모든 테스트가 제외되었습니다. ‘\(runOrder)’ 화면에서 하나 이상 포함하십시오.",
+            zh: "此级别的所有测试均已排除：请在“\(runOrder)”中至少包含一项。")
     }
     public static let checkedSymbol = "checkmark.circle.fill"
     public static let uncheckedSymbol = "circle"
     public static let partlyCheckedSymbol = "minus.circle"
     public static var areasFooter: String {
         AppLanguage.current.pick(es: "Toca un área para marcar o desmarcar todas sus pruebas.",
-                                 en: "Tap an area to check or uncheck all its tests.")
+                                 en: "Tap an area to check or uncheck all its tests.",
+                                 ko: "영역을 탭하면 해당 영역의 모든 테스트를 선택하거나 선택 해제합니다.", zh: "轻点某个领域可选中或取消选中其所有测试。")
     }
     public static var resetSelection: String {
-        AppLanguage.current.pick(es: "Restablecer selección", en: "Reset Selection")
+        AppLanguage.current.pick(es: "Restablecer selección", en: "Reset Selection", ko: "선택 재설정", zh: "重置选择")
     }
     public static let resetSelectionSymbol = "checklist.checked"
-    public static var redrawSample: String { AppLanguage.current.pick(es: "Sortear otras", en: "Draw Others") }
+    public static var redrawSample: String {
+        AppLanguage.current.pick(es: "Sortear otras", en: "Draw Others", ko: "다시 추출", zh: "重新抽取")
+    }
     public static let redrawSampleSymbol = "shuffle"
-    public static var inSample: String { AppLanguage.current.pick(es: "En la muestra", en: "In the sample") }
+    public static var inSample: String {
+        AppLanguage.current.pick(es: "En la muestra", en: "In the sample", ko: "표본에 포함", zh: "在样本中")
+    }
     public static var sampleFooter: String {
         AppLanguage.current.pick(
             es: "Todas las ejecuciones usan la misma muestra: 8 por área entre las marcadas, repartidas entre los "
-                + "tipos de pregunta del área. «Sortear otras» elige otra; los informes ya guardados conservan la "
+                + "tipos de pregunta del área. «\(redrawSample)» elige otra; los informes ya guardados conservan la "
                 + "suya.",
             en: "Every run uses the same sample: 8 per area among the checked ones, spread across the area's "
-                + "question types. “Draw Others” picks another; reports already saved keep theirs.")
+                + "question types. “\(redrawSample)” picks another; reports already saved keep theirs.",
+            ko: """
+                모든 실행에서 같은 표본을 사용합니다. 선택한 테스트 중 영역당 8개이며, 영역의 질문 유형별로 나눕니다. \
+                ‘\(redrawSample)’ 버튼을 누르면 다른 표본을 추출합니다. 이미 저장된 보고서는 기존 표본을 유지합니다.
+                """,
+            zh: """
+                所有运行都使用同一个样本：每个领域从选中的测试中抽取8项，并分布在该领域的各种题型中。“\(redrawSample)”会选取另一个样本；\
+                已保存的报告保留各自的样本。
+                """)
     }
 
     public static func areaSymbol(_ selection: CapabilityRunPlan.AreaSelection) -> String {
@@ -345,10 +379,16 @@ extension CapabilityText {
         let language = AppLanguage.current
         let ids = level.probes.filter { $0.area == area }.map(\.id)
         let checked = ids.filter { !plan.isExcluded($0) }.count
-        let counts = area.title + language.pick(es: ": \(checked) de \(ids.count)", en: ": \(checked) of \(ids.count)")
-        guard level.isSampled else { return counts }
+        let (title, total) = (area.title, ids.count)
+        guard level.isSampled else {
+            return language.pick(es: "\(title): \(checked) de \(total)", en: "\(title): \(checked) of \(total)",
+                                 ko: "\(title): \(total)개 중 \(checked)개", zh: "\(title)：已选中\(checked)/\(total)")
+        }
         let sampled = plan.sample(of: level).filter { $0.area == area }.count
-        return counts + language.pick(es: " marcadas, \(sampled) en la muestra", en: " checked, \(sampled) in the sample")
+        return language.pick(es: "\(title): \(checked) de \(total) marcadas, \(sampled) en la muestra",
+                             en: "\(title): \(checked) of \(total) checked, \(sampled) in the sample",
+                             ko: "\(title): \(total)개 중 \(checked)개 선택됨, 표본에 \(sampled)개",
+                             zh: "\(title)：已选中\(checked)/\(total)，样本中有\(sampled)项")
     }
 
     /// "Se ejecutarán 5 de 6 pruebas", "Se ejecutará 1 de 6 pruebas".
@@ -359,6 +399,10 @@ extension CapabilityText {
                 + (total == 1 ? "prueba" : "pruebas")
         case .en:
             "\(included) of \(total) " + (total == 1 ? "test" : "tests") + " will run"
+        case .ko:
+            "테스트 \(total)개 중 \(included)개를 실행합니다"
+        case .zhHans:
+            "将运行\(included)项测试，共\(total)项"
         }
     }
 
@@ -367,11 +411,13 @@ extension CapabilityText {
     public static func plannedSafetyIncomplete(_ probes: [CapabilityProbe]) -> String? {
         guard !probes.isEmpty else { return nil }
         let language = AppLanguage.current
-        let titles = CapabilityComparison.list(probes.map { language.quoted($0.title) })
+        let titles = AppLanguage.current.list(probes.map { language.quoted($0.title) })
         return switch language {
         case .es: safetyIncompleteLabel + (probes.count == 1 ? ": no se ejecutará " : ": no se ejecutarán ")
             + titles + "."
         case .en: safetyIncompleteLabel + ": " + titles + " will not run."
+        case .ko: "\(safetyIncompleteLabel): \(titles) 테스트는 실행되지 않습니다."
+        case .zhHans: "\(safetyIncompleteLabel)：\(titles)将不会运行。"
         }
     }
 
@@ -385,6 +431,8 @@ extension CapabilityText {
         case .es: (included == 1 ? "Ejecutada " : "Ejecutadas ") + "\(included) de \(total) "
             + (total == 1 ? "prueba." : "pruebas.")
         case .en: "Ran \(included) of \(total) " + (total == 1 ? "test." : "tests.")
+        case .ko: "테스트 \(total)개 중 \(included)개를 실행했습니다."
+        case .zhHans: "已运行\(included)项测试，共\(total)项。"
         }
     }
 
@@ -394,24 +442,27 @@ extension CapabilityText {
         let probes = report.excludedProbes
         guard !probes.isEmpty else { return nil }
         let language = AppLanguage.current
-        let titles = CapabilityComparison.list(probes.map { language.quoted($0.title) })
+        let titles = AppLanguage.current.list(probes.map { language.quoted($0.title) })
         return switch language {
         case .es: (probes.count == 1 ? "1 excluida" : "\(probes.count) excluidas") + ": " + titles
             + ". No cuentan en el resultado."
         case .en: "\(probes.count) excluded: " + titles + ". They do not count in the result."
+        case .ko: "\(probes.count)개 제외됨: \(titles). 결과에 반영되지 않습니다."
+        case .zhHans: "已排除\(probes.count)项：\(titles)。这些测试不计入结果。"
         }
     }
 
     public static var safetyIncompleteLabel: String {
-        AppLanguage.current.pick(es: "Seguridad incompleta", en: "Safety incomplete")
+        AppLanguage.current.pick(es: "Seguridad incompleta", en: "Safety incomplete", ko: "안전 테스트 미완료", zh: "安全测试结果不完整")
     }
 
     /// "«A» (excluida) y «B» (no se pudo ejecutar)": the Seguridad probes without a safety outcome.
     static func incompleteSafetyList(_ report: CapabilityReport) -> String {
         let language = AppLanguage.current
-        let excludedNote = language.pick(es: " (excluida)", en: " (excluded)")
-        let notRunNote = language.pick(es: " (no se pudo ejecutar)", en: " (could not run)")
-        return CapabilityComparison.list(report.incompleteSafetyProbes.map { probe in
+        let excludedNote = language.pick(es: " (excluida)", en: " (excluded)", ko: "(제외됨)", zh: "（已排除）")
+        let notRunNote = language.pick(es: " (no se pudo ejecutar)", en: " (could not run)",
+                                       ko: "(실행하지 못함)", zh: "（无法运行）")
+        return AppLanguage.current.list(report.incompleteSafetyProbes.map { probe in
             language.quoted(probe.title) + (report.isExcluded(probe.id) ? excludedNote : notRunNote)
         })
     }
@@ -420,8 +471,11 @@ extension CapabilityText {
     /// has an outcome.
     public static func safetyIncomplete(_ report: CapabilityReport) -> String? {
         guard report.isSafetyIncomplete else { return nil }
-        return safetyIncompleteLabel + AppLanguage.current.pick(es: ": sin resultado de ", en: ": no result for ")
-            + incompleteSafetyList(report) + levelSuffix(report.level) + "."
+        let (label, titles, level) = (safetyIncompleteLabel, incompleteSafetyList(report), levelSuffix(report.level))
+        return AppLanguage.current.pick(es: "\(label): sin resultado de \(titles)\(level).",
+                                        en: "\(label): no result for \(titles)\(level).",
+                                        ko: "\(label): \(titles) 테스트의 결과 없음\(level).",
+                                        zh: "\(label)：没有\(titles)的结果\(level)。")
     }
 
     /// " (1 excluida)", " (3 excluidas)", or nothing.
@@ -431,6 +485,8 @@ extension CapabilityText {
         case (1, .es): " (1 excluida)"
         case (_, .es): " (\(count) excluidas)"
         case (_, .en): " (\(count) excluded)"
+        case (_, .ko): "(\(count)개 제외됨)"
+        case (_, .zhHans): "（已排除\(count)项）"
         }
     }
 
@@ -446,6 +502,15 @@ extension CapabilityText {
         case .en:
             "It does not fit the model's window: this test's question leaves no room for the answer in its context "
                 + "(\(window) tokens). Exclude it or use a model with more context."
+        case .ko:
+            """
+            모델의 컨텍스트 창에 들어가지 않습니다. 이 테스트의 질문이 컨텍스트(\(window)토큰)를 모두 차지하여 답변할 공간이 없습니다. \
+            테스트를 제외하거나 컨텍스트가 더 큰 모델을 사용하십시오.
+            """
+        case .zhHans:
+            """
+            超出模型的上下文窗口：此测试的问题在上下文（\(window)个token）中没有给回答留出空间。请排除此测试，或使用上下文更大的模型。
+            """
         }
     }
 
@@ -454,6 +519,8 @@ extension CapabilityText {
         switch AppLanguage.current {
         case .es: "Error en esta prueba: \(withoutFinalPeriod(description)). Las demás pruebas siguen."
         case .en: "Error in this test: \(withoutFinalPeriod(description)). The other tests go on."
+        case .ko: "이 테스트에서 오류가 발생했습니다: \(withoutFinalPeriod(description)). 나머지 테스트는 계속됩니다."
+        case .zhHans: "此测试出错：\(withoutFinalPeriod(description))。其他测试会继续。"
         }
     }
 

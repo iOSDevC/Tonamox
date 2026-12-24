@@ -62,7 +62,7 @@ struct CloudModelForm: View {
             } header: {
                 Text(options.isEmpty ? "Identificador" : "Otro identificador")
             } footer: {
-                Text(verbatim: Self.footer + " " + ProvidersFormText.costNote(preset))
+                Text(verbatim: AppLanguage.current.sentences([Self.footer, ProvidersFormText.costNote(preset)]))
             }
         }
         .navigationTitle(Text("Modelo de \(ModelChipText.shortName(preset.displayName))"))

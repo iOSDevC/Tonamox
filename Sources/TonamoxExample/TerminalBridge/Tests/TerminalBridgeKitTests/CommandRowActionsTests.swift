@@ -41,6 +41,14 @@ import Testing
         #expect(none.unavailableReason == "Sin conexión con la Mac. El teclado Bluetooth no está activado.")
     }
 
+    @Test func nothingAvailableGivesBothReasonsInTheAppLanguage() {
+        let reason = { (language: AppLanguage) in
+            AppLanguage.$override.withValue(language) { offer().unavailableReason }
+        }
+        #expect(reason(.es) == "Sin conexión con la Mac. El teclado Bluetooth no está activado.")
+        #expect(reason(.en) == "Not connected to the Mac. The Bluetooth keyboard is not turned on.")
+    }
+
     @Test func aChannelBusyWithTheLineStaysOfferedAfterItGoesAway() {
         #expect(offer(helperBusy: true) == SendChannelOffer(channels: [.helper], unavailableReason: nil))
         #expect(offer(keyboardBusy: true).channels == [.keyboard])

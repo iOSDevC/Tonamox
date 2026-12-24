@@ -24,9 +24,12 @@ struct WebServerView: View {
         String(localized: "La API compatible con OpenAI siempre está activa y pide una clave. El servidor solo funciona con la app abierta: en segundo plano cierra el puerto.")
     }
 
-    static var timeFormatter: DateFormatter { AppLanguage.current == .en ? timeFormatterEN : timeFormatterES }
+    static var timeFormatter: DateFormatter {
+        AppLanguage.current.select(es: timeFormatterES, en: timeFormatterEN, ko: timeFormatterKO, zh: timeFormatterZH)
+    }
     static var dateTimeFormatter: DateFormatter {
-        AppLanguage.current == .en ? dateTimeFormatterEN : dateTimeFormatterES
+        AppLanguage.current.select(es: dateTimeFormatterES, en: dateTimeFormatterEN, ko: dateTimeFormatterKO,
+                                   zh: dateTimeFormatterZH)
     }
 
     private static let timeFormatterES: DateFormatter = {
@@ -45,6 +48,22 @@ struct WebServerView: View {
         return formatter
     }()
 
+    private static let timeFormatterKO: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.ko.formattingLocale
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let timeFormatterZH: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.zhHans.formattingLocale
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     private static let dateTimeFormatterES: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "es_ES")
@@ -56,6 +75,22 @@ struct WebServerView: View {
     private static let dateTimeFormatterEN: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let dateTimeFormatterKO: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.ko.formattingLocale
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let dateTimeFormatterZH: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.zhHans.formattingLocale
         formatter.dateStyle = .short
         formatter.timeStyle = .short
         return formatter
@@ -133,7 +168,9 @@ struct WebServerView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if case .listening(_, true) = status, case .interface(let interface)? = controller.endpoint?.exposure {
                     let kind = WebServerInterfaceKind(interface.kind)
-                    Text(verbatim: String(localized: "Conexión sin cifrar en \(kind.title).") + " " + kind.networkWarning)
+                    Text(verbatim: AppLanguage.current.sentences([
+                        String(localized: "Conexión sin cifrar en \(kind.title)."), kind.networkWarning
+                    ]))
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
@@ -268,8 +305,10 @@ struct WebServerView: View {
             case .loopback:
                 Text(verbatim: Self.loopbackDetail)
             case .network(let interface):
-                Text(verbatim: WebServerInterfaceKind(interface.kind).networkWarning + " "
-                    + WebServerInterfaceKind.peerLockExplanation + " " + String(localized: "Esta elección no se guarda."))
+                Text(verbatim: AppLanguage.current.sentences([
+                    WebServerInterfaceKind(interface.kind).networkWarning, WebServerInterfaceKind.peerLockExplanation,
+                    String(localized: "Esta elección no se guarda.")
+                ]))
                     .foregroundStyle(.orange)
             }
         }

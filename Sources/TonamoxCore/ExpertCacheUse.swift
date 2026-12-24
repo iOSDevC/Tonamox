@@ -45,7 +45,7 @@ public struct ExpertCacheUse: Sendable, Hashable, Codable {
     public internal(set) var directReadBytes: Int?
     /// A direct read failed, and llama.cpp went back to mapped reads.
     public internal(set) var directReadsFailed = false
-    /// Layers left out because the cache is too small for them.
+    /// Layers left out because the cache is too small for them; one that a looped model runs several times counts once.
     public internal(set) var uncachedLayers = 0
 
     /// The last load of `model` with an expert cache; `nil` when there was none.

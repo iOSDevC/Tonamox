@@ -517,7 +517,7 @@ private struct IdleTool: LLMTool {
     func call(arguments: Arguments) async throws -> ToolOutput { ToolOutput(data: [:]) }
 }
 
-// MARK: - Unsupported models
+// MARK: - Refusals before the load
 
 @MainActor
 struct ExpertCacheSupportTests {
@@ -538,13 +538,14 @@ struct ExpertCacheSupportTests {
         roomy = HardwareProfile(totalMemoryGB: 64, availableMemoryGB: 48, deviceName: "test")
     }
 
-    @Test func architectureOrSimulatorIsBlamedBeforeTheSize() throws {
+    @Test func onlyTheSimulatorIsBlamedBeforeTheSize() throws {
         let huge = inkling.withExpertCache(ExpertCacheOptions(bytes: 1 << 50))
         func refusal(_ model: Model, _ placement: GGUFExpertPlacement, onSimulator: Bool = false) -> ExpertCacheError? {
             ModelManager.memoryRefusal(for: model, experts: placement, profile: roomy, onSimulator: onSimulator)
                 as? ExpertCacheError
         }
-        #expect(refusal(huge, .cpu) == .unsupported(architecture: "inkling2_loop"))
+        #expect(refusal(inkling, .cpu) == nil)
+        #expect(refusal(huge, .cpu) == .tooLarge(requestedBytes: 1 << 50))
         #expect(refusal(huge, .cpu, onSimulator: true) == .unavailableHere)
         #expect(refusal(huge, .automatic) == nil, "fits whole, so the option is ignored")
         #expect(refusal(huge, .automatic, onSimulator: true) == nil)
@@ -554,13 +555,13 @@ struct ExpertCacheSupportTests {
         #expect(refusal(qwen, .cpu, onSimulator: true) == .unavailableHere)
     }
 
-    @Test func loadRefusesAnUnsupportedArchitecture() async throws {
+    @Test func loadRefusesALoopedModelOnlyForItsSize() async throws {
         let sized = try #require(inkling.withLocalHeaderMetadata())
         let model = sized.withLocalExpertFootprint() ?? sized
         let backend = LlamaCppBackend(model: model, experts: .cpu)
         #expect(backend.allocatesExpertCache, "precondition: the option is not ignored")
-        await HardwareProfile.$availableMemoryReaderOverride.withValue({ 64 << 30 }) {
-            await #expect(throws: ExpertCacheError.unsupported(architecture: "inkling2_loop")) {
+        await HardwareProfile.$availableMemoryReaderOverride.withValue({ 2 << 30 }) {
+            await #expect(throws: ExpertCacheError.tooLarge(requestedBytes: 1 << 30)) {
                 try await backend.load { _ in }
             }
         }

@@ -166,6 +166,31 @@ import TerminalBridgeKit
         #expect(!PastedOutputRefusal.empty.message.isEmpty)
     }
 
+    // MARK: Korean
+
+    @Test func decomposedKoreanIsComposed() throws {
+        let name = "\u{1106}\u{116E}\u{11AB}\u{1109}\u{1165}"
+        let output = try clean(name)
+        #expect(output.text.utf8.elementsEqual("문서".utf8))
+        #expect(output.byteCount == 6 && output.rawByteCount == 15)
+        #expect(!output.wasCut && output.droppedLeadingBytes == 0)
+        #expect(output.removedCharacters == 0 && output.removedEscapeSequences == 0)
+    }
+
+    @Test func decomposedKoreanOverTheCapKeepsAsMuchAsComposed() throws {
+        let composed = String(repeating: "문서 ", count: 900) + "끝"
+        let output = try clean(composed.decomposedStringWithCanonicalMapping)
+        let expected = try clean(composed)
+        #expect(output.text.utf8.elementsEqual(expected.text.utf8))
+        #expect(output.droppedLeadingBytes == expected.droppedLeadingBytes)
+        #expect(output.wasCut)
+    }
+
+    @Test func otherDecomposedTextStaysAsPasted() throws {
+        let raw = "cafe\u{301} \u{212B} \u{F900} \u{1FEF}"
+        #expect(try clean(raw).text.utf8.elementsEqual(raw.utf8))
+    }
+
     /// SplitMix64, so the property test is reproducible.
     private struct SeededGenerator: RandomNumberGenerator {
         var state: UInt64

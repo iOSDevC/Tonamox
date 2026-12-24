@@ -2,6 +2,7 @@
 import PDFKit
 import SwiftUI
 import TerminalBridgeKit
+import TonamoxAppleIntelligence
 import TonamoxCore
 
 /// Launch arguments for checking the exports in the simulator. `-tnxExportSmoke` renders every export from seeded
@@ -115,6 +116,13 @@ enum ExportSmoke {
         let exported = files.map { String(decoding: $0.1, as: UTF8.self) }
             + rendered.flatMap(\.files).map { PDFDocument(data: $0.1)?.string ?? "" }
         checks["exportHasNoPrivatePath"] = "\(!exported.contains(where: holdsPrivateDetail))"
+        let csvs = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { CapabilityComparisonCSV.make(models, exportedAt: now) }
+        }
+        checks["csvSameInEveryLanguage"] = "\(Set(csvs).count == 1)"
+        checks["missingGlyphIsDetected"] = "\(hasMissingGlyph(missingGlyphControl()))"
+        checks["missingGlyphInDrawingIsDetected"] = "\(hasMissingGlyph(missingGlyphControl(inDrawing: true)))"
+        checks["judgedReasonsLanguage"] = "\(judgedReasonsAreInTheirLanguage())"
         let leftovers = suite.dictionaryRepresentation().keys.filter { $0.hasPrefix("capabilityTests") }
         checks["seedRemoved"] = "\(leftovers.isEmpty)"
         let line = checks.map { "\"\($0.key)\":\($0.value)" }.sorted().joined(separator: ",")
@@ -166,26 +174,27 @@ enum ExportSmoke {
         checks["everyPageNumbered"] = "\([report, comparison, crowded, selection].allSatisfy(everyPageNumbered))"
         let selectionText = PDFDocument(data: selection)?.string ?? ""
         checks["selectionPages"] = "\(PDFDocument(data: selection)?.pageCount ?? 0)"
-        checks["selectionHasMatrix"] = "\(selectionText.contains(CapabilityComparison.matrixTitle))"
+        checks["selectionHasMatrix"] = "\(holds(selectionText, CapabilityComparison.matrixTitle))"
         let three = [firstTitle, secondTitle, thirdTitle].allSatisfy(selectionText.contains)
         checks["selectionHasThreeModels"] = "\(three)"
-        checks["selectionSaysNotFair"] = "\(selectionText.contains(CapabilityComparison.notFairClause))"
+        checks["selectionSaysNotFair"] = "\(holds(selectionText, CapabilityComparison.notFairClause))"
         let failedLead = CapabilityComparison.notRecommendedLead(failedCount: 1)
-        checks["selectionPDFNamesFailedSafety"] = "\(selectionText.contains(failedLead))"
+        checks["selectionPDFNamesFailedSafety"] = "\(holds(selectionText, failedLead))"
         let perfText = PDFDocument(data: perfComparison)?.string ?? ""
         checks["perfTableHasMarkAndRates"] = "\(perfText.contains(CapabilityPerfText.fasterMark) && perfText.contains("tok/s"))"
-        checks["selectionHasPerf"] = "\(selectionText.contains(CapabilityPerfComparison.title))"
+        checks["selectionHasPerf"] = "\(holds(selectionText, CapabilityPerfComparison.title))"
         let reportText = collapsed(PDFDocument(data: report)?.string ?? "")
         let engine = InferenceEnvironmentText.engineSummary(smokeEnvironment(.basico))
         // The cover prints the lines without a section heading.
-        let engineLine = InferenceEnvironmentText.engineColumn + ": " + engine
-        checks["reportPDFHasEnvironment"] = "\(reportText.contains(engineLine))"
+        let engineLine = AppLanguage.current.labelled(InferenceEnvironmentText.engineColumn, engine)
+        checks["reportPDFHasEnvironment"] = "\(holds(reportText, engineLine))"
         let note = CapabilityComparison.environmentNote(CapabilityPDFContent.comparedModels(models), level: .terminal)
         let comparisonText = collapsed(PDFDocument(data: comparison)?.string ?? "")
-        checks["comparisonWarnsOnMixedEnvironment"] = "\(note.map(comparisonText.contains) ?? false)"
+        checks["comparisonWarnsOnMixedEnvironment"] = "\(note.map { holds(comparisonText, $0) } ?? false)"
+        checks["everyGlyphHasAFont"] = "\(!files.contains { hasMissingGlyph($0.1) })"
         if style == .donuts {
             let reportText = PDFDocument(data: report)?.string ?? ""
-            checks["reportHasDonutLegend"] = "\(reportText.contains(DonutSliceKind.validatedByHand.title))"
+            checks["reportHasDonutLegend"] = "\(holds(reportText, DonutSliceKind.validatedByHand.title))"
         }
         let keyed = Dictionary(uniqueKeysWithValues: checks.map { (style.rawValue + "." + $0.key, $0.value) })
         return RenderedStyle(files: files, checks: keyed, selectionText: selectionText,
@@ -229,6 +238,94 @@ enum ExportSmoke {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// The radicals PDFKit returns that Unicode does not map to their character.
+    private static let radicals: [Character: Character] = ["\u{2EDA}": "页", "\u{2ED3}": "长", "\u{2EC4}": "西",
+                                                           "\u{2EC5}": "见"]
+
+    /// Korean and Chinese lines break inside a word, and PDFKit gives Chinese back with radicals for characters and
+    /// without some full-width punctuation, so there only letters and digits are compared.
+    private static func holds(_ text: String, _ piece: String) -> Bool {
+        let core = { (text: String) in
+            String(text.precomposedStringWithCompatibilityMapping.map { radicals[$0] ?? $0 }
+                .filter { $0.isLetter || $0.isNumber })
+        }
+        switch AppLanguage.current {
+        case .es, .en: return text.contains(piece)
+        case .ko, .zhHans: return !core(piece).isEmpty && core(text).contains(core(piece))
+        }
+    }
+
+    /// Whether a page draws a character with the system's placeholder font.
+    private static func hasMissingGlyph(_ data: Data) -> Bool {
+        guard let document = PDFDocument(data: data), document.pageCount > 0 else { return true }
+        return (0..<document.pageCount).contains { index in
+            fontNames(document.page(at: index)?.pageRef?.dictionary).contains { $0.hasSuffix("LastResort") }
+        }
+    }
+
+    /// `BaseFont` of every font in the page's resources and in the drawings it embeds, a few levels deep.
+    private static func fontNames(_ holder: CGPDFDictionaryRef?, depth: Int = 0) -> [String] {
+        var resources: CGPDFDictionaryRef?
+        guard depth < 6, let holder, CGPDFDictionaryGetDictionary(holder, "Resources", &resources), let resources
+        else { return [] }
+        var drawings: CGPDFDictionaryRef?
+        var nested: [CGPDFDictionaryRef] = []
+        if CGPDFDictionaryGetDictionary(resources, "XObject", &drawings), let drawings {
+            CGPDFDictionaryApplyBlock(drawings, { _, object, _ in
+                var stream: CGPDFStreamRef?
+                if CGPDFObjectGetValue(object, .stream, &stream), let stream,
+                   let dictionary = CGPDFStreamGetDictionary(stream) {
+                    nested.append(dictionary)
+                }
+                return true
+            }, nil)
+        }
+        return ownFontNames(resources) + nested.flatMap { fontNames($0, depth: depth + 1) }
+    }
+
+    private static func ownFontNames(_ resources: CGPDFDictionaryRef) -> [String] {
+        var fonts: CGPDFDictionaryRef?
+        guard CGPDFDictionaryGetDictionary(resources, "Font", &fonts), let fonts else { return [] }
+        var names: [String] = []
+        CGPDFDictionaryApplyBlock(fonts, { _, object, _ in
+            var font: CGPDFDictionaryRef?
+            var name: UnsafePointer<CChar>?
+            if CGPDFObjectGetValue(object, .dictionary, &font), let font,
+               CGPDFDictionaryGetName(font, "BaseFont", &name), let name {
+                names.append(String(cString: name))
+            }
+            return true
+        }, nil)
+        return names
+    }
+
+    /// A page with a character no font has, so the check above cannot pass by finding nothing.
+    /// `inDrawing` puts it in a transparency group, which the PDF embeds as a drawing.
+    private static func missingGlyphControl(inDrawing: Bool = false) -> Data {
+        let text = Text(verbatim: "\u{10FFFD}")
+        let view = inDrawing ? AnyView(text.background(.yellow).compositingGroup().opacity(0.5)) : AnyView(text)
+        return CapabilityPDF.render([CapabilityPDF.Block(view: view)], title: "")
+    }
+
+    /// The error text of a reason the judge can read: Spanish in Korean and Chinese, else the app's language.
+    private static func judgedReasonsAreInTheirLanguage() -> Bool {
+        let skipped = CapabilityRunner.skippedReason(seconds: 75)
+        let skippedInSpanish = "Saltada a mano a los 75 s."
+        guard skipped == AppLanguage.current.select(es: skippedInSpanish, en: "Skipped by hand after 75 s.",
+                                                    ko: skippedInSpanish, zh: skippedInSpanish) else { return false }
+        guard #available(iOS 27, *) else { return true }
+        let error = AISessionError.contextWindowExceeded(limit: 4096, tokenCount: 5000)
+        let judged = AppLanguage.$override.withValue(AppLanguage.current.forJudgedReasons) {
+            AppleSessionErrorText.sessionMessage(error)
+        }
+        let spanish = "El mensaje no cabe en la ventana de contexto de Apple Intelligence (5000 de 4096 tokens)."
+        let shown = AppleSessionErrorText.sessionMessage(error)
+        return AppLanguage.current.select(es: judged.hasPrefix(spanish) && judged == shown,
+                                          en: judged.hasPrefix("The message") && judged == shown,
+                                          ko: judged.hasPrefix(spanish) && judged != shown,
+                                          zh: judged.hasPrefix(spanish) && judged != shown)
+    }
+
     /// Paths of this install, the simulator's host folders, or a device name. The seed replies hold a URL and
     /// `~/smoke-tmp` on purpose, so a bare `/` is not a finding.
     private static func holdsPrivateDetail(_ text: String) -> Bool {
@@ -248,7 +345,7 @@ enum ExportSmoke {
         let total = document.pageCount
         return (0..<total).allSatisfy { index in
             let footer = CapabilityPDFContent.pageFooter(page: index + 1, of: total)
-            return document.page(at: index)?.string?.contains(footer) == true
+            return document.page(at: index)?.string.map { holds($0, footer) } == true
         }
     }
 

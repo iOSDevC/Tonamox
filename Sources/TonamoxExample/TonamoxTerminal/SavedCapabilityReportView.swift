@@ -3,9 +3,13 @@ import Textual
 import TerminalBridgeKit
 
 enum CapabilityDateStyle {
-    static var saved: DateFormatter { AppLanguage.current == .en ? savedEN : savedES }
+    static var saved: DateFormatter {
+        AppLanguage.current.select(es: savedES, en: savedEN, ko: savedKO, zh: savedZH)
+    }
     /// The PDF's dates: local time with its zone, because file names and Markdown are in UTC.
-    static var printed: DateFormatter { AppLanguage.current == .en ? printedEN : printedES }
+    static var printed: DateFormatter {
+        AppLanguage.current.select(es: printedES, en: printedEN, ko: printedKO, zh: printedZH)
+    }
 
     private static let savedES: DateFormatter = {
         let formatter = DateFormatter()
@@ -23,6 +27,22 @@ enum CapabilityDateStyle {
         return formatter
     }()
 
+    private static let savedKO: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.ko.formattingLocale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let savedZH: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.zhHans.formattingLocale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     private static let printedES: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = AppLanguage.es.formattingLocale
@@ -33,6 +53,20 @@ enum CapabilityDateStyle {
     private static let printedEN: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = AppLanguage.en.formattingLocale
+        formatter.setLocalizedDateFormatFromTemplate("dMMMyyyyHHmmzzz")
+        return formatter
+    }()
+
+    private static let printedKO: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.ko.formattingLocale
+        formatter.setLocalizedDateFormatFromTemplate("dMMMyyyyHHmmzzz")
+        return formatter
+    }()
+
+    private static let printedZH: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.zhHans.formattingLocale
         formatter.setLocalizedDateFormatFromTemplate("dMMMyyyyHHmmzzz")
         return formatter
     }()
@@ -91,7 +125,8 @@ struct SavedReportView: View {
                     Picker(CapabilityText.levelPicker, selection: levelSelection) {
                         ForEach(levels.map(\.level), id: \.self) { level in
                             Text(verbatim: CapabilityText.levelSegment(level, count: levels.count))
-                                .accessibilityLabel(Text(verbatim: CapabilityText.levelPicker + " \(level.number)"))
+                                .accessibilityLabel(Text(verbatim: AppLanguage.current.numbered(
+                                    CapabilityText.levelPicker, level.number)))
                                 .tag(level)
                         }
                     }
@@ -484,8 +519,9 @@ private struct SavedRow {
     var spokenLabel: String {
         let base = CapabilityText.rowAccessibility(number: number, title: probe.title,
                                                    state: CapabilityText.label(result), reason: result.reason)
-        let timed = CapabilityText.secondsText(result.seconds).map { base + ", " + $0 } ?? base
-        return result.secondOpinion.map { timed + ". " + $0.text } ?? timed
+        let language = AppLanguage.current
+        let timed = CapabilityText.secondsText(result.seconds).map { language.phrases([base, $0]) } ?? base
+        return result.secondOpinion.map { language.sentences([language.withPeriod(timed), $0.text]) } ?? timed
     }
 }
 

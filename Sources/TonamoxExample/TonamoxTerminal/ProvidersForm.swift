@@ -193,8 +193,9 @@ struct ProvidersForm: View {
                 .accessibilityIdentifier("providers.remove." + card.identifierSuffix)
         }
         messageRow(card)
-        caption(ProvidersFormText.otherFooter + " " + ProvidersFormText.otherNote + " "
-            + ProvidersFormText.otherCostNote)
+        caption(AppLanguage.current.sentences([
+            ProvidersFormText.otherFooter, ProvidersFormText.otherNote, ProvidersFormText.otherCostNote
+        ]))
             .accessibilityIdentifier("providers.note." + card.identifierSuffix)
     }
 

@@ -58,6 +58,8 @@ import Testing
         let wrapper = try #require(try Self.swiftFiles().first { $0.lastPathComponent == Self.wrapperName })
         let source = try String(contentsOf: wrapper, encoding: .utf8)
         #expect(Self.usesBareStructuredText(source))
+        #expect(source.contains("StructuredText(markdown, parser: CJKBoldMarkdownParser())"))
+        #expect(source.contains("CJKBold.repaired(try AttributedStringMarkdownParser.markdown()"))
         #expect(source.contains(".imageAttachmentLoader(OfflineAttachmentLoader("))
         #expect(source.contains(".emojiAttachmentLoader(OfflineAttachmentLoader("))
         #expect(source.contains("OpenURLAction { _ in .discarded }"))

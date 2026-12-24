@@ -55,6 +55,14 @@ import TerminalBridgeKit
 }
 
 @Suite struct WebServerStatusTests {
+    @Test func onlyAStoppedStatusLeavesAFailedStartWithoutAReason() {
+        #expect(!WebServerStatus.stopped.explainsFailedStart)
+        #expect(WebServerStatus.failed(.portInUse(47830)).explainsFailedStart)
+        #expect(WebServerStatus.suspended(.appBackgrounded).explainsFailedStart)
+        #expect(WebServerStatus.listening(url: "http://127.0.0.1:47830", observableByNetwork: false)
+            .explainsFailedStart)
+    }
+
     @Test func listeningOnLoopbackDoesNotWarn() {
         let status = WebServerStatus.listening(url: "http://127.0.0.1:47830", observableByNetwork: false)
         #expect(status.title == "Escuchando")
@@ -133,6 +141,20 @@ import TerminalBridgeKit
     @Test(arguments: ["", "   ", "\u{200B}\u{202E}", "🔑🔑"])
     func refusesEmptyResults(_ text: String) {
         #expect(APIKeyLabel.sanitize(text) == .failure(.empty))
+    }
+
+    @Test(arguments: ["업무용 맥", "工作", " 집! ", "\u{1112}\u{1161}\u{11AB}"])
+    func aKoreanOrChineseNameSaysWhichLettersCount(_ text: String) {
+        #expect(APIKeyLabel.sanitize(text) == .failure(.unsupportedLetters))
+    }
+
+    @Test(arguments: ["\u{3164}\u{115F}", "🔑", "…", "。", "Привет"])
+    func otherNamesWithNothingToKeepAreStillEmpty(_ text: String) {
+        #expect(APIKeyLabel.sanitize(text) == .failure(.empty))
+    }
+
+    @Test func aNameWithSomeLatinLettersKeepsThem() {
+        #expect(APIKeyLabel.sanitize("업무용 Mac 2") == .success("Mac 2"))
     }
 }
 

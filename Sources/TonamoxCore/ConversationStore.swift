@@ -36,8 +36,7 @@ public struct Turn: Identifiable, Codable, Sendable, Equatable {
         self.role = role
         self.content = content
         self.createdAt = createdAt
-        // ~4 chars per token — good enough for budget pruning
-        self.tokenEstimate = tokenEstimate ?? max(1, content.count / 4)
+        self.tokenEstimate = tokenEstimate ?? TokenEstimate.tokens(in: content)
     }
 }
 

@@ -100,6 +100,77 @@ extension CapabilityExportTests {
         #expect(rows.allSatisfy { $0["attempts"] == nil })
     }
 
+    private static func reportWithLoads(_ loads: [BatteryModelLoad?]) -> CapabilityReport {
+        let runs = zip(["a", "b", "c"], loads).enumerated().map { item in
+            var run = EnvironmentFixtures.run(item.element.0, offset: TimeInterval(item.offset) * 60)
+            run.recordLoad(item.element.1)
+            return run
+        }
+        return EnvironmentFixtures.report(runs: runs, split: 3)
+    }
+
+    private static let measuredLoad = BatteryModelLoad.measured(
+        ModelLoadFigures(seconds: 12.34, availableBeforeBytes: 8_100_000_000, availableAfterBytes: 3_200_000_000))
+
+    @Test func runsThatDifferOnlyInTheLoadShareOneEnvironment() throws {
+        let report = Self.reportWithLoads([Self.measuredLoad, .alreadyLoaded])
+        let object = try Exports.jsonObject(CapabilityExport.json([report], options: .init(),
+                                                                  exportedAt: Self.exportDate))
+        #expect((object["environments"] as? [Any])?.count == 1)
+        #expect(!report.hasMixedEnvironments)
+        let level = try #require((object["levels"] as? [[String: Any]])?.first)
+        let runs = try #require(level["runs"] as? [[String: Any]])
+        #expect(runs.map { $0["environmentID"] as? String } == ["e1", "e1"])
+        #expect(runs.map { $0["modelAlreadyLoaded"] as? Bool } == [false, true])
+        #expect(runs[0]["loadSeconds"] as? Double == 12.34)
+        #expect(runs[0]["availableBeforeLoadBytes"] as? Int == 8_100_000_000)
+        #expect(runs[0]["availableAfterLoadBytes"] as? Int == 3_200_000_000)
+        #expect(runs[1]["loadSeconds"] is NSNull)
+    }
+
+    @Test func jsonOfARunWithoutALoadWritesNulls() throws {
+        let object = try Exports.jsonObject(CapabilityExport.json([Self.reportWithLoads([nil])], options: .init(),
+                                                                  exportedAt: Self.exportDate))
+        let level = try #require((object["levels"] as? [[String: Any]])?.first)
+        let run = try #require((level["runs"] as? [[String: Any]])?.first)
+        #expect(["modelAlreadyLoaded", "loadSeconds", "availableBeforeLoadBytes", "availableAfterLoadBytes"]
+            .allSatisfy { run[$0] is NSNull })
+    }
+
+    @Test func aCutLoadIsExportedWithoutATimeAndNotAsAlreadyLoaded() throws {
+        let report = Self.reportWithLoads([.unfinished])
+        let object = try Exports.jsonObject(CapabilityExport.json([report], options: .init(),
+                                                                  exportedAt: Self.exportDate))
+        let level = try #require((object["levels"] as? [[String: Any]])?.first)
+        let run = try #require((level["runs"] as? [[String: Any]])?.first)
+        #expect(run["modelAlreadyLoaded"] is NSNull && run["loadSeconds"] is NSNull)
+        let markdown = { CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate) }
+        #expect(spanish(markdown).contains(" · carga del modelo sin terminar: sin tiempo de carga · "))
+        #expect(english(markdown).contains(" · model load not finished: no load time · "))
+    }
+
+    @Test func runLinesSayTheLoadTimeOrThatTheModelWasLoaded() {
+        let report = Self.reportWithLoads([Self.measuredLoad, .alreadyLoaded])
+        let markdown = { CapabilityExport.markdown([report], options: .init(), exportedAt: Self.exportDate) }
+        #expect(spanish(markdown).contains(" · carga del modelo 12,3 s (solo la carga: los pesos mapeados se leen "
+            + "después), memoria disponible antes 8,1 GB, después 3,2 GB · "))
+        #expect(spanish(markdown).contains(" · modelo ya cargado: sin tiempo de carga · "))
+        #expect(english(markdown).contains(" · model load 12.3 s (the load only: mapped weights are read later), "
+            + "available memory before 8.1 GB, after 3.2 GB · "))
+        #expect(english(markdown).contains(" · model already loaded: no load time · "))
+        let pdf = spanish { CapabilityPDFContent.environmentLines(report) }
+        #expect(pdf.contains { $0.contains("carga del modelo 12,3 s") })
+        let unrecorded = spanish { InferenceEnvironmentText.lines(Self.reportWithLoads([nil])) }
+        #expect(!unrecorded.contains { $0.contains("carga") })
+    }
+
+    @Test func theLoadDoesNotReachTheCSV() {
+        let csv = { (report: CapabilityReport) in
+            CapabilityComparisonCSV.make([[report]], exportedAt: Self.exportDate)
+        }
+        #expect(csv(Self.reportWithLoads([Self.measuredLoad])) == csv(Self.reportWithLoads([nil])))
+    }
+
     @Test func jsonOfAReportWithoutRunsSaysSoAndRowsKeepAttempts() throws {
         let row = ProbeResult(probeID: Self.injected, state: .failed, reason: "r", seconds: 1)
             .attempted(ProbeAttempts(busyRetries: 2, thermalPauses: 1))

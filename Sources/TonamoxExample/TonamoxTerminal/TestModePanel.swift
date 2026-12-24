@@ -44,7 +44,8 @@ struct TestModePanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let blocked = session.shownQuestions.first(where: { !$0.isSendable }),
                let reason = blocked.unavailableReason {
-                Text(verbatim: "\(blocked.id): \(reason).")
+                Text(verbatim: AppLanguage.current.withPeriod(
+                    AppLanguage.current.labelled("\(blocked.id)", reason)))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -225,7 +226,7 @@ struct TestGradeRow: View {
             Button {
                 onAction(action)
             } label: {
-                Text(verbatim: ClaudeJudgeText.apply + ": " + action.title)
+                Text(verbatim: AppLanguage.current.labelled(ClaudeJudgeText.apply, action.title))
                     .font(.caption)
                     .frame(minHeight: 36)
             }

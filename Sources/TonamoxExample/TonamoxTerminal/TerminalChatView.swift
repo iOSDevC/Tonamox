@@ -30,15 +30,23 @@ struct TerminalChatView: View {
     @State private var showsDownloads = false
     @State private var showsOpenSource = false
     @State private var showsAddToChat = false
+    /// The task whose steps are being exported.
+    @State private var exportedTaskID: UUID?
     /// Settings or shared storage was opened from the model sheet, which comes back when it closes.
     @State private var returnsToModels = false
     /// The one sheet on screen; see `SheetQueue`.
     @State private var shownSheet: RootSheet?
+    /// The sheet whose content appeared, until its dismissal ends.
+    @State private var presentedSheet: RootSheet?
     /// Reasoning blocks the user opened, by `ReplyReasoning.id`; everything else stays collapsed.
     @State private var expandedReasoning: Set<UUID> = []
+    @State private var shownHistory = TranscriptWindow()
+    @Environment(\.accessibilityEnabled) private var hasAccessibilityClient
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
     @State private var isDrawerOpen = false
     @AccessibilityFocusState private var focusesDrawerButton: Bool
+    @AccessibilityFocusState private var focusedEntry: UUID?
     @State private var containerWidth: CGFloat = 0
     /// The saved conversation waiting for the delete confirmation.
     @State private var pendingDeletion: HistoryRow?
@@ -146,6 +154,7 @@ struct TerminalChatView: View {
             // request arriving over another sheet would never show.
             .sheet(item: sheetBinding, onDismiss: sheetDismissed) { route in
                 sheetContent(route)
+                    .onAppear { presentedSheet = route }
                     .modifier(TemporaryPrivacyCover(isTemporary: chat.conversation.isTemporary))
             }
             .navigationDestination(isPresented: $showsWebServer) {
@@ -171,7 +180,7 @@ struct TerminalChatView: View {
             webServer.selectionChanged(to: chat.selectedChoice)
         }
         .onChange(of: sheetDemands, initial: true) { _, demands in
-            shownSheet = SheetQueue.next(showing: shownSheet, demands: demands)
+            shownSheet = SheetQueue.next(showing: shownSheet, presented: presentedSheet, demands: demands)
         }
         .onChange(of: webServer.refusalCount) {
             chat.noteRefusals(webServer.refusedTickets)
@@ -271,6 +280,7 @@ struct TerminalChatView: View {
         if showsRemoteSettings { demands.append(.remoteSettings) }
         if showsSharedStorage { demands.append(.sharedStorage) }
         if showsAddToChat { demands.append(.addToChat) }
+        if let exportedTaskID { demands.append(.taskExport(exportedTaskID)) }
         return demands
     }
 
@@ -279,7 +289,11 @@ struct TerminalChatView: View {
         let current = shownSheet
         return Binding(
             get: { current },
-            set: { if $0 == nil { endDemand(for: current) } }
+            set: { route in
+                if route == nil, SheetQueue.endsDemand(showing: current, presented: presentedSheet) {
+                    endDemand(for: current)
+                }
+            }
         )
     }
 
@@ -295,6 +309,7 @@ struct TerminalChatView: View {
         case .models: showsModels = false
         case .keyboard: showsKeyboard = false
         case .addToChat: showsAddToChat = false
+        case .taskExport: exportedTaskID = nil
         case .remoteSettings:
             showsRemoteSettings = false
             // Policy and keys decide which remote rows are locked.
@@ -306,7 +321,7 @@ struct TerminalChatView: View {
             reopenModelsIfNeeded()
         case nil: break
         }
-        shownSheet = SheetQueue.next(showing: nil, demands: sheetDemands)
+        shownSheet = SheetQueue.next(showing: nil, presented: presentedSheet, demands: sheetDemands)
     }
 
     private func reopenModelsIfNeeded() {
@@ -341,6 +356,7 @@ struct TerminalChatView: View {
 
     /// The paste turn starts after the preview is gone, so a remote engine's consent sheet can present.
     private func sheetDismissed() {
+        presentedSheet = nil
         chat.startQueuedPasteTurn()
         shownSheet = SheetQueue.next(showing: shownSheet, demands: sheetDemands)
     }
@@ -368,6 +384,10 @@ struct TerminalChatView: View {
             AddToChatSheet(chat: chat, isPresented: $showsAddToChat) {
                 chat.appendCleanupLines(configured: HostOS(rawValue: hostOSRaw) ?? .macOS)
                 showsAddToChat = false
+            }
+        case .taskExport(let id):
+            if let report = chat.conversation.taskReports[id] {
+                TaskExportSheet(trace: report.result.trace)
             }
         case .pastePreview:
             if let output = chat.pendingPaste {
@@ -402,23 +422,75 @@ struct TerminalChatView: View {
     // MARK: Transcript
 
     private var transcript: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if chat.entries.isEmpty && !chat.isBusy {
-                    emptyState
+        ScrollViewReader { scroll in
+            ScrollView {
+                Group {
+                    // With an accessibility client a LazyVStack also places a page around the visible one, limited by
+                    // its own estimated height: a short last row is placed and dropped for ever and the app hangs.
+                    if hasAccessibilityClient {
+                        VStack(alignment: .leading, spacing: 12) {
+                            transcriptRows(from: shownHistory.firstShown(of: chat.entries.count,
+                                                                             in: chat.conversation.instance)) {
+                                showEarlierMessages(in: scroll)
+                            }
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            transcriptRows(from: 0) {}
+                        }
+                    }
                 }
-                ForEach(chat.entries) { entry in
-                    bubble(for: entry)
-                }
-                if chat.isBusy {
-                    streamingBubble
-                }
+                .padding()
             }
-            .padding()
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .background { ChatBackgroundPattern() }
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
-        .background { ChatBackgroundPattern() }
+        .onChange(of: chat.entries.last { $0.role == .user }?.id, initial: true) {
+            shownHistory.messageSent(count: chat.entries.count, firstInUse: chat.firstEntryInUse,
+                                     in: chat.conversation.instance)
+        }
+    }
+
+    @ViewBuilder
+    private func transcriptRows(from start: Int, onEarlier: @escaping () -> Void) -> some View {
+        if chat.entries.isEmpty && !chat.isBusy {
+            emptyState
+        }
+        if start > 0 {
+            Button(TranscriptWindowText.earlier, systemImage: "arrow.up", action: onEarlier)
+                .font(.callout)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier(TranscriptWindowText.earlierIdentifier)
+        }
+        ForEach(chat.entries[start...]) { entry in
+            bubble(for: entry)
+        }
+        if chat.isBusy {
+            if !chat.taskMode.liveSteps.isEmpty {
+                TaskStepsView(rows: chat.taskMode.liveSteps, allowsSelection: !chat.streamingFromWebTurn)
+            }
+            streamingBubble
+        }
+    }
+
+    /// The message that was first stays at the top and VoiceOver goes to it or next to it: the button it was on moves
+    /// up, or goes away with the first message.
+    private func showEarlierMessages(in scroll: ScrollViewProxy) {
+        let session = chat.conversation.instance
+        let entries = chat.entries
+        let previous = shownHistory.firstShown(of: entries.count, in: session)
+        guard entries.indices.contains(previous) else { return }
+        shownHistory.revealEarlier(of: entries.count, in: session)
+        let shown = entries[shownHistory.firstShown(of: entries.count, in: session)...]
+        let target = TranscriptWindow.focusTarget(near: previous - shown.startIndex,
+                                                  isSingleElement: shown.map(\.isSingleElement))
+        Task {
+            scroll.scrollTo(entries[previous].id, anchor: .top)
+            focusedEntry = target.map { shown[shown.startIndex + $0].id }
+        }
     }
 
     @ViewBuilder
@@ -461,6 +533,7 @@ struct TerminalChatView: View {
                 .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityElement(children: .combine)
+                .accessibilityFocused($focusedEntry, equals: entry.id)
                 .accessibilityIdentifier("terminal.prompt")
             }
         case .capture:
@@ -492,6 +565,7 @@ struct TerminalChatView: View {
                 if let grade = entry.testGrade {
                     testGradeRow(grade, in: entry)
                 }
+                taskSteps(of: entry)
                 if chat.canContinue(entry) {
                     Button(ChatContinuationText.action, systemImage: "arrow.forward.circle") {
                         chat.continueReply(entry.id)
@@ -527,7 +601,25 @@ struct TerminalChatView: View {
                 .foregroundStyle(entry.isError ? .red : .secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .accessibilityLabel(Text(verbatim: entry.spokenText ?? entry.text))
+                .accessibilityFocused($focusedEntry, equals: entry.id)
                 .accessibilityIdentifier("terminal.notice")
+            taskSteps(of: entry)
+        }
+    }
+
+    @ViewBuilder
+    private func taskSteps(of entry: TerminalEntry) -> some View {
+        if let id = entry.taskID, let report = chat.conversation.taskReports[id] {
+            if report.showsNotReviewed {
+                Label(TaskChatText.notReviewed, systemImage: "exclamationmark.circle")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: TaskChatText.notReviewed))
+                    .accessibilityIdentifier("terminal.taskNotReviewed")
+            }
+            TaskStepsView(rows: report.rows, allowsSelection: entry.webOrigin == nil, report: report,
+                          onExport: chat.allowsExport ? { exportedTaskID = id } : nil)
         }
     }
 
@@ -682,8 +774,9 @@ struct TerminalChatView: View {
             attachment: chat.pendingImage,
             imageRefusal: chat.pendingImage == nil ? nil : chat.imageRefusal,
             onRemoveImage: { chat.removePendingImage() },
-            note: chat.composerNote,
+            note: chat.composerNote(for: draft),
             reasoningChip: chat.reasoningCapability.showsChip ? ReasoningChip(chat: chat) : nil,
+            modeChip: chat.selectedChoice == nil ? nil : TaskChip(chat: chat),
             onAdd: { showsAddToChat = true },
             onSend: submit,
             onStop: { chat.stop() }
@@ -694,13 +787,17 @@ struct TerminalChatView: View {
     private var canSend: Bool {
         guard chat.selectedChoice != nil, !chat.isRunningCapabilityTests, !chat.isPreparingImage else { return false }
         if chat.pendingImage != nil { return chat.imageRefusal == nil }
-        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.taskRefusal(for: draft) == nil
     }
 
     private func submit() {
         guard canSend, !chat.isBusy else { return }
         chat.send(draft)
         draft = ""
+        // At accessibility sizes the keyboard and the composer leave the transcript no height to show the reply.
+        if typeSize.isAccessibilitySize {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
     }
 
     // MARK: Status
@@ -723,6 +820,7 @@ enum RootSheet: Hashable, Identifiable {
     case remoteSettings
     case sharedStorage
     case addToChat
+    case taskExport(UUID)
     case consent(UUID)
     case webSearchConsent(UUID)
     case browserPairing(UUID)
@@ -902,6 +1000,7 @@ struct CommandInputField: UIViewRepresentable {
         view.accessibilityIdentifier = "terminal.input"
         view.accessibilityLabel = placeholder
         view.font = .preferredFont(forTextStyle: .body)
+        view.textColor = .label
         view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         view.textContainer.lineFragmentPadding = 0
@@ -915,6 +1014,8 @@ struct CommandInputField: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.owner = self
         if view.text != text { view.text = text }
+        // Set only on change: every streamed update did it, and Pinyin then offered single syllables.
+        guard view.isEditable != isEnabled else { return }
         view.isEditable = isEnabled
         view.textColor = isEnabled ? .label : .secondaryLabel
     }

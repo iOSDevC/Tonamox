@@ -397,6 +397,13 @@ public final class ModelManager: ObservableObject {
         return cache.keys.contains { $0.serves(model, sampling: sampling) }
     }
 
+    /// Whether a load through ``load(_:tools:temperature:topP:experts:onProgress:)`` without tools has not ended. A
+    /// cancelled one counts: it goes on holding memory while its model already reads `.idle`.
+    public var hasRunningLoads: Bool { !runningLoads.isEmpty }
+
+    /// Whether an instance is loaded, or was unloaded and its memory is not free yet.
+    public var hasInstancesInMemory: Bool { !cache.isEmpty || !stillInMemory().isEmpty }
+
     /// Whether a cached instance or an in-flight load reads the GGUF at `file`, or the split it is a part of, under
     /// any model id. Instances a caller owns (tool-enabled or uncached loads) are not tracked here.
     public func isUsingFile(_ file: URL) -> Bool {
@@ -588,7 +595,7 @@ public final class ModelManager: ObservableObject {
         let sized = expertCacheSized(model)
         if let message = windowRefusal(for: sized, profile: profile) { return TonamoxError.modelTooLarge(message) }
         if case .ignored = HardwareAnalyzer.expertCacheRoute(sized, placement: experts, profile: profile) { return nil }
-        if let refusal = model.expertCacheSupportRefusal(onSimulator: onSimulator) { return refusal }
+        if onSimulator { return ExpertCacheError.unavailableHere }
         guard !HardwareAnalyzer.expertCacheFits(sized, placement: experts, profile: profile) else { return nil }
         return ExpertCacheError.tooLarge(requestedBytes: requested.bytes)
     }

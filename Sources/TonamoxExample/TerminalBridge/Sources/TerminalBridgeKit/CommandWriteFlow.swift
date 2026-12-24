@@ -35,7 +35,10 @@ public struct CommandConfirmation: Equatable, Sendable {
 
 /// The phone's write decisions as pure functions, so the retry and confirmation rules are testable.
 public enum CommandWriteFlow {
-    public static let disconnectedReason = "Sin conexión con la Mac."
+    public static var disconnectedReason: String {
+        AppLanguage.current.pick(es: "Sin conexión con la Mac.", en: "Not connected to the Mac.",
+                                 ko: "Mac에 연결되어 있지 않습니다.", zh: "未连接到Mac。")
+    }
 
     /// Local warning ids first, then the extra ones the helper asked for.
     public static func acknowledgements(local: [String], helper: [String]) -> [String] {

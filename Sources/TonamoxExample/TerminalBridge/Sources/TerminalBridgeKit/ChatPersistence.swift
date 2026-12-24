@@ -18,7 +18,7 @@ public enum ChatPersistence: Hashable, Sendable {
     }
 
     public var allowsSaving: Bool { self == .persistent }
-    /// The MLX path writes a temporary JPEG, so a temporary chat takes no image.
+    /// A temporary chat takes no image yet; the engines keep it in memory.
     public var allowsImageAttach: Bool { self != .temporary }
     /// An export is a file under the temporary directory.
     public var allowsExport: Bool { self != .temporary }

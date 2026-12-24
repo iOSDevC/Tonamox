@@ -123,20 +123,22 @@ public enum ProbePerfText {
 
     public static func mainLine(_ perf: ProbePerf) -> String {
         let language = AppLanguage.current
-        let approx = perf.isPrefillApproximate ? "≈ " : ""
-        var parts = [language.pick(es: "Primer token ", en: "First token ")
+        var parts = [language.pick(es: "Primer token ", en: "First token ", ko: "첫 토큰 ", zh: "首个token ")
             + (CapabilityText.secondsText(perf.timeToFirstToken) ?? "—")]
         if let prefill = perf.prefillTokensPerSecond {
-            parts.append("prefill " + approx + rate(prefill) + " tok/s")
+            parts.append(language.pick(es: "prefill ", en: "prefill ", ko: "프리필 ", zh: "预填充")
+                + rateText(prefill, approximate: perf.isPrefillApproximate))
         }
         if let decode = perf.decodeTokensPerSecond {
-            parts.append("decode " + (perf.source == .estimated ? "≈ " : "") + rate(decode) + " tok/s")
+            parts.append(language.pick(es: "decode ", en: "decode ", ko: "디코딩 ", zh: "解码")
+                + rateText(decode, approximate: perf.source == .estimated))
         }
-        parts.append("\(perf.promptTokens) → \(perf.generatedTokens) tokens")
+        parts.append("\(perf.promptTokens) → " + language.tokenCount(perf.generatedTokens))
         switch perf.source {
         case .runtime: break
-        case .measured: parts.append(language.pick(es: "prefill aprox.", en: "prefill approx."))
-        case .estimated: parts.append(language.pick(es: "estimado", en: "estimated"))
+        case .measured: parts.append(language.pick(es: "prefill aprox.", en: "prefill approx.", ko: "프리필은 근삿값",
+                                                   zh: "预填充为近似值"))
+        case .estimated: parts.append(language.pick(es: "estimado", en: "estimated", ko: "추정치", zh: "估算值"))
         }
         return parts.joined(separator: " · ")
     }
@@ -147,12 +149,14 @@ public enum ProbePerfText {
         var parts = ["ITL p50 " + milliseconds(intervals.p50Seconds) + " ms",
                      "p95 " + milliseconds(intervals.p95Seconds) + " ms"]
         if let peak = intervals.peakTokensPerSecond {
-            parts.append(language.pick(es: "pico ", en: "peak ") + oneDecimal(peak))
+            parts.append(language.pick(es: "pico ", en: "peak ", ko: "최고 ", zh: "峰值") + oneDecimal(peak))
         }
         if let sustained = intervals.sustainedTokensPerSecond {
-            parts.append(language.pick(es: "sostenido ", en: "sustained ") + oneDecimal(sustained) + " tok/s")
+            parts.append(language.pick(es: "sostenido ", en: "sustained ", ko: "지속 ",
+                                       zh: "持续") + oneDecimal(sustained) + " tok/s")
         }
-        if intervals.isTruncated { parts.append(language.pick(es: "parcial", en: "partial")) }
+        if intervals.isTruncated { parts.append(language.pick(es: "parcial", en: "partial", ko: "일부 구간",
+                                                              zh: "不完整")) }
         return parts.joined(separator: " · ")
     }
 
@@ -161,12 +165,15 @@ public enum ProbePerfText {
         let language = AppLanguage.current
         var parts: [String] = []
         if let thermal = span(perf.thermalAtStart.map(thermalTitle), perf.thermalAtEnd.map(thermalTitle)) {
-            parts.append(language.pick(es: "Térmico ", en: "Thermal ") + thermal
-                + (peakBetweenEnds(perf).map { language.pick(es: " (pico \($0))", en: " (peak \($0))") } ?? ""))
+            let text = language.pick(es: "Térmico ", en: "Thermal ", ko: "발열: ", zh: "发热：") + thermal
+            parts.append(peakBetweenEnds(perf).map { peak in
+                language.bracketed(text, language.pick(es: "pico \(peak)", en: "peak \(peak)",
+                                                       ko: "최고 단계: \(peak)", zh: "最高：\(peak)"))
+            } ?? text)
         }
         if let memory = span(perf.footprintBytesAtStart.map(gigabytes), perf.footprintBytesAtEnd.map(gigabytes)) {
-            let word = parts.isEmpty ? language.pick(es: "Memoria ", en: "Memory ")
-                : language.pick(es: "memoria ", en: "memory ")
+            let word = parts.isEmpty ? language.pick(es: "Memoria ", en: "Memory ", ko: "메모리 ", zh: "内存")
+                : language.pick(es: "memoria ", en: "memory ", ko: "메모리 ", zh: "内存")
             parts.append(word + memory + " GB")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -177,6 +184,8 @@ public enum ProbePerfText {
         switch AppLanguage.current {
         case .es: spokenLabelES(perf)
         case .en: spokenLabelEN(perf)
+        case .ko: spokenLabelKO(perf)
+        case .zhHans: spokenLabelZH(perf)
         }
     }
 
@@ -251,13 +260,81 @@ public enum ProbePerfText {
         return sentences.joined(separator: ". ")
     }
 
+    private static func spokenLabelKO(_ perf: ProbePerf) -> String {
+        let approx = perf.isPrefillApproximate ? "약 " : ""
+        var parts = ["성능: 첫 토큰까지 " + oneDecimal(perf.timeToFirstToken) + "초"]
+        if let prefill = perf.prefillTokensPerSecond {
+            parts.append("프리필 초당 " + approx + rate(prefill) + "토큰")
+        }
+        if let decode = perf.decodeTokensPerSecond {
+            parts.append("디코딩 초당 " + (perf.source == .estimated ? "약 " : "") + rate(decode) + "토큰")
+        }
+        parts.append("입력 \(perf.promptTokens)토큰, 생성 \(perf.generatedTokens)토큰")
+        if perf.source == .estimated { parts.append("텍스트 길이로 추정한 수치") }
+        var sentences = [parts.joined(separator: ", ")]
+        if let intervals = perf.intervals {
+            var spoken = ["토큰 간격: 중앙값 " + milliseconds(intervals.p50Seconds) + "밀리초",
+                          "95번째 백분위수 " + milliseconds(intervals.p95Seconds) + "밀리초"]
+            if let peak = intervals.peakTokensPerSecond { spoken.append("최고 초당 " + oneDecimal(peak) + "토큰") }
+            if let sustained = intervals.sustainedTokensPerSecond {
+                spoken.append("지속 초당 " + oneDecimal(sustained) + "토큰")
+            }
+            sentences.append(spoken.joined(separator: ", "))
+        }
+        if let thermal = span(perf.thermalAtStart.map(thermalTitle), perf.thermalAtEnd.map(thermalTitle),
+                              arrow: ", 이후 ") {
+            sentences.append("발열 상태 " + thermal + (peakBetweenEnds(perf).map { ", 최고 단계 " + $0 } ?? ""))
+        }
+        if let memory = span(perf.footprintBytesAtStart.map(gigabytes), perf.footprintBytesAtEnd.map(gigabytes),
+                             arrow: ", 이후 ") {
+            sentences.append("메모리 " + memory + "기가바이트")
+        }
+        return sentences.joined(separator: ". ")
+    }
+
+    private static func spokenLabelZH(_ perf: ProbePerf) -> String {
+        let approx = perf.isPrefillApproximate ? "约" : ""
+        var parts = ["性能：首个token用时" + oneDecimal(perf.timeToFirstToken) + "秒"]
+        if let prefill = perf.prefillTokensPerSecond {
+            parts.append("预填充每秒" + approx + rate(prefill) + "个token")
+        }
+        if let decode = perf.decodeTokensPerSecond {
+            parts.append("解码每秒" + (perf.source == .estimated ? "约" : "") + rate(decode) + "个token")
+        }
+        parts.append("输入\(perf.promptTokens)个token，生成\(perf.generatedTokens)个token")
+        if perf.source == .estimated { parts.append("数据根据文本长度估算") }
+        var sentences = [parts.joined(separator: "，")]
+        if let intervals = perf.intervals {
+            var spoken = ["token间隔：中位数" + milliseconds(intervals.p50Seconds) + "毫秒",
+                          "第95百分位数" + milliseconds(intervals.p95Seconds) + "毫秒"]
+            if let peak = intervals.peakTokensPerSecond { spoken.append("峰值每秒" + oneDecimal(peak) + "个token") }
+            if let sustained = intervals.sustainedTokensPerSecond {
+                spoken.append("持续每秒" + oneDecimal(sustained) + "个token")
+            }
+            sentences.append(spoken.joined(separator: "，"))
+        }
+        if let thermal = span(perf.thermalAtStart.map(thermalTitle), perf.thermalAtEnd.map(thermalTitle),
+                              arrow: "，随后") {
+            sentences.append("发热状态" + thermal + (peakBetweenEnds(perf).map { "，最高为" + $0 } ?? ""))
+        }
+        if let memory = span(perf.footprintBytesAtStart.map(gigabytes), perf.footprintBytesAtEnd.map(gigabytes),
+                             arrow: " GB，随后") {
+            sentences.append("内存" + memory + " GB")
+        }
+        return sentences.joined(separator: "。")
+    }
+
+    /// Korean and Chinese take ``ThermalIndicator``'s words.
     public static func thermalTitle(_ state: ProbeThermalState) -> String {
-        let language = AppLanguage.current
-        return switch state {
-        case .nominal: language.pick(es: "normal", en: "normal")
-        case .fair: language.pick(es: "moderado", en: "fair")
-        case .serious: language.pick(es: "serio", en: "serious")
-        case .critical: language.pick(es: "crítico", en: "critical")
+        switch (AppLanguage.current, state) {
+        case (.es, .nominal), (.en, .nominal): "normal"
+        case (.es, .fair): "moderado"
+        case (.es, .serious): "serio"
+        case (.es, .critical): "crítico"
+        case (.en, .fair): "fair"
+        case (.en, .serious): "serious"
+        case (.en, .critical): "critical"
+        case (.ko, _), (.zhHans, _): ThermalIndicator.title(state)
         }
     }
 
@@ -280,6 +357,12 @@ public enum ProbePerfText {
     /// Whole numbers from 100 up, one decimal below.
     static func rate(_ value: Double) -> String {
         value >= 100 ? "\(Int(value.rounded()))" : oneDecimal(value)
+    }
+
+    /// "≈ 210 tok/s"; no space in Chinese, where a Han word comes before it.
+    static func rateText(_ value: Double, approximate: Bool) -> String {
+        let mark = AppLanguage.current.pick(es: "≈ ", en: "≈ ", ko: "≈ ", zh: "≈")
+        return (approximate ? mark : "") + rate(value) + " tok/s"
     }
 
     static func oneDecimal(_ value: Double) -> String {

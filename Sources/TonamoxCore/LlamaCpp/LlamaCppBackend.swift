@@ -392,7 +392,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// `nil` when `parameter` asks for no cache; throws when it asks for one that cannot work or fit now.
     private func expertCacheToLoad(with parameter: LlamaClient.Parameter) throws -> ExpertCacheLoad? {
         guard parameter.options.moeCacheBytes > 0, let requested = model.expertCache else { return nil }
-        if let refusal = model.expertCacheSupportRefusal() { throw refusal }
+        if Model.runsOnSimulator { throw ExpertCacheError.unavailableHere }
         let checkMemory: @Sendable () throws -> Void = { [model, requestedPlacement] in
             if let refusal = Self.expertCacheRefusal(for: model, placement: requestedPlacement,
                                                      window: parameter.context,
@@ -417,7 +417,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     /// KV-aware window for THIS model — a hardcoded platform tier used to collapse
     /// every model to 2048 (iOS) / 8192 (macOS) no matter what it supported. With the experts on the CPU, sized
-    /// next to the resident weights only and kept within 1,024–2,048 tokens. A window the caller chose
+    /// next to the resident weights only and kept within 1,024–4,096 tokens. A window the caller chose
     /// (``Model/contextWindowOverride``) wins, within the platform ceiling and the model's own.
     private func contextSize() -> Int {
         if let chosen = model.contextWindowOverride {

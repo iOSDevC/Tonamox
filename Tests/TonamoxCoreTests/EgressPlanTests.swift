@@ -153,6 +153,103 @@ final class EgressPlanTests: XCTestCase {
         XCTAssertEqual(payload.userMessage, plan.payload.userMessage)
     }
 
+    // MARK: - Korean and Chinese
+
+    private static let chinese = "服务器没有响应，网络连接正常。请检查配置文件里的端口。"
+    private static let korean = "서버가 응답하지 않습니다. 네트워크 연결은 정상입니다. "
+
+    private func repeated(_ sentence: String, characters: Int) -> String {
+        String(String(repeating: sentence, count: characters / sentence.count + 1).prefix(characters))
+    }
+
+    /// Builds the plan and checks what every plan must hold.
+    private func checkedPlan(_ entries: [TaskEntry], contextLength: Int, line: UInt = #line) throws -> EgressPlan {
+        let remote = target(contextLength: contextLength)
+        let policy = EscalationPolicy()
+        let plan = try builder.build(entries: entries, question: question, target: remote, policy: policy)
+        XCTAssertLessThanOrEqual(
+            ContextCompressor.estimateTokens(plan.context), plan.budget.contextTokens, line: line)
+        XCTAssertEqual(prepared(plan, target: remote, policy: policy), plan.payload, line: line)
+        let framed = plan.manifest.filter { $0.isFramed && $0.disposition != .omitted }.count
+        XCTAssertEqual(boundaryLines(in: plan.context), framed * 2, line: line)
+        return plan
+    }
+
+    func testAKoreanOrChineseContextOverTheBudgetIsShortenedToFit() throws {
+        for sentence in [Self.chinese, Self.korean, Self.korean.decomposedStringWithCanonicalMapping] {
+            let text = repeated(sentence, characters: 4_000)
+            for origin in [Provenance.user, .web(source: "Brave")] {
+                let plan = try checkedPlan([entry(1, text, from: origin)], contextLength: 6_048)
+                XCTAssertEqual(plan.budget.contextTokens, 2_000)
+                XCTAssertEqual(plan.manifest.map(\.disposition), [.shortened])
+                XCTAssertGreaterThan(
+                    ContextCompressor.estimateTokens(plan.context), 1_100, "\(origin) \(sentence.prefix(4))")
+            }
+        }
+    }
+
+    func testAChineseContextThatFitsGoesWhole() throws {
+        let text = repeated(Self.chinese, characters: 1_500)
+        for origin in [Provenance.user, .web(source: "Brave")] {
+            let plan = try checkedPlan([entry(1, text, from: origin)], contextLength: 6_048)
+            XCTAssertEqual(plan.manifest.map(\.disposition), [.whole])
+        }
+    }
+
+    func testMixedLanguagesShareTheBudgetAtEverySize() throws {
+        let entries = [
+            entry(1, repeated(Self.chinese, characters: 9_000), from: .user),
+            entry(2, repeated(Self.korean, characters: 5_000), from: .web(source: "네이버 검색")),
+            entry(3, webPage, from: .web(source: "Brave")),
+            entry(4, repeated("ls -la 输出：权限不够 error 42\n", characters: 7_000), from: .tool(name: "终端")),
+            entry(5, repeated("La red funciona. ", characters: 3_000), from: .local(engine: "GGUF"))
+        ]
+        for contextLength in [1_024, 4_096, 6_048, 8_192, 32_768] {
+            let plan = try checkedPlan(entries, contextLength: contextLength)
+            XCTAssertFalse(plan.manifest.contains { $0.disposition == .omitted } && contextLength > 1_024)
+        }
+    }
+
+    func testAChineseWebEntryIsNotOmittedWhereALatinOneFits() throws {
+        let web = Provenance.web(source: "Brave")
+        for page in [webPage, repeated(Self.chinese, characters: 5_000)] {
+            let plan = try checkedPlan([entry(1, page, from: web), entry(2, page, from: web)], contextLength: 1_024)
+            XCTAssertEqual(plan.manifest.map(\.disposition), [.shortened, .shortened], String(page.prefix(6)))
+        }
+    }
+
+    func testEmojiOfSeveralScalarsNextToKoreanUseTheBudget() throws {
+        let text = String(repeating: "👩‍👩‍👧한", count: 8_000)
+        let plan = try checkedPlan([entry(1, text, from: .user)], contextLength: 6_048)
+        XCTAssertGreaterThan(ContextCompressor.estimateTokens(plan.context), 1_600)
+    }
+
+    func testOneChineseCharacterBarelyChangesHowMuchOfALatinEntryIsSent() throws {
+        let latin = (0..<900).map { "Visitor \($0) walked in a park. " }.joined()
+        let plain = try checkedPlan([entry(1, latin, from: .user)], contextLength: 6_048)
+        let mixed = try checkedPlan([entry(1, latin + "好", from: .user)], contextLength: 6_048)
+        XCTAssertGreaterThan(mixed.context.count, plain.context.count - 40)
+    }
+
+    func testTheSentenceAboutTheQuestionIsKeptWhereverItIs() throws {
+        let cases = [
+            ("哪个解析库最快？", "解析库最快的是甲库。", (0..<400).map { "今天第\($0)个人去公园散步。" }.joined()),
+            ("파서는 무엇이 가장 빠릅니까?", "파서가 가장 빠른 것은 갑입니다. ",
+             (0..<400).map { "오늘 \($0)번 손님이 공원에 갔습니다. " }.joined())
+        ]
+        for (asked, answer, filler) in cases {
+            for text in [answer + filler, filler + answer, filler + answer + filler] {
+                for contextLength in [1_024, 4_096] {
+                    let plan = try builder.build(
+                        entries: [entry(1, text, from: .user)], question: asked,
+                        target: target(contextLength: contextLength), policy: EscalationPolicy())
+                    XCTAssertTrue(plan.context.contains(answer.dropLast(2)), "\(contextLength) \(plan.context.suffix(40))")
+                    XCTAssertFalse(plan.context.hasSuffix("…"))
+                }
+            }
+        }
+    }
+
     // MARK: - Redaction scope
 
     func testRedactionFollowsThePolicyScope() throws {

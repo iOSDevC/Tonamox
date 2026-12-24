@@ -4,7 +4,7 @@ import Foundation
 // folder and the record of the user's name and description. The GGUF header check lives in TonamoxCore
 // (`GGUFImportCheck`); the app maps its rejections onto ``ModelImportProblem``.
 
-/// Why an import cannot go ahead, with the sheet's Spanish message.
+/// Why an import cannot go ahead, with the sheet's message.
 public enum ModelImportProblem: Error, Equatable, Sendable {
     case missingName
     case nameTooLong
@@ -38,69 +38,173 @@ public enum ModelImportProblem: Error, Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .missingName: "Escribe un nombre para el modelo."
-        case .nameTooLong: "El nombre admite hasta \(ModelImportRules.maxNameLength) caracteres."
+        case .missingName:
+            AppLanguage.current.pick(es: "Escribe un nombre para el modelo.",
+                                     en: "Enter a name for the model.",
+                                     ko: "모델의 이름을 입력하십시오.", zh: "请输入模型的名称。")
+        case .nameTooLong:
+            AppLanguage.current.pick(es: "El nombre admite hasta \(ModelImportRules.maxNameLength) caracteres.",
+                                     en: "The name can have up to \(ModelImportRules.maxNameLength) characters.",
+                                     ko: "이름은 최대 \(ModelImportRules.maxNameLength)자까지 입력할 수 있습니다.",
+                                     zh: "名称最多可包含\(ModelImportRules.maxNameLength)个字符。")
         case .descriptionTooLong:
-            "La descripción admite hasta \(ModelImportRules.maxDescriptionLength) caracteres."
-        case .missingFile: "Elige el archivo .gguf del modelo."
-        case .nameTaken(let name): "Ya hay un modelo instalado llamado «\(name)». Elige otro nombre."
+            AppLanguage.current.pick(
+                es: "La descripción admite hasta \(ModelImportRules.maxDescriptionLength) caracteres.",
+                en: "The description can have up to \(ModelImportRules.maxDescriptionLength) characters.",
+                ko: "설명은 최대 \(ModelImportRules.maxDescriptionLength)자까지 입력할 수 있습니다.",
+                zh: "描述最多可包含\(ModelImportRules.maxDescriptionLength)个字符。")
+        case .missingFile:
+            AppLanguage.current.pick(es: "Elige el archivo .gguf del modelo.",
+                                     en: "Choose the model's .gguf file.",
+                                     ko: "모델의 .gguf 파일을 선택하십시오.", zh: "请选择模型的.gguf文件。")
+        case .nameTaken(let name):
+            AppLanguage.current.pick(es: "Ya hay un modelo instalado llamado «\(name)». Elige otro nombre.",
+                                     en: "There is already an installed model called “\(name)”. Choose another name.",
+                                     ko: "‘\(name)’ 모델이 이미 설치되어 있습니다. 다른 이름을 선택하십시오.", zh: "已安装名为“\(name)”的模型。请选择其他名称。")
         case .fileTaken(let file):
-            "Ya hay un modelo con el archivo «\(file)». Para importar otro, cambia el nombre de este archivo en Archivos."
+            AppLanguage.current.pick(
+                es: "Ya hay un modelo con el archivo «\(file)». Para importar otro, cambia el nombre de este archivo "
+                    + "en Archivos.",
+                en: "There is already a model with the file “\(file)”. To import another one, rename this file in "
+                    + "Files.",
+                ko: "‘\(file)’ 파일을 사용하는 모델이 이미 있습니다. 다른 모델을 가져오려면 파일 앱에서 이 파일의 이름을 변경하십시오.",
+                zh: "已有使用文件“\(file)”的模型。若要导入另一个模型，请在“文件”App中更改此文件的名称。")
         case .notEnoughSpace(let needed, let available):
-            "No hay espacio suficiente: hacen falta \(ModelPickerText.sizeText(needed)) y quedan "
-                + "\(ModelPickerText.sizeText(available)) libres."
-        case .notGGUFExtension: "El archivo no termina en .gguf."
+            AppLanguage.current.pick(
+                es: "No hay espacio suficiente: hacen falta \(ModelPickerText.sizeText(needed)) y quedan "
+                    + "\(ModelPickerText.sizeText(available)) libres.",
+                en: "Not enough space: \(ModelPickerText.sizeText(needed)) is needed and "
+                    + "\(ModelPickerText.sizeText(available)) is free.",
+                ko: """
+                    공간이 부족합니다. 필요한 공간: \(ModelPickerText.sizeText(needed)), 남은 공간: \
+                    \(ModelPickerText.sizeText(available)).
+                    """,
+                zh: "储存空间不足：需要\(ModelPickerText.sizeText(needed))，剩余\(ModelPickerText.sizeText(available))。")
+        case .notGGUFExtension:
+            AppLanguage.current.pick(es: "El archivo no termina en .gguf.",
+                                     en: "The file does not end in .gguf.",
+                                     ko: "파일 이름이 .gguf로 끝나지 않습니다.", zh: "文件名不是以.gguf结尾。")
         case .splitPart(let index, let total):
             AppLanguage.current.pick(
                 es: "Por su nombre es la parte \(index) de \(total) de un modelo dividido, pero llama.cpp no reconoce ese "
                     + "nombre.",
                 en: "Its name says it is part \(index) of \(total) of a split model, but llama.cpp does not recognise "
-                    + "that name.")
-        case .notGGUF: "El archivo no es un GGUF: le falta la cabecera «GGUF»."
-        case .unsupportedVersion(let version): "Versión de GGUF no admitida (\(version)). Se admiten la 2 y la 3."
-        case .unreadable: "No se pudo leer la cabecera del archivo. Puede estar incompleto o dañado."
+                    + "that name.",
+                ko: "이름으로 보면 파일 \(total)개로 분할된 모델의 \(index)번째 파일이지만, llama.cpp에서 이 이름을 인식하지 못합니다.",
+                zh: "从名称看，这是拆分模型的第\(index)部分（共\(total)部分），但llama.cpp无法识别该名称。")
+        case .notGGUF:
+            AppLanguage.current.pick(es: "El archivo no es un GGUF: le falta la cabecera «GGUF».",
+                                     en: "The file is not a GGUF: it lacks the “GGUF” header.",
+                                     ko: "GGUF 파일이 아닙니다. ‘GGUF’ 헤더가 없습니다.", zh: "此文件不是GGUF：缺少“GGUF”文件头。")
+        case .unsupportedVersion(let version):
+            AppLanguage.current.pick(es: "Versión de GGUF no admitida (\(version)). Se admiten la 2 y la 3.",
+                                     en: "Unsupported GGUF version (\(version)). Versions 2 and 3 are supported.",
+                                     ko: "지원되지 않는 GGUF 버전입니다(\(version)). 버전 2와 3이 지원됩니다.",
+                                     zh: "不支持的GGUF版本（\(version)）。支持版本2和3。")
+        case .unreadable:
+            AppLanguage.current.pick(es: "No se pudo leer la cabecera del archivo. Puede estar incompleto o dañado.",
+                                     en: "The file's header could not be read. The file may be incomplete or damaged.",
+                                     ko: "파일의 헤더를 읽을 수 없습니다. 파일이 불완전하거나 손상되었을 수 있습니다.", zh: "无法读取文件头。文件可能不完整或已损坏。")
         case .visionProjector:
-            "Es un proyector de visión (mmproj), no un modelo. La visión con GGUF aún no funciona en Tonamox."
-        case .importanceMatrix: "Es una matriz de importancia (imatrix) usada al cuantizar, no un modelo."
-        case .adapter: "Es un adaptador LoRA: necesita su modelo base y no funciona solo."
+            AppLanguage.current.pick(
+                es: "Es un proyector de visión (mmproj), no un modelo. La visión con GGUF aún no funciona en Tonamox.",
+                en: "It is a vision projector (mmproj), not a model. Vision with GGUF does not work in Tonamox yet.",
+                ko: "모델이 아니라 비전 프로젝터(mmproj)입니다. GGUF를 사용한 이미지 인식은 Tonamox에서 아직 작동하지 않습니다.",
+                zh: "这是视觉投影器（mmproj），不是模型。GGUF的视觉功能在Tonamox中尚不可用。")
+        case .importanceMatrix:
+            AppLanguage.current.pick(es: "Es una matriz de importancia (imatrix) usada al cuantizar, no un modelo.",
+                                     en: "It is an importance matrix (imatrix) used when quantizing, not a model.",
+                                     ko: "모델이 아니라 양자화할 때 사용하는 중요도 행렬(imatrix)입니다.", zh: "这是量化时使用的重要性矩阵（imatrix），不是模型。")
+        case .adapter:
+            AppLanguage.current.pick(es: "Es un adaptador LoRA: necesita su modelo base y no funciona solo.",
+                                     en: "It is a LoRA adapter: it needs its base model and does not work on its own.",
+                                     ko: "LoRA 어댑터입니다. 기본 모델이 필요하며 단독으로는 작동하지 않습니다.", zh: "这是LoRA适配器：需要其基础模型，无法单独使用。")
         case .draftHead:
-            "Es un cabezal de borrador para decodificación especulativa: solo funciona junto a su modelo y no "
-                + "responde solo."
-        case .missingArchitecture: "La cabecera no declara la arquitectura del modelo, así que llama.cpp no puede cargarlo."
+            AppLanguage.current.pick(
+                es: "Es un cabezal de borrador para decodificación especulativa: solo funciona junto a su modelo y no "
+                    + "responde solo.",
+                en: "It is a draft head for speculative decoding: it only works alongside its model and does not "
+                    + "reply on its own.",
+                ko: "추측 디코딩용 초안 헤드입니다. 해당 모델과 함께 사용할 때만 작동하며 단독으로는 답변하지 않습니다.",
+                zh: "这是用于推测解码的草稿头：只能与其模型一起使用，无法单独回答。")
+        case .missingArchitecture:
+            AppLanguage.current.pick(
+                es: "La cabecera no declara la arquitectura del modelo, así que llama.cpp no puede cargarlo.",
+                en: "The header does not state the model's architecture, so llama.cpp cannot load it.",
+                ko: "헤더에 모델의 아키텍처가 명시되어 있지 않아 llama.cpp에서 로드할 수 없습니다.",
+                zh: "文件头未声明模型的架构，因此llama.cpp无法加载它。")
         case .notAChatModel(let architecture):
-            "La arquitectura «\(architecture)» no es de chat (por ejemplo, un modelo de embeddings, de voz o de "
-                + "difusión)."
-        case .copyFailed(let reason): "No se pudo copiar el archivo: \(reason)"
-        case .nameNotSaved(let file): "El modelo se copió, pero no se guardó su nombre: aparecerá como «\(file)»."
+            AppLanguage.current.pick(
+                es: "La arquitectura «\(architecture)» no es de chat (por ejemplo, un modelo de embeddings, de voz o "
+                    + "de difusión).",
+                en: "The “\(architecture)” architecture is not a chat one (for example, an embedding, speech or "
+                    + "diffusion model).",
+                ko: "‘\(architecture)’ 아키텍처는 대화용이 아닙니다(예: 임베딩, 음성 또는 확산 모델).",
+                zh: "“\(architecture)”架构不用于对话（例如嵌入、语音或扩散模型）。")
+        case .copyFailed(let reason):
+            AppLanguage.current.pick(es: "No se pudo copiar el archivo: \(reason)",
+                                     en: "The file could not be copied: \(reason)",
+                                     ko: "파일을 복사할 수 없음: \(reason)", zh: "无法拷贝文件：\(reason)")
+        case .nameNotSaved(let file):
+            AppLanguage.current.pick(
+                es: "El modelo se copió, pero no se guardó su nombre: aparecerá como «\(file)».",
+                en: "The model was copied, but its name was not saved: it will appear as “\(file)”.",
+                ko: "모델은 복사했지만 이름을 저장하지 못했습니다. ‘\(file)’ 이름으로 표시됩니다.",
+                zh: "模型已拷贝，但名称未能保存：它将显示为“\(file)”。")
         case .draftNamed(let file):
-            "Tonamox oculta los archivos cuyo nombre parece de un cabezal de borrador, y «\(file)» no se vería. "
-                + "Cambia el nombre del archivo en Archivos e inténtalo de nuevo."
+            AppLanguage.current.pick(
+                es: "Tonamox oculta los archivos cuyo nombre parece de un cabezal de borrador, y «\(file)» no se vería."
+                    + " Cambia el nombre del archivo en Archivos e inténtalo de nuevo.",
+                en: "Tonamox hides files named like a draft head, so “\(file)” would not be shown. Rename the file in "
+                    + "Files and try again.",
+                ko: "Tonamox에서는 이름이 초안 헤드처럼 보이는 파일을 숨기므로 ‘\(file)’ 파일이 표시되지 않습니다. 파일 앱에서 파일 이름을 변경한 후 다시 시도하십시오.",
+                zh: "Tonamox会隐藏名称类似草稿头的文件，因此“\(file)”不会显示。请在“文件”App中更改文件名，然后重试。")
         case .draftNamedSplit(let file):
             AppLanguage.current.pick(
                 es: "Tonamox oculta los archivos cuyo nombre parece de un cabezal de borrador, y «\(file)» no se vería.",
-                en: "Tonamox hides files named like a draft head, so “\(file)” would not be shown.")
+                en: "Tonamox hides files named like a draft head, so “\(file)” would not be shown.",
+                ko: "Tonamox에서는 이름이 초안 헤드처럼 보이는 파일을 숨기므로 ‘\(file)’ 파일이 표시되지 않습니다.",
+                zh: "Tonamox会隐藏名称类似草稿头的文件，因此“\(file)”不会显示。")
         case .splitFileTaken(let file, let isIncomplete):
-            AppLanguage.current.pick(
-                es: "Ya hay un modelo con el archivo «\(file)». Elimínalo antes de importar este."
-                    + (isIncomplete ? " Está incompleto: elimínalo en «Modelos descargados»." : ""),
-                en: "There is already a model with the file “\(file)”. Delete it before importing this one."
-                    + (isIncomplete ? " It is incomplete: delete it in “Downloaded Models”." : ""))
+            AppLanguage.current.sentences([Self.splitTaken(file)] + (isIncomplete ? [Self.incompleteSplit] : []))
         case .missingPart(let file, let total):
             AppLanguage.current.pick(
                 es: "Falta «\(file)». Elige las \(total) partes del modelo a la vez.",
-                en: "“\(file)” is missing. Choose the \(total) parts of the model together.")
+                en: "“\(file)” is missing. Choose the \(total) parts of the model together.",
+                ko: "‘\(file)’ 파일이 없습니다. 분할된 모델 파일 \(total)개를 함께 선택하십시오.",
+                zh: "缺少“\(file)”。请同时选择该模型的全部\(total)个部分。")
         case .mismatchedPart(let file):
             AppLanguage.current.pick(es: "«\(file)» no pertenece a este modelo o está incompleta.",
-                                     en: "“\(file)” does not belong to this model or is incomplete.")
+                                     en: "“\(file)” does not belong to this model or is incomplete.",
+                                     ko: "‘\(file)’ 파일이 이 모델에 속하지 않거나 불완전합니다.", zh: "“\(file)”不属于此模型，或文件不完整。")
         case .renamedPart:
             AppLanguage.current.pick(
                 es: "Este archivo es parte de un modelo dividido, pero le han cambiado el nombre. Recupera el nombre "
                     + "original.",
-                en: "This file is part of a split model, but it was renamed. Restore its original name.")
+                en: "This file is part of a split model, but it was renamed. Restore its original name.",
+                ko: "이 파일은 분할된 모델의 일부이지만 이름이 변경되었습니다. 원래 이름으로 되돌리십시오.",
+                zh: "此文件是拆分模型的一部分，但名称已被更改。请恢复其原始名称。")
         case .unrelatedFiles:
             AppLanguage.current.pick(es: "Elige un solo modelo: un archivo .gguf o todas sus partes.",
-                                     en: "Choose a single model: one .gguf file or all its parts.")
+                                     en: "Choose a single model: one .gguf file or all its parts.",
+                                     ko: "모델을 하나만 선택하십시오. .gguf 파일 하나 또는 해당 모델의 모든 부분을 선택할 수 있습니다.",
+                                     zh: "请只选择一个模型：一个.gguf文件或其所有部分。")
         }
+    }
+
+    private static func splitTaken(_ file: String) -> String {
+        AppLanguage.current.pick(
+            es: "Ya hay un modelo con el archivo «\(file)». Elimínalo antes de importar este.",
+            en: "There is already a model with the file “\(file)”. Delete it before importing this one.",
+            ko: "‘\(file)’ 파일을 사용하는 모델이 이미 있습니다. 이 파일을 가져오기 전에 기존 모델을 삭제하십시오.",
+            zh: "已有使用文件“\(file)”的模型。请先将其删除，再导入此模型。")
+    }
+
+    private static var incompleteSplit: String {
+        let page = ModelPickerText.downloadedModels
+        return AppLanguage.current.pick(es: "Está incompleto: elimínalo en «\(page)».",
+                                        en: "It is incomplete: delete it in “\(page)”.",
+                                        ko: "해당 모델은 불완전합니다. ‘\(page)’에서 삭제하십시오.", zh: "已有的那个模型不完整：请在“\(page)”中将其删除。")
     }
 }
 
@@ -218,7 +322,8 @@ public enum ModelFileCopy {
                 guard fileManager.createFile(atPath: temporary.path(percentEncoded: false), contents: nil) else {
                     throw ModelImportProblem.copyFailed(
                         AppLanguage.current.pick(es: "no se pudo crear el archivo temporal.",
-                                                 en: "the temporary file could not be created."))
+                                                 en: "the temporary file could not be created.",
+                                                 ko: "임시 파일을 생성할 수 없습니다.", zh: "无法创建临时文件。"))
                 }
                 written.append(temporary)
                 let base = finishedBytes

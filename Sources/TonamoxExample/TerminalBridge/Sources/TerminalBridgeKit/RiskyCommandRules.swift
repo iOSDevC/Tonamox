@@ -19,39 +19,96 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
     public var id: String { rawValue }
 
     /// Short chip label.
-    public var title: String {
+    public var title: String { titleCopy.text }
+
+    var titleCopy: LocalizedCopy {
         switch self {
-        case .sudo: "sudo"
-        case .rmRecursiveForce: "rm -r/-f"
-        case .pipeToShell: "Código a un shell"
-        case .gitForcePush: "git push forzado"
-        case .osascript: "osascript"
-        case .launchctl: "launchctl"
-        case .dd: "dd"
-        case .diskutilErase: "diskutil erase"
-        case .recursiveChmodChown: "chmod/chown -R"
-        case .diskDeviceRedirect: "> /dev/disk"
-        case .killall: "killall"
-        case .defaultsWrite: "defaults write"
+        case .sudo: Self.commandName("sudo")
+        case .rmRecursiveForce: Self.commandName("rm -r/-f")
+        case .pipeToShell:
+            LocalizedCopy(es: "Código a un shell",
+                          en: "Code Piped to a Shell",
+                          ko: "셸로 코드 전달", zh: "将代码传给shell")
+        case .gitForcePush:
+            LocalizedCopy(es: "git push forzado",
+                          en: "Forced git push",
+                          ko: "강제 git push", zh: "强制git push")
+        case .osascript: Self.commandName("osascript")
+        case .launchctl: Self.commandName("launchctl")
+        case .dd: Self.commandName("dd")
+        case .diskutilErase: Self.commandName("diskutil erase")
+        case .recursiveChmodChown: Self.commandName("chmod/chown -R")
+        case .diskDeviceRedirect: Self.commandName("> /dev/disk")
+        case .killall: Self.commandName("killall")
+        case .defaultsWrite: Self.commandName("defaults write")
         }
     }
 
     /// One sentence for the confirmation dialog.
-    public var explanation: String {
+    public var explanation: String { explanationCopy.text }
+
+    private var explanationCopy: LocalizedCopy {
         switch self {
-        case .sudo: "Se ejecuta como administrador."
-        case .rmRecursiveForce: "Borra de forma recursiva o sin pedir confirmación."
-        case .pipeToShell: "Pasa texto, por ejemplo descargado con curl, a un shell que lo ejecuta."
-        case .gitForcePush: "Reescribe la historia de la rama remota."
-        case .osascript: "Ejecuta AppleScript, que puede controlar otras apps."
-        case .launchctl: "Modifica servicios de launchd."
-        case .dd: "Copia bloques en bruto y puede sobrescribir discos."
-        case .diskutilErase: "Borra un disco o un volumen."
-        case .recursiveChmodChown: "Cambia permisos o dueño de forma recursiva."
-        case .diskDeviceRedirect: "Escribe directamente en un dispositivo de disco."
-        case .killall: "Termina procesos por nombre."
-        case .defaultsWrite: "Cambia preferencias del sistema o de apps."
+        case .sudo:
+            LocalizedCopy(es: "Se ejecuta como administrador.",
+                          en: "Runs as administrator.",
+                          ko: "관리자 권한으로 실행됩니다.", zh: "以管理员身份运行。")
+        case .rmRecursiveForce:
+            LocalizedCopy(es: "Borra de forma recursiva o sin pedir confirmación.",
+                          en: "Deletes recursively or without asking for confirmation.",
+                          ko: "하위 항목을 모두 삭제하거나 확인 없이 삭제합니다.", zh: "递归删除，或不经确认直接删除。")
+        case .pipeToShell:
+            LocalizedCopy(es: "Pasa texto, por ejemplo descargado con curl, a un shell que lo ejecuta.",
+                          en: "Passes text, for example downloaded with curl, to a shell that runs it.",
+                          ko: "curl로 다운로드한 텍스트 등을 셸에 전달하여 실행합니다.", zh: "将文本（例如用curl下载的内容）传给shell执行。")
+        case .gitForcePush:
+            LocalizedCopy(es: "Reescribe la historia de la rama remota.",
+                          en: "Rewrites the remote branch's history.",
+                          ko: "원격 브랜치의 기록을 다시 씁니다.", zh: "改写远程分支的历史记录。")
+        case .osascript:
+            LocalizedCopy(es: "Ejecuta AppleScript, que puede controlar otras apps.",
+                          en: "Runs AppleScript, which can control other apps.",
+                          ko: "다른 앱을 제어할 수 있는 AppleScript를 실행합니다.", zh: "运行可以控制其他App的AppleScript。")
+        case .launchctl:
+            LocalizedCopy(es: "Modifica servicios de launchd.",
+                          en: "Changes launchd services.",
+                          ko: "launchd 서비스를 변경합니다.", zh: "更改launchd服务。")
+        case .dd:
+            LocalizedCopy(es: "Copia bloques en bruto y puede sobrescribir discos.",
+                          en: "Copies raw blocks and can overwrite disks.",
+                          ko: "원시 블록을 복사하며 디스크를 덮어쓸 수 있습니다.", zh: "拷贝原始数据块，可能会覆盖磁盘。")
+        case .diskutilErase:
+            LocalizedCopy(es: "Borra un disco o un volumen.",
+                          en: "Erases a disk or a volume.",
+                          ko: "디스크나 볼륨을 지웁니다.", zh: "抹掉磁盘或宗卷。")
+        case .recursiveChmodChown:
+            LocalizedCopy(es: "Cambia permisos o dueño de forma recursiva.",
+                          en: "Changes permissions or owner recursively.",
+                          ko: "하위 항목까지 권한이나 소유자를 변경합니다.", zh: "递归更改权限或所有者。")
+        case .diskDeviceRedirect:
+            LocalizedCopy(es: "Escribe directamente en un dispositivo de disco.",
+                          en: "Writes directly to a disk device.",
+                          ko: "디스크 장치에 직접 씁니다.", zh: "直接写入磁盘设备。")
+        case .killall:
+            LocalizedCopy(es: "Termina procesos por nombre.",
+                          en: "Ends processes by name.",
+                          ko: "이름으로 프로세스를 종료합니다.", zh: "按名称终止进程。")
+        case .defaultsWrite:
+            LocalizedCopy(es: "Cambia preferencias del sistema o de apps.",
+                          en: "Changes system or app preferences.",
+                          ko: "시스템이나 앱의 환경설정을 변경합니다.", zh: "更改系统或App的偏好设置。")
         }
+    }
+}
+
+extension RiskyRule {
+    /// Command names read the same in every language.
+    private static func commandName(_ name: String) -> LocalizedCopy {
+        LocalizedCopy(es: name, en: name, ko: name, zh: name)
+    }
+
+    public static func joinedTitles(_ rules: [RiskyRule]) -> String {
+        rules.map(\.title).joined(separator: AppLanguage.current.pick(es: ", ", en: ", ", ko: ", ", zh: "、"))
     }
 }
 

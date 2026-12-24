@@ -24,12 +24,15 @@ final class FakeConnection: HTTPConnection {
     let peer: PeerAddress
     private let head: HTTPRequestHead
     private let body: Data
+    private let whileReadingBody: @Sendable () async -> Void
     private let output = Mutex(Data())
 
-    init(peer: String, head: HTTPRequestHead, body: Data) {
+    init(peer: String, head: HTTPRequestHead, body: Data,
+         whileReadingBody: @escaping @Sendable () async -> Void = {}) {
         self.peer = PeerAddress(host: peer)
         self.head = head
         self.body = body
+        self.whileReadingBody = whileReadingBody
     }
 
     var written: Data { output.withLock { $0 } }
@@ -38,6 +41,7 @@ final class FakeConnection: HTTPConnection {
 
     func readBody(length: Int, deadline: ContinuousClock.Instant) async throws -> Data {
         guard body.count >= length else { throw HTTPConnectionError.closed }
+        await whileReadingBody()
         return body.prefix(length)
     }
 
@@ -117,14 +121,16 @@ extension ServerHarness {
     }
 
     /// Runs one exchange through the server's pipeline on a fake connection from `peer`.
-    func exchange(from peer: String, _ request: String) async throws -> RawResponse {
+    func exchange(from peer: String, _ request: String,
+                  whileReadingBody: @escaping @Sendable () async -> Void = {}) async throws -> RawResponse {
         var parser = HTTPRequestParser()
         let bytes = Array(request.utf8)
         guard case .head(let head, let consumed) = parser.feed(bytes) else {
             Issue.record("request did not parse")
             throw RawHTTPClient.TimedOut()
         }
-        let connection = FakeConnection(peer: peer, head: head, body: Data(bytes[consumed...]))
+        let connection = FakeConnection(peer: peer, head: head, body: Data(bytes[consumed...]),
+                                        whileReadingBody: whileReadingBody)
         await server.serve(connection)
         return try #require(RawResponse(connection.written))
     }

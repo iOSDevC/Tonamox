@@ -20,19 +20,26 @@ struct WebSearchTool: Tool {
     }
 
     private let session: WebSearchSession
+    private let memory: AgentMemory?
 
-    init(session: WebSearchSession) { self.session = session }
+    init(session: WebSearchSession, memory: AgentMemory? = nil) {
+        self.session = session
+        self.memory = memory
+    }
 
     func call(arguments: Arguments) async throws -> String {
         switch await session.search(arguments.query) {
         case .results(let digest):
-            digest.rendered
+            await memory?.markRead(.webSearch)
+            return digest.rendered
         case .notApproved:
-            Self.notApprovedMessage
+            return Self.notApprovedMessage
         case .emptyQuery:
-            Self.emptyQueryMessage
+            return Self.emptyQueryMessage
         case .failed(let reason):
-            CrewToolOutput.untrusted("Web search failed: \(reason)", from: name)
+            // The reason can quote the provider's response.
+            await memory?.markRead(.webSearch)
+            return CrewToolOutput.untrusted("Web search failed: \(reason)", from: name)
                 + "Continue without web results."
         }
     }

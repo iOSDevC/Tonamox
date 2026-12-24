@@ -97,6 +97,42 @@ private final class DeferredReleaseCache: ResidentModelCache {
 
 private struct LoadFailed: Error {}
 
+/// Its release and its load take a known time on a clock the test reads.
+@MainActor
+private final class TimedCache: ResidentModelCache {
+    private let inner: FakeModelCache
+    private(set) var instant = ContinuousClock.now
+    private(set) var available = 1_000
+
+    init(resident: [String], failure: (any Error)? = nil) {
+        inner = FakeModelCache(resident: resident)
+        inner.failure = failure
+    }
+
+    func isResident(_ weights: String) -> Bool { inner.isResident(weights) }
+
+    func releaseAll() async -> Bool {
+        instant += .seconds(30)
+        available = 8_000
+        return await inner.releaseAll()
+    }
+
+    func releaseAllButMostRecent() { inner.releaseAllButMostRecent() }
+
+    func load(_ weights: String) async throws -> String {
+        instant += .seconds(4)
+        available = 3_000
+        return try await inner.load(weights)
+    }
+
+    func reports(loading weights: String) async -> [BatteryModelLoad] {
+        var reports: [BatteryModelLoad] = []
+        _ = try? await SingleResidentLoad.load(weights, in: self, now: { self.instant },
+                                               availableMemory: { self.available }, report: { reports.append($0) })
+        return reports
+    }
+}
+
 @MainActor
 @Suite struct SingleResidentLoadTests {
     @Test func switchingReleasesTheOutgoingModelBeforeLoading() async throws {
@@ -184,5 +220,30 @@ private struct LoadFailed: Error {}
         #expect(try await SingleResidentLoad.load("qwen-4b", in: cache) == "qwen-4b")
         #expect(cache.freeing.isEmpty)
         #expect(cache.resident == ["qwen-4b"])
+    }
+
+    @Test func theReportedTimeLeavesOutTheReleaseOfTheOutgoingModel() async {
+        let reports = await TimedCache(resident: ["qwen-4b"]).reports(loading: "bonsai-27b")
+        #expect(reports == [.measured(ModelLoadFigures(seconds: 4, availableBeforeBytes: 8_000,
+                                                       availableAfterBytes: 3_000))])
+    }
+
+    @Test func aResidentModelReportsNoFigure() async {
+        #expect(await TimedCache(resident: ["qwen-4b"]).reports(loading: "qwen-4b") == [.alreadyLoaded])
+    }
+
+    @Test func aFailedLoadReportsNothing() async {
+        #expect(await TimedCache(resident: [], failure: LoadFailed()).reports(loading: "qwen-4b").isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func onlyALoadThatStartsIsAnnounced(isResident: Bool) async {
+        let cache = FakeModelCache(resident: isResident ? ["qwen-4b"] : ["bonsai-27b"])
+        cache.failure = LoadFailed()
+        var loadsWhenAnnounced: [Int] = []
+        _ = try? await SingleResidentLoad.load("qwen-4b", in: cache, willLoad: {
+            loadsWhenAnnounced.append(cache.loads.count)
+        })
+        #expect(loadsWhenAnnounced == (isResident ? [] : [0]))
     }
 }

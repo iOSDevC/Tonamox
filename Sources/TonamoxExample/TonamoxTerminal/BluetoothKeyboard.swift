@@ -315,7 +315,7 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
                                            confirmedCaution: nil)
         switch made {
         case .failure(let refusal):
-            probeStatus = refusal.message
+            probeStatus = refusal.displayMessage
         case .success(let plan):
             probeStatus = BluetoothKeyboardText.probeTyping
             let start = type(plan, jobID: UUID(), isProbe: true, progress: { [weak self] sent, total in
@@ -532,7 +532,7 @@ final class BluetoothKeyboard: NSObject, ObservableObject {
 
     private func refuse(_ jobID: UUID, _ reason: @autoclosure () -> String) -> KeyboardJobStart {
         log("Trabajo \(Self.shortID(jobID)) rechazado: \(reason())")
-        return .refused(reason() + " " + BluetoothKeyboardText.nothingSent)
+        return .refused(AppLanguage.current.sentences([reason(), BluetoothKeyboardText.nothingSent]))
     }
 
     private func elapsed(since origin: ContinuousClock.Instant) -> Duration {

@@ -33,14 +33,15 @@ public enum KeyboardTypingRefusal: Error, Hashable, Sendable {
     /// Unreachable while the tables pass their tests.
     case unsafeReport
 
-    /// Spanish, always ends with "No se ha enviado nada."
+    /// Spanish in every language, except the reason of `unconfirmedCaution`, and always ends with "No se ha enviado
+    /// nada."; the screen shows ``displayMessage``.
     public var message: String {
         let reason: String
         switch self {
         case .policy(let violations):
             reason = "No se puede teclear: " + Self.list(violations.map(\.message)) + "."
         case .unacknowledgedWarnings(let rules):
-            reason = "Faltan por confirmar los avisos: " + rules.map(\.title).joined(separator: ", ") + "."
+            reason = "Faltan por confirmar los avisos: " + rules.map(\.titleCopy.es).joined(separator: ", ") + "."
         case .unconfirmedCaution:
             reason = LineCautionText.unconfirmed
         case .unmappable(let characters, let layoutTitle):
@@ -54,7 +55,46 @@ public enum KeyboardTypingRefusal: Error, Hashable, Sendable {
         return reason + " " + Self.nothingSent
     }
 
+    /// `message` in the app's language.
+    public var displayMessage: String {
+        let language = AppLanguage.current
+        let reason: String
+        switch self {
+        case .policy(let violations):
+            let reasons = CommandTextViolation.joinedReasons(violations.map(\.displayMessage))
+            reason = language.pick(es: "No se puede teclear: \(reasons).", en: "It cannot be typed: \(reasons).",
+                                   ko: "입력할 수 없음: \(reasons).", zh: "无法输入：\(reasons)。")
+        case .unacknowledgedWarnings(let rules):
+            let titles = RiskyRule.joinedTitles(rules)
+            reason = language.pick(es: "Faltan por confirmar los avisos: \(titles).",
+                                   en: "Warnings still to confirm: \(titles).",
+                                   ko: "아직 확인하지 않은 경고: \(titles).", zh: "尚未确认的警告：\(titles)。")
+        case .unconfirmedCaution:
+            reason = LineCautionText.unconfirmed
+        case .unmappable(let characters, let layoutTitle):
+            let reasons = CommandTextViolation.joinedReasons(characters.map(\.displayMessage))
+            reason = language.pick(es: "La distribución «\(layoutTitle)» no puede escribir: \(reasons).",
+                                   en: "The “\(layoutTitle)” layout cannot type: \(reasons).",
+                                   ko: "‘\(layoutTitle)’ 키보드 레이아웃으로 입력할 수 없음: \(reasons).",
+                                   zh: "“\(layoutTitle)”键盘布局无法输入：\(reasons)。")
+        case .layoutChanged:
+            reason = language.pick(es: "La distribución cambió después de confirmar.",
+                                   en: "The layout changed after you confirmed.",
+                                   ko: "확인한 뒤 키보드 레이아웃이 변경되었습니다.", zh: "确认后，键盘布局发生了更改。")
+        case .unsafeReport:
+            reason = language.pick(es: "Se generó una pulsación no permitida.",
+                                   en: "A key press that is not allowed was generated.",
+                                   ko: "허용되지 않는 키 입력이 생성되었습니다.", zh: "生成了不允许的按键。")
+        }
+        return language.sentences([reason, Self.nothingSentNote])
+    }
+
     static let nothingSent = "No se ha enviado nada."
+
+    static var nothingSentNote: String {
+        AppLanguage.current.pick(es: nothingSent, en: "Nothing was sent.", ko: "아무것도 보내지 않았습니다.",
+                                 zh: "未发送任何内容。")
+    }
 
     private static func list(_ messages: [String]) -> String {
         messages.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: "; ")

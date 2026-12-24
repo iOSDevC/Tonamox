@@ -39,6 +39,39 @@ struct ModelFilesSection: View {
     }
 }
 
+/// «Memoria al salir de la app»: the last releases, updated while one is still running.
+struct BackgroundReleasesSection: View {
+    @AppStorage(BackgroundReleaseLog.defaultsKey) private var stored: Data?
+
+    var body: some View {
+        let releases = BackgroundReleaseLog(data: stored).entries
+        Section {
+            if releases.isEmpty {
+                Text(verbatim: BackgroundReleaseText.empty).foregroundStyle(.secondary)
+            }
+            ForEach(releases, content: row)
+        } header: {
+            Text(verbatim: BackgroundReleaseText.section)
+        } footer: {
+            Text(verbatim: BackgroundReleaseText.footer)
+        }
+    }
+
+    private func row(_ entry: BackgroundRelease) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: BackgroundReleaseText.outcome(entry, launchID: BackgroundModelRelease.launchID))
+            Group {
+                Text(verbatim: BackgroundReleaseText.title(entry))
+                if let detail = BackgroundReleaseText.detail(entry) { Text(verbatim: detail) }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("model.backgroundRelease")
+    }
+}
+
 /// «Archivos y depuración», pushed from the model sheet. `debugRows` are the sheet's own rows, so picking one closes
 /// the sheet rather than this page.
 struct ModelFilesPage<DebugRows: View>: View {
@@ -57,6 +90,7 @@ struct ModelFilesPage<DebugRows: View>: View {
                     Text(verbatim: ModelGroup.debug.title)
                 }
             }
+            BackgroundReleasesSection()
         }
         .navigationTitle(ModelBrowserText.filesPageTitle(hasDebug: hasDebug))
         .navigationBarTitleDisplayMode(.inline)

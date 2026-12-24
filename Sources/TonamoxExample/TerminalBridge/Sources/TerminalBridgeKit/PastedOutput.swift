@@ -10,7 +10,7 @@ public struct PastedOutput: Hashable, Sendable {
     public let text: String
     public let byteCount: Int
     public let rawByteCount: Int
-    /// Bytes dropped from the start (raw window plus the cap); 0 when nothing was cut.
+    /// Bytes dropped from the start (raw window plus the cap, with Korean composed); 0 when nothing was cut.
     public let droppedLeadingBytes: Int
     public var wasCut: Bool { droppedLeadingBytes > 0 }
     public let removedEscapeSequences: Int
@@ -25,7 +25,7 @@ public struct PastedOutput: Hashable, Sendable {
         sanitizer.run()
         let lines = trimmedBlankLines(sanitizer.output)
         guard !lines.isEmpty else { return .failure(.empty) }
-        var text = String(String.UnicodeScalarView(lines))
+        var text = KoreanSyllables.composed(String(String.UnicodeScalarView(lines)))
         var dropped = rawByteCount - window.utf8.count
         let cut = keepingLastBytes(text, maxBytes)
         dropped += text.utf8.count - cut.utf8.count
@@ -83,7 +83,12 @@ public enum PastedOutputRefusal: Error, Hashable, Sendable {
 
     public var message: String {
         switch self {
-        case .empty: "Lo pegado no tiene texto visible después de quitar códigos de control. No se ha enviado nada."
+        case .empty:
+            AppLanguage.current.pick(
+                es: "Lo pegado no tiene texto visible después de quitar códigos de control. No se ha enviado nada.",
+                en: "The pasted text has no visible text left after removing control codes. Nothing was sent.",
+                ko: "제어 코드를 제거하면 붙여넣은 내용에 보이는 텍스트가 없습니다. 아무것도 보내지 않았습니다.",
+                zh: "移除控制代码后，粘贴的内容没有可见文本。未发送任何内容。")
         }
     }
 }
@@ -238,7 +243,12 @@ struct PastedOutputSanitizer {
 /// Builds the single user turn that carries pasted output to the model as delimited data.
 public enum PastedOutputPrompt {
     public static let questionMaxCharacters = 500
-    public static let defaultQuestion = "Explica la salida y, si hace falta, propone el siguiente paso."
+    /// Part of the prompt: English keeps the Spanish question.
+    public static var defaultQuestion: String {
+        let spanish = "Explica la salida y, si hace falta, propone el siguiente paso."
+        return AppLanguage.current.pick(es: spanish, en: spanish, ko: "출력을 설명하고, 필요하면 다음 단계를 제안해 주세요.",
+                                        zh: "解释这段输出，如有需要，请建议下一步。")
+    }
     static let noCommand = "no indicada"
 
     /// The single user turn for the engine. Nil when `nonce` is not 8 lowercase hex or occurs in the output,

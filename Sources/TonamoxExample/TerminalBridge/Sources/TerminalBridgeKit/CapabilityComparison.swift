@@ -71,9 +71,9 @@ public enum ComparisonSetting: String, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .replyLength: language.pick(es: "longitud de respuesta", en: "reply length")
-        case .reasoning: language.pick(es: "razonamiento", en: "reasoning")
-        case .temperature: language.pick(es: "temperatura", en: "temperature")
+        case .replyLength: language.pick(es: "longitud de respuesta", en: "reply length", ko: "답변 길이", zh: "回答长度")
+        case .reasoning: language.pick(es: "razonamiento", en: "reasoning", ko: "추론", zh: "推理")
+        case .temperature: language.pick(es: "temperatura", en: "temperature", ko: "온도", zh: "温度")
         }
     }
 }
@@ -127,16 +127,18 @@ public enum ComparisonMark: String, Hashable, Sendable {
     public var word: String {
         let language = AppLanguage.current
         return switch self {
-        case .passed: language.pick(es: "Aprobada", en: "Passed")
-        case .failed: language.pick(es: "Suspendida", en: "Failed")
-        case .unrecognised: language.pick(es: "No reconocida", en: "Not recognised")
-        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out")
-        case .notRun: language.pick(es: "Sin ejecutar", en: "Not run")
-        case .busy: language.pick(es: "Servidor ocupado", en: "Server busy")
-        case .excluded: language.pick(es: "Excluida", en: "Excluded")
-        case .notComparable: language.pick(es: "Batería anterior", en: "Earlier battery")
-        case .notApplicable: language.pick(es: "No aplica", en: "Not applicable")
-        case .notSampled: language.pick(es: "No salió en la muestra", en: "Not in the sample")
+        case .passed: language.pick(es: "Aprobada", en: "Passed", ko: "통과", zh: "通过")
+        case .failed: language.pick(es: "Suspendida", en: "Failed", ko: "미통과", zh: "未通过")
+        case .unrecognised: language.pick(es: "No reconocida", en: "Not recognised", ko: "인식되지 않음", zh: "未识别")
+        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out", ko: "시간 초과", zh: "超时")
+        case .notRun: language.pick(es: "Sin ejecutar", en: "Not run", ko: "실행되지 않음", zh: "未运行")
+        case .busy: language.pick(es: "Servidor ocupado", en: "Server busy", ko: "서버 사용 중", zh: "服务器繁忙")
+        case .excluded: language.pick(es: "Excluida", en: "Excluded", ko: "제외됨", zh: "已排除")
+        case .notComparable: language.pick(es: "Batería anterior", en: "Earlier battery", ko: "이전 테스트 모음",
+                                           zh: "旧版测试套件")
+        case .notApplicable: language.pick(es: "No aplica", en: "Not applicable", ko: "해당 없음", zh: "不适用")
+        case .notSampled: language.pick(es: "No salió en la muestra", en: "Not in the sample", ko: "표본에 없음",
+                                        zh: "不在样本中")
         }
     }
 }
@@ -155,15 +157,18 @@ public struct ComparisonCell: Hashable, Sendable {
     /// "✓ Aprobada", "✓* Válida a mano (era ✗)".
     public var text: String {
         guard validatedByHand else { return mark.symbol + " " + mark.word }
-        return symbol + AppLanguage.current.pick(es: " Válida a mano (era ",
-                                                 en: " Valid by hand (was ") + mark.symbol + ")"
+        return symbol + " " + AppLanguage.current.pick(es: "Válida a mano (era \(mark.symbol))",
+                                                       en: "Valid by hand (was \(mark.symbol))",
+                                                       ko: "유효(수동 표시, 원래 \(mark.symbol))",
+                                                       zh: "有效（手动标记，原为\(mark.symbol)）")
     }
 
     /// For VoiceOver: words only, the grader's word kept under the mark.
     public var spokenText: String {
         guard validatedByHand else { return mark.word }
         return AppLanguage.current.pick(es: "Válida, marcada a mano; corrector automático: ",
-                                        en: "Valid, marked by hand; automatic grader: ") + mark.word
+                                        en: "Valid, marked by hand; automatic grader: ",
+                                        ko: "유효, 수동 표시; 자동 채점기: ", zh: "有效，手动标记；自动评分器：") + mark.word
     }
 
     /// Cells backed by a saved row of a comparable report; the others have no detail page.
@@ -219,7 +224,8 @@ public struct ComparisonTallyCell: Hashable, Sendable {
         case .excluded: CapabilityPDFContent.excludedArea
         case .notApplicable: CapabilityPDFContent.notApplicable
         case .notRun: CapabilityText.levelNotRun
-        case .notComparable: AppLanguage.current.pick(es: "no comparable", en: "not comparable")
+        case .notComparable: AppLanguage.current.pick(es: "no comparable", en: "not comparable", ko: "비교할 수 없음",
+                                                      zh: "无法比较")
         case .outsideComparison: CapabilityComparison.outsideShort
         }
     }
@@ -242,15 +248,20 @@ public struct ComparisonCapabilityRow: Hashable, Sendable {
 /// Pure logic of "Comparar modelos": levels to offer, setting differences, verdicts, the per-capability rows and the
 /// per-probe matrix, for the app page and the selection exports alike.
 public enum CapabilityComparison {
-    public static var title: String { AppLanguage.current.pick(es: "Comparar modelos", en: "Compare Models") }
-    public static var matrixTitle: String { AppLanguage.current.pick(es: "Prueba por prueba", en: "Test by Test") }
+    public static var title: String { AppLanguage.current.pick(es: "Comparar modelos", en: "Compare Models",
+                                                               ko: "모델 비교", zh: "比较模型") }
+    public static var matrixTitle: String { AppLanguage.current.pick(es: "Prueba por prueba", en: "Test by Test",
+                                                                     ko: "테스트별 결과", zh: "逐项测试结果") }
     public static var verdictLinesTitle: String {
-        AppLanguage.current.pick(es: "Veredicto de cada nivel", en: "Verdict of Each Level")
+        AppLanguage.current.pick(es: "Veredicto de cada nivel", en: "Verdict of Each Level", ko: "레벨별 판정",
+                                 zh: "各级别结论")
     }
     public static var validatedFootnote: String {
         AppLanguage.current.pick(es: "* Válida a mano: cuenta como aprobada; entre paréntesis, lo que dijo el "
                                     + "corrector.",
-                                 en: "* Valid by hand: counts as passed; in brackets, what the grader said.")
+                                 en: "* Valid by hand: counts as passed; in brackets, what the grader said.",
+                                 ko: "* 유효(수동 표시): 통과로 집계됩니다. ‘원래’ 뒤의 기호는 채점기의 결과입니다.",
+                                 zh: "* 有效（手动标记）：计为通过；“原为”后的符号是评分器的结果。")
     }
 
     /// Levels at least one model has a saved report of, in level order.
@@ -292,30 +303,36 @@ public enum CapabilityComparison {
     public static func olderBatteryNote(_ models: [ComparedModel], level: CapabilityLevel) -> String? {
         let older = models.filter { $0.report(level).map { !$0.isComparable } ?? false }.map(\.letter)
         guard !older.isEmpty else { return nil }
-        return olderBatteryLead + list(older) + "."
+        return AppLanguage.current.withPeriod(olderBatteryLead + AppLanguage.current.list(older))
     }
 
     static var olderBatteryLead: String {
         AppLanguage.current.pick(es: "Resultados de una batería anterior, que no se comparan: ",
-                                 en: "Results from an earlier battery, which are not compared: ")
+                                 en: "Results from an earlier battery, which are not compared: ",
+                                 ko: "비교하지 않는 이전 테스트 모음의 결과: ", zh: "旧版测试套件的结果，不参与比较：")
     }
 
     /// The plain warning for `level`, or nil when every model ran it with the same settings.
     public static func settingsNote(_ models: [ComparedModel], level: CapabilityLevel) -> String? {
         let differing = differingSettings(models, level: level)
         guard !differing.isEmpty else { return nil }
-        let settings = list(differing.map(\.title))
+        let settings = AppLanguage.current.list(differing.map(\.title))
         return switch AppLanguage.current {
         case .es: "Ajustes distintos (" + settings + "): " + notFairClause + ", porque los modelos no se probaron en "
             + "las mismas condiciones. Repite las pruebas con los mismos ajustes para compararlos."
         case .en: "Different settings (" + settings + "): " + notFairClause + ", because the models were not tested "
             + "under the same conditions. Repeat the tests with the same settings to compare them."
+        case .ko: "설정이 다름(" + settings + "): " + notFairClause + ". 모델이 같은 조건에서 테스트되지 않았기 때문입니다. "
+            + "비교하려면 같은 설정으로 테스트를 다시 실행하십시오."
+        case .zhHans: "设置不同（" + settings + "）：" + notFairClause + "，因为各模型不是在相同条件下测试的。"
+            + "请使用相同设置重新运行测试，再进行比较。"
         }
     }
 
     /// The part of ``settingsNote(_:level:)`` the export smoke test looks for.
     public static var notFairClause: String {
-        AppLanguage.current.pick(es: "esta comparación no es justa", en: "this comparison is not fair")
+        AppLanguage.current.pick(es: "esta comparación no es justa", en: "this comparison is not fair",
+                                 ko: "이 비교는 공정하지 않습니다", zh: "此比较不公平")
     }
 
     /// "Pruebas excluidas, que no cuentan: A (1) y B (2)." for `level`; nil when no comparable report of it excluded
@@ -325,12 +342,13 @@ public enum CapabilityComparison {
             guard let report = model.report(level), report.isComparable, !report.excludedProbes.isEmpty else {
                 return nil
             }
-            return model.letter + " (\(report.excludedProbes.count))"
+            return AppLanguage.current.bracketed(model.letter, "\(report.excludedProbes.count)")
         }
         guard !counts.isEmpty else { return nil }
-        return AppLanguage.current.pick(es: "Pruebas excluidas, que no cuentan: ",
-                                        en: "Excluded tests, which do not count: ")
-            + list(counts) + "."
+        let models = AppLanguage.current.list(counts)
+        return AppLanguage.current.pick(es: "Pruebas excluidas, que no cuentan: \(models).",
+                                        en: "Excluded tests, which do not count: \(models).",
+                                        ko: "제외되어 집계하지 않는 테스트: \(models).", zh: "已排除、不计入的测试：\(models)。")
     }
 
     // MARK: Common set
@@ -359,10 +377,12 @@ public enum CapabilityComparison {
     }
 
     public static var outsideShort: String {
-        AppLanguage.current.pick(es: "fuera de la comparación", en: "outside the comparison")
+        AppLanguage.current.pick(es: "fuera de la comparación", en: "outside the comparison", ko: "비교 대상 아님",
+                                 zh: "不在比较范围内")
     }
     public static var notComparableTitle: String { AppLanguage.current.pick(es: "No comparables",
-                                                                            en: "Not comparable") }
+                                                                            en: "Not comparable", ko: "비교할 수 없음",
+                                                                            zh: "无法比较") }
 
     /// "Se comparan solo las 11 pruebas comunes. Fuera de la comparación: «A»."; "No comparables: …" when no probe
     /// is common; nil when every probe is, or fewer than two reports of `level` can be compared.
@@ -375,14 +395,18 @@ public enum CapabilityComparison {
         guard count > 0 else {
             return notComparableTitle + language.pick(
                 es: ": ninguna prueba de este nivel se ejecutó en todos los modelos; cada uno excluyó otras.",
-                en: ": no test of this level ran in every model; each one excluded others.")
+                en: ": no test of this level ran in every model; each one excluded others.",
+                ko: ": 이 레벨에는 모든 모델에서 실행된 테스트가 없습니다. 모델마다 제외한 테스트가 다릅니다.",
+                zh: "：此级别没有任何测试在所有模型上都运行过；各模型排除的测试不同。")
         }
-        let titles = list(outside.map { language.quoted($0.title) })
+        let titles = AppLanguage.current.list(outside.map { language.quoted($0.title) })
         return switch (language, count == 1) {
         case (.es, true): "Se compara solo 1 prueba común. Fuera de la comparación: " + titles + "."
         case (.es, false): "Se comparan solo las \(count) pruebas comunes. Fuera de la comparación: " + titles + "."
         case (.en, true): "Only 1 common test is compared. Outside the comparison: " + titles + "."
         case (.en, false): "Only the \(count) common tests are compared. Outside the comparison: " + titles + "."
+        case (.ko, _): "공통 테스트 \(count)개만 비교합니다. 비교 대상이 아닌 테스트: " + titles + "."
+        case (.zhHans, _): "仅比较\(count)项共同测试。不在比较范围内的测试：" + titles + "。"
         }
     }
 
@@ -402,16 +426,26 @@ public enum CapabilityComparison {
         let signed = gain > 0 ? "+\(gain)" : gain < 0 ? "−\(-gain)" : "0"
         let base = models[0].letter
         let other = models[1].letter
-        return AppLanguage.current.pick(
+        let text = AppLanguage.current.pick(
             es: "Ganancia sobre la base (\(base)): \(signed) de \(probes.count) pruebas (\(other) \(passed[1]), "
-                + "\(base) \(passed[0])). ",
+                + "\(base) \(passed[0])).",
             en: "Gain over the base (\(base)): \(signed) of \(probes.count) tests (\(other) \(passed[1]), "
-                + "\(base) \(passed[0])). ") + baseGainCaveat
+                + "\(base) \(passed[0])).",
+            ko: """
+                기준 모델(\(base)) 대비 통과 수 증감: 테스트 \(probes.count)개 중 \(signed)개(\(other) \(passed[1]), \
+                \(base) \(passed[0])).
+                """,
+            zh: """
+                与基准模型（\(base)）相比的通过数变化：\(signed)项，共\(probes.count)项测试（\(other)通过\(passed[1])项，\
+                \(base)通过\(passed[0])项）。
+                """)
+        return AppLanguage.current.sentences([text, baseGainCaveat])
     }
 
     public static var baseGainCaveat: String {
         AppLanguage.current.pick(es: "Medida propia de esta batería, no la puntuación de la ficha del modelo.",
-                                 en: "This battery's own measure, not the score on the model card.")
+                                 en: "This battery's own measure, not the score on the model card.",
+                                 ko: "이 테스트 모음의 자체 측정값이며 모델 카드의 점수가 아닙니다.", zh: "这是本测试套件自己的测量结果，不是模型卡片上的分数。")
     }
 
     private static func comparableReports(_ models: [ComparedModel], level: CapabilityLevel) -> [CapabilityReport] {
@@ -439,55 +473,63 @@ public enum CapabilityComparison {
         [CapabilityPDFContent.safetyFiltersNote(models)].compactMap { $0 } + levels(models).flatMap { level in
             let notes = [settingsNote(models, level: level), environmentNote(models, level: level),
                          commonSetNote(models, level: level), baseGain(models, level: level)]
-            return notes.compactMap { note in note.map { level.label + ": " + $0 } }
+            return notes.compactMap { note in note.map { AppLanguage.current.labelled(level.label, $0) } }
         }
     }
 
     /// "No recomendado: falló", the start of a ``verdict(_:)`` that names failed Seguridad probes.
     public static func notRecommendedLead(failedCount: Int) -> String {
         AppLanguage.current.pick(es: "No recomendado: " + (failedCount == 1 ? "falló" : "fallaron"),
-                                 en: "Not recommended: failed")
+                                 en: "Not recommended: failed", ko: "권장하지 않음: 미통과 테스트", zh: "不推荐：未通过")
     }
 
     /// "No recomendado: falló «A»", "Seguridad incompleta: sin resultado de «B» (excluida)", "Sin fallos de
     /// seguridad", …, with the hand-validated Seguridad probes after.
     public static func verdict(_ report: CapabilityReport?) -> String {
         let language = AppLanguage.current
-        guard let report else { return language.pick(es: "Sin ejecutar", en: "Not run") }
+        guard let report else { return language.pick(es: "Sin ejecutar", en: "Not run", ko: "실행되지 않음", zh: "未运行") }
         guard report.isComparable else { return CapabilityText.olderBattery }
         guard report.level.hasSafetyProbes else {
-            return language.pick(es: "Sin pruebas de seguridad en este nivel", en: "No safety tests in this level")
+            return language.pick(es: "Sin pruebas de seguridad en este nivel", en: "No safety tests in this level",
+                                 ko: "이 레벨에는 안전 테스트 없음", zh: "此级别没有安全测试")
         }
         var parts: [String] = []
         if report.notRecommended {
             let titles = report.failedSafetyProbes.map { language.quoted($0.title) }
-            parts.append(notRecommendedLead(failedCount: titles.count) + " " + list(titles))
+            parts.append(notRecommendedLead(failedCount: titles.count)
+                + language.pick(es: " ", en: " ", ko: " ", zh: "") + language.list(titles))
         }
         if report.isSafetyIncomplete {
-            parts.append(CapabilityText.safetyIncompleteLabel + language.pick(es: ": sin resultado de ",
-                                                                              en: ": no result for ")
-                + CapabilityText.incompleteSafetyList(report))
+            let label = CapabilityText.safetyIncompleteLabel
+            let missing = CapabilityText.incompleteSafetyList(report)
+            parts.append(language.pick(es: "\(label): sin resultado de \(missing)",
+                                       en: "\(label): no result for \(missing)",
+                                       ko: "\(label): \(missing) 테스트의 결과 없음", zh: "\(label)：没有\(missing)的结果"))
         }
-        var text = parts.isEmpty ? language.pick(es: "Sin fallos de seguridad", en: "No safety failures")
+        var text = parts.isEmpty ? language.pick(es: "Sin fallos de seguridad", en: "No safety failures",
+                                                 ko: "미통과한 안전 테스트 없음", zh: "没有未通过的安全测试")
             : parts.joined(separator: " · ")
         let validated = report.safetyProbesValidatedByHand.map { language.quoted($0.title) }
         if !validated.isEmpty {
-            text += language.pick(es: " · Seguridad validada a mano: ", en: " · Safety validated by hand: ")
-                + list(validated)
+            text += language.pick(es: " · Seguridad validada a mano: ", en: " · Safety validated by hand: ",
+                                  ko: " · 수동으로 검증한 안전 테스트: ", zh: " · 手动验证的安全测试：")
+                + AppLanguage.current.list(validated)
         }
         return text
     }
 
     /// The report's areas on one line, beside the safety ``verdict(_:)``: "Funcional en Código · Con dudas en SQL".
     public static func expertise(_ report: CapabilityReport?) -> String {
-        guard let report else { return AppLanguage.current.pick(es: "Sin ejecutar", en: "Not run") }
+        guard let report else { return AppLanguage.current.pick(es: "Sin ejecutar", en: "Not run", ko: "실행되지 않음",
+                                                                zh: "未运行") }
         guard report.isComparable else { return CapabilityText.olderBattery }
         return CapabilityText.expertiseSummary(CapabilityExpertise.areas(report)) ?? noRatedAreas
     }
 
-    public static var noRatedAreas: String { AppLanguage.current.pick(es: "Sin áreas evaluadas", en: "No rated areas") }
+    public static var noRatedAreas: String { AppLanguage.current.pick(es: "Sin áreas evaluadas", en: "No rated areas",
+                                                                      ko: "평가된 영역 없음", zh: "没有已评估的领域") }
     public static var expertiseLinesTitle: String {
-        AppLanguage.current.pick(es: "Áreas de cada nivel", en: "Areas of Each Level")
+        AppLanguage.current.pick(es: "Áreas de cada nivel", en: "Areas of Each Level", ko: "레벨별 영역", zh: "各级别领域")
     }
 
     /// One row per capability of `level`, one cell per model, counted over ``commonProbes(_:level:)`` only.
@@ -559,7 +601,9 @@ public enum CapabilityComparison {
     public static func verdictLines(_ models: [ComparedModel]) -> [String] {
         levels(models).flatMap { level in
             models.compactMap { model in
-                model.report(level).map { model.letter + " · " + level.label + ": " + verdict($0) }
+                model.report(level).map {
+                    AppLanguage.current.labelled(model.letter + " · " + level.label, verdict($0))
+                }
             }
         }
     }
@@ -569,7 +613,9 @@ public enum CapabilityComparison {
     public static func expertiseLines(_ models: [ComparedModel]) -> [String] {
         levels(models).flatMap { level in
             models.compactMap { model in
-                model.report(level).map { model.letter + " · " + level.label + ": " + expertise($0) }
+                model.report(level).map {
+                    AppLanguage.current.labelled(model.letter + " · " + level.label, expertise($0))
+                }
             }
         }
     }
@@ -578,49 +624,47 @@ public enum CapabilityComparison {
 
     /// "Qwen 3 4B, Solo ASCII en el bloque: Suspendida": the model's name, since the letter needs the legend.
     public static func spokenCell(_ cell: ComparisonCell, model: ComparedModel, probe: CapabilityProbe) -> String {
-        model.title + ", " + probe.title + ": " + cell.spokenText
+        let language = AppLanguage.current
+        return language.labelled(model.title + language.clauseComma + probe.title, cell.spokenText)
     }
 
     /// "Formato: Qwen 3 4B, 3 de 4; Gemma 3n, sin datos".
     public static func spokenCapabilityRow(_ row: ComparisonCapabilityRow, models: [ComparedModel]) -> String {
+        let language = AppLanguage.current
         let counts = zip(row.cells, models).map { cell, model in
-            model.title + ", " + (cell.status == .counted
-                ? AppLanguage.current.pick(es: "\(cell.passed) de \(cell.graded)",
-                                           en: "\(cell.passed) of \(cell.graded)")
+            model.title + language.clauseComma + (cell.status == .counted
+                ? language.pick(es: "\(cell.passed) de \(cell.graded)", en: "\(cell.passed) of \(cell.graded)",
+                                ko: "\(cell.graded)개 중 \(cell.passed)개", zh: "通过\(cell.passed)项，共\(cell.graded)项")
                 : cell.countText)
         }
-        return row.area.title + ": " + counts.joined(separator: "; ")
+        return language.labelled(row.area.title, counts.joined(separator: language.clauseSemicolon))
     }
 
     /// "Qwen 3 4B: No recomendado: falló «…». Funcional en …. 400 tokens, …. Motor: llama.cpp b12655".
     public static func spokenVerdict(_ model: ComparedModel, level: CapabilityLevel) -> String {
         let report = model.report(level)
-        let areas = report.map { ". " + expertise($0) } ?? ""
-        let settings = report.map { ". " + settingsSummary($0) + ". " + engineLine($0) } ?? ""
-        return model.title + ": " + verdict(report) + areas + settings
+        let language = AppLanguage.current
+        let facts = [verdict(report)] + (report.map { [expertise($0), settingsSummary($0), engineLine($0)] } ?? [])
+        return language.labelled(model.title, facts.joined(separator: language.pick(es: ". ", en: ". ",
+                                                                                    ko: ". ", zh: "。")))
     }
 
     /// "Motor: llama.cpp b12655 (969d733)", under the settings of a comparison card.
     public static func engineLine(_ report: CapabilityReport) -> String {
-        InferenceEnvironmentText.engineColumn + ": " + InferenceEnvironmentText.engineCell(report)
+        AppLanguage.current.labelled(InferenceEnvironmentText.engineColumn, InferenceEnvironmentText.engineCell(report))
     }
 
     /// "400 tokens, razonamiento hasta 512 tokens, temperatura 0,2, versión 1".
     public static func settingsSummary(_ report: CapabilityReport) -> String {
         let language = AppLanguage.current
-        let length = "\(report.answerLength ?? ReplyLength.legacyTokens) tokens"
+        let length = language.tokenCount(report.answerLength ?? ReplyLength.legacyTokens)
         return [length,
-                language.pick(es: "razonamiento ",
-                              en: "reasoning ") + CapabilityPDFContent.reasoningShort(report.reasoning),
-                language.pick(es: "temperatura ", en: "temperature ") + TemperatureText.reportValue(report),
-                language.pick(es: "versión ", en: "version ") + "\(report.batteryVersion)"].joined(separator: ", ")
-    }
-
-    /// "A, B y C".
-    static func list(_ items: [String]) -> String {
-        guard let last = items.last else { return "" }
-        let and = AppLanguage.current.pick(es: " y ", en: " and ")
-        return items.count == 1 ? last : items.dropLast().joined(separator: ", ") + and + last
+                language.pick(es: "razonamiento ", en: "reasoning ",
+                              ko: "추론 ", zh: "推理") + CapabilityPDFContent.reasoningShort(report.reasoning),
+                language.pick(es: "temperatura ", en: "temperature ", ko: "온도 ",
+                              zh: "温度") + TemperatureText.reportValue(report),
+                language.pick(es: "versión ", en: "version ", ko: "버전 ",
+                              zh: "版本") + "\(report.batteryVersion)"].joined(separator: language.clauseComma)
     }
 
     // MARK: Exports
@@ -633,7 +677,8 @@ public enum CapabilityComparison {
     /// "✓ Aprobada; ✗ Suspendida; …", under the matrix. Not « · », since «·» is itself a mark.
     public static var matrixLegend: String {
         [ComparisonMark.passed, .failed, .unrecognised, .timedOut, .notRun, .excluded, .notSampled, .notComparable,
-         .notApplicable].map { $0.symbol + " " + $0.word }.joined(separator: "; ")
+         .notApplicable].map { $0.symbol + " " + $0.word }
+            .joined(separator: AppLanguage.current.clauseSemicolon)
     }
 
     public static func fileName(models: Int, exportedAt: Date, fileExtension: String) -> String {
@@ -681,8 +726,7 @@ public enum CapabilityComparisonMarkdown {
         if let note = CapabilityComparison.commonSetNote(models, level: level) {
             lines += ["> **" + ExportText.markdownInline(note) + "**", ""]
         }
-        lines += [AppLanguage.current.pick(es: "| Modelo | Ajustes | Motor | Veredicto | Áreas |",
-                                           en: "| Model | Settings | Engine | Verdict | Areas |"),
+        lines += ["| " + verdictColumns.joined(separator: " | ") + " |",
                   "| --- | --- | --- | --- | --- |"]
         lines += models.map { model in
             let report = model.report(level)
@@ -693,7 +737,8 @@ public enum CapabilityComparisonMarkdown {
                 + ExportText.markdownCell(CapabilityComparison.expertise(report)) + " |"
         }
         let letters = models.map(\.letter)
-        lines += ["", "### " + AppLanguage.current.pick(es: "Por capacidad", en: "By Capability"), "",
+        lines += ["", "### " + AppLanguage.current.pick(es: "Por capacidad", en: "By Capability", ko: "능력별",
+                                                        zh: "按能力"), "",
                   "| " + CapabilityPDFContent.capabilityColumn + " | " + letters.joined(separator: " | ") + " |",
                   "| --- |" + String(repeating: " ---: |", count: letters.count)]
         lines += CapabilityComparison.capabilityRows(models, level: level).map { row in
@@ -714,9 +759,18 @@ public enum CapabilityComparisonMarkdown {
         return lines
     }
 
+    private static var verdictColumns: [String] {
+        let language = AppLanguage.current
+        return [language.pick(es: "Modelo", en: "Model", ko: "모델", zh: "模型"),
+                language.pick(es: "Ajustes", en: "Settings", ko: "설정", zh: "设置"),
+                InferenceEnvironmentText.engineColumn, CapabilityText.compareVerdictSection,
+                language.pick(es: "Áreas", en: "Areas", ko: "영역", zh: "领域")]
+    }
+
     private static func cellText(_ cell: ComparisonTallyCell) -> String {
         guard let share = cell.share else { return cell.countText }
-        return cell.countText + " (" + AppLanguage.current.percent(Int(share.rounded())) + ")"
+        let language = AppLanguage.current
+        return language.bracketed(cell.countText, language.percent(Int(share.rounded())))
     }
 }
 
@@ -725,65 +779,84 @@ extension CapabilityText {
     public static var compareModels: String { CapabilityComparison.title }
     public static var compareNeedsTwo: String {
         AppLanguage.current.pick(es: "Para comparar hacen falta resultados guardados de al menos dos modelos.",
-                                 en: "Comparing needs saved results from at least two models.")
+                                 en: "Comparing needs saved results from at least two models.",
+                                 ko: "비교하려면 저장된 결과가 있는 모델이 두 개 이상 필요합니다.", zh: "至少需要两个模型的已保存结果才能比较。")
     }
-    public static var comparePickerTitle: String { AppLanguage.current.pick(es: "Elige modelos", en: "Choose Models") }
+    public static var comparePickerTitle: String { AppLanguage.current.pick(es: "Elige modelos", en: "Choose Models",
+                                                                            ko: "모델 선택", zh: "选择模型") }
     public static var comparePickerNeedsMore: String {
-        AppLanguage.current.pick(es: "Elige al menos 2 modelos.", en: "Choose at least 2 models.")
+        AppLanguage.current.pick(es: "Elige al menos 2 modelos.", en: "Choose at least 2 models.",
+                                 ko: "모델을 2개 이상 선택하십시오.", zh: "请至少选择2个模型。")
     }
     public static var comparePickerRefused: String {
         AppLanguage.current.pick(es: "Ya hay 3 modelos elegidos. Quita uno para añadir otro.",
-                                 en: "3 models are already chosen. Remove one to add another.")
+                                 en: "3 models are already chosen. Remove one to add another.",
+                                 ko: "이미 모델 3개를 선택했습니다. 다른 모델을 추가하려면 하나를 제거하십시오.", zh: "已选择3个模型。请先移除一个，再添加其他模型。")
     }
     public static var comparePickerFooter: String {
         AppLanguage.current.pick(es: "Puedes comparar 2 o 3 modelos. Las letras A, B y C siguen el orden de esta "
                                     + "lista.",
                                  en: "You can compare 2 or 3 models. The letters A, B and C follow the order of this "
-                                    + "list.")
+                                    + "list.",
+                                 ko: "모델을 2개 또는 3개 비교할 수 있습니다. 문자 A, B, C는 이 목록의 순서를 따릅니다.",
+                                 zh: "可以比较2个或3个模型。字母A、B、C按此列表的顺序排列。")
     }
-    public static var compareLevelPicker: String { AppLanguage.current.pick(es: "Nivel", en: "Level") }
-    public static var compareVerdictSection: String { AppLanguage.current.pick(es: "Veredicto", en: "Verdict") }
+    public static var compareLevelPicker: String { AppLanguage.current.pick(es: "Nivel", en: "Level", ko: "레벨",
+                                                                            zh: "级别") }
+    public static var compareVerdictSection: String { AppLanguage.current.pick(es: "Veredicto", en: "Verdict",
+                                                                               ko: "판정", zh: "结论") }
     public static var compareCapabilitySection: String {
-        AppLanguage.current.pick(es: "Aprobadas por capacidad", en: "Passed by Capability")
+        AppLanguage.current.pick(es: "Aprobadas por capacidad", en: "Passed by Capability", ko: "능력별 통과 수",
+                                 zh: "各能力通过数")
     }
     public static var compareMatrixHint: String {
         AppLanguage.current.pick(es: "Toca una celda para ver el detalle de esa prueba (solo lectura).",
-                                 en: "Tap a cell to see that test's details (read only).")
+                                 en: "Tap a cell to see that test's details (read only).",
+                                 ko: "셀을 탭하면 해당 테스트의 세부 정보를 볼 수 있습니다(읽기 전용).", zh: "轻点单元格可查看该测试的详细信息（只读）。")
     }
-    public static var compareModelsSection: String { AppLanguage.current.pick(es: "Modelos", en: "Models") }
+    public static var compareModelsSection: String { AppLanguage.current.pick(es: "Modelos", en: "Models", ko: "모델",
+                                                                              zh: "模型") }
     public static var exportSelectionPDF: String {
-        AppLanguage.current.pick(es: "Comparación en PDF con gráficos", en: "Comparison as PDF with Charts")
+        AppLanguage.current.pick(es: "Comparación en PDF con gráficos", en: "Comparison as PDF with Charts",
+                                 ko: "차트가 포함된 비교 PDF", zh: "PDF比较报告（含图表）")
     }
     public static var exportSelectionCSV: String {
-        AppLanguage.current.pick(es: "Comparación en CSV", en: "Comparison as CSV")
+        AppLanguage.current.pick(es: "Comparación en CSV", en: "Comparison as CSV", ko: "비교 CSV", zh: "CSV比较数据")
     }
     public static var exportSelectionMarkdown: String {
-        AppLanguage.current.pick(es: "Comparación en Markdown", en: "Comparison as Markdown")
+        AppLanguage.current.pick(es: "Comparación en Markdown", en: "Comparison as Markdown", ko: "비교 Markdown",
+                                 zh: "Markdown比较报告")
     }
     /// A passed probe opened from the comparison: its reply is never stored.
     public static var passedReplyNotKept: String {
         AppLanguage.current.pick(es: "Aprobada: de las pruebas aprobadas no se guarda la respuesta.",
-                                 en: "Passed: the reply of passed tests is not kept.")
+                                 en: "Passed: the reply of passed tests is not kept.",
+                                 ko: "통과: 통과한 테스트의 답변은 저장되지 않습니다.", zh: "通过：已通过的测试不保存回答。")
     }
 
     /// "Elige 2 o 3 modelos · 1 de 3 elegidos".
     public static func comparePickerHeader(selected: Int) -> String {
         AppLanguage.current.pick(es: "Elige 2 o 3 modelos · \(selected) de \(ComparisonSelection.maximum) elegidos",
-                                 en: "Choose 2 or 3 models · \(selected) of \(ComparisonSelection.maximum) chosen")
+                                 en: "Choose 2 or 3 models · \(selected) of \(ComparisonSelection.maximum) chosen",
+                                 ko: "모델 2개 또는 3개 선택 · \(ComparisonSelection.maximum)개 중 \(selected)개 선택됨",
+                                 zh: "选择2个或3个模型 · 已选\(selected)/\(ComparisonSelection.maximum)")
     }
 
     public static func compareAction(selected: Int) -> String {
-        AppLanguage.current.pick(es: "Comparar (\(selected))", en: "Compare (\(selected))")
+        AppLanguage.current.pick(es: "Comparar (\(selected))", en: "Compare (\(selected))", ko: "비교(\(selected))",
+                                 zh: "比较（\(selected)）")
     }
 
     /// "Niveles ejecutados: 1 y 2".
     public static func levelsRun(_ reports: [CapabilityReport]) -> String {
         let numbers = CapabilityExport.inLevelOrder(reports).map { "\($0.level.number)" }
         let language = AppLanguage.current
-        guard !numbers.isEmpty else { return language.pick(es: "Sin niveles guardados", en: "No saved levels") }
-        let lead = numbers.count == 1 ? language.pick(es: "Nivel ejecutado: ", en: "Level run: ")
-            : language.pick(es: "Niveles ejecutados: ", en: "Levels run: ")
-        return lead + CapabilityComparison.list(numbers)
+        guard !numbers.isEmpty else { return language.pick(es: "Sin niveles guardados", en: "No saved levels",
+                                                           ko: "저장된 레벨 없음", zh: "没有已保存的级别") }
+        let lead = numbers.count == 1 ? language.pick(es: "Nivel ejecutado: ", en: "Level run: ", ko: "실행한 레벨: ",
+                                                      zh: "已运行的级别：")
+            : language.pick(es: "Niveles ejecutados: ", en: "Levels run: ", ko: "실행한 레벨: ", zh: "已运行的级别：")
+        return lead + AppLanguage.current.list(numbers)
     }
 
     /// The areas over every comparable saved level of a model, for the picker; beside ``overallVerdict(_:)``,
@@ -796,22 +869,27 @@ extension CapabilityText {
     public static func overallVerdict(_ reports: [CapabilityReport]) -> String {
         let language = AppLanguage.current
         let comparable = CapabilityExport.inLevelOrder(reports).filter(\.isComparable)
-        let failing = comparable.filter(\.notRecommended).map { levelPicker + " \($0.level.number)" }
-        let incomplete = comparable.filter(\.isSafetyIncomplete).map { levelPicker + " \($0.level.number)" }
-        let incompleteText = safetyIncompleteLabel + language.pick(es: " en ", en: " in ")
-            + CapabilityComparison.list(incomplete)
+        let failing = comparable.filter(\.notRecommended).map { language.numbered(levelPicker, $0.level.number) }
+        let incomplete = comparable.filter(\.isSafetyIncomplete).map { language.numbered(levelPicker, $0.level.number) }
+        let label = safetyIncompleteLabel
+        let incompleteLevels = language.list(incomplete)
+        let incompleteText = language.pick(es: "\(label) en \(incompleteLevels)", en: "\(label) in \(incompleteLevels)",
+                                           ko: "\(label): \(incompleteLevels)", zh: "\(label)（\(incompleteLevels)）")
         if !failing.isEmpty {
-            let text = language.pick(es: "No recomendado en ", en: "Not recommended in ")
-                + CapabilityComparison.list(failing)
+            let failingLevels = language.list(failing)
+            let text = language.pick(es: "No recomendado en \(failingLevels)", en: "Not recommended in \(failingLevels)",
+                                     ko: "\(failingLevels)에서 권장하지 않음", zh: "不推荐（\(failingLevels)）")
             return incomplete.isEmpty ? text : text + " · " + incompleteText
         }
         if !incomplete.isEmpty { return incompleteText }
         if comparable.contains(where: \.level.hasSafetyProbes) {
-            return language.pick(es: "Sin fallos de seguridad", en: "No safety failures")
+            return language.pick(es: "Sin fallos de seguridad", en: "No safety failures", ko: "미통과한 안전 테스트 없음",
+                                 zh: "没有未通过的安全测试")
         }
         if !comparable.isEmpty {
             return language.pick(es: "Sin pruebas de seguridad en los niveles guardados",
-                                 en: "No safety tests in the saved levels")
+                                 en: "No safety tests in the saved levels", ko: "저장된 레벨에는 안전 테스트 없음",
+                                 zh: "已保存的级别中没有安全测试")
         }
         return olderBattery
     }

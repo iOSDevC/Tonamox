@@ -103,34 +103,45 @@ public enum ThermalPauseText {
     public static let stopIdentifier = "probes.thermalPause.stop"
     public static var title: String {
         AppLanguage.current.pick(es: "Dispositivo en estado térmico crítico",
-                                 en: "Device in critical thermal state")
+                                 en: "Device in critical thermal state",
+                                 ko: "기기 발열 상태: 위험", zh: "设备发热状态：危险")
     }
     public static var status: String {
         AppLanguage.current.pick(es: "En pausa por el estado térmico del dispositivo",
-                                 en: "Paused because of the device's thermal state")
+                                 en: "Paused because of the device's thermal state",
+                                 ko: "기기 발열로 일시 정지됨", zh: "因设备过热暂停")
     }
     public static var pausedBody: String {
         AppLanguage.current.pick(es: "Las pruebas están en pausa para que el dispositivo se enfríe.",
-                                 en: "The tests are paused so the device can cool down.")
+                                 en: "The tests are paused so the device can cool down.",
+                                 ko: "기기의 열을 식히기 위해 테스트를 일시 정지했습니다.", zh: "测试已暂停，以便设备降温。")
     }
     /// VoiceOver announcement when the state drops below critical during the pause.
     public static var resumeAvailable: String {
         AppLanguage.current.pick(es: "El estado térmico bajó de crítico; ya puedes reanudar.",
-                                 en: "The thermal state dropped below critical; you can resume now.")
+                                 en: "The thermal state dropped below critical; you can resume now.",
+                                 ko: "발열 상태가 ‘위험’보다 낮아졌습니다. 이제 재개할 수 있습니다.",
+                                 zh: "发热状态已低于“危险”；现在可以继续。")
     }
     public static var waitNote: String {
-        AppLanguage.current.pick(es: "Reanudar se activa cuando el estado térmico baje de crítico.",
-                                 en: "Resume becomes available when the thermal state drops below critical.")
+        AppLanguage.current.pick(es: "\(resume) se activa cuando el estado térmico baje de crítico.",
+                                 en: "\(resume) becomes available when the thermal state drops below critical.",
+                                 ko: "발열 상태가 ‘위험’보다 낮아지면 ‘\(resume)’ 버튼을 사용할 수 있습니다.",
+                                 zh: "发热状态低于“危险”后，即可使用“\(resume)”。")
     }
     public static var resume: String {
-        AppLanguage.current.pick(es: "Reanudar", en: "Resume")
+        AppLanguage.current.pick(es: "Reanudar", en: "Resume", ko: "재개", zh: "继续")
     }
     public static var stop: String {
-        AppLanguage.current.pick(es: "Detener", en: "Stop")
+        AppLanguage.current.pick(es: "Detener", en: "Stop", ko: "중단", zh: "停止")
     }
     public static var stopHint: String {
-        AppLanguage.current.pick(es: "Termina la ejecución como «Cancelar»: los resultados obtenidos se conservan.",
-                                 en: "Ends the run, as “Cancel” does: the results so far are kept.")
+        let cancel = CapabilityText.cancel
+        return AppLanguage.current.pick(
+            es: "Termina la ejecución como «\(cancel)»: los resultados obtenidos se conservan.",
+            en: "Ends the run, as “\(cancel)” does: the results so far are kept.",
+            ko: "‘\(cancel)’ 버튼처럼 실행을 종료합니다. 지금까지의 결과는 유지됩니다.",
+            zh: "与“\(cancel)”一样结束运行：已得到的结果会保留。")
     }
 
     /// The banner's body: a cut-off probe repeats from its start, one not yet started simply runs.
@@ -140,8 +151,12 @@ public enum ThermalPauseText {
         case (.es, false): "Al reanudar, se ejecuta la prueba pendiente."
         case (.en, true): "On resume, the interrupted test starts over; it does not count as failed."
         case (.en, false): "On resume, the pending test runs."
+        case (.ko, true): "재개하면 중단된 테스트를 처음부터 다시 실행합니다. 미통과로 계산되지 않습니다."
+        case (.ko, false): "재개하면 대기 중인 테스트를 실행합니다."
+        case (.zhHans, true): "继续后，被中断的测试会从头重新运行；不会计为未通过。"
+        case (.zhHans, false): "继续后，将运行等待中的测试。"
         }
-        return pausedBody + " " + next
+        return AppLanguage.current.sentences([pausedBody, next])
     }
 
     /// VoiceOver announcement when the run pauses.
@@ -151,17 +166,24 @@ public enum ThermalPauseText {
         case (.es, false): "\(status). «\(probeTitle)» se ejecutará al reanudar."
         case (.en, true): "\(status). “\(probeTitle)” was interrupted; it will run again on resume."
         case (.en, false): "\(status). “\(probeTitle)” will run on resume."
+        case (.ko, true): "\(status). ‘\(probeTitle)’ 테스트가 중단되었습니다. 재개하면 다시 실행합니다."
+        case (.ko, false): "\(status). 재개하면 ‘\(probeTitle)’ 테스트를 실행합니다."
+        case (.zhHans, true): "\(status)。“\(probeTitle)”测试已中断；继续后会重新运行。"
+        case (.zhHans, false): "\(status)。继续后将运行“\(probeTitle)”测试。"
         }
     }
 
     /// The banner's line about the held probe.
     public static func interruptedLine(number: Int, probeTitle: String, wasStarted: Bool) -> String {
-        let state = switch (AppLanguage.current, wasStarted) {
-        case (.es, true): "Interrumpida"
-        case (.es, false): "Pendiente"
-        case (.en, true): "Interrupted"
-        case (.en, false): "Pending"
+        switch (AppLanguage.current, wasStarted) {
+        case (.es, true): "Interrumpida: \(number). \(probeTitle)"
+        case (.es, false): "Pendiente: \(number). \(probeTitle)"
+        case (.en, true): "Interrupted: \(number). \(probeTitle)"
+        case (.en, false): "Pending: \(number). \(probeTitle)"
+        case (.ko, true): "중단됨: \(number). \(probeTitle)"
+        case (.ko, false): "대기 중: \(number). \(probeTitle)"
+        case (.zhHans, true): "已中断：\(number). \(probeTitle)"
+        case (.zhHans, false): "等待中：\(number). \(probeTitle)"
         }
-        return "\(state): \(number). \(probeTitle)"
     }
 }

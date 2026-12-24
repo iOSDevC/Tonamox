@@ -16,8 +16,9 @@ public enum ChatTemperatureMode: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .recommended: AppLanguage.current.pick(es: "Recomendada del modelo", en: "Model Recommended")
-        case .custom: AppLanguage.current.pick(es: "Personalizada", en: "Custom")
+        case .recommended: AppLanguage.current.pick(es: "Recomendada del modelo", en: "Model Recommended",
+                                                    ko: "모델 권장값", zh: "模型推荐值")
+        case .custom: AppLanguage.current.pick(es: "Personalizada", en: "Custom", ko: "사용자화", zh: "自定义")
         }
     }
 }
@@ -80,7 +81,8 @@ public struct ChatSampling: Equatable, Sendable {
 
 /// Copy for the chat's temperature setting in «Configuración», in ``AppLanguage/current``.
 public enum ChatSamplingText {
-    public static var pickerTitle: String { AppLanguage.current.pick(es: "Temperatura", en: "Temperature") }
+    public static var pickerTitle: String { AppLanguage.current.pick(es: "Temperatura", en: "Temperature",
+                                                                     ko: "온도", zh: "温度") }
 
     private static let decimalES: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -100,7 +102,9 @@ public enum ChatSamplingText {
         return formatter
     }()
 
-    private static var decimal: NumberFormatter { AppLanguage.current == .en ? decimalEN : decimalES }
+    private static var decimal: NumberFormatter {
+        AppLanguage.current.select(es: decimalES, en: decimalEN, ko: decimalEN, zh: decimalEN)
+    }
 
     /// «1,0», «0,95».
     public static func number(_ value: Double) -> String {
@@ -112,25 +116,29 @@ public enum ChatSamplingText {
         guard let temperature = sampling.temperature else { return notApplicable }
         let language = AppLanguage.current
         let lead = switch sampling.origin {
-        case .recommended: language.pick(es: "Recomendada: ", en: "Recommended: ")
-        case .fallback: language.pick(es: "Sin recomendación: ", en: "No recommendation: ")
-        case .custom, .notApplicable: language.pick(es: "Personalizada: ", en: "Custom: ")
+        case .recommended: language.pick(es: "Recomendada: ", en: "Recommended: ", ko: "권장: ", zh: "推荐：")
+        case .fallback: language.pick(es: "Sin recomendación: ", en: "No recommendation: ",
+                                      ko: "권장값 없음: ", zh: "无推荐值：")
+        case .custom, .notApplicable: language.pick(es: "Personalizada: ", en: "Custom: ", ko: "사용자화: ", zh: "自定义：")
         }
         var text = lead + number(temperature)
         if let topP = sampling.topP { text += " · top_p " + number(topP) }
         if sampling.topPDropped {
-            text += language.pick(es: " · top_p no se envía a este motor", en: " · top_p is not sent to this engine")
+            text += language.pick(es: " · top_p no se envía a este motor", en: " · top_p is not sent to this engine",
+                                  ko: " · 이 실행 엔진에는 top_p를 보내지 않음", zh: " · 不会向此运行引擎发送top_p")
         }
         return text
     }
 
     public static var notApplicable: String {
         AppLanguage.current.pick(es: "Temperatura: no aplica. Este proveedor no recibe la temperatura.",
-                                 en: "Temperature: not applicable. This provider does not receive the temperature.")
+                                 en: "Temperature: not applicable. This provider does not receive the temperature.",
+                                 ko: "온도: 해당 없음. 이 제공업체는 온도를 받지 않습니다.",
+                                 zh: "温度：不适用。此提供商不接收温度。")
     }
 
     public static var sliderAccessibilityLabel: String {
-        AppLanguage.current.pick(es: "Temperatura del chat", en: "Chat temperature")
+        AppLanguage.current.pick(es: "Temperatura del chat", en: "Chat temperature", ko: "대화 온도", zh: "对话温度")
     }
 
     public static var footer: String {
@@ -142,6 +150,16 @@ public enum ChatSamplingText {
             en: "“Model recommended” uses the temperature and top_p from the model's card, or 0.2 if it has none. "
                 + "“Custom” changes only the temperature. An on-device model is reloaded when it changes. Apple "
                 + "Intelligence and remote engines receive only the temperature, without top_p. The test battery "
-                + "and the web server use their own values.")
+                + "and the web server use their own values.",
+            ko: """
+                ‘\(ChatTemperatureMode.recommended.title)’ 옵션은 모델 카드의 온도와 top_p를 사용하며, 값이 없으면 0.2를 사용합니다. \
+                ‘\(ChatTemperatureMode.custom.title)’ 옵션은 온도만 변경합니다. 온도를 변경하면 온디바이스 모델을 다시 로드합니다. Apple \
+                Intelligence와 원격 실행 엔진은 top_p 없이 온도만 받습니다. 테스트 모음과 웹 서버는 자체 값을 사용합니다.
+                """,
+            zh: """
+                “\(ChatTemperatureMode.recommended.title)”使用模型卡片中的温度和top_p；如果没有，则使用0.2。\
+                “\(ChatTemperatureMode.custom.title)”只更改温度。更改温度后，设备端模型会重新加载。Apple智能和远程引擎只接收温度，不接收top_p。测试套件和网页服务器使用各\
+                自的值。
+                """)
     }
 }

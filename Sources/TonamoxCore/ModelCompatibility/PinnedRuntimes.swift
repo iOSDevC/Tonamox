@@ -76,10 +76,6 @@ public enum PinnedRuntimes {
     /// llama.cpp loads a flagged table of this size or less in full (`lazy_read::add`, `auto_min_size`).
     static let llamaCppLazyTableThreshold: Int64 = 4 << 30
 
-    /// Architectures the LocalLLMClient fork loads with the expert cache forced to 0 (its
-    /// `Options.sharedExpertArchitectures`, which is internal).
-    static let llamaCppExpertCacheExclusions: Set<String> = ["inkling2_loop"]
-
     /// Speculative-decoding draft heads: shipped next to a model, never a model on their own.
     static let llamaCppDraftArchitectures: Set<String> = ["eagle3", "dflash", "gemma4-assistant"]
 

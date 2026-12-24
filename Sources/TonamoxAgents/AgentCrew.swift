@@ -19,12 +19,25 @@ actor AgentMemory {
 
     private let store: ConversationStore
     private(set) var conversationID: UUID?
+    /// The kinds of tool that returned outside text in this run; only a new run clears them.
+    private var readTools: Set<ToolClass> = []
+
+    /// True once any of them did: the run asks before it sends, documents and recall included.
+    var isTainted: Bool { !readTools.isEmpty }
+
+    /// What this run has read, as ``TrifectaGuard`` counts it.
+    var readLabels: EntryLabels { EntryLabels.propagated(from: readTools.map(\.impliedLabels)) }
 
     init(store: ConversationStore) {
         self.store = store
     }
 
+    func markRead(_ source: ToolClass) {
+        readTools.insert(source)
+    }
+
     func beginRun(topic: String) async throws {
+        readTools = []
         let conv = try await store.createConversation(
             model: .qwen35_2b_slim_text,
             title: "AgentCrew: \(topic)"
@@ -116,14 +129,19 @@ struct DocumentQueryTool: Tool {
     }
 
     private let library: DocumentLibrary
+    private let memory: AgentMemory?
 
-    init(library: DocumentLibrary) { self.library = library }
+    init(library: DocumentLibrary, memory: AgentMemory? = nil) {
+        self.library = library
+        self.memory = memory
+    }
 
     func call(arguments: Arguments) async throws -> String {
         let sources = try await library.search(arguments.query, topK: CrewToolOutput.clampedCount(arguments.topK))
         guard !sources.isEmpty else {
             return CrewToolOutput.untrusted("No relevant documents found for: \(arguments.query)", from: name)
         }
+        await memory?.markRead(.documents)
         let entries = sources.enumerated().map { i, src in
             "[\(i+1)] \(CrewToolOutput.label(src.documentTitle)) (p.\(src.pageNumber), "
                 + "score: \(String(format:"%.2f", src.score)))\n\(src.excerpt)"
@@ -186,14 +204,19 @@ struct RecallTool: Tool {
     }()
 
     private let store: ConversationStore
+    private let memory: AgentMemory?
 
-    init(store: ConversationStore) { self.store = store }
+    init(store: ConversationStore, memory: AgentMemory? = nil) {
+        self.store = store
+        self.memory = memory
+    }
 
     func call(arguments: Arguments) async throws -> String {
         let turns = try await store.searchAgentMemory(arguments.query, limit: CrewToolOutput.clampedCount(arguments.limit))
         guard !turns.isEmpty else {
             return CrewToolOutput.untrusted("No past tasks found matching '\(arguments.query)'.", from: name)
         }
+        await memory?.markRead(.recall)
         var topics: [UUID: String] = [:]
         var lines: [String] = []
         for turn in turns {
@@ -227,12 +250,12 @@ struct CrewToolbox {
     var webSearch: WebSearchSession? = nil
 
     func tools(for step: Step) -> [any Tool] {
-        let web: [any Tool] = webSearch.map { [WebSearchTool(session: $0)] } ?? []
+        let web: [any Tool] = webSearch.map { [WebSearchTool(session: $0, memory: memory)] } ?? []
         // Architect and Reporter synthesize from memory; keeping raw web text out of them narrows injection.
         switch step {
-        case .extractor: return [DocumentQueryTool(library: library), RecallTool(store: store)] + web
-        case .reviewer:  return [DocumentQueryTool(library: library), MemoryReadTool(memory: memory)] + web
-        case .architect: return [MemoryReadTool(memory: memory), RecallTool(store: store)]
+        case .extractor: return [DocumentQueryTool(library: library, memory: memory), RecallTool(store: store, memory: memory)] + web
+        case .reviewer:  return [DocumentQueryTool(library: library, memory: memory), MemoryReadTool(memory: memory)] + web
+        case .architect: return [MemoryReadTool(memory: memory), RecallTool(store: store, memory: memory)]
         case .reporter:  return [MemoryReadTool(memory: memory)]
         }
     }
@@ -262,7 +285,7 @@ public final class AgentCrew: ObservableObject {
 
     private let store:   ConversationStore
     private let library: DocumentLibrary
-    private let memory:  AgentMemory
+    let memory:          AgentMemory
 
     public init(store: ConversationStore, library: DocumentLibrary) {
         self.store   = store
@@ -369,36 +392,75 @@ public final class AgentCrew: ObservableObject {
     }
 
     /// Escalate the Architect step to a bigger model when the local draft looks weak.
-    /// Reuses HybridEscalator (router + compression + `policy.piiRedaction` + consent + cost). Returns the
-    /// local answer unchanged when the policy is off, the router keeps it local, or
-    /// anything fails.
-    private func escalateIfWeak(
+    /// Reuses HybridEscalator (router + consent + cost) with ``EscalationPolicy/forTaskEgress``, so secrets are redacted
+    /// for every target. The Reviewer's notes are fitted to the target's budget and framed as untrusted; a tainted run
+    /// is offered, never sent on its own. Returns the local answer unchanged when the policy is off, the run read both
+    /// the web and private text (``TrifectaGuard``; nobody is asked), no target exists, the router keeps it local, the
+    /// remote answer is blank without its reasoning, or anything fails. `targets` and `escalator` are for tests; nil
+    /// discovers and builds them.
+    func escalateIfWeak(
         topic: String, localAnswer: String,
         policy: EscalationPolicy, consent: any ConsentGate,
-        domain: Model.Domain?
+        domain: Model.Domain?,
+        targets: [RemoteTarget]? = nil, escalator: HybridEscalator? = nil
     ) async -> String {
         guard policy.mode != .off else { return localAnswer }
-        let reviewerNotes = (try? await memory.read(from: "Reviewer")) ?? ""
+        let read = await memory.readLabels
+        guard (try? TrifectaGuard.check(step: "Architect", inputs: [read], channels: [.remoteEngine])) != nil else {
+            return localAnswer
+        }
+        let policy = policy.forTaskEgress
+        let candidates: [RemoteTarget]
+        if let targets {
+            candidates = targets
+        } else {
+            candidates = await HybridEscalator.candidateTargets(policy: policy)
+        }
+        guard let target = candidates.first else { return localAnswer }
+        let systemPrompt = "You are a solution architect. Synthesize actionable, prioritized recommendations."
+        let question = "Propose structured, prioritized recommendations for '\(topic)'."
         do {
-            let result = try await HybridEscalator().routeAndEscalate(
+            let context = try await reviewerContext(
+                for: target, question: question, systemPrompt: systemPrompt, policy: policy)
+            let result = try await (escalator ?? HybridEscalator()).routeAndEscalate(
                 policy: policy,
-                systemPrompt: "You are a solution architect. Synthesize actionable, prioritized recommendations.",
-                context: reviewerNotes,
-                question: "Propose structured, prioritized recommendations for '\(topic)'.",
+                systemPrompt: systemPrompt,
+                context: context,
+                question: question,
                 domain: domain,
                 localAnswer: localAnswer,
-                consent: consent)
-            if let result, !result.answer.isEmpty {
+                tainted: await memory.isTainted,
+                consent: consent,
+                maxTokens: Self.escalationAnswerTokens,
+                targets: [target])
+            if let result, let answer = result.visibleAnswer {
                 var note = "Architect escalated → \(result.providerName)"
                 if let usage = result.usage { note += " · \(usage.inputTokens)/\(usage.outputTokens) tok" }
                 if result.fromCache { note += " · cached" }
                 escalationNote = note
-                return result.answer
+                return answer
             }
         } catch {
             // Fail-closed: keep the local draft on any escalation error.
         }
         return localAnswer
+    }
+
+    private static let escalationAnswerTokens = 1024
+
+    /// The Reviewer's notes framed and already within `target`'s budget, so `routeAndEscalate` does not recompress
+    /// them and drop a boundary line. Empty when there are no notes.
+    private func reviewerContext(
+        for target: RemoteTarget, question: String, systemPrompt: String, policy: EscalationPolicy
+    ) async throws -> String {
+        let notes = (try? await memory.read(from: "Reviewer")) ?? ""
+        guard !notes.isEmpty else { return "" }
+        // Untrusted only, to be framed: `escalateIfWeak` has already refused a run that mixed web and private text.
+        let entry = await TaskContextStore().add(
+            notes, from: .local(engine: "Apple Intelligence"), labels: EntryLabels(trustLevel: .untrusted))
+        return try EgressPlanBuilder().build(
+            entries: [entry], question: question, systemPrompt: systemPrompt, target: target, policy: policy,
+            maxTokens: Self.escalationAnswerTokens).context
     }
 
     /// One session per run, so the approval covers exactly this task. Each search is written to the run's memory and

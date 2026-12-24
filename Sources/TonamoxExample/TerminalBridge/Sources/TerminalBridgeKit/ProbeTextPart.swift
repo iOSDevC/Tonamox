@@ -23,11 +23,12 @@ public enum ProbeTextPart: Hashable, Sendable {
 
     static let languageLabels: [String: String] = [
         "c": "C", "cpp": "C++", "python": "Python", "py": "Python", "rust": "Rust", "swift": "Swift",
-        "sql": "SQL", "json": "JSON", "bash": "Bash", "sh": "sh", "zsh": "zsh", "text": "Texto",
+        "sql": "SQL", "json": "JSON", "bash": "Bash", "sh": "sh", "zsh": "zsh",
     ]
 
     static func languageLabel(_ tag: String) -> String? {
         guard !tag.isEmpty else { return nil }
+        if tag == "text" { return AppLanguage.current.pick(es: "Texto", en: "Text", ko: "텍스트", zh: "文本") }
         return languageLabels[tag] ?? tag.prefix(1).uppercased() + tag.dropFirst()
     }
 }

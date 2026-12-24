@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure parts of TonamoxTerminal's model cards («Explorar modelos») and the Local / Remoto switch of the model sheet:
-// weights summaries, tags backed by data, the limits on this iPhone, search matching and the Spanish copy.
+// weights summaries, tags backed by data, the limits on this iPhone, search matching and their copy.
 
 /// Format, quantization and size of one set of local weights, as the card and the row show them.
 public struct LocalWeightsSummary: Hashable, Sendable {
@@ -27,7 +27,7 @@ public struct LocalWeightsSummary: Hashable, Sendable {
     /// "3,2 GB" or "aprox. 1,1 GB"; nil when the size is unknown.
     public var sizeText: String? {
         guard let byteCount, byteCount > 0 else { return nil }
-        return (sizeIsApproximate ? AppLanguage.current.pick(es: "aprox. ", en: "approx. ") : "")
+        return (sizeIsApproximate ? AppLanguage.current.pick(es: "aprox. ", en: "approx. ", ko: "약 ", zh: "约") : "")
             + ModelPickerText.sizeText(byteCount)
     }
 
@@ -48,8 +48,8 @@ public enum ModelSheetTab: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .local: "Local"
-        case .remote: AppLanguage.current.pick(es: "Remoto", en: "Remote")
+        case .local: AppLanguage.current.pick(es: "Local", en: "Local", ko: "로컬", zh: "本地")
+        case .remote: AppLanguage.current.pick(es: "Remoto", en: "Remote", ko: "원격", zh: "远程")
         }
     }
 
@@ -100,13 +100,13 @@ public enum ModelDomainTag: String, Hashable, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .code: AppLanguage.current.pick(es: "Código", en: "Code")
-        case .security: AppLanguage.current.pick(es: "Seguridad", en: "Security")
-        case .finance: AppLanguage.current.pick(es: "Finanzas", en: "Finance")
-        case .medicine: AppLanguage.current.pick(es: "Medicina", en: "Medicine")
-        case .agents: AppLanguage.current.pick(es: "Agentes", en: "Agents")
+        case .code: AppLanguage.current.pick(es: "Código", en: "Code", ko: "코드", zh: "代码")
+        case .security: AppLanguage.current.pick(es: "Seguridad", en: "Security", ko: "보안", zh: "安全")
+        case .finance: AppLanguage.current.pick(es: "Finanzas", en: "Finance", ko: "금융", zh: "金融")
+        case .medicine: AppLanguage.current.pick(es: "Medicina", en: "Medicine", ko: "의학", zh: "医学")
+        case .agents: AppLanguage.current.pick(es: "Agentes", en: "Agents", ko: "에이전트", zh: "智能体")
         case .ocr: "OCR"
-        case .networking: AppLanguage.current.pick(es: "Redes", en: "Networking")
+        case .networking: AppLanguage.current.pick(es: "Redes", en: "Networking", ko: "네트워크", zh: "网络")
         case .sql: "SQL"
         }
     }
@@ -161,14 +161,15 @@ public enum ModelCardTag: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .reasoning: AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning")
-        case .vision: AppLanguage.current.pick(es: "Visión", en: "Vision")
-        case .tools: AppLanguage.current.pick(es: "Herramientas", en: "Tools")
-        case .documents: AppLanguage.current.pick(es: "Documentos", en: "Documents")
+        case .reasoning: AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning", ko: "추론", zh: "推理")
+        case .vision: AppLanguage.current.pick(es: "Visión", en: "Vision", ko: "비전", zh: "视觉")
+        case .tools: AppLanguage.current.pick(es: "Herramientas", en: "Tools", ko: "도구", zh: "工具")
+        case .documents: AppLanguage.current.pick(es: "Documentos", en: "Documents", ko: "문서", zh: "文档")
         case .domain(let domain): domain.title
-        case .mixtureOfExperts: AppLanguage.current.pick(es: "Mezcla de expertos", en: "Mixture of experts")
-        case .efficient: AppLanguage.current.pick(es: "Eficiente", en: "Efficient")
-        case .light: AppLanguage.current.pick(es: "Ligero", en: "Light")
+        case .mixtureOfExperts: AppLanguage.current.pick(es: "Mezcla de expertos", en: "Mixture of experts",
+                                                         ko: "전문가 혼합(MoE)", zh: "混合专家（MoE）")
+        case .efficient: AppLanguage.current.pick(es: "Eficiente", en: "Efficient", ko: "고효율", zh: "高效")
+        case .light: AppLanguage.current.pick(es: "Ligero", en: "Light", ko: "경량", zh: "轻量")
         }
     }
 
@@ -227,6 +228,10 @@ public struct DeviceLimits: Hashable, Sendable {
         case (.es, false): "contexto de \(contextTokens) tokens"
         case (.en, true): "context of about \(contextTokens) tokens"
         case (.en, false): "context of \(contextTokens) tokens"
+        case (.ko, true): "컨텍스트 약 \(contextTokens)토큰"
+        case (.ko, false): "컨텍스트 \(contextTokens)토큰"
+        case (.zhHans, true): "上下文约\(contextTokens)个token"
+        case (.zhHans, false): "上下文\(contextTokens)个token"
         }
     }
 
@@ -234,21 +239,27 @@ public struct DeviceLimits: Hashable, Sendable {
     public var line: String {
         let language = AppLanguage.current
         let reply = replyTokens > 0
-            ? language.pick(es: "respuesta de hasta \(replyTokens) tokens", en: "reply of up to \(replyTokens) tokens")
+            ? language.pick(es: "respuesta de hasta \(replyTokens) tokens", en: "reply of up to \(replyTokens) tokens",
+                            ko: "답변 최대 \(replyTokens)토큰", zh: "回答最多\(replyTokens)个token")
             : noRoom
-        return language.pick(es: "En este iPhone: ", en: "On this iPhone: ") + contextPhrase + " · " + reply
+        return language.pick(es: "En este iPhone: ", en: "On this iPhone: ",
+                             ko: "이 iPhone에서: ", zh: "在此iPhone上：") + contextPhrase + " · " + reply
     }
 
     public var spokenLine: String {
         let language = AppLanguage.current
         let reply = replyTokens > 0
-            ? language.pick(es: "respuestas de hasta \(replyTokens) tokens", en: "replies of up to \(replyTokens) tokens")
+            ? language.pick(es: "respuestas de hasta \(replyTokens) tokens",
+                            en: "replies of up to \(replyTokens) tokens",
+                            ko: "답변 최대 \(replyTokens)토큰", zh: "回答最多\(replyTokens)个token")
             : noRoom
-        return language.pick(es: "en este iPhone, ", en: "on this iPhone, ") + contextPhrase + ", " + reply
+        return language.pick(es: "en este iPhone, ", en: "on this iPhone, ",
+                             ko: "이 iPhone에서, ", zh: "在此iPhone上，") + contextPhrase + language.clauseComma + reply
     }
 
     private var noRoom: String {
-        AppLanguage.current.pick(es: "sin sitio para la respuesta", en: "no room for the reply")
+        AppLanguage.current.pick(es: "sin sitio para la respuesta", en: "no room for the reply",
+                                 ko: "답변할 공간 없음", zh: "没有留给回答的空间")
     }
 }
 
@@ -262,12 +273,17 @@ public enum DeviceFit: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .excellent: AppLanguage.current.pick(es: "Cabe con holgura", en: "Fits with room to spare")
-        case .good: AppLanguage.current.pick(es: "Cabe bien", en: "Fits well")
-        case .marginal: AppLanguage.current.pick(es: "Ajustado a la memoria", en: "Tight on memory")
-        case .layerStreamingOnly: AppLanguage.current.pick(es: "Solo por capas, mucho más lento", en: "Layer by layer only, much slower")
+        case .excellent: AppLanguage.current.pick(es: "Cabe con holgura", en: "Fits with room to spare",
+                                                  ko: "메모리 여유 있음", zh: "内存充裕")
+        case .good: AppLanguage.current.pick(es: "Cabe bien", en: "Fits well", ko: "잘 맞음", zh: "内存足够")
+        case .marginal: AppLanguage.current.pick(es: "Ajustado a la memoria", en: "Tight on memory",
+                                                 ko: "메모리가 빠듯함", zh: "内存勉强够用")
+        case .layerStreamingOnly: AppLanguage.current.pick(es: "Solo por capas, mucho más lento",
+                                                           en: "Layer by layer only, much slower",
+                                                           ko: "레이어 단위로만 실행 가능, 훨씬 느림", zh: "只能逐层运行，速度慢得多")
         case .tooLarge: AppLanguage.current.pick(es: "No funcionará aquí: no cabe en la memoria de este iPhone",
-                            en: "Will not work here: it does not fit in this iPhone's memory")
+                            en: "Will not work here: it does not fit in this iPhone's memory",
+                            ko: "여기서는 작동하지 않음: 이 iPhone의 메모리에 맞지 않음", zh: "无法在此运行：此iPhone的内存容纳不下")
         }
     }
 
@@ -301,13 +317,17 @@ public enum ModelCardText {
         switch origin {
         case .catalogue(let repoID, let license):
             let language = AppLanguage.current
-            return repoID + " · " + (license.map { language.pick(es: "licencia ", en: "licence ") + $0 }
-                ?? language.pick(es: "licencia no indicada", en: "licence not stated"))
+            return repoID + " · " + (license.map { language.pick(es: "licencia ", en: "licence ",
+                                                                 ko: "라이선스: ", zh: "许可证：") + $0 }
+                ?? language.pick(es: "licencia no indicada", en: "licence not stated", ko: "라이선스 표시 없음", zh: "未注明许可证"))
         case .sharedStorage(let repoID):
-            return repoID.isEmpty ? AppLanguage.current.pick(es: "En el almacenamiento compartido", en: "In shared storage")
-                : AppLanguage.current.pick(es: "De ", en: "From ") + repoID
+            return repoID.isEmpty ? AppLanguage.current.pick(es: "En el almacenamiento compartido",
+                                                             en: "In shared storage",
+                                                             ko: "공유 저장 공간에 있음", zh: "位于共享储存空间")
+                : AppLanguage.current.pick(es: "De ", en: "From ", ko: "출처: ", zh: "来源：") + repoID
         case .documents:
-            return AppLanguage.current.pick(es: "En Documentos de esta app", en: "In this app's Documents")
+            return AppLanguage.current.pick(es: "En Documentos de esta app", en: "In this app's Documents",
+                                            ko: "이 앱의 문서 폴더에 있음", zh: "位于此App的“文稿”文件夹")
         }
     }
 
@@ -353,7 +373,8 @@ public enum ModelCardText {
     public static func precisionLine(_ weights: LocalWeightsSummary) -> String {
         guard let bits = weights.bitsPerWeight else { return weights.versionText }
         return weights.versionText
-            + AppLanguage.current.pick(es: " · unos \(bits) bits por peso", en: " · about \(bits) bits per weight")
+            + AppLanguage.current.pick(es: " · unos \(bits) bits por peso", en: " · about \(bits) bits per weight",
+                                       ko: " · 가중치당 약 \(bits)비트", zh: " · 每个权重约\(bits)位")
     }
 
     /// One VoiceOver element for the card's text rows.
@@ -369,15 +390,16 @@ public enum ModelCardText {
         parts += tags.map(\.title)
         if safetyFiltersRemoved { parts.append(ModifiedModelHeuristic.label) }
         if let summary { parts.append(summary.accessibilityText) }
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: AppLanguage.current.clauseComma)
     }
 
     /// «Usar Gemma 4 E2B Q4_K_M».
     public static func useLabel(name: String, weights: LocalWeightsSummary) -> String {
-        ([ModelBrowserText.use, name] + [weights.quantization].compactMap { $0 }).joined(separator: " ")
+        let model = ([name] + [weights.quantization].compactMap { $0 }).joined(separator: " ")
+        return AppLanguage.current.pick(es: "Usar \(model)", en: "Use \(model)", ko: "\(model) 사용", zh: "使用\(model)")
     }
 
     public static func versionLabel(_ weights: LocalWeightsSummary) -> String {
-        AppLanguage.current.pick(es: "Versión: ", en: "Version: ") + weights.versionText
+        AppLanguage.current.pick(es: "Versión: ", en: "Version: ", ko: "버전: ", zh: "版本：") + weights.versionText
     }
 }

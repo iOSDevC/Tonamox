@@ -239,7 +239,12 @@ struct FindingRow: View {
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(item.level.localizedLabel): \(title). \(detail)"))
+        .accessibilityLabel(Text(verbatim: spokenText))
+    }
+
+    private var spokenText: String {
+        let glue = SentenceGlue.current
+        return glue.sentences([glue.closed(glue.labeled(item.level.localizedLabel, title)), detail])
     }
 
     private var title: String { item.localizedTitle(on: target) }

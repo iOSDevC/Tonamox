@@ -191,6 +191,19 @@ import Testing
         #expect(ReplyBudget.estimatedPromptTokens(systemPrompt: String(repeating: "x", count: 3000), prompt: "ñ")
             == 1501 + ReplyBudget.templateAllowance)
     }
+
+    @Test func aLongChineseOrKoreanMessageFitsASmallWindow() {
+        let system = String(repeating: "x", count: 190)
+        for unit in ["网", "한"] {
+            let message = String(repeating: unit, count: 3000)
+            let estimate = ReplyBudget.estimatedPromptTokens(systemPrompt: system, prompt: message)
+            #expect(estimate == 3095 + ReplyBudget.templateAllowance)
+            #expect(ReplyBudget.fitting(answer: ReplyLength.short.tokens, reasoning: nil, window: 4096,
+                                        promptTokens: estimate).limit == nil)
+            #expect(ReplyBudget.maximumPromptTokens(systemPrompt: "", prompt: message)
+                == 9000 + ReplyBudget.templateAllowance)
+        }
+    }
 }
 
 @Suite struct MeasuredDecodeTests {

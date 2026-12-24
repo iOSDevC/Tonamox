@@ -5,9 +5,14 @@ import Foundation
 /// pass ``isSavable(_:)`` are kept.
 public struct CustomModelList: Hashable, Sendable {
     public static let limit = 20
-    public static let saveTitle = "Guardar este identificador"
-    public static let savedHeader = "Guardados"
-    public static let deleteTitle = "Borrar"
+    public static var saveTitle: String {
+        AppLanguage.current.pick(es: "Guardar este identificador", en: "Save This Identifier",
+                                 ko: "이 식별자 저장", zh: "保存此标识符")
+    }
+    public static var savedHeader: String { ProvidersFormText.savedHeader }
+    public static var deleteTitle: String {
+        AppLanguage.current.pick(es: "Borrar", en: "Delete", ko: "삭제", zh: "删除")
+    }
     public static let maximumLength = 128
     /// Prefixes of API keys: a key pasted into the model field by mistake must not land in plaintext UserDefaults.
     static let keyPrefixes = ["sk-", "xai-", "AIza", "gsk_"]

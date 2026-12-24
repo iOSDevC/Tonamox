@@ -37,8 +37,20 @@ struct PastedOutputPreview: View {
                 } footer: {
                     Text(verbatim: Self.untrustedFooter)
                 }
+                if chat.runsPasteAsTask {
+                    Section {
+                        Label {
+                            Text(verbatim: TaskChatText.pastePlan(chat.taskMode.targetChoice))
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: TaskChip.symbol)
+                        }
+                        .font(.callout)
+                        .accessibilityIdentifier("terminal.pastePreview.taskPlan")
+                    }
+                }
                 Section {
-                    LabeledContent("Tamaño", value: "\(output.byteCount) bytes")
+                    LabeledContent("Tamaño", value: AppLanguage.current.byteCount(output.byteCount))
                     LabeledContent("Recortada", value: cutDescription)
                     LabeledContent("Quitado", value: removedDescription)
                     if output.hadUnterminatedSequence {
@@ -49,7 +61,11 @@ struct PastedOutputPreview: View {
                 } header: {
                     Text("Datos")
                 } footer: {
-                    Text("Al modelo llegan como mucho \(PastedOutput.maxBytes) bytes: el final de la salida, sin secuencias de escape ni caracteres de control salvo salto de línea y tabulador.")
+                    if chat.runsPasteAsTask {
+                        Text(verbatim: TaskChatText.pasteLimit(window: chat.pendingPasteWindow))
+                    } else {
+                        Text("Al modelo llegan como mucho \(PastedOutput.maxBytes) bytes: el final de la salida, sin secuencias de escape ni caracteres de control salvo salto de línea y tabulador.")
+                    }
                 }
                 .accessibilityIdentifier("terminal.pastePreview.facts")
                 if let command {
@@ -69,7 +85,12 @@ struct PastedOutputPreview: View {
                     }
                 }
                 Section {
-                    if let prompt {
+                    if let taskRefusal {
+                        Text(verbatim: taskRefusal)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("terminal.pastePreview.taskRefusal")
+                    } else if let prompt {
                         DisclosureGroup("Ver el texto exacto (\(prompt.utf8.count) bytes)") {
                             Text(verbatim: prompt)
                                 .font(.caption.monospaced())
@@ -117,7 +138,7 @@ struct PastedOutputPreview: View {
                         dismiss()
                     }
                     .disabled(chat.isBusy || chat.isRunningCapabilityTests || chat.selectedChoice == nil
-                              || prompt == nil)
+                              || prompt == nil || taskRefusal != nil)
                     .accessibilityIdentifier("terminal.pastePreview.send")
                 }
             }
@@ -165,7 +186,15 @@ struct PastedOutputPreview: View {
         chat.pastePrompt(question: question, command: includesCommand ? command : nil)
     }
 
+    private var taskRefusal: String? {
+        if let refusal = chat.pasteTaskRefusal(for: question) { return refusal }
+        return chat.runsPasteAsTask && prompt == nil ? TaskChatText.requestTooLong : nil
+    }
+
     private var cutDescription: String {
+        if chat.pasteTaskPrompt(question: question, command: includesCommand ? command : nil)?.wasCut == true {
+            return TaskChatText.pasteCut
+        }
         guard output.wasCut else { return String(localized: "no") }
         return String(localized: "sí (se omitieron \(output.droppedLeadingBytes) bytes del principio)")
     }

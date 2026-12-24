@@ -301,9 +301,10 @@ struct LlamaPromptRenderer: Sendable {
         }
     }
 
-    /// Whether the model is asked to write calls as `<tool_call>{"name": …, "arguments": …}</tool_call>`
-    /// (``ToolCallTagParser``): by the injected instructions when the template has no tool support (or there is no
-    /// template), by the template itself when it renders a call that way.
+    /// Whether the model is asked to write calls in `<tool_call>` tags that ``ToolCallTagParser`` reads: by the
+    /// injected instructions when the template has no tool support (or there is no template), by the template itself
+    /// when it renders a call that way. `<function=…>` calls count only on a template with reasoning: Qwen3-Coder's
+    /// has none, and its models may omit the outer tag, which LocalLLMClient's parser accepts and this one does not.
     var asksForTaggedToolCalls: Bool {
         guard let template, parsed != nil, template.contains("tools") else { return true }
         let probe = LLMToolCall(id: "probe", name: "aura_probe_tool", arguments: #"{"probe":1}"#)
@@ -314,7 +315,8 @@ struct LlamaPromptRenderer: Sendable {
         else { return false }
         var parser = ToolCallTagParser()
         _ = parser.consume(rendered)
-        return parser.calls.contains { $0.name == probe.name }
+        guard parser.calls.contains(where: { $0.name == probe.name }) else { return false }
+        return template.contains("<think>") || !rendered.contains("<function=\(probe.name)>")
     }
 
     // MARK: Rendering

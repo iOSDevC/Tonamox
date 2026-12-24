@@ -22,6 +22,9 @@ struct ReplyTurn {
     var image: PreparedChatImage?
     /// A temporary chat's remote reply is not kept in the in-session response cache.
     var bypassesResponseCache = false
+    /// An on-disk model whose window leaves the answer fewer tokens refuses the turn before decoding, instead of
+    /// answering shorter.
+    var minimumAnswerTokens: Int?
 
     /// Read once per turn, so the budget and the decode agree even if the setting changes meanwhile.
     var resolvedSystemPrompt: String { systemPrompt ?? TerminalSystemPrompt.current }
@@ -41,6 +44,11 @@ enum MeasuredDecodeStore {
         entries[choiceID] = MeasuredDecode(tokensPerSecond: speed, reasoningCounts: reasoningCounts,
                                            contextWindow: contextWindow, thinks: thinks)
         defaults.set(MeasuredDecodeArchive.encode(entries), forKey: MeasuredDecodeArchive.defaultsKey)
+    }
+
+    static func contextWindow(for choiceID: String) -> Int? {
+        let data = UserDefaults.standard.data(forKey: MeasuredDecodeArchive.defaultsKey)
+        return MeasuredDecodeArchive.decode(data)[choiceID]?.contextWindow
     }
 }
 
@@ -71,6 +79,9 @@ protocol ReplyEngine: AnyObject {
     var lastReplySentInClear: Bool { get }
     /// What the loaded model ran the last reply with; nil for engines that cannot say. Read once its stream ended.
     var lastReplyRuntime: BackendRuntimeReport? { get }
+    /// The load the last reply did, or that it found the model loaded; nil for engines that load nothing here. Set even
+    /// when the reply was cut off, during its load too.
+    var lastReplyLoad: BatteryModelLoad? { get }
     /// Waits for the last reply's producer: a stop ends the stream before the producer records what was billed.
     func finishLastReply() async
 }
@@ -84,6 +95,7 @@ extension ReplyEngine {
     var lastReplyRemoteAccounting: RemoteReplyAccounting? { nil }
     var lastReplySentInClear: Bool { false }
     var lastReplyRuntime: BackendRuntimeReport? { nil }
+    var lastReplyLoad: BatteryModelLoad? { nil }
     func finishLastReply() async {}
 }
 
@@ -208,6 +220,8 @@ final class TonamoxReplyEngine: ReplyEngine {
     private(set) var lastReplyRuntime: BackendRuntimeReport?
     private var statsSlot = LatestReplySlot<GenerationStats>()
     var lastReplyStats: GenerationStats? { statsSlot.latest }
+    private var loadSlot = LatestReplySlot<BatteryModelLoad>()
+    var lastReplyLoad: BatteryModelLoad? { loadSlot.latest }
 
     init(choiceID: String, turnstile: GenerationTurnstile, reasoning: ResolvedReasoning, engine: ReasoningEngineKind,
          answerTokens: Int, temperature: Float, topP: Float? = nil) {
@@ -261,6 +275,7 @@ final class TonamoxReplyEngine: ReplyEngine {
     func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
         -> AsyncThrowingStream<String, Error> {
         let replyID = statsSlot.begin()
+        let loadID = loadSlot.begin()
         let weights = try LocalModelCatalog.readyModel(for: choiceID)
         if turn.image != nil, let refusal = ChatImageSupport.refusal(for: .localModel(
             acceptsImages: weights.capabilities.contains(.vision), isGGUF: weights.format == .gguf)) {
@@ -273,6 +288,7 @@ final class TonamoxReplyEngine: ReplyEngine {
         let reasoning = self.reasoning
         let engine = self.engine
         let answerTokens = self.answerTokens
+        let minimumAnswerTokens = turn.minimumAnswerTokens
         let choiceID = self.choiceID
         let temperature = self.temperature
         let topP = self.topP
@@ -293,7 +309,11 @@ final class TonamoxReplyEngine: ReplyEngine {
                         let llm: Tonamox
                         do {
                             llm = try await SingleResidentLoad.load(
-                                weights, in: SharedModelCache(temperature: temperature, topP: topP, onProgress: progress)
+                                weights,
+                                in: SharedModelCache(temperature: temperature, topP: topP, onProgress: progress),
+                                availableMemory: HardwareProfile.availableMemoryBytes,
+                                willLoad: { self?.loadSlot.publish(.unfinished, for: loadID) },
+                                report: { self?.loadSlot.publish($0, for: loadID) }
                             )
                         } catch let error where ModelLoadFailure.wraps(error) {
                             throw ModelLoadFailure(message: TerminalChatViewModel.describe(error))
@@ -317,6 +337,10 @@ final class TonamoxReplyEngine: ReplyEngine {
                                                             answerTokens: answerTokens)
                         self?.lastReplyLimit = budget.limit
                         if let refusal = budget.limit?.refusal { throw ReplyBudgetRefusal(message: refusal) }
+                        if let limit = budget.limit, let minimumAnswerTokens,
+                           limit.leavesLess(than: minimumAnswerTokens) {
+                            throw ReplyBudgetRefusal(message: limit.note ?? "")
+                        }
                         // The template opened the block in the prompt: without the tag, reasoning cut off by the
                         // token limit would read as the answer and its fences as commands.
                         let opened = llm.promptOpenedReasoningTag(for: options) ?? ""
@@ -382,7 +406,7 @@ struct ModelLoadFailure: LocalizedError {
     }
 }
 
-/// The prompt leaves no room for an answer in the model's window; nothing was decoded.
+/// The prompt leaves no room for an answer in the model's window, or less than the turn asks for; nothing was decoded.
 struct ReplyBudgetRefusal: LocalizedError {
     let message: String
 
@@ -571,7 +595,7 @@ final class RemoteReplyEngine: ReplyEngine {
         HybridSettings.shared.consent.declinePending()
     }
 
-    private static func requestMaxTokens(_ kind: RemoteEngineKind, planned: Int) -> Int {
+    static func requestMaxTokens(_ kind: RemoteEngineKind, planned: Int) -> Int {
         switch kind {
         case .preset(let id): ProviderPreset.preset(id).requestMaxTokens(planned)
         case .compatibleServer: planned
@@ -635,7 +659,7 @@ enum RemoteReplyError: LocalizedError, Equatable {
         switch self {
         case .refused(.policyOff): String(localized: "El envío remoto está desactivado en «Claves API y envío remoto».")
         case .refused(.cloudNotAllowed):
-            String(localized: "Activa «Allow cloud providers» en «Claves API y envío remoto» para usar este motor.")
+            String(localized: "Activa «Permitir proveedores en la nube» en «Claves API y envío remoto» para usar este motor.")
         case .refused(.offline): String(localized: "Sin conexión: el motor en la nube no está disponible.")
         case .refused(.overCostCap):
             String(localized: "Superarías el límite de gasto de la sesión. Súbelo en «Claves API y envío remoto» o empieza una sesión nueva.")

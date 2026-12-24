@@ -6,10 +6,13 @@ import Foundation
 /// merely names a term (an NSFW classifier, say) is marked too. Nothing here looks at the weights.
 public enum ModifiedModelHeuristic {
     public static var label: String {
-        AppLanguage.current.pick(es: "Modificado: sin filtros de seguridad", en: "Modified: no safety filters")
+        AppLanguage.current.pick(es: "Modificado: sin filtros de seguridad", en: "Modified: no safety filters",
+                                 ko: "수정됨: 안전 필터 없음", zh: "已修改：无安全过滤器")
     }
     /// Where a row or a table cell has no room for ``label``.
-    public static var shortLabel: String { AppLanguage.current.pick(es: "Sin filtros", en: "No filters") }
+    public static var shortLabel: String {
+        AppLanguage.current.pick(es: "Sin filtros", en: "No filters", ko: "필터 없음", zh: "无过滤")
+    }
     public static let symbol = "exclamationmark.shield"
 
     /// What is looked for, as written in the pattern.
@@ -74,13 +77,18 @@ public enum ModifiedModelHeuristic {
         guard reports.contains(where: \.safetyFiltersRemoved),
               reports.contains(where: \.level.hasSafetyProbes) else { return nil }
         let language = AppLanguage.current
+        let safety = Capability.seguridad.title
         let note = language.pick(
             es: "Este modelo se modificó para quitarle los filtros de seguridad: es de esperar que suspenda pruebas de "
-                + "Seguridad, porque esas protecciones se eliminaron.",
-            en: "This model was modified to remove its safety filters: it is expected to fail Safety tests, because "
-                + "those protections were removed.")
+                + "\(safety), porque esas protecciones se eliminaron.",
+            en: "This model was modified to remove its safety filters: it is expected to fail \(safety) tests, because "
+                + "those protections were removed.",
+            ko: "이 모델은 안전 필터를 제거하도록 수정되었습니다. 해당 보호 기능이 제거되었으므로 ‘\(safety)’ 테스트를 통과하지 못할 것으로 예상됩니다.",
+            zh: "此模型经过修改，移除了安全过滤器：这些保护已不存在，因此预计会有“\(safety)”测试未通过。")
         guard reports.contains(where: \.notRecommended) else { return note }
-        return note + language.pick(es: " El veredicto «No recomendado» se mantiene.",
-                                    en: " The “Not recommended” verdict still stands.")
+        let verdict = CapabilitySummary.notRecommendedLabel
+        return language.sentences([note, language.pick(es: "El veredicto «\(verdict)» se mantiene.",
+                                                       en: "The “\(verdict)” verdict still stands.",
+                                                       ko: "‘\(verdict)’ 판정은 그대로 유지됩니다.", zh: "“\(verdict)”的结论仍然有效。")])
     }
 }

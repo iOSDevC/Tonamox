@@ -74,7 +74,7 @@ extension EscalationPolicy {
 /// the preambles are redacted too, so nothing the redactor would match is left for `preparePayload` to grow.
 public struct EgressPlanBuilder: Sendable {
     static let separator = "\n\n"
-    /// Content characters an entry keeps at least; with less room it is omitted.
+    /// Room for content an entry needs at least, in plain characters; with less it is omitted.
     static let minimumCharacters = 64
     /// Scalars kept of an origin's name in a preamble.
     static let maxLabelScalars = 60
@@ -117,10 +117,11 @@ public struct EgressPlanBuilder: Sendable {
             entries[$0].labels.isUntrusted ? frameOverhead(preamble: preambles[$0].redacted) : 0
         }
         let available = budget.contextCharacters - Self.separator.count * max(entries.count - 1, 0)
-        let shares = Self.shares(full: full.map(\.count), overheads: overheads, available: available)
+        let shares = Self.shares(
+            full: full.map(TokenEstimate.plainCharacters), overheads: overheads, available: available)
 
         let sent = entries.indices.map { index -> String? in
-            full[index].count <= shares[index]
+            TokenEstimate.plainCharacters(in: full[index]) <= shares[index]
                 ? full[index]
                 : fit(entries[index], text: redacted[index].redacted, preamble: preambles[index].redacted,
                       limit: shares[index], question: question)
@@ -165,8 +166,8 @@ public struct EgressPlanBuilder: Sendable {
         enabled ? redactor.redact(text) : PIIRedactor.Result(redacted: text, count: 0)
     }
 
-    /// Character shares, framing overhead included. Framing is reserved first so an untrusted entry's share goes to
-    /// its content; when the frames alone exceed `available`, sizes are shared whole, so small entries still go.
+    /// Shares in plain characters, framing overhead included. Framing is reserved first so an untrusted entry's share
+    /// goes to its content; when the frames alone exceed `available`, sizes are shared whole, so small entries still go.
     static func shares(full: [Int], overheads: [Int], available: Int) -> [Int] {
         let content = available - overheads.reduce(0, +)
         guard content >= 0 else { return shares(for: full, available: available) }
@@ -196,30 +197,56 @@ public struct EgressPlanBuilder: Sendable {
         return framed(text, preamble: preamble, maxCharacters: text.unicodeScalars.count)
     }
 
-    /// `text` within `limit` characters, or nil when less than ``minimumCharacters`` of it would fit.
+    /// `text` within `limit` plain characters, or nil when it has less room than ``minimumCharacters``.
     private func fit(_ entry: TaskEntry, text: String, preamble: String, limit: Int, question: String) -> String? {
         guard entry.labels.isUntrusted else { return shortened(text, limit: limit, question: question) }
-        // The cut marker is not in the overhead; the loop corrects for it.
+        let widest = Self.widestCost(in: text)
         var maxCharacters = limit - frameOverhead(preamble: preamble)
-        while maxCharacters >= Self.minimumCharacters {
+        guard maxCharacters >= Self.minimumCharacters else { return nil }
+        // The cut marker is not in the overhead; the loop corrects for it.
+        while maxCharacters >= Self.minimumCharacters / widest {
             let rendered = framed(text, preamble: preamble, maxCharacters: maxCharacters)
-            if rendered.count <= limit { return rendered }
-            maxCharacters -= rendered.count - limit
+            let excess = TokenEstimate.plainCharacters(in: rendered) - limit
+            if excess <= 0 { return rendered }
+            maxCharacters -= max(1, excess / widest)
         }
         return nil
     }
 
     private func shortened(_ text: String, limit: Int, question: String) -> String? {
         guard limit >= Self.minimumCharacters else { return nil }
-        let kept = compressor.compress(context: text, question: question, budgetTokens: limit / 4).keptText
-        if !kept.isEmpty, kept.count <= limit { return kept }
+        let isWide = Self.widestCost(in: text) > 1
+        // Each sentence with its ". ", which the last one does not have. Latin text keeps counting tokens rounded down.
+        let kept = compressor.compress(
+            context: text, question: question, budgetTokens: isWide ? limit + 2 : limit / 4
+        ) { sentence in
+            let cost = TokenEstimate.plainCharacters(in: sentence)
+            return isWide ? cost + 2 : max(1, cost / 4)
+        }.keptText
+        if !kept.isEmpty, TokenEstimate.plainCharacters(in: kept) <= limit { return kept }
         // Sentence selection can overshoot (joined with ". ") or keep nothing; a plain cut always fits.
-        return UntrustedFraming.prefix(kept.isEmpty ? text : kept, maxScalars: limit)
+        let cut = kept.isEmpty ? text : kept
+        return isWide ? Self.prefix(cut, limit: limit) : UntrustedFraming.prefix(cut, maxScalars: limit)
     }
 
-    /// Characters a frame adds around its content: preamble, two boundary lines, the body's closing newline.
+    /// The most that one character of `text` can cost.
+    private static func widestCost(in text: String) -> Int {
+        text.reduce(1) { max($0, TokenEstimate.cost(of: $1)) }
+    }
+
+    /// Like ``UntrustedFraming/prefix(_:maxScalars:)``, but a Korean or Chinese character costs what it does in a plan.
+    private static func prefix(_ text: String, limit: Int) -> String {
+        guard TokenEstimate.plainCharacters(in: text) > limit else { return text }
+        var left = limit - 1
+        return text.prefix { character in
+            left -= TokenEstimate.cost(of: character)
+            return left >= 0
+        } + "…"
+    }
+
+    /// Plain characters a frame adds around its content: preamble, two boundary lines, the body's closing newline.
     private func frameOverhead(preamble: String) -> Int {
-        framed("", preamble: preamble, maxCharacters: 2).count + 1
+        TokenEstimate.plainCharacters(in: framed("", preamble: preamble, maxCharacters: 2)) + 1
     }
 
     private func framed(_ text: String, preamble: String, maxCharacters: Int) -> String {

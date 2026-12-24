@@ -104,10 +104,9 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     func testUnpricedCloudTargetAsksConsentWithUnknownCost() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let gate = RecordingConsentGate()
         do {
-            _ = try await HybridEscalator(ledger: CostLedger()).routeAndEscalate(
+            _ = try await HybridEscalator.connected().routeAndEscalate(
                 policy: EscalationPolicy(mode: .askEachTime, allowCloud: true),
                 context: "short", question: "What is the safest fix here?",
                 localAnswer: "I'm not sure, I cannot help with that.",
@@ -118,12 +117,11 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     func testPricedCloudTargetAsksConsentWithLedgerProjection() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let ledger = CostLedger()
         ledger.setPrice(TokenPrice(inputUSDPerMillion: 1, outputUSDPerMillion: 2), provider: "test.fake")
         let gate = RecordingConsentGate()
         do {
-            _ = try await HybridEscalator(ledger: ledger).routeAndEscalate(
+            _ = try await HybridEscalator.connected(ledger: ledger).routeAndEscalate(
                 policy: EscalationPolicy(mode: .askEachTime, allowCloud: true),
                 context: "short", question: "What is the safest fix here?",
                 localAnswer: "I'm not sure, I cannot help with that.",
@@ -144,7 +142,7 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     private func routeWeakAnswer(ledger: CostLedger, consent: any ConsentGate) async throws -> HybridEscalator.Result? {
-        try await HybridEscalator(ledger: ledger).routeAndEscalate(
+        try await HybridEscalator.connected(ledger: ledger).routeAndEscalate(
             policy: EscalationPolicy(mode: .askEachTime, allowCloud: true, costCapUSDPerSession: 1),
             context: "short", question: "unique \(UUID().uuidString)",
             localAnswer: "I'm not sure, I cannot help with that.",
@@ -152,7 +150,6 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     func testOverCapOfferIsDeclinedByTheDefaultGateMethod() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let ledger = spentLedger()
         do {
             _ = try await routeWeakAnswer(ledger: ledger, consent: ApprovingConsentGate())
@@ -162,7 +159,6 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     func testGateSeesTheCapAndCanOverrideIt() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let ledger = spentLedger()
         let gate = OfferRecordingGate(approves: true)
 
@@ -178,7 +174,6 @@ final class RouteAndEscalateTests: XCTestCase {
     }
 
     func testUnpricedSessionCallsReachTheGateAsCostUnknown() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let ledger = CostLedger()
         ledger.setPrice(TokenPrice(inputUSDPerMillion: 1, outputUSDPerMillion: 1), provider: "test.fake")
         ledger.record(provider: "unpriced", usage: nil, origin: .cloud, compressionRatio: nil)
@@ -193,11 +188,27 @@ final class RouteAndEscalateTests: XCTestCase {
         XCTAssertEqual(gate.offers.first?.unpricedRecordCount, 1)
     }
 
+    func testOfflineCloudTargetIsNeitherOfferedNorCalled() async throws {
+        try await assertCloudRoute(isConnected: false, calls: 0)
+        try await assertCloudRoute(isConnected: true, calls: 1)
+    }
+
+    private func assertCloudRoute(isConnected: Bool, calls: Int) async throws {
+        let provider = ScriptedTaskProvider()
+        let gate = OfferRecordingGate(approves: true)
+        let result = try await HybridEscalator.connected(isConnected).routeAndEscalate(
+            policy: EscalationPolicy(mode: .askEachTime, allowCloud: true),
+            context: "short", question: "unique \(UUID().uuidString)", localAnswer: "I'm not sure.", consent: gate,
+            targets: [RemoteTarget(provider: provider, modelID: "fake", contextLength: 8192, origin: .cloud)])
+        XCTAssertEqual(result != nil, isConnected)
+        XCTAssertEqual(gate.offers.count, calls)
+        XCTAssertEqual(provider.calls, calls)
+    }
+
     /// About 1,600 tokens; keepRatio 0.3 of a 2,048-token window minus 64 compresses it to 550.
     private static let longContext = String(repeating: "Bananas are a yellow fruit grown in warm places. ", count: 130)
 
     func testOfferIsPricedFromThePayloadSent() async throws {
-        try XCTSkipUnless(NetworkMonitor.shared.isOnline, "cloud routing needs a network path (R3)")
         let ledger = CostLedger()
         ledger.setPrice(TokenPrice(inputUSDPerMillion: 1000, outputUSDPerMillion: 0), provider: "test.fake")
         let target = RemoteTarget(provider: FakeRemoteProvider(answer: "CLOUD"), modelID: "fake",
@@ -206,7 +217,7 @@ final class RouteAndEscalateTests: XCTestCase {
         let question = "Which fruit is yellow? \(UUID().uuidString)"
 
         do {
-            _ = try await HybridEscalator(ledger: ledger).routeAndEscalate(
+            _ = try await HybridEscalator.connected(ledger: ledger).routeAndEscalate(
                 policy: EscalationPolicy(mode: .askEachTime, allowCloud: true, costCapUSDPerSession: 1, keepRatio: 0.3),
                 context: Self.longContext, question: question,
                 localAnswer: "I'm not sure.", consent: gate, maxTokens: 64, targets: [target])

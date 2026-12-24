@@ -844,6 +844,7 @@ final class CapabilityRunner: ObservableObject {
         watchdog.cancel()
         currentAttempt = nil
         captureRuntime(from: engine)
+        openRun?.recordLoad(engine.lastReplyLoad)
         let activeSeconds = attemptClock?.elapsed(at: .now) ?? .zero
         let seconds = Self.seconds(activeSeconds)
         let measured = ProbePerf(stats: engine.lastReplyStats, start: startSample, end: .current(),
@@ -866,7 +867,7 @@ final class CapabilityRunner: ObservableObject {
             previousAttemptCutOff = true
             rows[index].finish(.timedOut)
             if attemptSkipped {
-                rows[index].reason = String(localized: "Saltada a mano a los \(Int(seconds)) s.")
+                rows[index].reason = Self.skippedReason(seconds: Int(seconds))
             } else {
                 rows[index].reason = firstDeltaAt == nil ? "" : ReplyLength.timeoutReason(
                     seconds: replySeconds, tokens: runLength.tokens + (runReasoning.extraTokens ?? 0))
@@ -923,8 +924,11 @@ final class CapabilityRunner: ObservableObject {
                               perf: ProbePerf?) -> AttemptOutcome {
         let description = TerminalChatViewModel.describe(error)
         let errorClass = ProbeErrorClass(Self.errorKind(error), partialReply: rows[index].reply)
+        let reason = AppLanguage.$override.withValue(errorClass.reasonLanguage) {
+            Self.probeFailureReason(error, engine: engine)
+        }
         guard let finished = errorClass.finishedRow(probe: rows[index].probe, reply: rows[index].reply,
-                                                    errorReason: Self.probeFailureReason(error, engine: engine)) else {
+                                                    errorReason: reason) else {
             return errorClass == .busy ? .serverBusy(description) : .stop(description)
         }
         rows[index].finish(finished.state)
@@ -1144,6 +1148,13 @@ final class CapabilityRunner: ObservableObject {
             return ([graded, cut, engine.lastReplyLimit?.note, window].compactMap { $0 }.filter { !$0.isEmpty })
                 .joined(separator: " ")
         }
+    }
+
+    /// Saved with the row, which the judge can read when it kept a reply.
+    static func skippedReason(seconds: Int) -> String {
+        let language = AppLanguage.current.forJudgedReasons
+        return String(localized: "Saltada a mano a los \(seconds) s.",
+                      bundle: language.appStrings, locale: language.appStringsLocale)
     }
 
     /// Echo answers at once; the pause keeps Cancelar reachable for the simulator check.

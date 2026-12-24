@@ -66,14 +66,17 @@ struct ReasoningChip: View {
     var body: some View {
         if let state = ReasoningControlState(chat: chat, choicesData: choicesData, globalOff: globalOff, level: level),
            state.capability.showsChip {
+            // A task's local steps never think, whatever this chip says.
+            let isUnused = chat.taskMode.isOn && chat.taskChipBlock == nil
             chip(state)
+                .opacity(isUnused ? 0.5 : 1)
                 .disabled(chat.isRunningCapabilityTests)
                 .alert(Text(verbatim: ReasoningControlText.lockedOnNote), isPresented: $showsLockedNote) {
                     Button("OK", role: .cancel) {}
                 }
                 .accessibilityLabel(Text(verbatim: ReasoningControlText.accessibilityLabel(state.resolved,
                                                                                    control: state.capability.effort)))
-                .accessibilityHint(Text(verbatim: state.capability.showsEffort
+                .accessibilityHint(Text(verbatim: isUnused ? TaskChatText.localStepsNote : state.capability.showsEffort
                     ? ReasoningControlText.chipEffortHint : ReasoningControlText.chipHint))
                 .accessibilityAddTraits(state.resolved.isOn == true ? .isSelected : [])
                 .accessibilityIdentifier("terminal.reasoningChip")

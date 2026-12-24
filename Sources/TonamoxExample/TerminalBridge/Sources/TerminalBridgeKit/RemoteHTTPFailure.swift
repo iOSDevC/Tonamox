@@ -35,6 +35,8 @@ public enum RemoteHTTPErrorText {
         switch AppLanguage.current {
         case .es: spanishMessage(failure)
         case .en: englishMessage(failure)
+        case .ko: koreanMessage(failure)
+        case .zhHans: chineseMessage(failure)
         }
     }
 
@@ -116,6 +118,82 @@ public enum RemoteHTTPErrorText {
         let sentence = base.hasSuffix(".") ? base : base + "."
         guard let detail = failure.detail else { return sentence }
         return sentence + " Detail: “\(detail)”."
+    }
+
+    private static func koreanMessage(_ failure: RemoteHTTPFailure) -> String {
+        let name = failure.providerName ?? "서버"
+        let code = "(코드 \(failure.status))"
+        let detail = failure.detail.map { ["세부 정보: ‘\($0)’."] } ?? []
+        if let limit = failure.limit {
+            let sentence = limit.sentence(providerName: name, code: code, consoleURL: failure.consoleURL)
+            return AppLanguage.ko.sentences([sentence] + detail)
+        }
+        let base: String
+        switch failure.status {
+        case 300..<400:
+            return "서버가 요청을 다른 주소로 리디렉션하려고 했습니다\(code). 리디렉션을 따르지 않았습니다."
+        case ..<0:
+            guard !detail.isEmpty else { return "서버가 HTTP 응답을 반환하지 않았습니다." }
+            base = "\(name)에서 답변 중에 오류를 반환했습니다."
+        case 401, 403:
+            base = "\(name)의 키가 유효하지 않거나 이 요청에 대한 권한이 없습니다\(code)."
+        case 402:
+            let console = failure.consoleURL.map { " 콘솔에서 크레딧을 충전하십시오(\($0.absoluteString))." } ?? ""
+            base = "\(name)에 잔액이 없거나 결제가 필요합니다\(code).\(console)"
+        case 404:
+            base = "\(name)에서 모델을 찾을 수 없습니다\(code). 식별자를 확인하십시오."
+        case 408, 504:
+            base = "\(name)의 응답 시간이 초과되었습니다\(code)."
+        case 413:
+            base = "요청이 너무 커서 \(name)에서 처리할 수 없습니다\(code). 메시지 또는 붙여넣은 출력을 줄이십시오."
+        case 400, 422:
+            base = "\(name)에서 요청을 거부했습니다\(code)."
+        case 429:
+            base = "\(name)의 요청 한도 또는 할당량에 도달했습니다\(code). 잠시 후 다시 시도하십시오."
+        case 500..<600:
+            base = "\(failure.providerName.map { "제공업체 " + $0 } ?? name) 오류\(code). 나중에 다시 시도하십시오."
+        default:
+            base = "\(name)에서 오류로 응답했습니다\(code)."
+        }
+        return AppLanguage.ko.sentences([base] + detail)
+    }
+
+    private static func chineseMessage(_ failure: RemoteHTTPFailure) -> String {
+        let name = failure.providerName ?? "服务器"
+        let code = "（代码\(failure.status)）"
+        let detail = failure.detail.map { ["详细信息：“\($0)”。"] } ?? []
+        if let limit = failure.limit {
+            let sentence = limit.sentence(providerName: name, code: code, consoleURL: failure.consoleURL)
+            return AppLanguage.zhHans.sentences([sentence] + detail)
+        }
+        let base: String
+        switch failure.status {
+        case 300..<400:
+            return "服务器试图将请求重定向到其他地址\(code)；未跟随重定向。"
+        case ..<0:
+            guard !detail.isEmpty else { return "服务器未返回HTTP响应。" }
+            base = "\(name)在回答过程中返回了错误。"
+        case 401, 403:
+            base = "\(name)的密钥无效，或没有执行此请求的权限\(code)。"
+        case 402:
+            let console = failure.consoleURL.map { "请在其控制台充值（\($0.absoluteString)）。" } ?? ""
+            base = "你在\(name)的余额不足，或需要付款\(code)。\(console)"
+        case 404:
+            base = "\(name)找不到该模型\(code)：请检查标识符。"
+        case 408, 504:
+            base = "\(name)响应超时\(code)。"
+        case 413:
+            base = "请求过大，\(name)无法处理\(code)：请缩短消息或粘贴的输出。"
+        case 400, 422:
+            base = "\(name)拒绝了请求\(code)。"
+        case 429:
+            base = "已达到\(name)的请求上限或配额\(code)。请稍后再试。"
+        case 500..<600:
+            base = "\(failure.providerName.map { "提供商" + $0 } ?? name)出错\(code)。请稍后再试。"
+        default:
+            base = "\(name)返回了错误\(code)。"
+        }
+        return AppLanguage.zhHans.sentences([base] + detail)
     }
 
     /// The provider's message from the common shapes: `{"error":{"message"}}`, `{"error":"…"}` (with Venice's

@@ -26,6 +26,12 @@ import Testing
         ])
     }
 
+    @Test func thePlainTextLabelFollowsTheLanguage() {
+        #expect(AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { ProbeTextPart.languageLabel("text") }
+        } == ["Texto", "Text", "텍스트", "文本"])
+    }
+
     @Test func languageLabelsAreReadable() {
         #expect(ProbeTextPart.languageLabel("c") == "C")
         #expect(ProbeTextPart.languageLabel("sql") == "SQL")

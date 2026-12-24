@@ -22,18 +22,29 @@ public enum KeyboardReadiness: Hashable, Sendable {
         case (.ready, _): nil
         case (.off, .es): "El teclado Bluetooth no está activado."
         case (.off, .en): "The Bluetooth keyboard is not turned on."
+        case (.off, .ko): "Bluetooth 키보드가 켜져 있지 않습니다."
+        case (.off, .zhHans): "蓝牙键盘未打开。"
         case (.bluetoothUnavailable(let problem), _): problem
         case (.waitingForHost, .es): "Ningún ordenador conectado al teclado Bluetooth."
         case (.waitingForHost, .en): "No computer connected to the Bluetooth keyboard."
+        case (.waitingForHost, .ko): "Bluetooth 키보드에 연결된 컴퓨터가 없습니다."
+        case (.waitingForHost, .zhHans): "没有电脑连接到蓝牙键盘。"
         case (.multipleHosts(let count), .es):
             "Hay más de un ordenador conectado (\(count)); deja conectado solo el que debe recibir la orden."
         case (.multipleHosts(let count), .en):
             "More than one computer is connected (\(count)); leave connected only the one that should receive the "
                 + "command."
+        case (.multipleHosts(let count), .ko):
+            "컴퓨터가 두 대 이상 연결되어 있습니다(\(count)대). 명령어를 받을 컴퓨터만 연결된 상태로 두십시오."
+        case (.multipleHosts(let count), .zhHans): "已连接多台电脑（\(count)台）；请只保留应接收命令的那一台。"
         case (.capsLockOn, .es): "Bloq Mayús está activado en el ordenador; desactívalo antes de teclear."
         case (.capsLockOn, .en): "The computer has Caps Lock on; turn it off before typing."
+        case (.capsLockOn, .ko): "컴퓨터에 Caps Lock이 켜져 있습니다. 입력하기 전에 끄십시오."
+        case (.capsLockOn, .zhHans): "电脑的大写锁定已打开；输入前请将其关闭。"
         case (.busy, .es): "Ya se está tecleando otra línea."
         case (.busy, .en): "Another line is already being typed."
+        case (.busy, .ko): "이미 다른 줄을 입력하고 있습니다."
+        case (.busy, .zhHans): "正在输入另一行。"
         }
     }
 
@@ -126,14 +137,23 @@ public enum HelperLineActivity: Hashable, Sendable {
 /// The keyboard's write decisions as pure functions. Reuses `CommandWriteStep` and the helper's
 /// acknowledgement rule; a keyboard has no write-ID dedupe, so every retype asks.
 public enum KeyboardWriteFlow {
-    public static let helperBusyReason = "El ayudante de la Mac está escribiendo esta línea."
-    public static let possiblyTruncatedReason = "La respuesta terminó dentro del bloque: esta línea puede estar cortada."
+    public static var helperBusyReason: String {
+        AppLanguage.current.pick(es: "El ayudante de la Mac está escribiendo esta línea.",
+                                 en: "The Mac helper is typing this line.",
+                                 ko: "Mac 도우미가 이 줄을 입력하고 있습니다.", zh: "Mac助手正在输入此行。")
+    }
+    public static var possiblyTruncatedReason: String {
+        AppLanguage.current.pick(es: "La respuesta terminó dentro del bloque: esta línea puede estar cortada.",
+                                 en: "The reply ended inside the block: this line may be cut off.",
+                                 ko: "답변이 블록 안에서 끝났습니다. 이 줄이 잘렸을 수 있습니다.",
+                                 zh: "回答在代码块内结束：此行可能被截断。")
+    }
 
     /// The line-level gates the view also applies, re-checked before a plan is built. Nil when the line may be typed.
     public static func lineRefusal(_ candidate: CommandCandidate, isPossiblyTruncated: Bool) -> String? {
-        if candidate.isPartOfMultilineCommand { return CommandCandidate.multilineNote + " No se ha enviado nada." }
-        if isPossiblyTruncated { return possiblyTruncatedReason + " No se ha enviado nada." }
-        return nil
+        let reason = candidate.isPartOfMultilineCommand ? CommandCandidate.multilineNote
+            : isPossiblyTruncated ? possiblyTruncatedReason : nil
+        return reason.map { AppLanguage.current.sentences([$0, KeyboardTypingRefusal.nothingSentNote]) }
     }
 
     /// Asks when any of these hold: unacknowledged local warnings; the line was typed by keyboard before or

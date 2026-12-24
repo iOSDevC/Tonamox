@@ -12,27 +12,70 @@ public enum EgressRule: String, CaseIterable, Hashable, Sendable {
     case keychainRead
     case quarantineRemoval
 
-    public var title: String {
+    public var title: String { titleCopy.text }
+
+    private var titleCopy: LocalizedCopy {
         switch self {
-        case .upload: "Envía datos"
-        case .remoteCopy: "Copia a otro equipo"
-        case .rawConnection: "Conexión de red directa"
-        case .remoteCommand: "Orden en otro equipo"
-        case .packageInstall: "Instala paquetes"
-        case .keychainRead: "Lee el llavero"
-        case .quarantineRemoval: "Quita la cuarentena"
+        case .upload: LocalizedCopy(es: "Envía datos", en: "Sends Data", ko: "데이터 전송", zh: "发送数据")
+        case .remoteCopy:
+            LocalizedCopy(es: "Copia a otro equipo",
+                          en: "Copies to Another Computer",
+                          ko: "다른 컴퓨터로 복사", zh: "拷贝到其他电脑")
+        case .rawConnection:
+            LocalizedCopy(es: "Conexión de red directa",
+                          en: "Direct Network Connection",
+                          ko: "직접 네트워크 연결", zh: "直接网络连接")
+        case .remoteCommand:
+            LocalizedCopy(es: "Orden en otro equipo",
+                          en: "Command on Another Computer",
+                          ko: "다른 컴퓨터에서 명령어 실행", zh: "在其他电脑上运行命令")
+        case .packageInstall:
+            LocalizedCopy(es: "Instala paquetes",
+                          en: "Installs Packages",
+                          ko: "패키지 설치", zh: "安装软件包")
+        case .keychainRead:
+            LocalizedCopy(es: "Lee el llavero",
+                          en: "Reads the Keychain",
+                          ko: "키체인 읽기", zh: "读取钥匙串")
+        case .quarantineRemoval:
+            LocalizedCopy(es: "Quita la cuarentena",
+                          en: "Removes the Quarantine",
+                          ko: "격리 표시 제거", zh: "移除隔离标记")
         }
     }
 
-    public var explanation: String {
+    public var explanation: String { explanationCopy.text }
+
+    private var explanationCopy: LocalizedCopy {
         switch self {
-        case .upload: "Sube un archivo o el resultado de una orden a un servidor."
-        case .remoteCopy: "Copia archivos a un equipo remoto."
-        case .rawConnection: "Abre una conexión de red con nc, ncat o socat."
-        case .remoteCommand: "Ejecuta una orden en otro equipo por ssh."
-        case .packageInstall: "Descarga e instala o ejecuta código de un repositorio de paquetes."
-        case .keychainRead: "Lee contraseñas o el contenido del llavero."
-        case .quarantineRemoval: "Quita a un archivo descargado la marca que hace que macOS lo revise."
+        case .upload:
+            LocalizedCopy(es: "Sube un archivo o el resultado de una orden a un servidor.",
+                          en: "Uploads a file or a command's output to a server.",
+                          ko: "파일이나 명령어 출력을 서버에 업로드합니다.", zh: "将文件或命令输出上传到服务器。")
+        case .remoteCopy:
+            LocalizedCopy(es: "Copia archivos a un equipo remoto.",
+                          en: "Copies files to a remote computer.",
+                          ko: "파일을 원격 컴퓨터로 복사합니다.", zh: "将文件拷贝到远程电脑。")
+        case .rawConnection:
+            LocalizedCopy(es: "Abre una conexión de red con nc, ncat o socat.",
+                          en: "Opens a network connection with nc, ncat or socat.",
+                          ko: "nc, ncat 또는 socat으로 네트워크 연결을 엽니다.", zh: "使用nc、ncat或socat打开网络连接。")
+        case .remoteCommand:
+            LocalizedCopy(es: "Ejecuta una orden en otro equipo por ssh.",
+                          en: "Runs a command on another computer over ssh.",
+                          ko: "ssh를 통해 다른 컴퓨터에서 명령어를 실행합니다.", zh: "通过ssh在其他电脑上运行命令。")
+        case .packageInstall:
+            LocalizedCopy(es: "Descarga e instala o ejecuta código de un repositorio de paquetes.",
+                          en: "Downloads and installs or runs code from a package repository.",
+                          ko: "패키지 저장소에서 코드를 다운로드하여 설치하거나 실행합니다.", zh: "从软件包仓库下载代码并安装或运行。")
+        case .keychainRead:
+            LocalizedCopy(es: "Lee contraseñas o el contenido del llavero.",
+                          en: "Reads passwords or the keychain's contents.",
+                          ko: "암호나 키체인의 내용을 읽습니다.", zh: "读取密码或钥匙串的内容。")
+        case .quarantineRemoval:
+            LocalizedCopy(es: "Quita a un archivo descargado la marca que hace que macOS lo revise.",
+                          en: "Removes the mark that makes macOS check a downloaded file.",
+                          ko: "macOS가 다운로드한 파일을 검사하도록 하는 표시를 제거합니다.", zh: "移除让macOS检查已下载文件的标记。")
         }
     }
 }

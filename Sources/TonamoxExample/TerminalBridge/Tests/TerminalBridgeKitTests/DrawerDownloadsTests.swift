@@ -54,6 +54,17 @@ private func download(_ stage: DownloadActivityContent.Stage, done: Int64 = 1_20
         #expect(DrawerDownloads.title == "Descargas en curso")
     }
 
+    @Test func titleAndHintFollowTheAppLanguage() {
+        AppLanguage.$override.withValue(.en) {
+            #expect(DrawerDownloads.title == "Downloads in Progress")
+            #expect(DrawerDownloads.rowHint == "Opens Downloads.")
+        }
+        AppLanguage.$override.withValue(.es) {
+            #expect(DrawerDownloads.title == "Descargas en curso")
+            #expect(DrawerDownloads.rowHint == "Abre Descargas.")
+        }
+    }
+
     @Test func failedWithAReasonShowsTheReasonInTheCaptionAndVoiceOver() throws {
         let failed = try #require(DrawerDownloads.row(fileKey: "k", content: download(.failed,
                                                                                         message: "Sin conexión")))

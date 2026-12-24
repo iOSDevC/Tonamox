@@ -7,10 +7,14 @@ import TonamoxCore
 struct RemoteConsentSheet: View {
     let request: UIConsentGate.Request
     let gate: UIConsentGate
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var title: Text { Text("¿Enviar fuera del iPhone?") }
 
     var body: some View {
         NavigationStack {
             Form {
+                ConsentTitleSection(title: title)
                 Section("Destino") {
                     LabeledContent("Proveedor", value: request.target.provider.displayName)
                     LabeledContent("Modelo", value: request.target.modelID)
@@ -19,9 +23,12 @@ struct RemoteConsentSheet: View {
                         value: request.target.isLocalNetwork
                             ? String(localized: "Tu red local (no comprobado que sea tuyo)") : String(localized: "Nube")
                     )
-                    Text(verbatim: Self.retentionText(request.target.provider))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    let retention = Self.retentionText(request.target.provider)
+                    if !retention.isEmpty {
+                        Text(verbatim: retention)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     if RemoteTargets.sendsInClearToEncryptedModel(
                         providerID: request.target.provider.id, modelID: request.target.modelID) {
                         Label {
@@ -54,17 +61,22 @@ struct RemoteConsentSheet: View {
                     payloadSection(payload)
                 }
             }
-            .navigationTitle("¿Enviar fuera del iPhone?")
+            .navigationTitle(typeSize.isAccessibilitySize ? Text(verbatim: "") : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("No enviar") { gate.resolve(false, requestID: request.id) }
                         .accessibilityIdentifier("consent.decline")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Enviar") { gate.resolve(true, requestID: request.id) }
-                        .accessibilityIdentifier("consent.send")
+                if request.approveTitle == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Enviar") { gate.resolve(true, requestID: request.id) }
+                            .accessibilityIdentifier("consent.send")
+                    }
                 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let title = request.approveTitle { approveBar(title) }
             }
             .interactiveDismissDisabled()
             // Fail closed: a sheet that goes away without an answer declines.
@@ -72,10 +84,29 @@ struct RemoteConsentSheet: View {
         }
     }
 
+    /// A title that says its scope does not fit in the navigation bar next to the sheet's own.
+    private func approveBar(_ title: String) -> some View {
+        Button {
+            gate.resolve(true, requestID: request.id)
+        } label: {
+            Text(verbatim: title)
+                .fontWeight(.semibold)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .accessibilityIdentifier("consent.send")
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
     private func payloadSection(_ payload: EscalationPayload) -> some View {
         Section {
             LabeledContent("Redacción", value: Self.redactionText(payload))
-            LabeledContent("Salida máxima", value: "\(payload.maxTokens) tokens")
+            LabeledContent("Salida máxima", value: AppLanguage.current.tokenCount(payload.maxTokens))
             if let system = payload.systemPrompt {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Instrucciones del sistema").font(.caption.bold())
@@ -106,7 +137,8 @@ struct RemoteConsentSheet: View {
     private static func redactionText(_ payload: EscalationPayload) -> String {
         guard payload.redactionEnabled else { return String(localized: "Desactivada") }
         switch payload.redactedPIICount {
-        case 0: return String(localized: "Activada · nada encontrado")
+        case 0:
+            return String(localized: "Activada · ningún patrón conocido encontrado. Es solo una ayuda: revisa el texto.")
         case 1: return String(localized: "Activada · 1 elemento sustituido")
         default: return String(localized: "Activada · \(payload.redactedPIICount) elementos sustituidos")
         }

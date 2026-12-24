@@ -295,25 +295,35 @@ public enum ProviderModelBadge: Hashable, Sendable, CaseIterable {
 
 /// Texts of the full model list.
 public enum ProviderModelListText {
-    public static var privateLabel: String { AppLanguage.current.pick(es: "Privado", en: "Private") }
-    public static var anonymizedLabel: String { AppLanguage.current.pick(es: "Anonimizado", en: "Anonymized") }
-    public static var uncensored: String { AppLanguage.current.pick(es: "Sin censura", en: "Uncensored") }
-    public static var vision: String { AppLanguage.current.pick(es: "Visión", en: "Vision") }
-    public static var reasoning: String { AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning") }
-    public static var tools: String { AppLanguage.current.pick(es: "Herramientas", en: "Tools") }
+    public static var privateLabel: String { AppLanguage.current.pick(es: "Privado", en: "Private",
+                                                                      ko: "비공개", zh: "私密") }
+    public static var anonymizedLabel: String { AppLanguage.current.pick(es: "Anonimizado", en: "Anonymized",
+                                                                         ko: "익명화됨", zh: "已匿名化") }
+    public static var uncensored: String { AppLanguage.current.pick(es: "Sin censura", en: "Uncensored",
+                                                                    ko: "필터 없음", zh: "无过滤") }
+    public static var vision: String { AppLanguage.current.pick(es: "Visión", en: "Vision", ko: "비전", zh: "视觉") }
+    public static var reasoning: String { AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning",
+                                                                   ko: "추론", zh: "推理") }
+    public static var tools: String { AppLanguage.current.pick(es: "Herramientas", en: "Tools", ko: "도구", zh: "工具") }
     public static let beta = "Beta"
-    public static var searchPrompt: String { AppLanguage.current.pick(es: "Buscar modelo", en: "Search Model") }
-    public static var loading: String { AppLanguage.current.pick(es: "Cargando la lista…", en: "Loading the list…") }
+    public static var searchPrompt: String { AppLanguage.current.pick(es: "Buscar modelo", en: "Search Model",
+                                                                      ko: "모델 검색", zh: "搜索模型") }
+    public static var loading: String { AppLanguage.current.pick(es: "Cargando la lista…", en: "Loading the list…",
+                                                                 ko: "목록 로드 중…", zh: "正在加载列表…") }
     public static var noMatches: String {
-        AppLanguage.current.pick(es: "Ningún modelo coincide con la búsqueda.", en: "No model matches the search.")
+        AppLanguage.current.pick(es: "Ningún modelo coincide con la búsqueda.", en: "No model matches the search.",
+                                 ko: "검색과 일치하는 모델이 없습니다.", zh: "没有与搜索匹配的模型。")
     }
-    public static var unknownPrice: String { AppLanguage.current.pick(es: "Precio no indicado", en: "Price not stated") }
+    public static var unknownPrice: String { AppLanguage.current.pick(es: "Precio no indicado", en: "Price not stated",
+                                                                      ko: "가격 정보 없음", zh: "未注明价格") }
     public static var endToEndNote: String {
         AppLanguage.current.pick(
             es: "Admite cifrado de extremo a extremo, pero Tonamox no lo usa: la petición va sin cifrar y Venice ve "
                 + "el texto.",
             en: "It supports end-to-end encryption, but Tonamox does not use it: the request goes unencrypted and "
-                + "Venice sees the text.")
+                + "Venice sees the text.",
+            ko: "종단간 암호화를 지원하지만 Tonamox는 이를 사용하지 않습니다. 요청은 암호화되지 않은 상태로 전송되며 Venice가 텍스트를 보게 됩니다.",
+            zh: "支持端到端加密，但Tonamox不使用该功能：请求以未加密方式发送，Venice会看到文本。")
     }
     public static var privacyExplanation: String {
         AppLanguage.current.pick(
@@ -321,16 +331,24 @@ public enum ProviderModelListText {
                 + "sin tu identidad de Venice, pero ese proveedor ve el texto y Venice no dice qué guarda.",
             en: "Private: according to Venice, it is processed without keeping the content. Anonymized: another "
                 + "provider serves it without your Venice identity, but that provider sees the text and Venice does "
-                + "not say what it keeps.")
+                + "not say what it keeps.",
+            ko: """
+                비공개: Venice에 따르면 내용을 저장하지 않고 처리합니다. 익명화됨: 다른 제공업체가 사용자의 Venice 신원 정보 없이 처리하지만, 해당 제공업체는 텍스트를 보게 되며 \
+                Venice는 그 제공업체가 무엇을 보관하는지 알려 주지 않습니다.
+                """,
+            zh: "私密：据Venice称，处理时不会保存内容。已匿名化：由另一家提供商处理，不包含你的Venice身份信息，但该提供商会看到文本，且Venice未说明其会保存什么。")
     }
 
     public static func showAll(_ preset: ProviderPreset) -> String {
-        AppLanguage.current.pick(es: "Ver todos los modelos de " + preset.shortName,
-                                 en: "See All " + preset.shortName + " Models")
+        let name = preset.shortName
+        return AppLanguage.current.pick(es: "Ver todos los modelos de \(name)", en: "See All \(name) Models",
+                                        ko: "\(name)의 모든 모델 보기", zh: "查看所有\(name)模型")
     }
 
     public static func listTitle(_ preset: ProviderPreset) -> String {
-        AppLanguage.current.pick(es: "Modelos de " + preset.shortName, en: preset.shortName + " Models")
+        let name = preset.shortName
+        return AppLanguage.current.pick(es: "Modelos de \(name)", en: "\(name) Models",
+                                        ko: "\(name) 모델", zh: "\(name)模型")
     }
 
     public static func footer(_ endpoint: ProviderModelListEndpoint) -> String {
@@ -341,36 +359,57 @@ public enum ProviderModelListText {
         case .en:
             "When tapped, Tonamox asks \(endpoint.host) for the list: it is a network request to the provider, "
                 + (endpoint.sendsKey ? "with your key. " : "without your key. ") + "No message is sent."
+        case .ko:
+            endpoint.sendsKey
+                ? """
+                    탭하면 Tonamox가 \(endpoint.host)에 목록을 요청합니다. 이는 제공업체로 보내는 네트워크 요청이며 사용자의 \
+                    키가 포함됩니다. 메시지는 전송되지 않습니다.
+                    """
+                : """
+                    탭하면 Tonamox가 \(endpoint.host)에 목록을 요청합니다. 이는 제공업체로 보내는 네트워크 요청이며 사용자의 \
+                    키는 포함되지 않습니다. 메시지는 전송되지 않습니다.
+                    """
+        case .zhHans:
+            endpoint.sendsKey
+                ? "轻点后，Tonamox会向\(endpoint.host)请求列表：这是发给提供商的网络请求，包含你的密钥。不会发送任何消息。"
+                : "轻点后，Tonamox会向\(endpoint.host)请求列表：这是发给提供商的网络请求，不包含你的密钥。不会发送任何消息。"
         }
     }
 
     public static func loadFailed(_ preset: ProviderPreset, reason: String) -> String {
         AppLanguage.current.pick(
             es: "No se pudo cargar la lista de \(preset.shortName) (\(reason)). Se muestran las sugerencias.",
-            en: "The \(preset.shortName) list could not be loaded (\(reason)). The suggestions are shown.")
+            en: "The \(preset.shortName) list could not be loaded (\(reason)). The suggestions are shown.",
+            ko: "\(preset.shortName) 목록을 로드할 수 없습니다(\(reason)). 제안된 모델을 표시합니다.",
+            zh: "无法加载\(preset.shortName)列表（\(reason)）。将显示建议的模型。")
     }
 
     public static func failureReason(_ error: ProviderModelListError) -> String {
         let language = AppLanguage.current
         return switch error {
-        case .unreadable: language.pick(es: "respuesta ilegible", en: "unreadable response")
-        case .empty: language.pick(es: "lista vacía", en: "empty list")
-        case .tooLarge: language.pick(es: "respuesta demasiado grande", en: "response too large")
+        case .unreadable: language.pick(es: "respuesta ilegible", en: "unreadable response",
+                                        ko: "읽을 수 없는 응답", zh: "响应无法读取")
+        case .empty: language.pick(es: "lista vacía", en: "empty list", ko: "빈 목록", zh: "列表为空")
+        case .tooLarge: language.pick(es: "respuesta demasiado grande", en: "response too large",
+                                      ko: "응답이 너무 큼", zh: "响应过大")
         }
     }
 
     public static func failureReason(status: Int) -> String {
-        AppLanguage.current.pick(es: "código \(status)", en: "code \(status)")
+        AppLanguage.current.pick(es: "código \(status)", en: "code \(status)", ko: "코드 \(status)", zh: "代码\(status)")
     }
 
-    public static var offlineReason: String { AppLanguage.current.pick(es: "sin conexión", en: "offline") }
-    public static var networkReason: String { AppLanguage.current.pick(es: "error de red", en: "network error") }
+    public static var offlineReason: String { AppLanguage.current.pick(es: "sin conexión", en: "offline",
+                                                                       ko: "오프라인", zh: "离线") }
+    public static var networkReason: String { AppLanguage.current.pick(es: "error de red", en: "network error",
+                                                                       ko: "네트워크 오류", zh: "网络错误") }
 
     public static func privacyLabel(_ privacy: ProviderModelPrivacy) -> String {
         switch privacy {
         case .privateInference: privateLabel
         case .anonymized: anonymizedLabel
-        case .unknown: AppLanguage.current.pick(es: "Privacidad no indicada", en: "Privacy not stated")
+        case .unknown: AppLanguage.current.pick(es: "Privacidad no indicada", en: "Privacy not stated",
+                                                ko: "개인정보 보호 정보 없음", zh: "未注明隐私情况")
         }
     }
 
@@ -395,35 +434,46 @@ public enum ProviderModelListText {
         guard let input = entry.inputUSDPerMillion, let output = entry.outputUSDPerMillion else { return unknownPrice }
         return AppLanguage.current.pick(
             es: "Entrada US$ \(usd(input)) · Salida US$ \(usd(output)) por millón de tokens",
-            en: "Input $\(usd(input)) · Output $\(usd(output)) per million tokens")
+            en: "Input $\(usd(input)) · Output $\(usd(output)) per million tokens",
+            ko: "100만 토큰당 입력 $\(usd(input)) · 출력 $\(usd(output))", zh: "每百万个token：输入$\(usd(input)) · 输出$\(usd(output))")
     }
 
     /// "Contexto 128 K tokens" / "Context 128K tokens"; nil when the provider does not say.
     public static func context(_ entry: ProviderModelEntry) -> String? {
         guard let tokens = entry.contextTokens, tokens > 0 else { return nil }
-        let label = AppLanguage.current.pick(es: "Contexto ", en: "Context ")
+        let language = AppLanguage.current
         if tokens >= 1_000_000 {
             let figure = millions.string(from: NSNumber(value: Double(tokens) / 1_000_000)) ?? ""
-            return label + figure + AppLanguage.current.pick(es: " M tokens", en: "M tokens")
+            return language.pick(es: "Contexto \(figure) M tokens", en: "Context \(figure)M tokens",
+                                 ko: "컨텍스트 \(figure)M 토큰", zh: "上下文\(figure)M个token")
         }
         if tokens >= 1_000 {
             let figure = wholeNumbers.string(from: NSNumber(value: Double(tokens) / 1_000)) ?? ""
-            return label + figure + AppLanguage.current.pick(es: " K tokens", en: "K tokens")
+            return language.pick(es: "Contexto \(figure) K tokens", en: "Context \(figure)K tokens",
+                                 ko: "컨텍스트 \(figure)K 토큰", zh: "上下文\(figure)K个token")
         }
-        return label + "\(tokens) tokens"
+        return language.pick(es: "Contexto \(tokens) tokens", en: "Context \(tokens) tokens",
+                             ko: "컨텍스트 \(tokens)토큰", zh: "上下文\(tokens)个token")
     }
 
     public static func deprecation(_ entry: ProviderModelEntry) -> String? {
         guard let removal = entry.removalDate else { return nil }
+        let isSoon = removal == .distantFuture
         switch AppLanguage.current {
         case .es:
-            let when = removal == .distantFuture ? "pronto" : "el " + removalDates.string(from: removal)
+            let when = isSoon ? "pronto" : "el " + removalDates.string(from: removal)
             let replacement = entry.replacementID.map { "; lo sustituye \($0)" } ?? ""
             return "Se retira \(when)\(replacement)."
         case .en:
-            let when = removal == .distantFuture ? "soon" : "on " + removalDates.string(from: removal)
+            let when = isSoon ? "soon" : "on " + removalDates.string(from: removal)
             let replacement = entry.replacementID.map { "; replaced by \($0)" } ?? ""
             return "Retiring \(when)\(replacement)."
+        case .ko:
+            let ending = isSoon ? "곧 지원이 종료됩니다." : "\(removalDates.string(from: removal))에 지원이 종료됩니다."
+            return AppLanguage.ko.sentences([ending] + (entry.replacementID.map { ["대체 모델: \($0)."] } ?? []))
+        case .zhHans:
+            let ending = isSoon ? "即将停用" : "将于\(removalDates.string(from: removal))停用"
+            return ending + (entry.replacementID.map { "；由\($0)取代。" } ?? "。")
         }
     }
 
@@ -433,7 +483,7 @@ public enum ProviderModelListText {
         let note = entry.offersEndToEndEncryption ? [endToEndNote] : []
         return (names + [privacyLabel(entry.privacy), price(entry)] + [context(entry)].compactMap { $0 }
             + badges(entry) + [deprecation(entry)].compactMap { $0 } + note)
-            .joined(separator: ", ")
+            .joined(separator: AppLanguage.current.clauseComma)
     }
 
     static func usd(_ value: Double) -> String { prices.string(from: NSNumber(value: value)) ?? String(value) }
@@ -456,7 +506,9 @@ public enum ProviderModelListText {
         return formatter
     }()
 
-    private static var prices: NumberFormatter { AppLanguage.current == .en ? pricesEN : pricesES }
+    private static var prices: NumberFormatter {
+        AppLanguage.current.select(es: pricesES, en: pricesEN, ko: pricesEN, zh: pricesEN)
+    }
 
     private static let millionsES: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -474,7 +526,9 @@ public enum ProviderModelListText {
         return formatter
     }()
 
-    private static var millions: NumberFormatter { AppLanguage.current == .en ? millionsEN : millionsES }
+    private static var millions: NumberFormatter {
+        AppLanguage.current.select(es: millionsES, en: millionsEN, ko: millionsEN, zh: millionsEN)
+    }
 
     private static let wholeNumbersES: NumberFormatter = {
         let formatter = NumberFormatter()
@@ -492,7 +546,9 @@ public enum ProviderModelListText {
         return formatter
     }()
 
-    private static var wholeNumbers: NumberFormatter { AppLanguage.current == .en ? wholeNumbersEN : wholeNumbersES }
+    private static var wholeNumbers: NumberFormatter {
+        AppLanguage.current.select(es: wholeNumbersES, en: wholeNumbersEN, ko: wholeNumbersEN, zh: wholeNumbersEN)
+    }
 
     private static let removalDatesES: DateFormatter = {
         let formatter = DateFormatter()
@@ -510,5 +566,23 @@ public enum ProviderModelListText {
         return formatter
     }()
 
-    private static var removalDates: DateFormatter { AppLanguage.current == .en ? removalDatesEN : removalDatesES }
+    private static let removalDatesKO: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.ko.formattingLocale
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy년 M월 d일"
+        return formatter
+    }()
+
+    private static let removalDatesZH: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.zhHans.formattingLocale
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy年M月d日"
+        return formatter
+    }()
+
+    private static var removalDates: DateFormatter {
+        AppLanguage.current.select(es: removalDatesES, en: removalDatesEN, ko: removalDatesKO, zh: removalDatesZH)
+    }
 }

@@ -8,6 +8,8 @@ import Foundation
 public final class HybridEscalator {
     private let compressor = ContextCompressor()
     private let ledger: CostLedger
+    /// Replaced by tests: the machine's real network state would otherwise decide them.
+    var isOnline: @MainActor () -> Bool = { NetworkMonitor.shared.isOnline }
 
     public init(ledger: CostLedger = .shared) { self.ledger = ledger }
 
@@ -32,6 +34,11 @@ public final class HybridEscalator {
         public let costRecord: CostLedger.Record?
         /// Status and allow-listed headers of the response (balances, rate limits), when usage carried them.
         public var responseInfo: RemoteResponseInfo? { usage?.responseInfo }
+        /// ``answer`` without its reasoning; nil when nothing but whitespace is left.
+        package var visibleAnswer: String? {
+            let text = ReasoningSplitter.split(answer).answer
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        }
     }
 
     // MARK: - Target discovery
@@ -130,8 +137,9 @@ public final class HybridEscalator {
     /// Send `payload` to `target` exactly as built (no recompression or redaction),
     /// stream the answer, and record cost. An earlier request with the same provider
     /// (``RemoteLLMProvider/cacheIdentity``), model, messages, `maxTokens` and temperature is answered from
-    /// ``ResponseCache`` without a remote call; a payload with an image never is. An empty or whitespace-only answer (e.g. a reasoning model that
-    /// spent `maxTokens` thinking) is returned but not cached, so asking again calls the remote again.
+    /// ``ResponseCache`` without a remote call; a payload with an image never is. An answer that is blank once its
+    /// reasoning block is removed (a reasoning model that spent `maxTokens` thinking) is returned but not cached, so
+    /// asking again calls the remote again.
     ///
     /// `temperature` is sent as the request's sampling temperature; nil sends 0.7, as before it existed.
     /// `reasoning` goes on the request for the provider to encode (nil sends none) and keys the cache whenever the
@@ -189,7 +197,8 @@ public final class HybridEscalator {
             throw error
         }
 
-        if usesCache, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let visible = ReasoningSplitter.split(answer).answer
+        if usesCache, !visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ResponseCache.shared.insert(
                 answer, provider: cacheProvider, model: target.modelID, payload: payload, temperature: keyTemperature,
                 reasoning: keyReasoning)
@@ -299,6 +308,7 @@ public final class HybridEscalator {
     /// Pass `tainted` when the context holds untrusted content: the router then offers instead of sending, even
     /// to the LAN under `.autoWithConsentMemory`.
     /// `targets` lets callers reuse already-discovered candidates (e.g. tests).
+    /// `usesResponseCache` as in ``escalate(_:to:temperature:reasoning:usesResponseCache:onToken:)``.
     public func routeAndEscalate(
         policy: EscalationPolicy,
         systemPrompt: String? = nil,
@@ -313,6 +323,7 @@ public final class HybridEscalator {
         targets: [RemoteTarget]? = nil,
         temperature: Float? = nil,
         reasoning: RemoteReasoning? = nil,
+        usesResponseCache: Bool = true,
         onToken: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Result? {
         let candidates: [RemoteTarget]
@@ -352,7 +363,9 @@ public final class HybridEscalator {
                 throw TonamoxError.escalationDeclined
             }
         }
-        return try await escalate(payload, to: target, temperature: temperature, reasoning: reasoning, onToken: onToken)
+        return try await escalate(
+            payload, to: target, temperature: temperature, reasoning: reasoning, usesResponseCache: usesResponseCache,
+            onToken: onToken)
     }
 
     /// The reasoning that keys the cache: nil when the bundled provider sends nothing for it, so such requests,
@@ -383,7 +396,7 @@ public final class HybridEscalator {
             policy: policy,
             hasCandidateTarget: true,
             candidateIsCloud: !target.isLocalNetwork,
-            online: NetworkMonitor.shared.isOnline,
+            online: isOnline(),
             promptTokens: promptTokens,
             localContextWindow: localContextWindow,
             localAnswer: localAnswer,

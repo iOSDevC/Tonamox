@@ -45,32 +45,60 @@ public enum ServerAddressRefusal: Error, Hashable, Sendable {
             "Escribe la dirección del servidor, por ejemplo http://192.168.1.20:8080/v1."
         case (.empty, .en):
             "Type the server address, for example http://192.168.1.20:8080/v1."
+        case (.empty, .ko):
+            "서버 주소를 입력하십시오. 예: http://192.168.1.20:8080/v1"
+        case (.empty, .zhHans):
+            "输入服务器地址，例如http://192.168.1.20:8080/v1。"
         case (.invalid, .es):
             "La dirección no es válida."
         case (.invalid, .en):
             "The address is not valid."
+        case (.invalid, .ko):
+            "주소가 유효하지 않습니다."
+        case (.invalid, .zhHans):
+            "地址无效。"
         case (.unsupportedScheme, .es):
             "Solo se admiten direcciones que empiecen por http:// o https://."
         case (.unsupportedScheme, .en):
             "Only addresses starting with http:// or https:// are accepted."
+        case (.unsupportedScheme, .ko):
+            "http:// 또는 https://로 시작하는 주소만 사용할 수 있습니다."
+        case (.unsupportedScheme, .zhHans):
+            "仅支持以http://或https://开头的地址。"
         case (.missingHost, .es):
             "Falta el servidor en la dirección."
         case (.missingHost, .en):
             "The address is missing the server."
+        case (.missingHost, .ko):
+            "주소에 서버가 없습니다."
+        case (.missingHost, .zhHans):
+            "地址中缺少服务器。"
         case (.containsCredentials, .es):
             "Quita el usuario y la contraseña de la dirección: la clave va en su propio campo."
         case (.containsCredentials, .en):
             "Remove the user and password from the address: the key goes in its own field."
+        case (.containsCredentials, .ko):
+            "주소에서 사용자 이름과 암호를 제거하십시오. 키는 별도의 필드에 입력합니다."
+        case (.containsCredentials, .zhHans):
+            "请从地址中移除用户名和密码：密钥应填写在单独的字段中。"
         case (.containsQueryOrFragment, .es):
             "La dirección no puede llevar ? ni #."
         case (.containsQueryOrFragment, .en):
             "The address cannot contain ? or #."
+        case (.containsQueryOrFragment, .ko):
+            "주소에는 ? 또는 # 문자를 사용할 수 없습니다."
+        case (.containsQueryOrFragment, .zhHans):
+            "地址不能包含“?”或“#”。"
         case (.plainHTTPOutsideLocalNetwork, .es):
             "Con http:// solo se admite una dirección IP de tu red local (por ejemplo 192.168.1.20) o 127.0.0.1. "
                 + "Para un nombre o un servidor de internet usa https://."
         case (.plainHTTPOutsideLocalNetwork, .en):
             "With http:// only an IP address on your local network (for example 192.168.1.20) or 127.0.0.1 is "
                 + "accepted. For a name or an internet server use https://."
+        case (.plainHTTPOutsideLocalNetwork, .ko):
+            "http:// 주소에는 로컬 네트워크의 IP 주소(예: 192.168.1.20) 또는 127.0.0.1만 사용할 수 있습니다. 호스트 이름이나 인터넷 서버에는 https:// 주소를 사용하십시오."
+        case (.plainHTTPOutsideLocalNetwork, .zhHans):
+            "使用http://时，仅接受你本地网络中的IP地址（例如192.168.1.20）或127.0.0.1。如果使用主机名或互联网服务器，请使用https://。"
         }
     }
 }
@@ -156,15 +184,26 @@ public enum RemoteEngineReadiness {
 public enum RemoteTurnDisclosure {
     public static func lines(pastedOutputBytes: Int?, isCloud: Bool, includesCapturedCommand: Bool = false,
                              image: PreparedChatImage? = nil, reasoningAllowance: Int? = nil) -> [String] {
+        let language = AppLanguage.current
         let destination = isCloud
-            ? "Sale de tu red hacia un servidor de internet."
-            : "Va a un servidor de tu red local; no se comprobó que sea tuyo."
-        let pasted = pastedOutputBytes.map {
-            "Este mensaje incluye salida de terminal pegada (\($0) bytes), enviada como datos entre delimitadores."
-        } ?? "Este mensaje no incluye salida de terminal pegada."
+            ? language.pick(es: "Sale de tu red hacia un servidor de internet.",
+                            en: "Leaves your network for an internet server.",
+                            ko: "로컬 네트워크를 벗어나 인터넷 서버로 전송됩니다.",
+                            zh: "将离开你的网络，发送到互联网服务器。")
+            : language.pick(es: "Va a un servidor de tu red local; no se comprobó que sea tuyo.",
+                            en: "Goes to a server on your local network; it was not checked to be yours.",
+                            ko: "로컬 네트워크에 있는 서버로 전송됩니다. 사용자의 서버인지는 확인하지 않았습니다.",
+                            zh: "将发送到你本地网络上的服务器；未核实它是否属于你。")
+        let onlyThis = language.pick(es: "Solo se envía este mensaje: ni el historial ni otras órdenes.",
+                                     en: "Only this message is sent: neither the history nor other commands.",
+                                     ko: "이 메시지만 전송됩니다. 대화 기록이나 다른 명령어는 전송되지 않습니다.",
+                                     zh: "仅发送此消息：不会发送历史记录或其他命令。")
         let scope = includesCapturedCommand
-            ? "Incluye la última orden capturada. Solo se envía este mensaje: ni el historial ni otras órdenes."
-            : "Solo se envía este mensaje: ni el historial ni otras órdenes."
+            ? language.sentences([language.pick(es: "Incluye la última orden capturada.",
+                                                en: "Includes the last captured command.",
+                                                ko: "마지막으로 캡처한 명령어가 포함됩니다.",
+                                                zh: "包含上一条捕获的命令。"), onlyThis])
+            : onlyThis
         let attached = image.map {
             ChatImageText.consentLine(bytes: $0.byteCount, width: $0.pixelWidth, height: $0.pixelHeight)
         }
@@ -173,13 +212,40 @@ public enum RemoteTurnDisclosure {
         }
         return [
             destination,
-            pasted,
+            pastedLine(bytes: pastedOutputBytes),
             attached,
             reasoning,
             scope,
-            "Puede contener rutas, nombres de usuario o secretos de tu terminal. "
-                + "La redacción automática es solo una ayuda.",
-            "La respuesta solo propone órdenes: nada se escribe en el ordenador sin que toques un canal.",
+            language.pick(es: "Puede contener rutas, nombres de usuario o secretos de tu terminal. "
+                              + "La redacción automática es solo una ayuda.",
+                          en: "It may contain paths, usernames or secrets from your terminal. "
+                              + "Automatic redaction is best effort.",
+                          ko: """
+                              터미널의 경로, 사용자 이름 또는 비밀 정보가 포함될 수 있습니다. 자동 가림 처리는 보조 \
+                              수단일 뿐입니다.
+                              """,
+                          zh: "其中可能包含你终端中的路径、用户名或机密信息。自动脱敏只能起到辅助作用。"),
+            language.pick(
+                es: "La respuesta solo propone órdenes: nada se escribe en el ordenador sin que toques un canal.",
+                en: "The reply only suggests commands: nothing is typed on the computer unless you tap a channel.",
+                ko: "답변은 명령어를 제안하기만 합니다. 사용자가 전송 방법을 탭하지 않으면 컴퓨터에 아무것도 입력되지 않습니다.",
+                zh: "回答仅提供命令建议：除非你轻点某种发送方式，否则不会在电脑上输入任何内容。"),
         ].compactMap { $0 }
+    }
+
+    private static func pastedLine(bytes: Int?) -> String {
+        let language = AppLanguage.current
+        guard let bytes else {
+            return language.pick(es: "Este mensaje no incluye salida de terminal pegada.",
+                                 en: "This message does not include pasted terminal output.",
+                                 ko: "이 메시지에는 붙여넣은 터미널 출력이 포함되지 않습니다.",
+                                 zh: "此消息不包含粘贴的终端输出。")
+        }
+        return language.pick(
+            es: "Este mensaje incluye salida de terminal pegada (\(bytes) bytes), enviada como datos entre "
+                + "delimitadores.",
+            en: "This message includes pasted terminal output (\(bytes) bytes), sent as data between delimiters.",
+            ko: "이 메시지에는 붙여넣은 터미널 출력(\(bytes)바이트)이 포함되며, 구분자 사이에 데이터로 전송됩니다.",
+            zh: "此消息包含粘贴的终端输出（\(bytes)字节），置于分隔符之间，作为数据发送。")
     }
 }

@@ -301,6 +301,8 @@ enum AppleSessionErrorText {
     // recursed until the stack overflowed.
     @available(iOS 27, *)
     static func sessionMessage(_ error: AISessionError) -> String {
+        // The four prompt errors can end in a reason the judge reads, which is pinned to a language.
+        let (strings, locale) = (AppLanguage.current.appStrings, AppLanguage.current.appStringsLocale)
         switch error {
         case .modelUnavailable(let reason):
             guard case .unavailable(_, let full) = LocalModelCatalog.describeAppleReason(reason) else {
@@ -310,13 +312,17 @@ enum AppleSessionErrorText {
         case .assetsUnavailable:
             return String(localized: "El modelo de Apple aún no está listo en este dispositivo (se está descargando o le faltan recursos). Prueba más tarde.")
         case .guardrailViolation:
-            return String(localized: "Los filtros de seguridad de Apple Intelligence bloquearon la petición. Reformula el mensaje.")
+            return String(localized: "Los filtros de seguridad de Apple Intelligence bloquearon la petición. Reformula el mensaje.",
+                          bundle: strings, locale: locale)
         case .refusal:
-            return String(localized: "Apple Intelligence se negó a responder a esta petición. Reformula el mensaje.")
+            return String(localized: "Apple Intelligence se negó a responder a esta petición. Reformula el mensaje.",
+                          bundle: strings, locale: locale)
         case .contextWindowExceeded(let limit, let tokenCount):
-            return String(localized: "El mensaje no cabe en la ventana de contexto de Apple Intelligence (\(tokenCount) de \(limit) tokens). Acórtalo o pega menos salida.")
+            return String(localized: "El mensaje no cabe en la ventana de contexto de Apple Intelligence (\(tokenCount) de \(limit) tokens). Acórtalo o pega menos salida.",
+                          bundle: strings, locale: locale)
         case .unsupportedLanguage(let language):
-            return String(localized: "Apple Intelligence no admite este idioma o región (\(language)).")
+            return String(localized: "Apple Intelligence no admite este idioma o región (\(language)).",
+                          bundle: strings, locale: locale)
         case .rateLimited(let resetDate):
             guard let resetDate else {
                 return String(localized: "Apple Intelligence recibió demasiadas peticiones. Espera un momento y vuelve a enviar.")

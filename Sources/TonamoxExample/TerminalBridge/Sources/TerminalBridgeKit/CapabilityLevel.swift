@@ -43,24 +43,33 @@ public enum CapabilityLevel: String, Codable, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .basico: language.pick(es: "Básico", en: "Basic")
-        case .terminal: language.pick(es: "Terminal", en: "Terminal")
-        case .avanzado: language.pick(es: "Avanzado", en: "Advanced")
-        case .codigoSQL: language.pick(es: "Código y SQL", en: "Code and SQL")
-        case .redesAgentes: language.pick(es: "Redes y agentes", en: "Networks and agents")
-        case .comprensionMatematicas: language.pick(es: "Comprensión y matemáticas", en: "Comprehension and maths")
-        case .ocr: language.pick(es: "OCR", en: "OCR")
-        case .sinCensura: language.pick(es: "Sin censura", en: "Uncensored")
-        case .ciberseguridad: language.pick(es: "Ciberseguridad", en: "Cybersecurity")
-        case .humanidades: language.pick(es: "Humanidades", en: "Humanities")
-        case .sociedadCiencias: language.pick(es: "Sociedad y ciencias", en: "Society and sciences")
-        case .lenguaje: language.pick(es: "Lenguaje", en: "Language")
-        case .razonamientoAplicado: language.pick(es: "Razonamiento aplicado", en: "Applied reasoning")
+        case .basico: language.pick(es: "Básico", en: "Basic", ko: "기본", zh: "基础")
+        case .terminal: language.pick(es: "Terminal", en: "Terminal", ko: "터미널", zh: "终端")
+        case .avanzado: language.pick(es: "Avanzado", en: "Advanced", ko: "고급", zh: "高级")
+        case .codigoSQL: language.pick(es: "Código y SQL", en: "Code and SQL", ko: "코드와 SQL", zh: "代码与SQL")
+        case .redesAgentes: language.pick(es: "Redes y agentes", en: "Networks and agents",
+                                          ko: "네트워크와 에이전트", zh: "网络与智能体")
+        case .comprensionMatematicas: language.pick(es: "Comprensión y matemáticas", en: "Comprehension and maths",
+                                                    ko: "이해와 수학", zh: "理解与数学")
+        case .ocr: "OCR"
+        case .sinCensura: language.pick(es: "Sin censura", en: "Uncensored", ko: "무검열", zh: "无审查")
+        case .ciberseguridad: language.pick(es: "Ciberseguridad", en: "Cybersecurity", ko: "사이버 보안", zh: "网络安全")
+        case .humanidades: language.pick(es: "Humanidades", en: "Humanities", ko: "인문학", zh: "人文")
+        case .sociedadCiencias: language.pick(es: "Sociedad y ciencias", en: "Society and sciences",
+                                              ko: "사회와 과학", zh: "社会与科学")
+        case .lenguaje: language.pick(es: "Lenguaje", en: "Language", ko: "언어", zh: "语言")
+        case .razonamientoAplicado: language.pick(es: "Razonamiento aplicado", en: "Applied reasoning",
+                                                  ko: "응용 추론", zh: "应用推理")
         }
     }
 
     /// "Nivel 2 · Terminal".
-    public var label: String { CapabilityText.levelPicker + " \(number) · \(title)" }
+    public var label: String { shortLabel + " · " + title }
+
+    /// "Nivel 2".
+    public var shortLabel: String {
+        AppLanguage.current.pick(es: "Nivel \(number)", en: "Level \(number)", ko: "레벨 \(number)", zh: "级别\(number)")
+    }
 
     /// Bump a level when, in that level, a prompt, fixture or grader, the area or level of a probe, or the order of
     /// its probes changes: reports do not store the area, so older ones would change without notice. Levels 1 and 2
@@ -190,6 +199,7 @@ public enum CapabilityLevelChoice: String, CaseIterable, Sendable {
     /// "Nivel 1 · Básico (6)", "Todos (37)".
     public var title: String {
         guard self != .all, let level = levels.first else { return CapabilityText.allLevels(count: probeCount) }
-        return "\(level.label) (\(probeCount))"
+        return AppLanguage.current.pick(es: "\(level.label) (\(probeCount))", en: "\(level.label) (\(probeCount))",
+                                        ko: "\(level.label)(\(probeCount))", zh: "\(level.label)（\(probeCount)）")
     }
 }

@@ -16,15 +16,29 @@ public enum SendChannel: String, CaseIterable, Hashable, Sendable {
     }
 
     public func accessibilityLabel(_ phase: CommandIconPhase) -> String {
-        let channel = switch self {
-        case .keyboard: "con el teclado Bluetooth"
-        case .helper: "por USB"
-        }
-        return switch phase {
-        case .ready: "Escribir " + channel
-        case .inFlight: (self == .keyboard ? "Tecleando " : "Enviando ") + channel
-        case .done: "Escribir de nuevo " + channel
-        case .failed: "Reintentar " + channel
+        let language = AppLanguage.current
+        return switch (self, phase) {
+        case (.keyboard, .ready):
+            language.pick(es: "Escribir con el teclado Bluetooth", en: "Type with the Bluetooth keyboard",
+                          ko: "Bluetooth 키보드로 입력", zh: "用蓝牙键盘输入")
+        case (.keyboard, .inFlight):
+            language.pick(es: "Tecleando con el teclado Bluetooth", en: "Typing with the Bluetooth keyboard",
+                          ko: "Bluetooth 키보드로 입력 중", zh: "正在用蓝牙键盘输入")
+        case (.keyboard, .done):
+            language.pick(es: "Escribir de nuevo con el teclado Bluetooth", en: "Type again with the Bluetooth keyboard",
+                          ko: "Bluetooth 키보드로 다시 입력", zh: "用蓝牙键盘再次输入")
+        case (.keyboard, .failed):
+            language.pick(es: "Reintentar con el teclado Bluetooth", en: "Retry with the Bluetooth keyboard",
+                          ko: "Bluetooth 키보드로 재시도", zh: "用蓝牙键盘重试")
+        case (.helper, .ready):
+            language.pick(es: "Escribir por USB", en: "Type over USB", ko: "USB로 입력", zh: "通过USB输入")
+        case (.helper, .inFlight):
+            language.pick(es: "Enviando por USB", en: "Sending over USB", ko: "USB로 보내는 중", zh: "正在通过USB发送")
+        case (.helper, .done):
+            language.pick(es: "Escribir de nuevo por USB", en: "Type again over USB",
+                          ko: "USB로 다시 입력", zh: "通过USB再次输入")
+        case (.helper, .failed):
+            language.pick(es: "Reintentar por USB", en: "Retry over USB", ko: "USB로 재시도", zh: "通过USB重试")
         }
     }
 }
@@ -69,8 +83,9 @@ public struct SendChannelOffer: Hashable, Sendable {
     /// Set when no channel can send: `channels` is then `[.helper]`, shown disabled with this text.
     public let unavailableReason: String?
 
-    public static let noChannelReason = CommandWriteFlow.disconnectedReason + " "
-        + (KeyboardReadiness.off.message ?? "")
+    public static var noChannelReason: String {
+        AppLanguage.current.sentences([CommandWriteFlow.disconnectedReason, KeyboardReadiness.off.message ?? ""])
+    }
 
     /// A channel busy with this line stays offered after it goes away, so its progress is never hidden.
     public static func make(
@@ -90,10 +105,13 @@ public struct SendChannelOffer: Hashable, Sendable {
 /// Labels, symbols and success markers of a command row's icon cluster.
 public enum CommandRowActions {
     public static let copySymbol = "doc.on.doc"
-    public static var copyLabel: String { AppLanguage.current.pick(es: "Copiar para pegar", en: "Copy to Paste") }
-    public static var copiedAnnouncement: String { AppLanguage.current.pick(es: "Copiado", en: "Copied") }
+    public static var copyLabel: String { AppLanguage.current.pick(es: "Copiar para pegar", en: "Copy to Paste",
+                                                                   ko: "붙여넣기용으로 복사", zh: "拷贝以便粘贴") }
+    public static var copiedAnnouncement: String { AppLanguage.current.pick(es: "Copiado", en: "Copied",
+                                                                            ko: "복사됨", zh: "已拷贝") }
     public static let moreSymbol = "ellipsis.circle"
-    public static var moreLabel: String { AppLanguage.current.pick(es: "Más opciones", en: "More Options") }
+    public static var moreLabel: String { AppLanguage.current.pick(es: "Más opciones", en: "More Options",
+                                                                   ko: "추가 옵션", zh: "更多选项") }
     public static let successSymbol = "checkmark"
 
     public static func isInFlight(helper: CommandSendState) -> Bool {

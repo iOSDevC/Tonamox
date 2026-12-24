@@ -68,11 +68,12 @@ extension LocalModelCatalog {
         return read.withContextWindow(local.contextWindowOverride).withExpertCache(local.expertCache)
     }
 
-    /// Whether each file's architecture works with an expert cache, by path: the check reads the header every time.
+    /// Whether each file's header says it is a mixture of experts, by path: the check reads the header every time.
     @MainActor private static var cacheableFiles: [String: Bool] = [:]
 
     /// Whether a load of `sizing` (``sizingModel(for:catalogueID:)``) would use an expert cache: it runs with its
-    /// experts on the CPU here and its architecture accepts one. A stored size never changes the answer.
+    /// experts on the CPU here and its header says it is a mixture of experts, which does not tell whether its
+    /// architecture works with a cache. A stored size never changes the answer.
     @MainActor
     static func offersExpertCache(_ sizing: Model, profile: HardwareProfile) -> Bool {
         guard sizing.format == .gguf, sizing.experts != nil,

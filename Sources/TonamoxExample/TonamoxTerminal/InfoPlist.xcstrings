@@ -14,6 +14,18 @@
             "state" : "translated",
             "value" : "Tonamox Remote usa Bluetooth para actuar como teclado de tu ordenador y escribir las órdenes que tú eliges, sin pulsar Enter."
           }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote는 Bluetooth를 사용하여 컴퓨터의 키보드로 작동하고, 사용자가 선택한 명령어를 Return 키를 누르지 않고 입력합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote使用蓝牙充当电脑的键盘，输入你选择的命令，但不会按下Return键。"
+          }
         }
       }
     },
@@ -29,6 +41,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tonamox Remote usa la cámara solo cuando tocas «Cámara» en «Añadir al chat», para adjuntar una foto a ese mensaje. La foto no se guarda en tu fototeca y se le quitan los metadatos antes de usarla."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote는 ‘대화에 추가’에서 ‘카메라’를 탭할 때만 카메라를 사용하여 해당 메시지에 사진을 첨부합니다. 사진은 사진 보관함에 저장되지 않으며, 사용하기 전에 메타데이터가 제거됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有当你在“添加到对话”中轻点“相机”时，Tonamox Remote才会使用相机，为该消息附加照片。照片不会保存到你的照片图库，并且在使用前会移除其元数据。"
           }
         }
       }
@@ -46,6 +70,18 @@
             "state" : "translated",
             "value" : "Tonamox Remote se conecta a un servidor de modelos de tu red local (llama-server u Ollama en tu Mac) solo cuando eliges ese motor, y abre su servidor web en la Wi-Fi, el punto de acceso o el cable que elijas solo cuando lo inicias tú."
           }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tonamox Remote는 사용자가 해당 실행 엔진을 선택한 경우에만 로컬 네트워크의 모델 서버(Mac의 llama-server 또는 Ollama)에 연결하며, 사용자가 직접 시작한 경우에만 선택한 Wi-Fi, 개인용 핫스팟 또는 케이블에서 웹 서버를 엽니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有当你选择相应的运行引擎时，Tonamox Remote才会连接到你本地网络上的模型服务器（Mac上的llama-server或Ollama）；只有当你启动网页服务器时，它才会通过你选择的Wi-Fi、个人热点或有线连接提供服务。"
+          }
         }
       }
     },
@@ -62,6 +98,18 @@
             "state" : "translated",
             "value" : "Esta app no graba audio. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo."
           }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱은 오디오를 녹음하지 않습니다. 이 앱이 사용하지 않는 Tonamox의 음성 모듈이 포함되어 있어 권한 요청이 표시됩니다. 거부해도 됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此App不会录制音频。出现此权限请求是因为App包含Tonamox的语音模块，但此App并不使用该模块；你可以拒绝。"
+          }
         }
       }
     },
@@ -77,6 +125,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta app no usa el reconocimiento de voz. El permiso aparece porque incluye el módulo de voz de Tonamox, que esta app no usa; puedes denegarlo."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱은 음성 인식을 사용하지 않습니다. 이 앱이 사용하지 않는 Tonamox의 음성 모듈이 포함되어 있어 권한 요청이 표시됩니다. 거부해도 됩니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此App不使用语音识别。出现此权限请求是因为App包含Tonamox的语音模块，但此App并不使用该模块；你可以拒绝。"
           }
         }
       }

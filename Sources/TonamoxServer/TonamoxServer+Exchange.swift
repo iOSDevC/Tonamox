@@ -199,6 +199,8 @@ extension TonamoxServer {
             connection.close()
             return
         }
+        // Revoked while its body arrived: no reply was registered yet for the revocation to end.
+        guard isAdmitted(key.id) else { return await reply(.invalidKey, context) }
         let client = ClientIdentity(clientID: key.id, label: key.label, peer: connection.peer.host)
         switch route {
         case .models:
@@ -273,6 +275,11 @@ extension TonamoxServer {
         return .failure(countFailure(peer: peer, now: now) ?? .invalidKey)
     }
 
+    /// Whether the key or browser session that authenticated a request still exists.
+    private func isAdmitted(_ clientID: UUID) -> Bool {
+        keys.contains { $0.id == clientID } || pairedTokens.contains { $0.id == clientID }
+    }
+
     /// Saves "last used" at most once a minute per key, measured from the last write, so a store that persists
     /// keeps it to the minute without a write per request. A failed write only loses the use time.
     private func persistUsageIfDue(_ id: UUID, now: Date) {
@@ -305,7 +312,7 @@ extension TonamoxServer {
         }
         guard now - token.lastUsed <= limits.browserSessionIdle,
               now - token.createdAt <= limits.browserSessionLifetime else {
-            endBrowserSession(token.id)
+            endBrowserSession(token.id, reason: .expiredSession)
             return .failure(countFailure(peer: peer, now: now) ?? .expiredSession)
         }
         pairedTokens[index].lastUsed = now
@@ -375,7 +382,7 @@ extension TonamoxServer {
         }
         let served = ServedChatRequest(messages: request.messages, maxTokens: request.maxTokens, client: client,
                                        stream: request.stream, reasoning: reasoning)
-        let control = GenerationControl(modelID: model.info.id)
+        let control = GenerationControl(modelID: model.info.id, clientID: client.clientID)
         let id = UUID()
         generations[id] = control
         defer { generations[id] = nil }
@@ -526,14 +533,12 @@ extension TonamoxServer {
     /// Waits for the model's turnstile, bounded by the queue wait; streams get keep-alive comments meanwhile.
     private func waitForTurn(_ slot: TurnstileSlot?, control: GenerationControl,
                              writer: EventStreamWriter?) async throws {
-        guard let slot else { return }
+        guard let slot else { return try control.checkWanted() }
         let limits = configuration.limits
         let deadline = ContinuousClock.now + limits.queueWait
         var lastPing = ContinuousClock.now
-        let peerGone = CancellationError()
         while !slot.isGranted {
-            if let interruption = control.interruption { throw interruption }
-            if control.peerGone { throw peerGone }
+            try control.checkWanted()
             if ContinuousClock.now >= deadline { throw APIError.serverBusy }
             if let writer, ContinuousClock.now - lastPing >= limits.keepAliveInterval {
                 try await writer.write(ChatCompletionEncoder.keepAlive)
@@ -541,6 +546,8 @@ extension TonamoxServer {
             }
             try await Task.sleep(for: .milliseconds(10))
         }
+        // One client's running reply, ended with this one, may have just handed over its turn.
+        try control.checkWanted()
     }
 
     static func completionID() -> String {

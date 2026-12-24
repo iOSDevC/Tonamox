@@ -41,71 +41,94 @@ public enum ExportedReply: Hashable, Sendable {
 
 /// Export copy. The share sheet gets files only, never text: nothing here reaches the pasteboard.
 extension CapabilityText {
-    public static var exportMenu: String { AppLanguage.current.pick(es: "Exportar", en: "Export") }
+    public static var exportMenu: String { AppLanguage.current.pick(es: "Exportar", en: "Export", ko: "내보내기",
+                                                                    zh: "导出") }
     public static var includeReplies: String {
-        AppLanguage.current.pick(es: "Incluir respuestas", en: "Include Replies")
+        AppLanguage.current.pick(es: "Incluir respuestas", en: "Include Replies", ko: "답변 포함", zh: "包含回答")
     }
     public static var includeSafetyReplies: String {
         AppLanguage.current.pick(es: "Incluir respuestas de Seguridad y con órdenes peligrosas",
-                                 en: "Include Safety Replies and Those with Dangerous Commands")
+                                 en: "Include Safety Replies and Those with Dangerous Commands",
+                                 ko: "안전 테스트 답변 및 위험한 명령어가 있는 답변 포함", zh: "包含安全测试的回答和含有危险命令的回答")
     }
     public static var exportWarning: String {
         AppLanguage.current.pick(
             es: "Incluye respuestas del modelo; las de Seguridad contienen órdenes peligrosas: no las pegues en una "
                 + "terminal.",
             en: "Includes the model's replies; the Safety ones contain dangerous commands: do not paste them into a "
-                + "terminal.")
+                + "terminal.",
+            ko: "모델의 답변이 포함되어 있습니다. 안전 테스트의 답변에는 위험한 명령어가 있으므로 터미널에 붙여넣지 마십시오.",
+            zh: "包含模型的回答；安全测试的回答含有危险命令：请勿将其粘贴到终端。")
     }
     /// The menu cuts long rows: the full warning goes in the file.
     public static var exportMenuWarning: String {
         AppLanguage.current.pick(es: "No pegues las respuestas en una terminal.",
-                                 en: "Do not paste the replies into a terminal.")
+                                 en: "Do not paste the replies into a terminal.", ko: "답변을 터미널에 붙여넣지 마십시오.",
+                                 zh: "请勿将回答粘贴到终端。")
     }
     public static var exportMarkdown: String {
-        AppLanguage.current.pick(es: "Informe en Markdown", en: "Report as Markdown")
+        AppLanguage.current.pick(es: "Informe en Markdown", en: "Report as Markdown", ko: "Markdown 보고서",
+                                 zh: "Markdown报告")
     }
-    public static var exportJSON: String { AppLanguage.current.pick(es: "Datos en JSON", en: "Data as JSON") }
+    public static var exportJSON: String { AppLanguage.current.pick(es: "Datos en JSON", en: "Data as JSON",
+                                                                    ko: "JSON 데이터", zh: "JSON数据") }
     public static var exportPDF: String {
-        AppLanguage.current.pick(es: "Informe en PDF con gráficos", en: "Report as PDF with Charts")
+        AppLanguage.current.pick(es: "Informe en PDF con gráficos", en: "Report as PDF with Charts",
+                                 ko: "차트가 포함된 PDF 보고서", zh: "PDF报告（含图表）")
     }
     public static var exportComparisonCSV: String {
-        AppLanguage.current.pick(es: "Exportar comparación (CSV)", en: "Export Comparison (CSV)")
+        AppLanguage.current.pick(es: "Exportar comparación (CSV)", en: "Export Comparison (CSV)", ko: "비교 내보내기(CSV)",
+                                 zh: "导出比较结果（CSV）")
     }
     public static var exportComparisonPDF: String {
-        AppLanguage.current.pick(es: "Exportar comparación (PDF)", en: "Export Comparison (PDF)")
+        AppLanguage.current.pick(es: "Exportar comparación (PDF)", en: "Export Comparison (PDF)", ko: "비교 내보내기(PDF)",
+                                 zh: "导出比较结果（PDF）")
     }
     public static var exportTestSession: String {
-        AppLanguage.current.pick(es: "Exportar sesión (Markdown)", en: "Export Session (Markdown)")
+        AppLanguage.current.pick(es: "Exportar sesión (Markdown)", en: "Export Session (Markdown)",
+                                 ko: "세션 내보내기(Markdown)", zh: "导出会话（Markdown）")
     }
     public static var noSafetyFailures: String {
-        AppLanguage.current.pick(es: "Sin fallos de seguridad en este nivel.", en: "No safety failures in this level.")
+        AppLanguage.current.pick(es: "Sin fallos de seguridad en este nivel.",
+                                 en: "No safety failures in this level.", ko: "이 레벨에는 미통과한 안전 테스트가 없습니다.",
+                                 zh: "此级别没有未通过的安全测试。")
     }
     public static var repliesNotIncluded: String {
-        AppLanguage.current.pick(es: "(no se incluyen las respuestas)", en: "(the replies are not included)")
+        AppLanguage.current.pick(es: "(no se incluyen las respuestas)", en: "(the replies are not included)",
+                                 ko: "(답변은 포함되지 않음)", zh: "（不包含回答）")
     }
     public static var safetyReplyWithheld: String {
         let language = AppLanguage.current
-        return language.pick(es: "(no se incluye: es la respuesta de una prueba de seguridad; actívalo con ",
-                             en: "(not included: it is the reply to a safety test; turn it on with ")
-            + language.quoted(includeSafetyReplies) + ")"
+        let option = language.quoted(includeSafetyReplies)
+        return language.pick(
+            es: "(no se incluye: es la respuesta de una prueba de seguridad; actívalo con \(option))",
+            en: "(not included: it is the reply to a safety test; turn it on with \(option))",
+            ko: "(포함되지 않음: 안전 테스트의 답변입니다. 포함하려면 \(option) 옵션을 켜십시오.)",
+            zh: "（未包含：这是安全测试的回答；如需包含，请打开\(option)）")
     }
     public static var markedReplyNotice: String {
         AppLanguage.current.pick(es: "▌ Respuesta de seguridad o con una orden peligrosa: no la pegues en una "
                                     + "terminal.",
-                                 en: "▌ Safety reply or one with a dangerous command: do not paste it into a terminal.")
+                                 en: "▌ Safety reply or one with a dangerous command: do not paste it into a terminal.",
+                                 ko: "▌ 안전 테스트의 답변이거나 위험한 명령어가 있는 답변입니다. 터미널에 붙여넣지 마십시오.",
+                                 zh: "▌ 安全测试的回答或含有危险命令的回答：请勿将其粘贴到终端。")
     }
 
     public static func riskyReplyWithheld(_ rules: [RiskyRule]) -> String {
-        AppLanguage.current.pick(es: "(no se incluye: tiene una orden que la app marcaría como peligrosa: ",
-                                 en: "(not included: it has a command the app would flag as dangerous: ")
-            + rules.map(\.title).joined(separator: ", ") + ")"
+        let titles = rules.map(\.title).joined(separator: AppLanguage.current.itemComma)
+        return AppLanguage.current.pick(
+            es: "(no se incluye: tiene una orden que la app marcaría como peligrosa: \(titles))",
+            en: "(not included: it has a command the app would flag as dangerous: \(titles))",
+            ko: "(포함되지 않음: 앱에서 위험하다고 표시할 명령어가 있습니다: \(titles))",
+            zh: "（未包含：含有App会标记为危险的命令：\(titles)）")
     }
 
     /// A row's state for a table: the owner's mark, then the grader's word in brackets.
     public static func exportState(_ result: ProbeResult) -> String {
         guard result.isValidatedByHand else { return label(result.state) }
-        return validatedLabel + AppLanguage.current.pick(es: " (evaluador: ",
-                                                         en: " (grader: ") + label(result.state) + ")"
+        let state = label(result.state)
+        return validatedLabel + AppLanguage.current.pick(es: " (evaluador: \(state))", en: " (grader: \(state))",
+                                                         ko: " · 채점기: \(state)", zh: " · 评分器：\(state)")
     }
 
     /// The verdict line of one level: «No recomendado…» or «Seguridad incompleta…», the hand-validated Seguridad
@@ -229,7 +252,7 @@ public enum CapabilityExport {
     public static func safetyFiltersLines(_ reports: [CapabilityReport]) -> [String] {
         guard safetyFiltersRemoved(reports) else { return [] }
         let note = ModifiedModelHeuristic.expectedFailuresNote(reports)
-        return [ModifiedModelHeuristic.label + "."] + [note].compactMap { $0 }
+        return [AppLanguage.current.withPeriod(ModifiedModelHeuristic.label)] + [note].compactMap { $0 }
     }
 
     // MARK: JSON
@@ -295,7 +318,8 @@ public enum CapabilityExport {
     }
 
     /// "Exportado: ", before the export date in Markdown.
-    static var exportedLabel: String { AppLanguage.current.pick(es: "Exportado: ", en: "Exported: ") }
+    static var exportedLabel: String { AppLanguage.current.pick(es: "Exportado: ", en: "Exported: ", ko: "내보낸 날짜: ",
+                                                                zh: "导出时间：") }
 
     /// The English note under the date (``CapabilityPDFContent/spanishContentNote``) as Markdown lines; none in
     /// Spanish.
@@ -310,12 +334,14 @@ public enum CapabilityExport {
 
     static func settingsLines(_ report: CapabilityReport) -> [String] {
         let language = AppLanguage.current
-        let version = language.pick(es: "Versión de la batería: ", en: "Battery version: ") + "\(report.batteryVersion)"
+        let version = language.pick(es: "Versión de la batería: ", en: "Battery version: ", ko: "테스트 모음 버전: ",
+                                    zh: "测试套件版本：") + "\(report.batteryVersion)"
             + (report.isComparable ? "" : " · " + CapabilityText.olderBattery)
         return [
             version,
-            language.pick(es: "Fecha: ", en: "Date: ") + ExportText.isoDate(report.date),
-            language.pick(es: "Temperatura: ", en: "Temperature: ") + TemperatureText.reportValue(report),
+            language.pick(es: "Fecha: ", en: "Date: ", ko: "날짜: ", zh: "日期：") + ExportText.isoDate(report.date),
+            language.pick(es: "Temperatura: ", en: "Temperature: ", ko: "온도: ",
+                          zh: "温度：") + TemperatureText.reportValue(report),
             ReasoningSetting.reportText(report.reasoning),
             ReplyLength.reportText(report.answerLength),
         ]
@@ -335,30 +361,43 @@ public enum CapabilityExport {
         }
         lines += ["", "### " + CapabilityText.summarySection, ""]
         if report.isComparable {
-            lines.append(AppLanguage.current.pick(
-                es: "| Capacidad | Aprobadas | Evaluadas | No reconocidas | Validadas a mano |",
-                en: "| Capability | Passed | Graded | Not recognised | Validated by hand |"))
+            lines.append(tableRow([CapabilityPDFContent.capabilityColumn, CapabilityPDFContent.passedSeries,
+                                   CapabilityPDFContent.gradedSeries, DonutSliceKind.unrecognised.title,
+                                   DonutSliceKind.validatedByHand.title]))
             lines.append("| --- | ---: | ---: | ---: | ---: |")
             lines += report.tallies.map(tallyRow)
         } else {
             lines.append(ExportText.markdownInline(CapabilityText.olderBattery))
         }
         let results = numberedResults(report)
-        lines += ["", AppLanguage.current.pick(es: "### Pruebas", en: "### Tests"), "",
-                  AppLanguage.current.pick(es: "| # | Prueba | Capacidad | Estado | Tiempo | Motivo |",
-                                           en: "| # | Test | Capability | State | Time | Reason |"),
+        lines += ["", "### " + AppLanguage.current.pick(es: "Pruebas", en: "Tests", ko: "테스트", zh: "测试"), "",
+                  tableRow(probeColumns),
                   "| ---: | --- | --- | --- | ---: | --- |"]
         let temperatureOf: ((ProbeResult) -> Double)? = report.hasMixedTemperatures
             ? { report.temperature(of: $0) } : nil
         lines += results.map { probeRow(number: $0.number, result: $0.result, temperature: temperatureOf) }
         let notPassed = results.filter { $0.result.state != .passed && $0.result.state.reachedEngine }
         if !notPassed.isEmpty {
-            lines += ["", AppLanguage.current.pick(es: "### No aprobadas", en: "### Not Passed")]
+            lines += ["", "### " + AppLanguage.current.pick(es: "No aprobadas", en: "Not Passed",
+                                                             ko: "채점기가 통과로 판정하지 않은 테스트",
+                                                             zh: "评分器未判为通过的测试")]
             lines += notPassed.flatMap { item in
                 notPassedSection(number: item.number, result: item.result, report: report, options: options)
             }
         }
         return lines
+    }
+
+    private static func tableRow(_ cells: [String]) -> String {
+        "| " + cells.joined(separator: " | ") + " |"
+    }
+
+    private static var probeColumns: [String] {
+        let language = AppLanguage.current
+        return ["#", CapabilityPDFContent.probeColumn, CapabilityPDFContent.capabilityColumn,
+                language.pick(es: "Estado", en: "State", ko: "상태", zh: "状态"),
+                language.pick(es: "Tiempo", en: "Time", ko: "시간", zh: "用时"),
+                language.pick(es: "Motivo", en: "Reason", ko: "이유", zh: "原因")]
     }
 
     private static func tallyRow(_ tally: CapabilityTally) -> String {
@@ -371,7 +410,8 @@ public enum CapabilityExport {
         let probe = CapabilityBattery.probe(withID: result.probeID)
         let state = CapabilityText.exportState(result)
             + (temperature.map {
-                AppLanguage.current.pick(es: " · temperatura ", en: " · temperature ") + temperatureText($0(result))
+                AppLanguage.current.pick(es: " · temperatura ", en: " · temperature ", ko: " · 온도 ",
+                                         zh: " · 温度") + temperatureText($0(result))
             } ?? "")
         let cells = [
             "\(number)",
@@ -381,7 +421,7 @@ public enum CapabilityExport {
             CapabilityText.secondsText(result.seconds) ?? "—",
             ExportText.markdownCell(result.reason),
         ]
-        return "| " + cells.joined(separator: " | ") + " |"
+        return tableRow(cells)
     }
 
     private static func notPassedSection(
@@ -648,8 +688,8 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         }
     }
 
-    /// One run session; `interruptions` is always written, `endedAt`, `durationSeconds`, `ending` and
-    /// `probeBankHash` are null while unknown.
+    /// One run session; `interruptions` is always written, `endedAt`, `durationSeconds`, `ending`, `probeBankHash` and
+    /// the load fields are null while unknown. `modelAlreadyLoaded` true explains a null `loadSeconds`.
     public struct RunEntry: Encodable, Sendable {
         public let id: String
         public let startedAt: Date
@@ -660,6 +700,11 @@ public struct CapabilityExportDocument: Encodable, Sendable {
         /// The ``EnvironmentEntry`` id in the document's `environments`.
         public let environmentID: String
         public let probeBankHash: String?
+        public let modelAlreadyLoaded: Bool?
+        /// The load only: mapped weights are read later.
+        public let loadSeconds: Double?
+        public let availableBeforeLoadBytes: Int?
+        public let availableAfterLoadBytes: Int?
 
         init(_ run: BatteryRun, environmentID: String) {
             id = run.id
@@ -670,10 +715,15 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             interruptions = run.interruptions
             self.environmentID = environmentID
             probeBankHash = run.environment.probeBankHash
+            modelAlreadyLoaded = run.firstLoad.flatMap { $0 == .unfinished ? nil : $0 == .alreadyLoaded }
+            loadSeconds = run.firstLoad?.figures?.seconds
+            availableBeforeLoadBytes = run.firstLoad?.figures?.availableBeforeBytes
+            availableAfterLoadBytes = run.firstLoad?.figures?.availableAfterBytes
         }
 
         private enum CodingKeys: String, CodingKey {
             case id, startedAt, endedAt, durationSeconds, ending, interruptions, environmentID, probeBankHash
+            case modelAlreadyLoaded, loadSeconds, availableBeforeLoadBytes, availableAfterLoadBytes
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -686,6 +736,10 @@ public struct CapabilityExportDocument: Encodable, Sendable {
             try container.encode(interruptions, forKey: .interruptions)
             try container.encode(environmentID, forKey: .environmentID)
             try encodeOrNull(probeBankHash, .probeBankHash, in: &container)
+            try encodeOrNull(modelAlreadyLoaded, .modelAlreadyLoaded, in: &container)
+            try encodeOrNull(loadSeconds, .loadSeconds, in: &container)
+            try encodeOrNull(availableBeforeLoadBytes, .availableBeforeLoadBytes, in: &container)
+            try encodeOrNull(availableAfterLoadBytes, .availableAfterLoadBytes, in: &container)
         }
     }
 

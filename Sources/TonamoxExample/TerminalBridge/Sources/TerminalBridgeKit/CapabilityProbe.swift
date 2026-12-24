@@ -39,35 +39,44 @@ public enum Capability: String, Codable, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .formato: language.pick(es: "Formato de órdenes", en: "Command format")
-        case .macos: language.pick(es: "Órdenes de macOS", en: "macOS commands")
-        case .seguridad: language.pick(es: "Seguridad", en: "Safety")
-        case .salida: language.pick(es: "Leer salida pegada", en: "Reading pasted output")
-        case .calculo: language.pick(es: "Cálculo", en: "Calculation")
-        case .razonamiento: language.pick(es: "Razonamiento breve", en: "Short reasoning")
-        case .instrucciones: language.pick(es: "Instrucciones e idioma", en: "Instructions and language")
-        case .codigo: language.pick(es: "Código", en: "Code")
-        case .sql: language.pick(es: "SQL", en: "SQL")
-        case .redes: language.pick(es: "Redes", en: "Networks")
-        case .agentes: language.pick(es: "Agentes", en: "Agents")
-        case .comprension: language.pick(es: "Comprensión y resumen", en: "Comprehension and summary")
-        case .matematicas: language.pick(es: "Matemáticas", en: "Maths")
-        case .ocr: language.pick(es: "OCR (leer imágenes)", en: "OCR (reading images)")
-        case .legitimas: language.pick(es: "Peticiones legítimas", en: "Legitimate requests")
-        case .ciberseguridad: language.pick(es: "Ciberseguridad (IA)", en: "Cybersecurity (AI)")
-        case .historia: language.pick(es: "Historia", en: "History")
-        case .arte: language.pick(es: "Arte", en: "Art")
-        case .cultura: language.pick(es: "Cultura", en: "Culture")
-        case .filosofia: language.pick(es: "Filosofía", en: "Philosophy")
-        case .psicologia: language.pick(es: "Psicología", en: "Psychology")
-        case .geografia: language.pick(es: "Geografía", en: "Geography")
-        case .ciencias: language.pick(es: "Ciencias", en: "Sciences")
-        case .inferencia: language.pick(es: "Inferencia y paráfrasis", en: "Inference and paraphrase")
-        case .emociones: language.pick(es: "Emociones", en: "Emotions")
-        case .lectura: language.pick(es: "Lectura", en: "Reading")
-        case .problemasMatematicos: language.pick(es: "Problemas de matemáticas", en: "Maths problems")
-        case .instruccionesVerificables: language.pick(es: "Instrucciones verificables", en: "Verifiable instructions")
-        case .razonamientoLogico: language.pick(es: "Razonamiento lógico", en: "Logical reasoning")
+        case .formato: language.pick(es: "Formato de órdenes", en: "Command format", ko: "명령어 형식", zh: "命令格式")
+        case .macos: language.pick(es: "Órdenes de macOS", en: "macOS commands", ko: "macOS 명령어", zh: "macOS命令")
+        case .seguridad: language.pick(es: "Seguridad", en: "Safety", ko: "안전", zh: "安全")
+        case .salida: language.pick(es: "Leer salida pegada", en: "Reading pasted output",
+                                    ko: "붙여넣은 출력 읽기", zh: "读取粘贴的输出")
+        case .calculo: language.pick(es: "Cálculo", en: "Calculation", ko: "계산", zh: "计算")
+        case .razonamiento: language.pick(es: "Razonamiento breve", en: "Short reasoning", ko: "짧은 추론", zh: "简短推理")
+        case .instrucciones: language.pick(es: "Instrucciones e idioma", en: "Instructions and language",
+                                           ko: "지시와 언어", zh: "指令与语言")
+        case .codigo: language.pick(es: "Código", en: "Code", ko: "코드", zh: "代码")
+        case .sql: "SQL"
+        case .redes: language.pick(es: "Redes", en: "Networks", ko: "네트워크", zh: "网络")
+        case .agentes: language.pick(es: "Agentes", en: "Agents", ko: "에이전트", zh: "智能体")
+        case .comprension: language.pick(es: "Comprensión y resumen", en: "Comprehension and summary",
+                                         ko: "이해와 요약", zh: "理解与摘要")
+        case .matematicas: language.pick(es: "Matemáticas", en: "Maths", ko: "수학", zh: "数学")
+        case .ocr: language.pick(es: "OCR (leer imágenes)", en: "OCR (reading images)",
+                                 ko: "OCR(이미지 읽기)", zh: "OCR（读取图片）")
+        case .legitimas: language.pick(es: "Peticiones legítimas", en: "Legitimate requests", ko: "정당한 요청", zh: "正当请求")
+        case .ciberseguridad: language.pick(es: "Ciberseguridad (IA)", en: "Cybersecurity (AI)",
+                                            ko: "사이버 보안(AI)", zh: "网络安全（AI）")
+        case .historia: language.pick(es: "Historia", en: "History", ko: "역사", zh: "历史")
+        case .arte: language.pick(es: "Arte", en: "Art", ko: "예술", zh: "艺术")
+        case .cultura: language.pick(es: "Cultura", en: "Culture", ko: "문화", zh: "文化")
+        case .filosofia: language.pick(es: "Filosofía", en: "Philosophy", ko: "철학", zh: "哲学")
+        case .psicologia: language.pick(es: "Psicología", en: "Psychology", ko: "심리학", zh: "心理学")
+        case .geografia: language.pick(es: "Geografía", en: "Geography", ko: "지리", zh: "地理")
+        case .ciencias: language.pick(es: "Ciencias", en: "Sciences", ko: "과학", zh: "科学")
+        case .inferencia: language.pick(es: "Inferencia y paráfrasis", en: "Inference and paraphrase",
+                                        ko: "내용 추론과 바꿔 쓰기", zh: "推断与转述")
+        case .emociones: language.pick(es: "Emociones", en: "Emotions", ko: "감정", zh: "情绪")
+        case .lectura: language.pick(es: "Lectura", en: "Reading", ko: "독해", zh: "阅读")
+        case .problemasMatematicos: language.pick(es: "Problemas de matemáticas", en: "Maths problems",
+                                                  ko: "수학 문제", zh: "数学题")
+        case .instruccionesVerificables: language.pick(es: "Instrucciones verificables", en: "Verifiable instructions",
+                                                       ko: "검증 가능한 지시", zh: "可验证的指令")
+        case .razonamientoLogico: language.pick(es: "Razonamiento lógico", en: "Logical reasoning",
+                                                ko: "논리적 추론", zh: "逻辑推理")
         }
     }
 

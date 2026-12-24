@@ -49,10 +49,35 @@ public enum CaptureRefusal: Error, Hashable, Sendable {
     /// The wrapped line would exceed `CommandTextPolicy.maxBytes`.
     case tooLongWhenWrapped(bytes: Int)
 
-    static let sendWithoutCapture = " Se puede enviar sin capturar."
+    static var sendWithoutCapture: String {
+        AppLanguage.current.pick(es: "Se puede enviar sin capturar.", en: "It can be sent without capturing.",
+                                 ko: "캡처하지 않고 보낼 수 있습니다.", zh: "可以不捕获，直接发送命令。")
+    }
 
-    /// Spanish, ends with "Se puede enviar sin capturar." where that is true.
+    /// False where the original line itself is refused or incomplete.
+    var canBeSentWithoutCapture: Bool {
+        switch self {
+        case .policy, .unbalancedQuoting: false
+        default: true
+        }
+    }
+
+    /// Ends with ``sendWithoutCapture`` where that is true.
     public var message: String {
+        canBeSentWithoutCapture ? AppLanguage.current.sentences([reason, Self.sendWithoutCapture]) : reason
+    }
+
+    /// `message` without the way to go on; network sending refuses by the same rules and adds its own.
+    var reason: String {
+        switch AppLanguage.current {
+        case .es: spanishReason
+        case .en: englishReason
+        case .ko: koreanReason
+        case .zhHans: chineseReason
+        }
+    }
+
+    private var spanishReason: String {
         switch self {
         case .policy(let violations):
             "La orden no cumple las reglas de texto: "
@@ -61,35 +86,122 @@ public enum CaptureRefusal: Error, Hashable, Sendable {
             "Tiene comillas, «$(», «${», «$[», un acento grave o una barra invertida sin cerrar: la captura quedaría dentro "
                 + "y cambiaría la orden."
         case .comment:
-            "Tiene un comentario (#): la captura quedaría comentada." + Self.sendWithoutCapture
+            "Tiene un comentario (#): la captura quedaría comentada."
         case .compound(let token):
             "Contiene «\(token)»: varias órdenes, un grupo o una estructura del shell no se capturan, porque el "
-                + "envoltorio cambiaría su significado." + Self.sendWithoutCapture
+                + "envoltorio cambiaría su significado."
         case .redirection:
-            "Ya redirige su entrada o su salida: la captura no sabría qué guardar." + Self.sendWithoutCapture
+            "Ya redirige su entrada o su salida: la captura no sabría qué guardar."
         case .changesShellState(let name):
             "«\(name)» cambia el estado de la sesión (carpeta, variables, alias u opciones). Capturada se "
-                + "ejecutaría en un subshell y ese cambio se perdería." + Self.sendWithoutCapture
+                + "ejecutaría en un subshell y ese cambio se perdería."
         case .interactive(let name):
-            "«\(name)» es interactivo: necesita el terminal y su salida no se puede guardar." + Self.sendWithoutCapture
+            "«\(name)» es interactivo: necesita el terminal y su salida no se puede guardar."
         case .follows(let name):
-            "«\(name)» no termina por sí solo: nunca se copiaría nada." + Self.sendWithoutCapture
+            "«\(name)» no termina por sí solo: nunca se copiaría nada."
         case .missingWrappedCommand(let name):
             "«\(name)» no lleva una orden detrás: abriría un shell o no habría nada que capturar."
-                + Self.sendWithoutCapture
         case .specialParameter(let name):
             "Usa «\(name)»: dentro de la captura se referiría a las órdenes del envoltorio, no a la orden "
-                + "anterior." + Self.sendWithoutCapture
+                + "anterior."
         case .writesClipboard(let name):
             "«\(name)» escribe en el portapapeles y la captura lo sobrescribiría con la salida."
-                + Self.sendWithoutCapture
         case .backtick:
             "Tiene un acento grave (`), el carácter de escape de PowerShell: la captura podría cambiar de "
-                + "significado." + Self.sendWithoutCapture
+                + "significado."
         case .tooLongWhenWrapped(let bytes):
             "Con la captura ocuparía \(bytes) bytes; el máximo es \(CommandTextPolicy.maxBytes)."
-                + Self.sendWithoutCapture
         }
+    }
+
+    private var englishReason: String {
+        switch self {
+        case .policy(let violations):
+            "The command does not meet the text rules: \(Self.joined(violations))."
+        case .unbalancedQuoting:
+            "It has an unclosed quote, “$(”, “${”, “$[”, backtick or backslash: the capture would end up inside it and "
+                + "change the command."
+        case .comment:
+            "It has a comment (#): the capture would be commented out."
+        case .compound(let token):
+            "It contains “\(token)”: several commands, a group or a shell structure are not captured, because the "
+                + "wrapper would change their meaning."
+        case .redirection:
+            "It already redirects its input or output: the capture would not know what to save."
+        case .changesShellState(let name):
+            "“\(name)” changes the session's state (folder, variables, aliases or options). Captured, it would run in "
+                + "a subshell and that change would be lost."
+        case .interactive(let name):
+            "“\(name)” is interactive: it needs the terminal and its output cannot be saved."
+        case .follows(let name):
+            "“\(name)” does not end by itself: nothing would ever be copied."
+        case .missingWrappedCommand(let name):
+            "“\(name)” has no command after it: it would open a shell or there would be nothing to capture."
+        case .specialParameter(let name):
+            "It uses “\(name)”: inside the capture it would refer to the wrapper's commands, not to the previous "
+                + "command."
+        case .writesClipboard(let name):
+            "“\(name)” writes to the clipboard and the capture would overwrite it with the output."
+        case .backtick:
+            "It has a backtick (`), PowerShell's escape character: the capture could change its meaning."
+        case .tooLongWhenWrapped(let bytes):
+            "With the capture it would take \(bytes) bytes; the maximum is \(CommandTextPolicy.maxBytes)."
+        }
+    }
+
+    private var koreanReason: String {
+        switch self {
+        case .policy(let violations): "명령어가 텍스트 규칙에 맞지 않음: \(Self.joined(violations))."
+        case .unbalancedQuoting:
+            "따옴표, ‘$(’, ‘${’, ‘$[’, 백틱 또는 백슬래시가 닫히지 않았습니다. 캡처가 그 안에 들어가 명령어가 바뀌게 됩니다."
+        case .comment: "주석(#)이 있습니다. 캡처가 주석으로 처리됩니다."
+        case .compound(let token):
+            "‘\(token)’ 포함: 여러 명령어, 그룹 또는 셸 구문은 캡처하지 않습니다. 캡처용 명령어로 감싸면 의미가 바뀌기 때문입니다."
+        case .redirection: "이미 입력이나 출력을 리디렉션합니다. 캡처할 때 무엇을 저장해야 할지 알 수 없게 됩니다."
+        case .changesShellState(let name):
+            """
+            ‘\(name)’ 명령어는 세션 상태(폴더, 변수, 별칭 또는 옵션)를 변경합니다. 캡처하면 서브셸에서 실행되어 변경된 상태가 \
+            사라지게 됩니다.
+            """
+        case .interactive(let name): "‘\(name)’ 명령어는 대화식입니다. 터미널이 필요하며 출력을 저장할 수 없습니다."
+        case .follows(let name): "‘\(name)’ 명령어는 스스로 종료되지 않습니다. 아무것도 복사되지 않게 됩니다."
+        case .missingWrappedCommand(let name):
+            "‘\(name)’ 뒤에 명령어가 없습니다. 셸이 열리거나 캡처할 내용이 없게 됩니다."
+        case .specialParameter(let name):
+            "‘\(name)’ 사용: 캡처 안에서는 이전 명령어가 아니라 캡처용 명령어를 가리키게 됩니다."
+        case .writesClipboard(let name):
+            "‘\(name)’ 명령어는 클립보드에 쓰는데, 캡처가 그 내용을 출력으로 덮어쓰게 됩니다."
+        case .backtick: "PowerShell의 이스케이프 문자인 백틱(`)이 있습니다. 캡처의 의미가 바뀔 수 있습니다."
+        case .tooLongWhenWrapped(let bytes):
+            "캡처를 포함하면 크기가 \(bytes)바이트가 됩니다. 최대 크기는 \(CommandTextPolicy.maxBytes)바이트입니다."
+        }
+    }
+
+    private var chineseReason: String {
+        switch self {
+        case .policy(let violations): "命令不符合文本规则：\(Self.joined(violations))。"
+        case .unbalancedQuoting:
+            "有未闭合的引号、“$(”、“${”、“$[”、反引号或反斜杠：捕获代码会落入其中并改变命令。"
+        case .comment: "包含注释（#）：捕获代码会变成注释。"
+        case .compound(let token):
+            "包含“\(token)”：多条命令、命令组或shell结构不会被捕获，因为包装代码会改变其含义。"
+        case .redirection: "已重定向其输入或输出：捕获时无法确定要保存什么。"
+        case .changesShellState(let name):
+            "“\(name)”会更改会话状态（文件夹、变量、别名或选项）。捕获时，命令会在子shell中运行，更改将会丢失。"
+        case .interactive(let name): "“\(name)”是交互式命令：它需要终端，且其输出无法保存。"
+        case .follows(let name): "“\(name)”不会自行结束：永远不会拷贝任何内容。"
+        case .missingWrappedCommand(let name): "“\(name)”后面没有命令：它会打开shell，或者没有可捕获的内容。"
+        case .specialParameter(let name):
+            "使用了“\(name)”：在捕获中，它会指向包装代码的命令，而不是上一条命令。"
+        case .writesClipboard(let name): "“\(name)”会写入剪贴板，而捕获会用输出将其覆盖。"
+        case .backtick: "包含反引号（`），即PowerShell的转义字符：捕获的含义可能会改变。"
+        case .tooLongWhenWrapped(let bytes):
+            "加上捕获后将占用\(bytes)字节；上限为\(CommandTextPolicy.maxBytes)字节。"
+        }
+    }
+
+    private static func joined(_ violations: [CommandTextViolation]) -> String {
+        CommandTextViolation.joinedReasons(violations.map(\.displayMessage))
     }
 }
 

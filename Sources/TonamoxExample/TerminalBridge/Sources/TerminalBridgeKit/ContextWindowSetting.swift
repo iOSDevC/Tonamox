@@ -72,32 +72,52 @@ public struct ContextWindowSummary: Equatable, Sendable {
     }
 }
 
-/// Spanish copy for the «Contexto» picker.
+/// Copy for the «Contexto» picker.
 public enum ContextWindowText {
-    public static let title = "Contexto"
-    public static let footer = "Cuántos tokens caben entre el mensaje, el razonamiento y la respuesta. Automático "
-        + "lo calcula con la memoria libre al cargar el modelo. Se aplica la próxima vez que se cargue el modelo."
+    public static var title: String { AppLanguage.current.pick(es: "Contexto", en: "Context", ko: "컨텍스트", zh: "上下文") }
+    public static var footer: String {
+        AppLanguage.current.pick(
+            es: "Cuántos tokens caben entre el mensaje, el razonamiento y la respuesta. Automático lo "
+                + "calcula con la memoria libre al cargar el modelo. Se aplica la próxima vez que se cargue el modelo.",
+            en: "How many tokens fit across the message, the reasoning and the reply. Automatic works it out from the "
+                + "memory free when the model loads. Applies the next time the model loads.",
+            ko: "메시지, 추론, 답변을 합쳐 들어갈 수 있는 토큰 수입니다. ‘자동’은 모델을 로드할 때의 여유 메모리를 기준으로 계산합니다. 다음에 모델을 로드할 때 적용됩니다.",
+            zh: "消息、推理和回答合计可容纳的token数量。“自动”会根据加载模型时的可用内存计算。下次加载模型时生效。")
+    }
 
     public static func optionTitle(_ setting: ContextWindowSetting, automatic: Int) -> String {
-        switch setting {
-        case .automatic: "Automático (\(automatic) tokens)"
-        case .tokens(let tokens): "\(tokens) tokens"
+        let language = AppLanguage.current
+        return switch setting {
+        case .automatic:
+            language.pick(es: "Automático (\(automatic) tokens)", en: "Automatic (\(automatic) tokens)",
+                          ko: "자동(\(automatic)토큰)", zh: "自动（\(automatic)个token）")
+        case .tokens(let tokens): language.pick(es: "\(tokens) tokens", en: "\(tokens) tokens",
+                                                ko: "\(tokens)토큰", zh: "\(tokens)个token")
         }
     }
 
     /// `nil` when the difference rounds to nothing.
     public static func memoryNote(deltaMegabytes: Int) -> String? {
         if deltaMegabytes > 0 {
-            return "Usa ~\(deltaMegabytes) MB más de memoria; con poca memoria iOS puede cerrar la app."
+            return AppLanguage.current.pick(
+                es: "Usa ~\(deltaMegabytes) MB más de memoria; con poca memoria iOS puede cerrar la app.",
+                en: "Uses ~\(deltaMegabytes) MB more memory; when memory is low, iOS may close the app.",
+                ko: "메모리를 약 \(deltaMegabytes) MB 더 사용합니다. 메모리가 부족하면 iOS에서 앱을 종료할 수 있습니다.",
+                zh: "多占用约\(deltaMegabytes) MB内存；内存不足时，iOS可能会关闭App。")
         }
         if deltaMegabytes < 0 {
-            return "Usa ~\(-deltaMegabytes) MB menos de memoria."
+            return AppLanguage.current.pick(es: "Usa ~\(-deltaMegabytes) MB menos de memoria.",
+                                            en: "Uses ~\(-deltaMegabytes) MB less memory.",
+                                            ko: "메모리를 약 \(-deltaMegabytes) MB 덜 사용합니다.",
+                                            zh: "少占用约\(-deltaMegabytes) MB内存。")
         }
         return nil
     }
 
     public static func aboveRecommendation(automatic: Int) -> String {
-        "Por encima de lo recomendado para este iPhone (\(automatic) tokens)."
+        AppLanguage.current.pick(es: "Por encima de lo recomendado para este iPhone (\(automatic) tokens).",
+                                 en: "Above what is recommended for this iPhone (\(automatic) tokens).",
+                                 ko: "이 iPhone의 권장값(\(automatic)토큰)보다 높습니다.", zh: "高于此iPhone的推荐值（\(automatic)个token）。")
     }
 }
 

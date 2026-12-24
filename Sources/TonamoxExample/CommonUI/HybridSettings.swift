@@ -31,6 +31,8 @@ final class UIConsentGate: ObservableObject, ConsentGate {
         let offer: EscalationOffer?
         /// Caller-written lines shown above the payload (what the request contains, what it does not).
         var disclosures: [String] = []
+        /// The approve button's title; nil keeps the sheet's own.
+        var approveTitle: String?
 
         /// The exact request sent on approval, when the offer carries it.
         var payload: EscalationPayload? { offer?.payload }
@@ -63,10 +65,12 @@ final class UIConsentGate: ObservableObject, ConsentGate {
         target: RemoteTarget,
         preview: CompressionResult,
         offer: EscalationOffer,
-        disclosures: [String]
+        disclosures: [String],
+        approveTitle: String? = nil
     ) async -> Bool {
         await present(Request(
-            target: target, preview: preview, cost: offer.projectedCostUSD, offer: offer, disclosures: disclosures))
+            target: target, preview: preview, cost: offer.projectedCostUSD, offer: offer, disclosures: disclosures,
+            approveTitle: approveTitle))
     }
 
     private func present(_ request: Request) async -> Bool {

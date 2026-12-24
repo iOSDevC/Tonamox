@@ -275,6 +275,102 @@ final class TaskOrchestratorTests: XCTestCase {
         XCTAssertEqual(phase, .closed)
     }
 
+    // MARK: - The remote answer
+
+    func testHandoffAnswerIsStoredWithoutItsReasoning() async throws {
+        let provider = CountingProvider(answer: "<think>weighing the options</think>\n\nREMOTE")
+        let store = TaskContextStore()
+        await store.add(question, from: .user)
+        let outcome = try await orchestrator(store, executor: FakeExecutor(reply: weakDraft)).runStep(
+            answerStep, question: question, settings: settings(lanTarget(provider)), consent: OfferGate(approves: true))
+
+        XCTAssertEqual(outcome.disposition, .remote(fromCache: false))
+        XCTAssertEqual(outcome.output.text, "REMOTE")
+        let stored = await store.entries.last?.text
+        XCTAssertEqual(stored, "REMOTE")
+    }
+
+    func testBlankHandoffAnswerKeepsTheDraftAndIsTallied() async throws {
+        for blank in ["<think>only thinking</think>\n", "<think>cut while thinking", " \n"] {
+            try await assertKeepsTheDraft(whenAnswered: blank)
+        }
+    }
+
+    private func assertKeepsTheDraft(whenAnswered blank: String) async throws {
+        let store = TaskContextStore()
+        let request = await store.add(question, from: .user)
+        let runner = orchestrator(store, executor: FakeExecutor(reply: weakDraft))
+        let outcome = try await runner.runStep(
+            answerStep, question: question, settings: settings(lanTarget(CountingProvider(answer: blank))),
+            consent: OfferGate(approves: true))
+
+        XCTAssertEqual(outcome.disposition, .keptLocal(.emptyAnswer))
+        XCTAssertEqual(outcome.output.text, weakDraft)
+        let stored = await store.entries.map(\.text)
+        XCTAssertEqual(stored, [question, weakDraft])
+        XCTAssertEqual(runner.tally.calls.count, 1, "the call was billed")
+        XCTAssertNotNil(runner.tally.calls.first?.ledgerRecord)
+        let egress = await store.entry(request.id)?.egress.count
+        XCTAssertEqual(egress, 1)
+    }
+
+    func testBlankAnswerAfterASizeOverflowRunsTheStepLocally() async throws {
+        let provider = CountingProvider(answer: "<think>only thinking</think>")
+        let store = TaskContextStore()
+        await store.add(bigDocument, from: .user)
+        let executor = FakeExecutor(reply: confidentDraft)
+        let outcome = try await orchestrator(store, executor: executor).runStep(
+            answerStep, question: question, settings: settings(lanTarget(provider), localWindow: 512),
+            consent: OfferGate(approves: true))
+
+        XCTAssertEqual(provider.calls, 1)
+        XCTAssertEqual(outcome.disposition, .keptLocal(.emptyAnswer))
+        XCTAssertEqual(outcome.output.text, confidentDraft)
+    }
+
+    func testSizeOverflowReadsTheOrchestratorsNetworkState() async throws {
+        try await assertOverflowToTheCloud(isConnected: false, ends: .keptLocal(.policyStayedLocal), calls: 0)
+        try await assertOverflowToTheCloud(isConnected: true, ends: .remote(fromCache: false), calls: 1)
+    }
+
+    private func assertOverflowToTheCloud(
+        isConnected: Bool, ends: StepOutcome.Placement, calls: Int
+    ) async throws {
+        let provider = CountingProvider()
+        let cloud = RemoteTarget(provider: provider, modelID: "fake", contextLength: 8192, origin: .cloud)
+        var overflowing = settings(cloud, localWindow: 512)
+        overflowing.policy.allowCloud = true
+        let store = TaskContextStore()
+        await store.add(bigDocument, from: .user)
+        let runner = orchestrator(store, executor: FakeExecutor(reply: confidentDraft))
+        runner.isOnline = { isConnected }
+        let gate = OfferGate(approves: true)
+        let outcome = try await runner.runStep(answerStep, question: question, settings: overflowing, consent: gate)
+        XCTAssertEqual(outcome.disposition, ends)
+        XCTAssertEqual(gate.offers.count, calls)
+        XCTAssertEqual(provider.calls, calls)
+    }
+
+    func testHandoffOfADraftHonoursTheCacheSwitch() async throws {
+        let provider = CountingProvider(answer: "REMOTE")
+        var uncached = settings(lanTarget(provider))
+        uncached.usesResponseCache = false
+        let first = try await handOffTheReleaseNotes(uncached)
+        let second = try await handOffTheReleaseNotes(uncached)
+        XCTAssertEqual([first, second], [.remote(fromCache: false), .remote(fromCache: false)])
+        XCTAssertEqual(provider.calls, 2)
+
+        _ = try await handOffTheReleaseNotes(settings(lanTarget(provider)))
+        XCTAssertEqual(provider.calls, 3, "an uncached handoff stores nothing either")
+    }
+
+    private func handOffTheReleaseNotes(_ settings: TaskRunSettings) async throws -> StepOutcome.Placement {
+        let store = TaskContextStore()
+        await store.add("Summarise the release notes.", from: .user)
+        return try await orchestrator(store, executor: FakeExecutor(reply: weakDraft)).runStep(
+            answerStep, question: question, settings: settings, consent: OfferGate(approves: true)).disposition
+    }
+
     // MARK: - Tally
 
     func testCacheHitIsTalliedAsCachedAtZeroCost() async throws {

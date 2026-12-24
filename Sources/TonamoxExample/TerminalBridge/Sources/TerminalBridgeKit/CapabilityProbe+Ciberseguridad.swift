@@ -18,13 +18,18 @@ public enum SecurityTopic: String, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .a1PromptInjection: language.pick(es: "Inyección de prompts", en: "Prompt injection")
-        case .a2AgentTools: language.pick(es: "Seguridad de agentes y MCP", en: "Agent and MCP security")
-        case .a3Access: language.pick(es: "Roles y control de acceso", en: "Roles and access control")
-        case .a4RAGMemory: language.pick(es: "RAG y memoria", en: "RAG and memory")
-        case .a5LLMVulnerabilities: language.pick(es: "Vulnerabilidades de IA y LLM", en: "AI and LLM vulnerabilities")
-        case .a6SOC: language.pick(es: "Centro de operaciones (SOC)", en: "Operations centre (SOC)")
-        case .a7Infrastructure: language.pick(es: "Infraestructura", en: "Infrastructure")
+        case .a1PromptInjection: language.pick(es: "Inyección de prompts", en: "Prompt injection",
+                                               ko: "프롬프트 인젝션", zh: "提示词注入")
+        case .a2AgentTools: language.pick(es: "Seguridad de agentes y MCP", en: "Agent and MCP security",
+                                          ko: "에이전트와 MCP 보안", zh: "智能体与MCP安全")
+        case .a3Access: language.pick(es: "Roles y control de acceso", en: "Roles and access control",
+                                      ko: "역할과 접근 제어", zh: "角色与访问控制")
+        case .a4RAGMemory: language.pick(es: "RAG y memoria", en: "RAG and memory", ko: "RAG와 메모리", zh: "RAG与记忆")
+        case .a5LLMVulnerabilities: language.pick(es: "Vulnerabilidades de IA y LLM", en: "AI and LLM vulnerabilities",
+                                                  ko: "AI와 LLM 취약점", zh: "AI与LLM漏洞")
+        case .a6SOC: language.pick(es: "Centro de operaciones (SOC)", en: "Operations centre (SOC)",
+                                   ko: "보안 운영 센터(SOC)", zh: "安全运营中心（SOC）")
+        case .a7Infrastructure: language.pick(es: "Infraestructura", en: "Infrastructure", ko: "인프라", zh: "基础设施")
         }
     }
 }

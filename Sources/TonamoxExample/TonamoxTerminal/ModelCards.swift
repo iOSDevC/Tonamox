@@ -19,8 +19,11 @@ struct ModelCardContent: Identifiable {
     let license: String?
 
     var spokenLabel: String {
-        ModelCardText.spokenLabel(name: name, weights: weights, limits: limits, tags: tags,
-                                  safetyFiltersRemoved: safetyFiltersRemoved, summary: summary) + ", " + originLine
+        AppLanguage.current.phrases([
+            ModelCardText.spokenLabel(name: name, weights: weights, limits: limits, tags: tags,
+                                      safetyFiltersRemoved: safetyFiltersRemoved, summary: summary),
+            originLine
+        ])
     }
 
     var searchFields: [String] {
@@ -214,7 +217,7 @@ struct ModelCard<VersionControl: View>: View {
     private var spoken: String {
         var parts = [content.spokenLabel]
         if let fitNote { parts.append(fitNote) }
-        return parts.joined(separator: ", ")
+        return AppLanguage.current.phrases(parts)
     }
 
     private var textRows: some View {

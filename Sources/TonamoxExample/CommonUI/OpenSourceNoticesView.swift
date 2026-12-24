@@ -3,7 +3,8 @@ import SwiftUI
 /// One component of `THIRD_PARTY_NOTICES.md`, the bundled copy of the repository file.
 struct ThirdPartyNotice: Identifiable, Hashable, Sendable {
     struct LicenseText: Hashable, Sendable {
-        let label: String
+        /// Nil when the file gives none.
+        let label: String?
         let body: String
     }
 
@@ -72,7 +73,7 @@ enum ThirdPartyNotices {
                 return
             }
             let body = (fenceLines ?? []).joined(separator: "\n")
-            texts.append(ThirdPartyNotice.LicenseText(label: pendingLabel ?? "Licencia", body: body))
+            texts.append(ThirdPartyNotice.LicenseText(label: pendingLabel, body: body))
             fenceLines = nil
             pendingLabel = nil
         }
@@ -160,7 +161,7 @@ struct OpenSourceNoticeDetailView: View {
                 }
                 ForEach(notice.texts, id: \.self) { text in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(text.label)
+                        Text(verbatim: text.label ?? String(localized: "Licencia"))
                             .font(.headline)
                         Text(text.body)
                             .font(.system(.footnote, design: .monospaced))

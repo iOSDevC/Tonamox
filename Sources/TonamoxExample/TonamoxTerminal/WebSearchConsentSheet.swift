@@ -7,18 +7,23 @@ import TonamoxCore
 struct WebSearchConsentSheet: View {
     let pending: WebSearchConsentGate.Prompt
     let gate: WebSearchConsentGate
+    @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var title: Text { Text(verbatim: WebSearchChatText.sheetTitle) }
     private var request: WebSearchApprovalRequest { pending.request }
     private var isSimulated: Bool { ChatWebSearchSources.isSimulated(sourceName: request.info.name) }
 
     var body: some View {
         NavigationStack {
             Form {
+                ConsentTitleSection(title: title)
                 Section {
-                    HStack {
+                    let sourceRow = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                    sourceRow {
                         Text(verbatim: WebSearchSourceKind.displayName(sourceName: request.info.name))
                         if isSimulated {
-                            Spacer()
+                            if !typeSize.isAccessibilitySize { Spacer() }
                             Text(verbatim: WebSearchChatText.simulatedBadge)
                                 .font(.caption.bold())
                                 .padding(.horizontal, 8)
@@ -52,9 +57,9 @@ struct WebSearchConsentSheet: View {
                     Text(verbatim: WebSearchChatText.queryFooter)
                 }
                 Section {
-                    Text(verbatim: request.info.egress)
+                    Text(verbatim: ChatWebSearchSources.shownEgress(request.info))
                         .font(.callout)
-                    if let retention = request.info.retentionNote {
+                    if let retention = ChatWebSearchSources.shownRetention(request.info) {
                         Text(verbatim: retention)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -65,7 +70,7 @@ struct WebSearchConsentSheet: View {
                     Text(verbatim: WebSearchChatText.resultsFooter)
                 }
             }
-            .navigationTitle(WebSearchChatText.sheetTitle)
+            .navigationTitle(typeSize.isAccessibilitySize ? Text(verbatim: "") : title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -80,6 +85,18 @@ struct WebSearchConsentSheet: View {
             .interactiveDismissDisabled()
             // Fail closed: a sheet that goes away without an answer declines.
             .onDisappear { gate.resolve(false, requestID: pending.id) }
+        }
+    }
+}
+
+/// A navigation bar cuts a long title at the accessibility text sizes, so there the question opens the form instead.
+struct ConsentTitleSection: View {
+    let title: Text
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Section { title.font(.subheadline.bold()).accessibilityAddTraits(.isHeader) }
         }
     }
 }

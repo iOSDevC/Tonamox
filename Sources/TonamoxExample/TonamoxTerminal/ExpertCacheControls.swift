@@ -9,6 +9,7 @@ struct ExpertCacheControls: View {
     let local: Model
     /// Rebuilds the catalogue, so the selected choice carries the new setting.
     let onChange: () -> Void
+    @ObservedObject private var manager = ModelManager.shared
     /// Re-reads the stored setting after a change; the preferences are not observable.
     @State private var revision = 0
     /// Going to the background unloads the model, which is when its last use is written.
@@ -19,10 +20,25 @@ struct ExpertCacheControls: View {
         let profile = HardwareProfile.current()
         let sizing = LocalModelCatalog.sizingModel(for: local, catalogueID: choice.catalogueID)
         if LocalModelCatalog.offersExpertCache(sizing, profile: profile) {
-            rows(ExpertCacheSummary(stored: ExpertCachePreferences().setting(for: local.id)) { bytes, reads in
+            rows(ExpertCacheSummary(stored: ExpertCachePreferences().setting(for: local.id),
+                                    fitsNow: fitCheckNow(for: sizing, limit: profile)) { bytes, reads in
                 let options = ExpertCacheOptions(.cache(bytes: bytes, reads: reads))
                 return HardwareAnalyzer.expertCacheFits(sizing.withExpertCache(options), profile: profile)
             })
+        }
+    }
+
+    /// What the load itself checks: the experts already placed on the CPU and the memory free now, where an unknown
+    /// reading counts as none. Nil while any model is loaded, loading or still being freed.
+    private func fitCheckNow(for sizing: Model, limit: HardwareProfile) -> ExpertCacheSummary.FitCheck? {
+        guard !manager.hasInstancesInMemory, !manager.hasRunningLoads,
+              !manager.states.values.contains(where: { $0 == .ready || $0 == .loading }) else { return nil }
+        let freeGB = Double(HardwareProfile.availableMemoryBytes() ?? 0) / 1_073_741_824
+        let free = HardwareProfile(totalMemoryGB: limit.totalMemoryGB, availableMemoryGB: freeGB,
+                                   deviceName: limit.deviceName, memoryBandwidthGBs: limit.memoryBandwidthGBs)
+        return { bytes, reads in
+            let options = ExpertCacheOptions(.cache(bytes: bytes, reads: reads))
+            return HardwareAnalyzer.expertCacheFits(sizing.withExpertCache(options), placement: .cpu, profile: free)
         }
     }
 

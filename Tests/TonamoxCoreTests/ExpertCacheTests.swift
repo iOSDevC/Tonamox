@@ -152,16 +152,16 @@ struct ExpertCacheTests {
         await #expect(throws: CancellationError.self) { try await release(.cancelled) }
     }
 
-    // MARK: Architecture
+    // MARK: Support
 
-    @Test func architectureIsReadFromTheHeader() throws {
+    @Test func anyMixtureOfExpertsOnDiskAcceptsACache() throws {
         let folder = try SparseGGUFFolder()
         #expect(try folder.model(of: Qwen4Fixture.set()).acceptsExpertCache())
         #expect(try !folder.model(of: Qwen4Fixture.set(experts: false)).acceptsExpertCache())
 
         let inkling = folder.root.appendingPathComponent("inkling.gguf")
         try InklingFixture.bytes().encoded.write(to: inkling)
-        #expect(try !#require(Model.from(.localFile(inkling))).acceptsExpertCache())
+        #expect(try #require(Model.from(.localFile(inkling))).acceptsExpertCache())
         let absent = folder.root.appendingPathComponent("absent.gguf")
         #expect(try !#require(Model.from(.localFile(absent))).acceptsExpertCache())
     }

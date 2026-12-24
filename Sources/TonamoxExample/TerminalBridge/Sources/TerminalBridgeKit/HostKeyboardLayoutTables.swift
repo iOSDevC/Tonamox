@@ -5,8 +5,9 @@ extension HostKeyboardLayout {
     static let macUS = HostKeyboardLayout(
         id: .macUS,
         host: .macOS,
-        names: BilingualText(es: "EE. UU.", en: "U.S."),
-        inputSourceNames: BilingualText(es: "U.S. («EE. UU.») o «ABC»", en: "“U.S.” or “ABC”"),
+        names: LocalizedCopy(es: "EE. UU.", en: "U.S.", ko: "미국", zh: "美国"),
+        inputSourceNames: LocalizedCopy(es: "U.S. («EE. UU.») o «ABC»", en: "“U.S.” or “ABC”", ko: "‘U.S.’ 또는 ‘ABC’",
+                                        zh: "“美国”或“ABC”"),
         permittedModifiers: .leftShift,
         verification: macUSVerification,
         probeLine: probeUS,
@@ -17,8 +18,9 @@ extension HostKeyboardLayout {
     static let macSpanishISO = HostKeyboardLayout(
         id: .macSpanishISO,
         host: .macOS,
-        names: BilingualText(es: "Español - ISO", en: "Spanish - ISO"),
-        inputSourceNames: BilingualText(es: "Español - ISO", en: "“Spanish” (the Spanish - ISO layout)"),
+        names: LocalizedCopy(es: "Español - ISO", en: "Spanish - ISO", ko: "스페인어 - ISO", zh: "西班牙语 - ISO"),
+        inputSourceNames: LocalizedCopy(es: "Español - ISO", en: "“Spanish” (the Spanish - ISO layout)",
+                                        ko: "‘스페인’(스페인어 - ISO 레이아웃)", zh: "“西班牙”（西班牙语 - ISO布局）"),
         permittedModifiers: [.leftShift, .leftAlt],
         verification: macSpanishISOVerification,
         probeLine: probeSpanish,
@@ -29,8 +31,9 @@ extension HostKeyboardLayout {
     static let windowsUS = HostKeyboardLayout(
         id: .windowsUS,
         host: .windows,
-        names: BilingualText(es: "EE. UU.", en: "US"),
-        inputSourceNames: BilingualText(es: "EE. UU. (00000409)", en: "US (00000409)"),
+        names: LocalizedCopy(es: "EE. UU.", en: "US", ko: "미국", zh: "美国"),
+        inputSourceNames: LocalizedCopy(es: "EE. UU. (00000409)", en: "US (00000409)", ko: "미국(00000409)",
+                                        zh: "美国（00000409）"),
         permittedModifiers: .leftShift,
         verification: .unverified,
         probeLine: probeUS,
@@ -41,8 +44,9 @@ extension HostKeyboardLayout {
     static let windowsSpanish = HostKeyboardLayout(
         id: .windowsSpanish,
         host: .windows,
-        names: BilingualText(es: "Español (España)", en: "Spanish (Spain)"),
-        inputSourceNames: BilingualText(es: "Español (0000040A)", en: "Spanish (0000040A)"),
+        names: LocalizedCopy(es: "Español (España)", en: "Spanish (Spain)", ko: "스페인어(스페인)", zh: "西班牙语（西班牙）"),
+        inputSourceNames: LocalizedCopy(es: "Español (0000040A)", en: "Spanish (0000040A)", ko: "스페인어(0000040A)",
+                                        zh: "西班牙语（0000040A）"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeSpanish,
@@ -53,8 +57,10 @@ extension HostKeyboardLayout {
     static let windowsLatinAmerican = HostKeyboardLayout(
         id: .windowsLatinAmerican,
         host: .windows,
-        names: BilingualText(es: "Español (Latinoamérica)", en: "Spanish (Latin America)"),
-        inputSourceNames: BilingualText(es: "Latinoamericano (0000080A)", en: "Latin American (0000080A)"),
+        names: LocalizedCopy(es: "Español (Latinoamérica)", en: "Spanish (Latin America)", ko: "스페인어(라틴 아메리카)",
+                             zh: "西班牙语（拉丁美洲）"),
+        inputSourceNames: LocalizedCopy(es: "Latinoamericano (0000080A)", en: "Latin American (0000080A)",
+                                        ko: "라틴 아메리카(0000080A)", zh: "拉丁美洲（0000080A）"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeLatinAmerican,
@@ -65,8 +71,9 @@ extension HostKeyboardLayout {
     static let linuxUS = HostKeyboardLayout(
         id: .linuxUS,
         host: .linux,
-        names: BilingualText(es: "EE. UU.", en: "US"),
-        inputSourceNames: BilingualText(es: "xkb us", en: "xkb us"),
+        names: LocalizedCopy(es: "EE. UU.", en: "US", ko: "미국", zh: "美国"),
+        inputSourceNames: LocalizedCopy(es: "xkb us", en: "xkb us", ko: "‘xkb us’ 레이아웃",
+                                        zh: "“xkb us”布局"),
         permittedModifiers: .leftShift,
         verification: .unverified,
         probeLine: probeUS,
@@ -77,8 +84,9 @@ extension HostKeyboardLayout {
     static let linuxSpanish = HostKeyboardLayout(
         id: .linuxSpanish,
         host: .linux,
-        names: BilingualText(es: "Español (España)", en: "Spanish (Spain)"),
-        inputSourceNames: BilingualText(es: "xkb es", en: "xkb es"),
+        names: LocalizedCopy(es: "Español (España)", en: "Spanish (Spain)", ko: "스페인어(스페인)", zh: "西班牙语（西班牙）"),
+        inputSourceNames: LocalizedCopy(es: "xkb es", en: "xkb es", ko: "‘xkb es’ 레이아웃",
+                                        zh: "“xkb es”布局"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeSpanish,
@@ -89,8 +97,10 @@ extension HostKeyboardLayout {
     static let linuxLatinAmerican = HostKeyboardLayout(
         id: .linuxLatinAmerican,
         host: .linux,
-        names: BilingualText(es: "Español (Latinoamérica)", en: "Spanish (Latin America)"),
-        inputSourceNames: BilingualText(es: "xkb latam", en: "xkb latam"),
+        names: LocalizedCopy(es: "Español (Latinoamérica)", en: "Spanish (Latin America)", ko: "스페인어(라틴 아메리카)",
+                             zh: "西班牙语（拉丁美洲）"),
+        inputSourceNames: LocalizedCopy(es: "xkb latam", en: "xkb latam", ko: "‘xkb latam’ 레이아웃",
+                                        zh: "“xkb latam”布局"),
         permittedModifiers: [.leftShift, .rightAlt],
         verification: .unverified,
         probeLine: probeLatinAmerican,
@@ -111,9 +121,11 @@ extension HostKeyboardLayout {
         verifiedCharacters: spikeVerifiedCharacters,
         evidence: "2026-11-18: iPhone con iOS 27 emparejado con una Mac con macOS 27.2.1; llegó bien "
             + "«tonamox ble hid ok 123». No se registró la fuente de entrada activa en la Mac.",
-        scope: BilingualText(
+        scope: LocalizedCopy(
             es: "lo que tecleó la prueba del 2026-11-18 (17 caracteres: «tonamox ble hid ok 123»)",
-            en: "what the 2026-11-18 test typed (17 characters: “tonamox ble hid ok 123”)")
+            en: "what the 2026-11-18 test typed (17 characters: “tonamox ble hid ok 123”)",
+            ko: "2026-11-18 테스트에서 입력한 내용(17자: ‘tonamox ble hid ok 123’)",
+            zh: "2026-11-18的测试所输入的内容（17个字符：“tonamox ble hid ok 123”）")
     )
 
     // Exactly the probe line: the spike's input source was not recorded, so its characters are not carried over.
@@ -121,10 +133,12 @@ extension HostKeyboardLayout {
         verifiedCharacters: Set(probeSpanish),
         evidence: "2026-11-18: iPhone con iOS 27 y Mac con macOS 27.2.1, fuente de entrada «Español - ISO»; "
             + "la línea de prueba llegó idéntica byte a byte.",
-        scope: BilingualText(
+        scope: LocalizedCopy(
             es: "la línea de prueba de Español - ISO del 2026-11-18 (40 caracteres, símbolos con Opción y teclas "
                 + "muertas incluidos)",
-            en: "the Spanish - ISO test line of 2026-11-18 (40 characters, Option symbols and dead keys included)")
+            en: "the Spanish - ISO test line of 2026-11-18 (40 characters, Option symbols and dead keys included)",
+            ko: "2026-11-18의 스페인어 - ISO 테스트 줄(40자, Option 기호와 데드 키 포함)",
+            zh: "2026-11-18的西班牙语 - ISO测试行（40个字符，包括Option符号和死键）")
     )
 
     // MARK: - Sources

@@ -143,12 +143,14 @@ struct VisionRetryTests {
     }
 
     @Test func blockingPauseEndsEarlyWhenCancelled() async {
-        let start = ContinuousClock.now
-        let outcome = await Task {
+        // Timed inside the task: on a busy Mac the task itself can take over a second to start.
+        let (outcome, elapsed) = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            try VisionRetry.sleepUnlessCancelled(.seconds(5))
-        }.result
+            let start = ContinuousClock.now
+            let outcome = Result { try VisionRetry.sleepUnlessCancelled(.seconds(5)) }
+            return (outcome, ContinuousClock.now - start)
+        }.value
         #expect(throws: CancellationError.self) { try outcome.get() }
-        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(elapsed < .seconds(1))
     }
 }

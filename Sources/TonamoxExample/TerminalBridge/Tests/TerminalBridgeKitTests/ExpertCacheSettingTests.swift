@@ -41,6 +41,44 @@ private func spanish<T>(_ body: () throws -> T) rethrows -> T {
         }
     }
 
+    @Test(arguments: AppLanguage.allCases)
+    func sizeThatFitsTheLimitButNotTheMemoryFreeNowStaysSelectedWithAWarning(language: AppLanguage) {
+        AppLanguage.$override.withValue(language) {
+            let summary = ExpertCacheSummary(stored: Self.cache(3, .direct), fitsNow: { bytes, reads in
+                bytes < 3 * Self.gibibyte && reads == .direct
+            }, fits: { _, _ in true })
+            #expect(summary.warning == ExpertCacheText.doesNotFitNow)
+            #expect(summary.selected == Self.cache(3, .direct))
+            #expect(summary.options
+                    == [.off, Self.cache(2, .direct), Self.cache(3, .direct), Self.cache(4, .direct)])
+        }
+    }
+
+    @Test func theMemoryFreeNowOnlyWarnsAboutASelectedSizeThatFitsTheLimit() {
+        let nothingFits: ExpertCacheSummary.FitCheck = { _, _ in false }
+        let everythingFits: ExpertCacheSummary.FitCheck = { _, _ in true }
+        let overLimit = ExpertCacheSummary(stored: Self.cache(4), fitsNow: nothingFits, fits: nothingFits)
+        #expect(overLimit.warning == ExpertCacheText.doesNotFit)
+        #expect(ExpertCacheSummary(stored: nil, fitsNow: nothingFits, fits: everythingFits).warning == nil)
+        #expect(ExpertCacheSummary(stored: .off, fitsNow: nothingFits, fits: everythingFits).warning == nil)
+        #expect(ExpertCacheSummary(stored: Self.cache(3), fitsNow: everythingFits, fits: everythingFits).warning == nil)
+        #expect(ExpertCacheSummary(stored: Self.cache(3), fitsNow: nil, fits: everythingFits).warning == nil)
+    }
+
+    @Test func freeMemoryWarningInEveryLanguage() {
+        let texts = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { ExpertCacheText.doesNotFitNow }
+        }
+        #expect(texts == [
+            "Ahora no hay memoria libre suficiente para este tamaño y el modelo no se cargaría. Elige uno menor o "
+                + "desactiva la caché.",
+            "There is not enough free memory for this size right now, so the model would not load. Choose a smaller "
+                + "size or turn the cache off.",
+            "지금은 이 크기를 사용하기에 여유 메모리가 부족하여 모델이 로드되지 않습니다. 더 작은 크기를 선택하거나 캐시를 끄십시오.",
+            "目前空闲内存不足，无法使用此容量，模型将无法加载。请选择更小的容量，或关闭缓存。",
+        ])
+    }
+
     /// Mapped reads need no staging buffer, so a size can fit in one mode only.
     @Test func theFitIsAskedInTheSelectedReadMode() {
         let fits = { (_: Int, reads: ExpertCacheSetting.ReadMode) in reads == .mapped }

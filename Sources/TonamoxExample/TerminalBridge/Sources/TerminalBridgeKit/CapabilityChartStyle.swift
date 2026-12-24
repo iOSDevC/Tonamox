@@ -9,13 +9,18 @@ public enum CapabilityChartStyle: String, CaseIterable, Sendable {
     public static let defaultsKey = "capabilityExports.chartStyle"
     public static let fallback = CapabilityChartStyle.donuts
 
-    public static var choiceTitle: String { AppLanguage.current.pick(es: "Gráficos del PDF", en: "PDF Charts") }
-    public static var screenPickerTitle: String { AppLanguage.current.pick(es: "Gráficos", en: "Charts") }
+    public static var choiceTitle: String { AppLanguage.current.pick(es: "Gráficos del PDF", en: "PDF Charts",
+                                                                     ko: "PDF 차트", zh: "PDF图表") }
+    public static var screenPickerTitle: String { AppLanguage.current.pick(es: "Gráficos", en: "Charts", ko: "차트",
+                                                                           zh: "图表") }
     public static var choiceFooter: String {
         AppLanguage.current.pick(es: "Solo cambia los gráficos del PDF. Markdown, CSV y JSON no llevan gráficos.",
-                                 en: "Only changes the PDF's charts. Markdown, CSV and JSON have no charts.")
+                                 en: "Only changes the PDF's charts. Markdown, CSV and JSON have no charts.",
+                                 ko: "PDF의 차트만 변경됩니다. Markdown, CSV 및 JSON에는 차트가 없습니다.",
+                                 zh: "仅更改PDF中的图表。Markdown、CSV和JSON不含图表。")
     }
-    public static var generateAction: String { AppLanguage.current.pick(es: "Generar PDF", en: "Create PDF") }
+    public static var generateAction: String { AppLanguage.current.pick(es: "Generar PDF", en: "Create PDF",
+                                                                        ko: "PDF 생성", zh: "生成PDF") }
     public static var cancelAction: String { CapabilityText.cancel }
 
     /// The stored choice; donuts when nothing valid is stored.
@@ -38,8 +43,8 @@ public enum CapabilityChartStyle: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .donuts: AppLanguage.current.pick(es: "Donas", en: "Donuts")
-        case .bars: AppLanguage.current.pick(es: "Barras", en: "Bars")
+        case .donuts: AppLanguage.current.pick(es: "Donas", en: "Donuts", ko: "도넛", zh: "环形图")
+        case .bars: AppLanguage.current.pick(es: "Barras", en: "Bars", ko: "막대", zh: "条形图")
         }
     }
 }
@@ -58,11 +63,11 @@ public enum DonutSliceKind: String, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .passed: language.pick(es: "Aprobadas", en: "Passed")
-        case .validatedByHand: language.pick(es: "Validadas a mano", en: "Validated by hand")
-        case .unrecognised: language.pick(es: "No reconocidas", en: "Not recognised")
-        case .failed: language.pick(es: "Suspendidas", en: "Failed")
-        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out")
+        case .passed: language.pick(es: "Aprobadas", en: "Passed", ko: "통과", zh: "通过")
+        case .validatedByHand: language.pick(es: "Validadas a mano", en: "Validated by hand", ko: "수동 검증", zh: "手动验证")
+        case .unrecognised: language.pick(es: "No reconocidas", en: "Not recognised", ko: "인식되지 않음", zh: "未识别")
+        case .failed: language.pick(es: "Suspendidas", en: "Failed", ko: "미통과", zh: "未通过")
+        case .timedOut: language.pick(es: "Tiempo agotado", en: "Timed out", ko: "시간 초과", zh: "超时")
         }
     }
 
@@ -87,11 +92,11 @@ public enum DonutSliceKind: String, CaseIterable, Sendable {
     public var shortTitle: String {
         let language = AppLanguage.current
         return switch self {
-        case .passed: language.pick(es: "aprob.", en: "passed")
-        case .validatedByHand: language.pick(es: "a mano", en: "by hand")
-        case .unrecognised: language.pick(es: "no rec.", en: "not rec.")
-        case .failed: language.pick(es: "susp.", en: "failed")
-        case .timedOut: language.pick(es: "t. agot.", en: "timed out")
+        case .passed: language.pick(es: "aprob.", en: "passed", ko: "통과", zh: "通过")
+        case .validatedByHand: language.pick(es: "a mano", en: "by hand", ko: "수동", zh: "手动")
+        case .unrecognised: language.pick(es: "no rec.", en: "not rec.", ko: "미인식", zh: "未识别")
+        case .failed: language.pick(es: "susp.", en: "failed", ko: "미통과", zh: "未通过")
+        case .timedOut: language.pick(es: "t. agot.", en: "timed out", ko: "시간 초과", zh: "超时")
         }
     }
 
@@ -110,7 +115,7 @@ public struct DonutSlice: Hashable, Sendable, Identifiable {
     public var id: DonutSliceKind { kind }
 
     /// "Aprobadas: 5", the legend line of the slice.
-    public var legend: String { kind.title + ": \(count)" }
+    public var legend: String { AppLanguage.current.labelled(kind.title, "\(count)") }
 }
 
 /// One donut: a level, a capability or a model's level. Zero slices are left out.
@@ -177,7 +182,8 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
         case .excluded: CapabilityPDFContent.excludedArea
         case .notApplicable: CapabilityPDFContent.notApplicable
         case .notRun: CapabilityText.levelNotRun
-        case .notComparable: AppLanguage.current.pick(es: "no comparable", en: "not comparable")
+        case .notComparable: AppLanguage.current.pick(es: "no comparable", en: "not comparable", ko: "비교할 수 없음",
+                                                      zh: "无法比较")
         case .outsideComparison: CapabilityComparison.outsideShort
         }
     }
@@ -197,17 +203,27 @@ public struct CapabilityDonut: Hashable, Sendable, Identifiable {
     /// Every slice but the plain passed one, named: "1 a mano · 1 susp.", so a small donut does not rest on its
     /// colours; empty when all graded rows passed.
     public var breakdownText: String {
-        slices.filter { $0.kind != .passed }.map { "\($0.count) " + $0.kind.shortTitle }.joined(separator: " · ")
+        let language = AppLanguage.current
+        return slices.filter { $0.kind != .passed }.map { slice in
+            let name = slice.kind.shortTitle
+            return language.pick(es: "\(slice.count) \(name)", en: "\(slice.count) \(name)",
+                                 ko: "\(name) \(slice.count)", zh: "\(name)\(slice.count)")
+        }.joined(separator: " · ")
     }
 
     /// What VoiceOver reads: "A, Qwen 3 4B, Nivel 2: 5 de 6 aprobadas (83 %). Aprobadas: 4, Validadas a mano: 1,
     /// Suspendidas: 1."
     public var spokenText: String {
-        let name = [title, subtitle, context].filter { !$0.isEmpty }.joined(separator: ", ")
-        guard let percent = passedPercent else { return name + ": " + countText + "." }
         let language = AppLanguage.current
-        let counts = language.pick(es: ": \(passed) de \(graded) aprobadas (", en: ": \(passed) of \(graded) passed (")
-        return name + counts + language.percent(percent) + "). " + slices.map(\.legend).joined(separator: ", ") + "."
+        let name = [title, subtitle, context].filter { !$0.isEmpty }.joined(separator: language.clauseComma)
+        guard let percent = passedPercent else { return language.withPeriod(language.labelled(name, countText)) }
+        let share = language.percent(percent)
+        let counts = language.pick(es: "\(passed) de \(graded) aprobadas (\(share)).",
+                                   en: "\(passed) of \(graded) passed (\(share)).",
+                                   ko: "\(graded)개 중 \(passed)개 통과(\(share)).",
+                                   zh: "通过\(passed)项，共\(graded)项（\(share)）。")
+        let kinds = language.withPeriod(slices.map(\.legend).joined(separator: language.clauseComma))
+        return language.sentences([language.labelled(name, counts), kinds])
     }
 }
 
@@ -267,7 +283,7 @@ public enum CapabilityDonuts {
         level: CapabilityLevel,
         area: Capability
     ) -> [CapabilityDonut] {
-        let context = spokenLevel(level) + ", " + area.title
+        let context = spokenLevel(level) + AppLanguage.current.clauseComma + area.title
         let common = Set(CapabilityComparison.commonProbes(models, level: level).map(\.id))
         return models.map { model in
             guard let report = model.report(level) else {
@@ -320,7 +336,7 @@ public enum CapabilityDonuts {
 
     /// "Nivel 2": the label's "·" would be read out.
     private static func spokenLevel(_ level: CapabilityLevel) -> String {
-        CapabilityText.levelPicker + " \(level.number)"
+        AppLanguage.current.numbered(CapabilityText.levelPicker, level.number)
     }
 
     private static func status(_ report: CapabilityReport, slices: [DonutSlice]) -> CapabilityDonut.Coverage {

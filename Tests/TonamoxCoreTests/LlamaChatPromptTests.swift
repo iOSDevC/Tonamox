@@ -303,6 +303,16 @@ final class LlamaChatPromptTests: XCTestCase {
         XCTAssertFalse(LlamaPromptRenderer(template: refusing, tools: tools).asksForTaggedToolCalls)
     }
 
+    func testFunctionCallsWithoutReasoningKeepLocalLLMClientsParser() {
+        let tools = [AnyLLMTool(EchoTool())]
+        let coder = "{%- if tools %}{%- endif %}{%- for message in messages %}{{- message.content }}"
+            + "{%- for call in message.tool_calls or [] %}{{- '<tool_call>\\n<function=' + call.function.name "
+            + "+ '>\\n</function>\\n</tool_call>' }}{%- endfor %}{%- endfor %}"
+        XCTAssertFalse(LlamaPromptRenderer(template: coder, tools: tools).asksForTaggedToolCalls,
+                       "Qwen3-Coder may omit the outer tag")
+        XCTAssertTrue(LlamaPromptRenderer(template: coder + "{{- '<think>' }}", tools: tools).asksForTaggedToolCalls)
+    }
+
     /// ChatML that renders `tool_calls` and keeps the `tool` role, the way Qwen2.5's template does.
     private static let nativeChatML = """
     {%- if tools %}{{- 'TOOLS|' }}{%- endif %}{%- for message in messages %}\

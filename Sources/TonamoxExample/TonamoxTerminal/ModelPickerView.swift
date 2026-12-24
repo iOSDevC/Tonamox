@@ -433,7 +433,7 @@ struct ModelPickerView: View {
         switch lock {
         case .cloudNotAllowed:
             cloudRequest = row
-        case .serverNotConfigured:
+        case .serverNotConfigured, .serverNotLocal:
             providersFormChoice = .other
         case .missingKey:
             providersFormChoice = preset.map { .preset($0) } ?? .other

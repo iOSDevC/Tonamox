@@ -411,6 +411,61 @@ public struct ProbeAttempts: Codable, Hashable, Sendable {
     }
 }
 
+/// Seconds of one model load and the memory the app could still take around it.
+public struct ModelLoadFigures: Codable, Hashable, Sendable {
+    public let seconds: Double
+    public let availableBeforeBytes: Int?
+    public let availableAfterBytes: Int?
+
+    public init(seconds: Double, availableBeforeBytes: Int? = nil, availableAfterBytes: Int? = nil) {
+        self.seconds = max(0, seconds)
+        self.availableBeforeBytes = availableBeforeBytes
+        self.availableAfterBytes = availableAfterBytes
+    }
+}
+
+/// How a run got its on-disk model. Kept on ``BatteryRun``, not in the environment: a figure per load would split runs
+/// that share one.
+public enum BatteryModelLoad: Codable, Hashable, Sendable {
+    /// The chat, the server or an earlier level had loaded it: there is no figure.
+    case alreadyLoaded
+    /// Cut before its end: there is no figure, and the next load may read files the system still has cached.
+    case unfinished
+    case measured(ModelLoadFigures)
+
+    public var figures: ModelLoadFigures? {
+        if case .measured(let figures) = self { return figures }
+        return nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case alreadyLoaded, unfinished, measured
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let figures = try container.decodeIfPresent(ModelLoadFigures.self, forKey: .measured) {
+            self = .measured(figures)
+        } else if try container.decodeIfPresent(Bool.self, forKey: .unfinished) == true {
+            self = .unfinished
+        } else if try container.decode(Bool.self, forKey: .alreadyLoaded) {
+            self = .alreadyLoaded
+        } else {
+            throw DecodingError.dataCorruptedError(forKey: .alreadyLoaded, in: container,
+                                                   debugDescription: "Neither loaded nor measured.")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .alreadyLoaded: try container.encode(true, forKey: .alreadyLoaded)
+        case .unfinished: try container.encode(true, forKey: .unfinished)
+        case .measured(let figures): try container.encode(figures, forKey: .measured)
+        }
+    }
+}
+
 /// One run session of a level: from start (or «Continuar») to the phase it ended in. Rows point at it by ``id``.
 public struct BatteryRun: Codable, Hashable, Sendable, Identifiable {
     public static let idLength = 8
@@ -424,16 +479,25 @@ public struct BatteryRun: Codable, Hashable, Sendable, Identifiable {
     public var interruptions: ProbeAttempts
     /// Nil while the session is open and for a value this build does not know.
     public var ending: BatteryRunEnding?
+    /// Nil for engines that load nothing here and for runs saved before it was recorded.
+    public private(set) var firstLoad: BatteryModelLoad?
 
     public init(id: String = BatteryRun.newID(), startedAt: Date, endedAt: Date? = nil,
                 environment: InferenceEnvironment, interruptions: ProbeAttempts = ProbeAttempts(),
-                ending: BatteryRunEnding? = nil) {
+                ending: BatteryRunEnding? = nil, firstLoad: BatteryModelLoad? = nil) {
         self.id = id
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.environment = environment
         self.interruptions = interruptions
         self.ending = ending
+        self.firstLoad = firstLoad
+    }
+
+    /// Keeps how the run first got its model: later replies find it loaded, and a reload after a background cut reads
+    /// files the system may still have cached, so its time is not a load time.
+    public mutating func recordLoad(_ load: BatteryModelLoad?) {
+        firstLoad = firstLoad ?? load
     }
 
     public static func newID() -> String {
@@ -446,7 +510,7 @@ public struct BatteryRun: Codable, Hashable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, startedAt, endedAt, environment, interruptions, ending
+        case id, startedAt, endedAt, environment, interruptions, ending, firstLoad
     }
 
     public init(from decoder: any Decoder) throws {
@@ -459,7 +523,8 @@ public struct BatteryRun: Codable, Hashable, Sendable, Identifiable {
         self.init(id: id, startedAt: try container.decode(Date.self, forKey: .startedAt),
                   endedAt: read(.endedAt),
                   environment: try container.decode(InferenceEnvironment.self, forKey: .environment),
-                  interruptions: read(.interruptions) ?? ProbeAttempts(), ending: read(.ending))
+                  interruptions: read(.interruptions) ?? ProbeAttempts(), ending: read(.ending),
+                  firstLoad: read(.firstLoad))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -470,6 +535,7 @@ public struct BatteryRun: Codable, Hashable, Sendable, Identifiable {
         try container.encode(environment, forKey: .environment)
         if !interruptions.isEmpty { try container.encode(interruptions, forKey: .interruptions) }
         try container.encodeIfPresent(ending, forKey: .ending)
+        try container.encodeIfPresent(firstLoad, forKey: .firstLoad)
     }
 }
 

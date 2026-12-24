@@ -15,6 +15,14 @@ final class PausedReleaseLiveTests: XCTestCase {
         let model = try XCTUnwrap(Model.from(.localFile(URL(fileURLWithPath: path)))).withContextWindow(1024)
         let backend = LlamaCppBackend(model: model)
         try await backend.load { _ in }
+        try await assertAPausedReplyFreesItsModel(on: backend)
+    }
+}
+
+extension XCTestCase {
+    /// `backend` is loaded; its model must be freed while the reply is still paused.
+    @MainActor
+    func assertAPausedReplyFreesItsModel(on backend: LlamaCppBackend) async throws {
         let handler = try XCTUnwrap((backend.turnEngine as? LlamaTurnEngine)?.contextForTesting?.pauseHandler)
 
         let started = expectation(description: "first piece")

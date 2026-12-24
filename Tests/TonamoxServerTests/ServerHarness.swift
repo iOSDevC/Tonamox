@@ -117,9 +117,9 @@ final class ServerHarness {
     }
 
     /// Opens a streamed chat and returns the client after the response head arrived.
-    func openStream(_ body: String) async throws -> (RawHTTPClient, Data) {
+    func openStream(_ body: String, key: String? = nil) async throws -> (RawHTTPClient, Data) {
         let client = try await RawHTTPClient.connected(port: port)
-        try await client.send(chatRequest(body))
+        try await client.send(chatRequest(body, key: key))
         let head = try await client.receive(until: "\r\n\r\n")
         return (client, head)
     }

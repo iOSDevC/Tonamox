@@ -89,4 +89,18 @@ import Testing
         #expect(SheetQueue.next(showing: Route.preview, demands: [.pairing, .consent]) == .pairing)
         #expect(SheetQueue.next(showing: nil, demands: [Route.consent]) == .consent)
     }
+
+    @Test func aNewSheetWaitsUntilTheEarlierOneIsGone() {
+        #expect(SheetQueue.next(showing: Route.picker, presented: .picker, demands: [.consent]) == nil)
+        #expect(SheetQueue.next(showing: nil, presented: Route.picker, demands: [.consent]) == nil)
+        #expect(SheetQueue.next(showing: nil, presented: nil, demands: [Route.consent]) == .consent)
+        #expect(SheetQueue.next(showing: Route.picker, presented: .picker, demands: [.consent, .picker]) == .picker)
+    }
+
+    @Test func aLateDismissalNeverEndsAnotherSheet() {
+        #expect(SheetQueue.endsDemand(showing: Route.picker, presented: .picker))
+        #expect(!SheetQueue.endsDemand(showing: Route.consent, presented: .picker))
+        #expect(!SheetQueue.endsDemand(showing: Route.consent, presented: nil))
+        #expect(!SheetQueue.endsDemand(showing: Route?.none, presented: nil))
+    }
 }

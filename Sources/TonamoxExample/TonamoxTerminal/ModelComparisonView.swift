@@ -173,7 +173,8 @@ struct ModelComparisonView: View {
                     Picker(CapabilityText.compareLevelPicker, selection: levelBinding(level)) {
                         ForEach(levels, id: \.self) { item in
                             Text(verbatim: CapabilityText.levelSegment(item, count: levels.count))
-                                .accessibilityLabel(Text(verbatim: CapabilityText.levelPicker + " \(item.number)"))
+                                .accessibilityLabel(Text(verbatim: AppLanguage.current.numbered(
+                                    CapabilityText.levelPicker, item.number)))
                                 .tag(item)
                         }
                     }

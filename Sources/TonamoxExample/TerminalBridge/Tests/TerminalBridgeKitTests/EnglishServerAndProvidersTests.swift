@@ -27,8 +27,12 @@ private func spanish<T>(_ body: () throws -> T) rethrows -> T {
                 "No encryption: any device on this same Wi-Fi can read and change what travels"))
             #expect(WebServerScreenAwake.toggleTitle == "Keep the Screen On While Serving")
             #expect(APIKeyLabelRefusal.empty.message == "Type a name for the key, for example “editor” or “work Mac”.")
+            #expect(APIKeyLabelRefusal.unsupportedLetters.message
+                == "The name can only have Latin letters, digits, spaces, “.”, “_” and “-”.")
         }
         spanish {
+            #expect(APIKeyLabelRefusal.unsupportedLetters.message
+                == "El nombre solo admite letras latinas, cifras, espacios, «.», «_» y «-».")
             #expect(WebServerStatus.stopped.title == "Detenido")
             #expect(WebServerPortRefusal.outOfRange.message == "Usa un puerto entre 1024 y 65535.")
         }

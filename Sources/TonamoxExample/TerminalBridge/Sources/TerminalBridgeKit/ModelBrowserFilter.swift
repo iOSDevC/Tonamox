@@ -13,10 +13,10 @@ public enum ModelBrowserFilter: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .all: AppLanguage.current.pick(es: "Todos", en: "All")
+        case .all: AppLanguage.current.pick(es: "Todos", en: "All", ko: "전체", zh: "全部")
         case .light: ModelCardTag.light.title
         case .agents: ModelDomainTag.agents.title
-        case .systems: AppLanguage.current.pick(es: "Sistemas", en: "Systems")
+        case .systems: AppLanguage.current.pick(es: "Sistemas", en: "Systems", ko: "시스템", zh: "系统")
         }
     }
 
@@ -49,6 +49,7 @@ public enum ModelBrowserFilter: String, CaseIterable, Hashable, Sendable {
     /// Shown in place of the cards when the chip leaves none.
     public var emptyText: String {
         AppLanguage.current.pick(es: "Ningún modelo recomendado coincide con «\(title)».",
-                                 en: "No recommended model matches “\(title)”.")
+                                 en: "No recommended model matches “\(title)”.",
+                                 ko: "‘\(title)’ 필터와 일치하는 추천 모델이 없습니다.", zh: "没有与“\(title)”匹配的推荐模型。")
     }
 }

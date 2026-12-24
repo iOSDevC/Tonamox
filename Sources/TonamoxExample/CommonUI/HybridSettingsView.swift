@@ -81,6 +81,10 @@ struct HybridSettingsView: View {
                 }
             }
             .navigationTitle("Hybrid settings")
+            #if !os(macOS)
+            // TonamoxTerminal's catalog gives this screen a name that a large title cuts off.
+            .navigationBarTitleDisplayMode(cloudKeys == nil ? .automatic : .inline)
+            #endif
             .toolbar {
                 if !isEmbedded {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -116,7 +120,7 @@ struct HybridSettingsView: View {
     private var sessionCostText: String {
         let priced = String(format: "$%.4f", NSDecimalNumber(decimal: ledger.sessionCostUSD).doubleValue)
         let unpriced = ledger.unpricedRecordCount
-        return unpriced == 0 ? priced : "\(priced) + \(unpriced) unpriced"
+        return unpriced == 0 ? priced : String(localized: "\(priced) + \(unpriced) unpriced")
     }
 
     private var geminiRow: some View {
@@ -267,7 +271,7 @@ struct ConsentSheet: View {
     private static func redactionText(_ payload: EscalationPayload) -> String {
         guard payload.redactionEnabled else { return "Off" }
         switch payload.redactedPIICount {
-        case 0: return "On · nothing found"
+        case 0: return "On · no known pattern found. This is only a help: check the text."
         case 1: return "On · 1 item replaced"
         default: return "On · \(payload.redactedPIICount) items replaced"
         }

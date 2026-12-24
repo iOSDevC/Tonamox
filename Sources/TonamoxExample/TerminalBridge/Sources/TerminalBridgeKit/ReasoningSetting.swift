@@ -14,7 +14,8 @@ public enum ReasoningSetting: String, CaseIterable, Sendable {
     /// Stored by builds whose only budget was today's ``medium``.
     static let legacyAutomatic = "automatic"
 
-    public static var sectionTitle: String { AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning") }
+    public static var sectionTitle: String { AppLanguage.current.pick(es: "Razonamiento", en: "Reasoning",
+                                                                      ko: "추론", zh: "推理") }
     public static var footer: String {
         AppLanguage.current.pick(
             es: "Solo para modelos locales GGUF. El modelo razona hasta el límite elegido, que se suma a la longitud de "
@@ -22,7 +23,12 @@ public enum ReasoningSetting: String, CaseIterable, Sendable {
                 + "no lo permite, el razonamiento se cierra nada más empezar.",
             en: "Local GGUF models only. The model reasons up to the chosen limit, which is added to the reply length, "
                 + "and then answers. Off: it is asked to answer directly; if its template does not allow that, the "
-                + "reasoning is closed as soon as it starts.")
+                + "reasoning is closed as soon as it starts.",
+            ko: """
+                로컬 GGUF 모델에만 적용됩니다. 모델은 선택한 한도까지 추론한 뒤 답변하며, 이 한도는 답변 길이에 더해집니다. 끔: 모델에 바로 답변하도록 요청합니다. 템플릿에서 허용하지 \
+                않으면 추론이 시작되자마자 종료됩니다.
+                """,
+            zh: "仅适用于本地GGUF模型。模型会先推理，直到达到所选上限，然后回答；该上限会与回答长度相加。关闭：要求模型直接回答；如果其模板不允许，推理一开始就会被结束。")
     }
 
     /// The stored value; ``medium`` when nothing valid is stored.
@@ -80,10 +86,13 @@ public enum ReasoningSetting: String, CaseIterable, Sendable {
     public var title: String {
         let language = AppLanguage.current
         return switch self {
-        case .disabled: language.pick(es: "Desactivado", en: "Off")
-        case .short: language.pick(es: "Corto (256 tokens)", en: "Short (256 tokens)")
-        case .medium: language.pick(es: "Medio (512 tokens)", en: "Medium (512 tokens)")
-        case .long: language.pick(es: "Largo (1024 tokens)", en: "Long (1024 tokens)")
+        case .disabled: language.pick(es: "Desactivado", en: "Off", ko: "끔", zh: "关闭")
+        case .short: language.pick(es: "Corto (256 tokens)", en: "Short (256 tokens)",
+                                   ko: "짧게(256토큰)", zh: "短（256个token）")
+        case .medium: language.pick(es: "Medio (512 tokens)", en: "Medium (512 tokens)",
+                                    ko: "보통(512토큰)", zh: "中（512个token）")
+        case .long: language.pick(es: "Largo (1024 tokens)", en: "Long (1024 tokens)",
+                                  ko: "길게(1024토큰)", zh: "长（1024个token）")
         }
     }
 
@@ -98,15 +107,20 @@ public enum ReasoningSetting: String, CaseIterable, Sendable {
         let language = AppLanguage.current
         guard let label else {
             return language.pick(es: "Razonamiento: sin dato (informe anterior o motor sin control).",
-                                 en: "Reasoning: not recorded (earlier report or engine without control).")
+                                 en: "Reasoning: not recorded (earlier report or engine without control).",
+                                 ko: "추론: 데이터 없음(이전 보고서이거나 제어 기능이 없는 실행 엔진).",
+                                 zh: "推理：无数据（早期报告，或运行引擎不支持推理控制）。")
         }
         if label.hasPrefix("think="), let parsed = ReasoningLabel.parse(label) { return parsed.reportText }
-        let lead = language.pick(es: "Razonamiento: ", en: "Reasoning: ")
+        let lead = language.pick(es: "Razonamiento: ", en: "Reasoning: ", ko: "추론: ", zh: "推理：")
         if label == ReasoningSetting.disabled.reportLabel { return lead + language.pick(es: "desactivado.",
-                                                                                        en: "off.") }
+                                                                                        en: "off.",
+                                                                                        ko: "끔.",
+                                                                                        zh: "关闭。") }
         if label.hasPrefix("auto:"), let tokens = Int(label.dropFirst(5)) {
-            return lead + language.pick(es: "hasta \(tokens) tokens.", en: "up to \(tokens) tokens.")
+            return lead + language.pick(es: "hasta \(tokens) tokens.", en: "up to \(tokens) tokens.",
+                                        ko: "최대 \(tokens)토큰.", zh: "最多\(tokens)个token。")
         }
-        return lead + label + "."
+        return lead + label + language.pick(es: ".", en: ".", ko: ".", zh: "。")
     }
 }

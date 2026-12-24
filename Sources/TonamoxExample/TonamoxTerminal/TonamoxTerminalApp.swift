@@ -1,6 +1,7 @@
 import SwiftUI
 import TerminalBridgeKit
 import TonamoxCore
+import TonamoxServer
 import TonamoxUI
 
 @main
@@ -14,6 +15,7 @@ struct TonamoxTerminalApp: App {
     @State private var webServer: WebServerController
     @State private var screenSwitch = ChatScreenAwakeController()
     @State private var thermal: ThermalStateMonitor
+    @State private var wasReplyingWhenInactive = false
 
     init() {
         // Before anything reads Kit copy: Kit text and the String Catalog must resolve the same language.
@@ -35,6 +37,7 @@ struct TonamoxTerminalApp: App {
         ProviderAccountStore.registerPrices()
         ReasoningSetting.migrateToPerModelThinking(.standard)
         CapabilityChartStyle.migrate(.standard)
+        BackgroundReleaseLog.importSingleRecord(in: .standard)
         _bridge = StateObject(wrappedValue: BridgeServer())
         // Never started here: the web server starts only from its screen, in this launch.
         let webServer = WebServerController()
@@ -65,6 +68,8 @@ struct TonamoxTerminalApp: App {
                 .environment(thermal)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            // First of all: the calls below cancel loads and replies.
+            let release = BackgroundModelRelease.context(isReplying: isReplying)
             // A job never continues while the user cannot see or stop it.
             if phase != .active { keyboard.interruptForInactiveApp() }
             screenSwitch.sceneChanged(isActive: phase == .active)
@@ -76,6 +81,7 @@ struct TonamoxTerminalApp: App {
                 keyboard.resumeIfStarted()
                 // The SDK reopens the port by itself; the served model was evicted with the rest.
                 webServer.returnedToForeground()
+                chat.returnedToForeground()
             case .background:
                 // The helper sees the connection reset at once instead of waiting for a heartbeat timeout.
                 bridge.stop()
@@ -83,13 +89,20 @@ struct TonamoxTerminalApp: App {
                 // Nothing leaves the device for a request the user cannot see.
                 HybridSettings.shared.consent.declinePending()
                 webServer.enteredBackground()
-                BackgroundModelRelease.begin()
+                BackgroundModelRelease.begin(release)
             case .inactive:
+                wasReplyingWhenInactive = isReplying
                 // Also on the way to the background; a reply stopped there saves again once it is appended.
                 chat.saveConversation()
             default:
                 break
             }
         }
+    }
+
+    /// A chat, battery or web server reply in progress. The SDK stops generations on UIKit's own notification, which
+    /// may come before the scene phase: then what was running when the app became inactive counts.
+    private var isReplying: Bool {
+        chat.isBusy || webServer.turnstile.isBusy || (BackgroundLifecycle.shared.isPaused && wasReplyingWhenInactive)
     }
 }

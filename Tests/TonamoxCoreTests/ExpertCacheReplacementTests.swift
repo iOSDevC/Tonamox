@@ -66,8 +66,10 @@ struct ExpertCacheReplacementTests {
         device.release = .timedOut
         #expect(await manager.evictAllAndWait(timeout: .zero) == .timedOut)
         #expect(await manager.evictAllButMostRecentAndWait(timeout: .zero) == .timedOut)
+        #expect(manager.state(for: mixture) == .idle && manager.hasInstancesInMemory)
         device.release = .released
         #expect(await manager.evictAllAndWait(timeout: .zero) == .released)
+        #expect(!manager.hasInstancesInMemory)
         #expect(device.events == ["load off", "unload off", "freed off"])
 
         device.release = .timedOut
@@ -86,6 +88,7 @@ struct ExpertCacheReplacementTests {
         }
         while device.events.isEmpty { await Task.yield() }
         if abandonedBefore { manager.cancelLoad(mixture) }
+        #expect(manager.hasRunningLoads && !manager.hasInstancesInMemory)
 
         #expect(await manager.cancelLoadsAndEvictAllAndWait(timeout: .milliseconds(20)) == .timedOut)
         #expect(manager.state(for: mixture) == .idle)
@@ -93,6 +96,7 @@ struct ExpertCacheReplacementTests {
         try await Task.sleep(for: .milliseconds(20))
         gate.finish()
         #expect(await release.value == .released)
+        #expect(!manager.hasRunningLoads && !manager.hasInstancesInMemory)
         #expect(device.events == ["load off", "unload off", "freed off"])
         await #expect(throws: CancellationError.self) { _ = try await load.value }
         #expect(!manager.isLoaded(mixture))

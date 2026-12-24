@@ -159,50 +159,71 @@ public struct LineCaution: Hashable, Sendable {
 
 /// Copy for the web mark and the network/install class: chips, dialog lines and VoiceOver labels.
 public enum LineCautionText {
-    public static var webChip: String { AppLanguage.current.pick(es: "De resultados web", en: "From Web Results") }
+    public static var webChip: String { AppLanguage.current.pick(es: "De resultados web", en: "From Web Results",
+                                                                 ko: "웹 검색 결과 기반", zh: "来自网页搜索") }
     public static var webChipAccessibility: String {
         AppLanguage.current.pick(
             es: "Orden de una respuesta que usó resultados web: pide confirmación antes de escribirla, teclearla o "
                 + "copiarla.",
-            en: "Command from a reply that used web results: it asks for confirmation before it is typed or copied.")
+            en: "Command from a reply that used web results: it asks for confirmation before it is typed or copied.",
+            ko: "웹 검색 결과를 사용한 답변의 명령어입니다. 입력하거나 복사하기 전에 확인을 요청합니다.",
+            zh: "此命令来自使用了网页搜索结果的回答：输入或拷贝前会要求确认。")
     }
     public static var webTitle: String {
         AppLanguage.current.pick(es: "Orden de una respuesta con resultados web",
-                                 en: "Command from a Reply with Web Results")
+                                 en: "Command from a Reply with Web Results",
+                                 ko: "웹 검색 결과를 사용한 답변의 명령어",
+                                 zh: "命令来自含网页搜索结果的回答")
     }
     public static var webLead: String {
         AppLanguage.current.pick(
             es: "Esta orden viene de una respuesta que usó resultados de la web. Una página puede haber colado "
                 + "instrucciones: comprueba qué hace antes de enviarla.",
             en: "This command comes from a reply that used results from the web. A page may have slipped in "
-                + "instructions: check what it does before sending it.")
+                + "instructions: check what it does before sending it.",
+            ko: "이 명령어는 웹 검색 결과를 사용한 답변에서 나온 것입니다. 웹페이지에 지시가 몰래 들어 있었을 수 있습니다. 보내기 전에 명령어가 무엇을 하는지 확인하십시오.",
+            zh: "此命令来自使用了网页搜索结果的回答。网页中可能夹带了指令：发送前请检查此命令的作用。")
     }
     public static var replyBanner: String {
-        AppLanguage.current.pick(es: "Respuesta con resultados web", en: "Reply with Web Results")
+        AppLanguage.current.pick(es: "Respuesta con resultados web", en: "Reply with Web Results",
+                                 ko: "웹 검색 결과를 사용한 답변", zh: "含网页搜索结果的回答")
     }
     public static var replyBannerAccessibility: String {
         AppLanguage.current.pick(
             es: "Esta respuesta usó resultados web, que pueden contener instrucciones coladas. Su texto no se puede "
                 + "seleccionar; copia las órdenes con su botón, que pide confirmación.",
             en: "This reply used web results, which may contain slipped-in instructions. Its text cannot be "
-                + "selected; copy the commands with their button, which asks for confirmation.")
+                + "selected; copy the commands with their button, which asks for confirmation.",
+            ko: """
+                이 답변은 웹 검색 결과를 사용했으며, 그 안에 몰래 들어간 지시가 있을 수 있습니다. 답변 텍스트는 선택할 수 없습니다. 명령어는 해당 버튼으로 복사하십시오. 복사하기 전에 \
+                확인을 요청합니다.
+                """,
+            zh: "此回答使用了网页搜索结果，其中可能夹带指令。回答的文本无法选择；请用命令的按钮拷贝命令，拷贝前会要求确认。")
     }
     public static var egressTitle: String {
         AppLanguage.current.pick(es: "Esta orden usa la red o instala software",
-                                 en: "This Command Uses the Network or Installs Software")
+                                 en: "This Command Uses the Network or Installs Software",
+                                 ko: "네트워크를 사용하거나 소프트웨어를 설치하는 명령어",
+                                 zh: "此命令会使用网络或安装软件")
     }
     public static var unconfirmed: String {
         AppLanguage.current.pick(es: "Falta confirmar que la orden viene de resultados web o usa la red.",
-                                 en: "Not confirmed yet: the command comes from web results or uses the network.")
+                                 en: "Not confirmed yet: the command comes from web results or uses the network.",
+                                 ko: "아직 확인하지 않음: 이 명령어는 웹 검색 결과에서 나왔거나 네트워크를 사용합니다.",
+                                 zh: "你尚未确认此警告：该命令来自网页搜索结果，或会使用网络。")
     }
 
     public static func matchLine(_ result: WebTurnMark.Result) -> String {
         AppLanguage.current.pick(es: "Coincide con el resultado [\(result.number)] (\(result.host)).",
-                                 en: "Matches result [\(result.number)] (\(result.host)).")
+                                 en: "Matches result [\(result.number)] (\(result.host)).",
+                                 ko: "일치하는 결과: [\(result.number)] (\(result.host)).",
+                                 zh: "与结果[\(result.number)]（\(result.host)）匹配。")
     }
 
     public static func egressLine(_ rule: EgressRule) -> String {
-        "• " + rule.title + ": " + rule.explanation
+        let (title, explanation) = (rule.title, rule.explanation)
+        return AppLanguage.current.pick(es: "• \(title): \(explanation)", en: "• \(title): \(explanation)",
+                                        ko: "• \(title): \(explanation)", zh: "• \(title)：\(explanation)")
     }
 
     /// The dialog lines for `caution`, web first; empty when nothing needs confirming.

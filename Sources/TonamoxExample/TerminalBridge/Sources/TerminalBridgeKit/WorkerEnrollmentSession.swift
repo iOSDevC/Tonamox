@@ -290,18 +290,47 @@ public enum WorkerEnrollmentClientError: Error, Equatable, Sendable {
     case transport(String)
     case cancelled
 
+    /// The Mac app shows it and never bootstraps the language, so there it stays Spanish.
     public var message: String {
+        let language = AppLanguage.current
         switch self {
-        case .refused(let refusal): refusal.message
-        case .invalidName: "Escribe un nombre para este Mac (letras, números, espacio, punto, guion)."
-        case .closed: "El iPhone cerró la conexión sin responder: abre «Vincular un Mac» en Tonamox Remote."
-        case .timedOut: "El iPhone no respondió a tiempo."
-        case .unexpectedReply: "Respuesta inesperada del iPhone."
+        case .refused(let refusal): return refusal.message
+        case .invalidName:
+            return language.pick(es: "Escribe un nombre para este Mac (letras, números, espacio, punto, guion).",
+                                 en: "Type a name for this Mac (letters, numbers, space, period, hyphen).",
+                                 ko: "이 Mac의 이름을 입력하십시오(로마자, 숫자, 공백, 마침표, 하이픈).",
+                                 zh: "请输入这台Mac的名称（拉丁字母、数字、空格、句点、连字符）。")
+        case .closed:
+            return language.pick(
+                es: "El iPhone cerró la conexión sin responder: abre «Vincular un Mac» en Tonamox Remote.",
+                en: "The iPhone closed the connection without answering: open “Link a Mac” in Tonamox Remote.",
+                ko: "iPhone이 응답하지 않고 연결을 닫았습니다. Tonamox Remote에서 ‘Mac 연결’을 여십시오.",
+                zh: "iPhone未响应便关闭了连接：请在Tonamox Remote中打开“连接Mac”。")
+        case .timedOut:
+            return language.pick(es: "El iPhone no respondió a tiempo.", en: "The iPhone did not answer in time.",
+                                 ko: "iPhone이 제시간에 응답하지 않았습니다.", zh: "iPhone未及时响应。")
+        case .unexpectedReply:
+            return language.pick(es: "Respuesta inesperada del iPhone.", en: "Unexpected answer from the iPhone.",
+                                 ko: "iPhone에서 예상하지 못한 응답이 왔습니다.", zh: "iPhone的响应不符合预期。")
         case .invalidGrant(let keyID):
-            "El iPhone devolvió una clave que no corresponde a esta solicitud; no se guardó. Revoca en el iPhone la "
-                + "clave con id \(WorkerEnrollmentText.shortID(keyID)) (Servidor web › Claves API)."
-        case .transport(let detail): "Conexión con el iPhone interrumpida (\(detail))."
-        case .cancelled: "Vinculación cancelada."
+            let id = WorkerEnrollmentText.shortID(keyID)
+            return language.pick(
+                es: "El iPhone devolvió una clave que no corresponde a esta solicitud; no se guardó. Revoca en el "
+                    + "iPhone la clave con id \(id) (Servidor web › Claves API).",
+                en: "The iPhone returned a key that does not belong to this request; it was not saved. On the iPhone, "
+                    + "revoke the key with id \(id) (Web Server › API Keys).",
+                ko: """
+                    iPhone이 이 요청에 해당하지 않는 키를 보냈으며, 키는 저장되지 않았습니다. iPhone에서 다음 ID의 키를 \
+                    철회하십시오: \(id)(웹 서버 › API 키).
+                    """,
+                zh: "iPhone返回的密钥与此请求不符；密钥未保存。请在iPhone上撤销ID为\(id)的密钥（“网页服务器”›“API密钥”）。")
+        case .transport(let detail):
+            return language.pick(es: "Conexión con el iPhone interrumpida (\(detail)).",
+                                 en: "Connection to the iPhone interrupted (\(detail)).",
+                                 ko: "iPhone과의 연결이 중단되었습니다(\(detail)).", zh: "与iPhone的连接已中断（\(detail)）。")
+        case .cancelled:
+            return language.pick(es: "Vinculación cancelada.", en: "Linking cancelled.", ko: "연결이 취소되었습니다.",
+                                 zh: "已取消连接。")
         }
     }
 }

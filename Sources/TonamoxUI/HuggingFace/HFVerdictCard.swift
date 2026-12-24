@@ -277,9 +277,9 @@ struct QuantRow: View {
     private var accessibilityText: String {
         let name = line.option.variant ?? line.option.filename
         let size = CheckerNumbers.gigabytes(line.option.totalBytes)
-        return [name, isRecommended ? String(localized: "recommended", bundle: .module) : nil, hint,
-                String(localized: "\(size) download", bundle: .module), line.option.partsText, status]
-            .compactMap { $0 }.joined(separator: ", ")
+        let parts = [name, isRecommended ? String(localized: "recommended", bundle: .module) : nil, hint,
+                     String(localized: "\(size) download", bundle: .module), line.option.partsText, status]
+        return SentenceGlue.current.clauses(parts.compactMap { $0 })
     }
 }
 

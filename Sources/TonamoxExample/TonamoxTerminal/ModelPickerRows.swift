@@ -116,7 +116,7 @@ struct ModelRowLabel: View {
         if safetyFiltersRemoved { parts.append(ModifiedModelHeuristic.label) }
         if let summary { parts.append(summary.accessibilityText) }
         if let lockReason { parts.append(ModelPickerText.lockedSpoken(lockReason)) }
-        return parts.joined(separator: ", ")
+        return AppLanguage.current.phrases(parts)
     }
 }
 

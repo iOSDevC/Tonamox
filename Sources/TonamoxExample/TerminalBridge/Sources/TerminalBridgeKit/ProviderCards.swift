@@ -30,14 +30,24 @@ public enum ProviderCardState: Hashable, Sendable {
         switch (self, AppLanguage.current) {
         case (.connected, .es): "Conectado"
         case (.connected, .en): "Connected"
+        case (.connected, .ko): "연결됨"
+        case (.connected, .zhHans): "已连接"
         case (.configured, .es): "Configurado"
         case (.configured, .en): "Configured"
+        case (.configured, .ko): "설정됨"
+        case (.configured, .zhHans): "已设置"
         case (.noKey, .es): "Sin clave"
         case (.noKey, .en): "No Key"
+        case (.noKey, .ko): "키 없음"
+        case (.noKey, .zhHans): "无密钥"
         case (.notConfigured, .es): "Sin configurar"
         case (.notConfigured, .en): "Not Configured"
+        case (.notConfigured, .ko): "설정되지 않음"
+        case (.notConfigured, .zhHans): "未设置"
         case (.keyForOtherAddress, .es): "Clave de otra dirección"
         case (.keyForOtherAddress, .en): "Key for Another Address"
+        case (.keyForOtherAddress, .ko): "다른 주소의 키"
+        case (.keyForOtherAddress, .zhHans): "其他地址的密钥"
         }
     }
 
@@ -55,14 +65,15 @@ public enum ProviderCardState: Hashable, Sendable {
         switch self {
         case .connected:
             AppLanguage.current.pick(es: "Conectado, clave guardada sin comprobar",
-                                     en: "Connected, key saved but not checked")
+                                     en: "Connected, key saved but not checked",
+                                     ko: "연결됨, 저장된 키는 확인하지 않음", zh: "已连接，密钥已保存但未验证")
         case .configured, .noKey, .notConfigured, .keyForOtherAddress: title
         }
     }
 
     /// One VoiceOver element per card header: "Mistral, Sin clave".
     public func spokenLabel(name: String) -> String {
-        name + ", " + spokenTitle
+        name + AppLanguage.current.clauseComma + spokenTitle
     }
 }
 
@@ -116,14 +127,17 @@ public enum ProviderCardList {
     /// Generic, never a logo; the server may be a Mac on the local network.
     public static let customSymbol = "server.rack"
     public static var noKeyDetail: String {
-        AppLanguage.current.pick(es: "Añade una clave para usarlo", en: "Add a key to use it")
+        AppLanguage.current.pick(es: "Añade una clave para usarlo", en: "Add a key to use it",
+                                 ko: "사용하려면 키를 추가하십시오", zh: "添加密钥后即可使用")
     }
     public static var customUnconfiguredDetail: String {
-        AppLanguage.current.pick(es: "Falta la dirección o el modelo", en: "The address or the model is missing")
+        AppLanguage.current.pick(es: "Falta la dirección o el modelo", en: "The address or the model is missing",
+                                 ko: "주소 또는 모델이 없음", zh: "缺少地址或模型")
     }
     public static var keyForOtherAddressDetail: String {
         AppLanguage.current.pick(es: "La clave guardada es de otra dirección y no se envía",
-                                 en: "The saved key is for another address and is not sent")
+                                 en: "The saved key is for another address and is not sent",
+                                 ko: "저장된 키는 다른 주소용이므로 전송되지 않음", zh: "已保存的密钥属于其他地址，不会发送")
     }
 
     /// Presets in ``ProviderPreset/all`` order, then the «Otro» entry, so the VoiceOver order never shifts.
@@ -168,23 +182,31 @@ public enum ProviderCardList {
 /// Which remote rows the «Remoto» tab lists, and its empty state.
 public enum RemoteTabContent {
     public static var emptyTitle: String {
-        AppLanguage.current.pick(es: "Sin proveedores conectados", en: "No Providers Connected")
+        AppLanguage.current.pick(es: "Sin proveedores conectados", en: "No Providers Connected",
+                                 ko: "연결된 제공업체 없음", zh: "没有已连接的提供商")
     }
     public static var emptyDetail: String {
         AppLanguage.current.pick(
             es: "Añade la clave de un proveedor o un servidor compatible con OpenAI. Cada mensaje pedirá permiso "
                 + "antes de salir del iPhone.",
             en: "Add a provider's key or an OpenAI-compatible server. Each message asks for permission before "
-                + "leaving the iPhone.")
+                + "leaving the iPhone.",
+            ko: "제공업체의 키 또는 OpenAI 호환 서버를 추가하십시오. 메시지가 iPhone 외부로 나가기 전에 매번 사용자의 승인을 요청합니다.",
+            zh: "添加提供商的密钥或与OpenAI兼容的服务器。每条消息在离开iPhone之前都会请求你的批准。")
     }
     public static let emptySymbol = "cloud"
-    public static var addProvider: String { AppLanguage.current.pick(es: "Añadir proveedor", en: "Add Provider") }
+    public static var addProvider: String { AppLanguage.current.pick(es: "Añadir proveedor", en: "Add Provider",
+                                                                     ko: "제공업체 추가", zh: "添加提供商") }
     public static var addProviderHint: String {
-        AppLanguage.current.pick(es: "Abre «Proveedores» para guardar una clave.",
-                                 en: "Opens “Providers” to save a key.")
+        let screen = ProvidersFormText.title
+        return AppLanguage.current.pick(es: "Abre «\(screen)» para guardar una clave.",
+                                        en: "Opens “\(screen)” to save a key.",
+                                        ko: "키를 저장할 수 있도록 ‘\(screen)’ 화면을 엽니다.",
+                                        zh: "打开“\(screen)”以保存密钥。")
     }
     public static var manageDetail: String {
-        AppLanguage.current.pick(es: "Añade o cambia claves y servidores", en: "Add or change keys and servers")
+        AppLanguage.current.pick(es: "Añade o cambia claves y servidores", en: "Add or change keys and servers",
+                                 ko: "키 및 서버 추가 또는 변경", zh: "添加或更改密钥和服务器")
     }
     public static let manageSymbol = "key"
 
