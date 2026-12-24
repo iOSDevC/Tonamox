@@ -15,7 +15,7 @@
 The bundle is what `CoreMLTextEmbeddingTool(bundleAt:)` loads:
 
     <out>/
-      embedding-model.json        manifest, schema aura.text-embedding/1
+      embedding-model.json        manifest, schema tonamox.text-embedding/1
       MultilingualE5Small.mlpackage
       tokenizer.json, tokenizer_config.json, special_tokens_map.json
 
@@ -278,7 +278,7 @@ def check_coreml_parity(package: Path, tokenizer, texts, reference) -> dict[str,
 
 def manifest(parity: dict[str, float]) -> dict:
     return {
-        "schema": "aura.text-embedding/1",
+        "schema": "tonamox.text-embedding/1",
         "model_id": MODEL_ID,
         "revision": REVISION,
         "model_file": MODEL_FILE,

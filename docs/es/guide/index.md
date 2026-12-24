@@ -3,8 +3,8 @@ layout: docs
 title: Guía
 permalink: /es/guide/
 lang: es
-source_rev: d9b07fd4c323f836655baa2b8fa4665341a4627d
-source_hash: fdf6dae4d3be0006
+source_rev: 51df6e1e9275efff4361f9ce1fb4ee1d73be5c62
+source_hash: 6331651ea05f22f3
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -35,7 +35,7 @@ Documentación paso a paso para integrar Tonamox en tu app.
 ## Conversaciones
 {: id="conversations" }
 
-[Conversaciones e historial]({{ '/guide/conversations' | relative_url }}) guarda chats de varios turnos en SQLite, con búsqueda de texto completo. Al cancelar la tarea que ejecuta un bucle `stream(_:in:)`, se cancela la generación y se guarda como respuesta el texto generado hasta ese momento, o se elimina el turno del usuario si no se había generado nada. En un modelo GGUF cargado con herramientas cuyo formato de llamada se ejecuta en `LlamaClient` de LocalLLMClient (por ejemplo, el de Llama 3.1 o el de Mistral), llama.cpp sigue decodificando hasta que termina la generación, y el turno siguiente espera a que acabe; con plantillas JSON `<tool_call>` (la de Qwen2.5 y las plantillas sin compatibilidad con herramientas), la decodificación se detiene igual que sin herramientas ([Chat de varios turnos]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)).
+[Conversaciones e historial]({{ '/guide/conversations' | relative_url }}) guarda chats de varios turnos en SQLite, con búsqueda de texto completo. Al cancelar la tarea que ejecuta un bucle `stream(_:in:)`, se cancela la generación y se guarda como respuesta el texto generado hasta ese momento, o se elimina el turno del usuario si no se había generado nada. En un modelo GGUF cargado con herramientas cuyo formato de llamada se ejecuta en `LlamaClient` de LocalLLMClient (por ejemplo, el de Llama 3.1 o el de Mistral), llama.cpp sigue decodificando hasta que termina la generación, y el turno siguiente espera a que acabe; con plantillas `<tool_call>` (la de Qwen2.5, la de Qwen4 y las plantillas sin compatibilidad con herramientas), la decodificación se detiene igual que sin herramientas ([Chat de varios turnos]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)).
 
 ## Descargar modelos y conservarlos
 {: id="download-models-and-keep-them" }

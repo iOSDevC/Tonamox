@@ -124,14 +124,14 @@ let total = try await llm.chat("Coffee 3.50, bagel 2.25. Reply with the total on
 
 ## MLX Backend
 
-Used for all `.mlx` format models: in the catalog, from Qwen3.5 2B Slim (Text) (~1.0 GB) up to Gemma 4 E2B (UD 4-bit) (~4.3 GB). Whether one fits a given device is `HardwareAnalyzer.assess(_:)`'s call.
+Used for all `.mlx` format models: in the catalog, from Qwen3.5 0.8B Vision (Fast) (~0.6 GB) up to Gemma 4 E2B (UD 4-bit) (~4.2 GB). Whether one fits a given device is `HardwareAnalyzer.assess(_:)`'s call.
 
 **Characteristics:**
 - Runs entirely on the Apple Silicon GPU via Metal
 - Model weights loaded into unified memory as MLX arrays
 - Supports text generation and vision (multimodal) models
 - GPU cache scaled by model weight size (~1/12 of the weights), clamped to 128 MB – 512 MB
-- KV cache bounded by `HardwareAnalyzer.recommendedContextWindow(for:)` (`maxKVSize`). Past it MLX overwrites the oldest tokens without an error, which `Tonamox.lastContextOverflow` reports. Qwen 3.5 text models, Gemma 3 and 4, and LFM2 build their own caches and ignore the bound (see [Memory]({{ '/guide/memory' | relative_url }}#mlx-kv-window))
+- KV cache bounded by `HardwareAnalyzer.recommendedContextWindow(for:)` (`maxKVSize`). Past it MLX overwrites the oldest tokens without an error, which `Tonamox.lastContextOverflow` reports. Architectures such as Qwen 3.5 text models, Gemma 3 and 4, and LFM2 build their own caches and ignore the bound (see [Memory]({{ '/guide/memory' | relative_url }}#mlx-kv-window))
 - 20–45 tokens/second for ≤4B models on iPhone 15 Pro / M-series Mac
 - Text models run tool calls with the same loop as the GGUF backends; vision and document models with tools throw
   `ModelConfigurationError.toolsUnsupported(.mlx)` from `ModelManager.load` and `TonamoxSession` (see
@@ -139,7 +139,7 @@ Used for all `.mlx` format models: in the catalog, from Qwen3.5 2B Slim (Text) (
 - A text model keeps the KV cache of its last generation and prefills only the part of the next prompt it does
   not hold (see [Prompt cache and tool rounds](#prompt-cache-and-tool-rounds-mlx))
 
-**When it's used:** Any catalog entry with `format` `.mlx` — Qwen3.5 (text, vision, OCR, coder, Heretic), MiniCPM5, Granite 4.2, Gemma 4 E2B, MedGemma 1.5.
+**When it's used:** Any catalog entry with `format` `.mlx` — Qwen3.5 (text, vision, OCR, coder, Heretic), MiniCPM5, Granite 4.2, Gemma 4 E2B, Nemotron 3 Nano, MedGemma 1.5.
 
 ### Prompt cache and tool rounds (MLX)
 
@@ -174,7 +174,7 @@ Used for all `.mlx` format models: in the catalog, from Qwen3.5 2B Slim (Text) (
     JSON in `<tool_call>` tags when it infers none. A model that writes another format gets no calls and its call
     text streams as text. With tagged formats (JSON in `<tool_call>`, xmlFunction, gemma…) a call whose text
     does not parse is dropped, neither run nor shown. With Llama 3's untagged format (Llama 3.2 1B and 3B,
-    Cogito v1 3B in the catalog), a `{…}` that does not parse streams as text, and text after a `{` that never
+    which are no longer in the catalog), a `{…}` that does not parse streams as text, and text after a `{` that never
     closes is lost at the end of the reply. Every call in a reply runs, the same tool twice included.
   - **What the model sees:** the tools go to the chat template as `tools`, with no instructions of Tonamox's, so
     a model whose template ignores `tools` never learns about them. A round goes back as an assistant turn with
@@ -206,10 +206,10 @@ Used for `.gguf` models when the full file fits in available RAM.
 - Up to 8 threads on macOS, up to 4 on iOS
 - 8–20 tokens/second on M-series Mac depending on model size
 
-**When it's used:** GGUF models that fit the app's memory budget: 7B–70B on a Mac depending on RAM, and 1.2B–3B models on a 6 GB iPhone with the entitlement.
+**When it's used:** GGUF models that fit the app's memory budget: every catalog GGUF at the ~10.7 GB estimated for a 16 GB Mac, and those with up to ~2.5 GB of weights at the ~3 GB of a 6 GB iPhone with the entitlement.
 
 ```swift
-// On a Mac, Qwen3.5 4B (GGUF, ~2.9 GB) loads in full with this backend
+// On a Mac, Qwen3.5 4B (GGUF, ~2.8 GB) loads in full with this backend
 let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 ```
 
@@ -217,11 +217,13 @@ let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 
 Both llama.cpp backends treat every call (`chat`, `stream`, `chat(_:in:)`, `stream(_:in:)`, `generate(messages:)`)
 as one turn over the whole conversation, and the model stays loaded. A turn whose rendered prompt starts with exactly
-the text the KV cache holds from the turn before decodes only the rest; any other turn starts from an empty KV cache
-and an empty decode batch (see **Reusing the KV cache** below). The pinned LocalLLMClient (0.5.0) never cleared the
-cache when a new prompt did not extend the cached one, so the cache grew every turn until the context overflowed
-(around turn 8 at 1024 tokens) and later turns failed or aborted; the fix it needs upstream is prepared as
-`contrib/localllmclient/0004`. Tonamox compares the text itself and clears the cache on every miss.
+the text the KV cache holds from the turn before decodes only the rest; one that shares only part of that text can
+keep the cache up to a marked special token (see **Resuming a changed prompt** below); any other turn starts from
+an empty KV cache and an empty decode batch (see **Reusing the KV cache** below). The pinned LocalLLMClient (0.5.0)
+never cleared the cache when a new prompt did not extend the cached one, so the cache grew every turn until the
+context overflowed (around turn 8 at 1024 tokens) and later turns failed or aborted; the fix it needs upstream is
+prepared as `contrib/localllmclient/0004`. Tonamox compares the text itself and clears the cache when it can keep
+none of it.
 
 - **Roles:** the history is rendered with the GGUF's `tokenizer.chat_template` and special tokens (`bos_token`,
   `eos_token`, …), read from the file the way llama.cpp resolves them, with the same Jinja engine and message shapes
@@ -233,8 +235,8 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
 - **What every template accepts:** all system turns (a `summarizeAndPrune` summary included) merge, in order, into
   one leading system turn; assistant turns before the first user turn join the system text; consecutive user or
   assistant turns merge; empty assistant turns are dropped. A template that rejects a system role (Gemma 2) or
-  renders part of the conversation empty gets plain-string content, then the system text at the start of the first
-  user turn.
+  renders part of the conversation empty gets plain-string content; if that fails too, the system text goes at the
+  start of the first user turn.
 - **Overflow:** when the rendered history does not fit the context, its oldest exchanges are dropped until it does;
   the system turn and the newest user turn always stay. LocalLLMClient exposes no tokenizer, so the first overflow
   costs a refused prefill; from it the backend learns a tokens-per-byte ratio and from then on trims before
@@ -265,11 +267,11 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
   run on a real model yet. Anything else re-prefills the whole prompt after an empty cache, as before:
   - a reply cut by `maxTokens`, `shouldStop`, cancellation or backgrounding, or a turn that failed;
   - a history that does not carry the reply exactly as it was returned (Tonamox's history methods store it as
-    returned);
+    returned), unless a marked special token lies in the part both prompts share;
   - a history whose start changed: a turn on which the overflow trimming drops more of the oldest history than the
     turn before re-prefills unless a marked special token lies in the part both prompts share. `chat(_:in:)`'s `maxContextTokens` window snaps its oldest kept turn to a stride of up
     to 4 turns, so its start stays put between moves and only the turns where it moves miss;
-  - templates that rewrite earlier assistant turns (Qwen3 strips their `<think>` blocks);
+  - templates that rewrite earlier assistant turns (Qwen3 strips their `<think>` blocks), with the same exception;
   - a GGUF without special-token types, and any error while decoding the rest (an overflowing context included).
 
   Constrained calls run on a client of their own and leave the cache as it was. A reused turn keeps the reply's
@@ -305,16 +307,18 @@ cache when a new prompt did not extend the cached one, so the cache grew every t
     a `<tool_call>` block that is not one whole call stays in the visible text with everything after it, and nothing in
     that text runs, since it may be a call that an argument quotes; arguments reach the tool as JSON with
     sorted keys. In the `<function=…>` form a parameter the tool declares as a string keeps its exact text, and any
-    other value is read as JSON, or passed as a string when it is not. The `<function=…>` form has not been run with
-    a real model on this path. The round joins the conversation as the reply exactly as the model wrote it, its `<tool_call>` text
-    included, followed by one tool turn per result. On a template that renders tool turns natively (Qwen2.5's), the
-    next reply's prompt then goes on from the reply at a special token and extends the KV cache (see
-    **Reusing the KV cache**). That holds while another round may run: the reply after the last allowed round (at
-    the default of 1, the reply after the first round) is sent without the tool instructions and re-prefills. On a
-    template without tool support (SmolLM2's, Gemma 3's), each round's results join the reply's assistant turn after
-    a newline, not a special token, so every round re-prefills, and so does Qwen4 after a reply
-    that reasoned, since its template places that reasoning differently. A turn with rounds leaves nothing the next turn can
-    reuse, since the conversation keeps only its answer.
+    other value is read as JSON (`True`, `False` and `None` too), or passed as a string when it is not. The
+    `<function=…>` form has not been run with a real model on this path. The round joins the conversation as the
+    reply exactly as the model wrote it, its `<tool_call>` text included, followed by one tool turn per result. On a
+    template that renders tool turns natively (Qwen2.5's), the next reply's prompt then goes on from the reply at a
+    special token and extends the KV cache (see **Reusing the KV cache**). That holds while another round may run:
+    the reply after the last allowed round (at the default of 1, the reply after the first round) is sent without the
+    tool instructions and re-prefills. On a template without tool support (SmolLM2's, Gemma 3's), each round's results
+    join the reply's assistant turn after a newline, not a special token, so no round extends the cache, and neither
+    does Qwen4 after a reply that reasoned, since its template places that reasoning differently. A turn with
+    rounds leaves nothing the next turn can extend, since the conversation keeps only its answer. Such prompts
+    re-prefill unless a marked special token lies in the part they share with the cache (see **Resuming a changed
+    prompt**).
     `maxTokens` counts every token the model writes, its calls included. A cut reply stops its decode, as without
     tools.
   - **Other formats** (for example Llama 3.1's, Mistral's and Gemma 4's, and templates that write arguments as XML outside `<tool_call>`)
@@ -386,9 +390,10 @@ carries the reset (prepared as `contrib/localllmclient/0003`), `LlamaCppBackend`
 dedicated, short-lived client built on the same GGUF file:
 
 - **Context:** UTF-8 bytes of the rendered prompt + `maxTokens` + 256, rounded up to a multiple of
-  256 (llama.cpp pads to that anyway) and capped at `HardwareAnalyzer.recommendedContextWindow(for:)`. A token
-  never covers less than one byte, so below the cap the prompt always fits; the price is over-reserving, since
-  English text averages several bytes per token. When the cap applies, the window can fill before the answer
+  256 (llama.cpp pads to that anyway) and capped at `HardwareAnalyzer.recommendedContextWindow(for:)`, or at the
+  window you chose or the expert-offload one when the model uses it. A token never covers less than one byte, so
+  below the cap the prompt always fits; the price is over-reserving, since English text averages several bytes per
+  token. When the cap applies, the window can fill before the answer
   ends, and generation then stops without an error, cutting the output as `maxTokens` does.
 - **Sampling:** the loaded model's temperature, top-p and thread count. No tools.
 - **Scheduling:** calls on one backend, constrained or not, take turns in arrival order; the dedicated client is
@@ -485,7 +490,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 - Metal GPU offload of all layers on a device (the llama.cpp default); CPU-only in the Simulator. Weights are mmapped (`use_mmap = true`), so resident memory stays low.
 - Context window: 2048 tokens on iOS (4096 on macOS), chosen at load and cut to 1024 when 512 MB or less is free above a 250 MB margin, and to 512 when 256 MB or less is free or the OS reports unknown. Under pressure (less than 250 MB free, or unknown) a reply is also capped at 256 tokens.
 - About 2–6 tokens/second on the iPhones and iPad in [Benchmarks]({{ '/guide/benchmarks' | relative_url }}) (illustrative; not measured on a Mac)
-- `MemoryBudgetManager` checks `os_proc_available_memory()` every 32 tokens and stops early if memory becomes critical
+- `MemoryBudgetManager` checks the available memory (`os_proc_available_memory()` on iOS, kernel VM stats on macOS) every 32 tokens and stops early if memory becomes critical
 
 **When it's used:** GGUF models that `HardwareAnalyzer` rates `.streamingRequired`, when `ModelManager.load` is called on them.
 
@@ -522,7 +527,7 @@ Modern models use Grouped-Query Attention (GQA), which dramatically reduces KV c
 
 | | macOS | iOS |
 |---|---|---|
-| GGUF backend | By fit: `LlamaCppBackend` if it fits, else `LayerStreamingBackend` | Same rule. At ~3 GB (6 GB iPhone, entitled) 1.2B–3B GGUFs load fully and larger ones stream |
+| GGUF backend | By fit: `LlamaCppBackend` if it fits, else `LayerStreamingBackend` | Same rule. At ~3 GB (6 GB iPhone, entitled) catalog GGUFs up to ~2.5 GB of weights load fully and larger ones stream (Inkling 2 Mini loads with its experts on the CPU) |
 | GPU layers | All (llama.cpp default) | All on device; 0 in the Simulator |
 | Context window | Full load: memory-derived, 1024–32768; streaming: 4096, cut to 1024/512 under pressure | Full load: memory-derived, 1024–8192; streaming: 2048, cut to 1024/512 |
 | Threads | ≤8 (full) / ≤6 (streaming) | ≤4 (full) / ≤3 (streaming) |

@@ -29,7 +29,7 @@ when done). macOS only: the parity check runs the converted model through Core M
 
 ```
 multilingual-e5-small/
-  embedding-model.json            manifest, schema aura.text-embedding/1
+  embedding-model.json            manifest, schema tonamox.text-embedding/1
   MultilingualE5Small.mlpackage   ~225 MB
   tokenizer.json, tokenizer_config.json, special_tokens_map.json
 ```

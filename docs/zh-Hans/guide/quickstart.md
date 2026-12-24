@@ -141,7 +141,7 @@ struct MyApp: App {
 }
 ```
 
-标签页不会自行下载任何内容：所选模型不在此设备上时，它们会显示一个占位界面，其中包含模型大小、可用空间和“**下载**”按钮，下载完成后便会继续。如果希望改为在首次发送或运行时下载，请传入`autoDownload: true`。
+标签页不会自行下载任何内容：所选模型不在此设备上时，它们会显示一个占位界面，其中包含模型大小、可用空间和“**Download**”按钮，下载完成后便会继续。如果希望改为在首次发送或运行时下载，请传入`autoDownload: true`。
 
 `TextChatTab(offersHuggingFaceSearch: true)`会在模型菜单的开头显示“**搜索Hugging Face…**”，用于为此设备搜索、检查和下载模型。如果要在重新启动后再次列出这些下载的模型，请在`App`的`init`中调用`DownloadRecords.standard.registerDownloaded()`（`import TonamoxCore`），且须在第一个视图读取模型列表之前调用。请参阅[示例App]({{ '/guide/models' | relative_url }}#the-example-apps)。
 

@@ -32,7 +32,7 @@ On-device LLMs can consume significant RAM. Tonamox has multiple layers of prote
 
 ## LRU Model Cache
 
-`ModelManager.shared` maintains a least-recently-used cache of up to `memoryBudget` instances (public, read-only), one per model and sampling setting: a model loaded at two temperature or top-p settings is two cache entries, each a separate load of the model (see [Sampling]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)). The budget is computed once, when `ModelManager.shared` is first used, from the memory the process could allocate at that moment (not total device RAM): `min(4, max(1, (available − 2 GB) / 1.5 GB))`, or 1 when the OS reports unknown.
+`ModelManager.shared` maintains a least-recently-used cache of up to `memoryBudget` instances (public, read-only), one per model, sampling setting and, for GGUF, expert placement, chosen context window and expert cache: a model loaded at two temperature or top-p settings is two cache entries, each a separate load of the model (see [Sampling]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)). The budget is computed once, when `ModelManager.shared` is first used, from the memory the process could allocate at that moment (not total device RAM): `min(4, max(1, (available − 2 GB) / 1.5 GB))`, or 1 when the OS reports unknown.
 
 | Available memory at first use | Cache size |
 |-----------|------------|
@@ -133,25 +133,26 @@ below that llama.cpp re-reads them from storage every token and decode collapses
 
 | App budget | Streams | Refused | Notes |
 |-----------|---------|---------|-------|
-| ~1.5 GB (no entitlement) | up to ~4.5 GB of weights (7B Q4) | **8B and larger** | the strongest argument for adding both entitlements |
-| ~3 GB (6 GB device, entitled) | up to ~9 GB of weights (8B, 9B, 12B, Phi-3 Medium 14B Q4) | 32B+ | 1.2B–3B GGUFs load fully |
-| ~4.5 GB (8 GB device, entitled) | up to ~13.5 GB (same set) | 32B+ | Mistral 7B also loads fully |
+| ~1.5 GB (no entitlement) | up to ~4.5 GB of weights (Qwen3.5 9B at Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B and larger** | the strongest argument for adding both entitlements |
+| ~3 GB (6 GB device, entitled) | up to ~9 GB of weights (8B, 9B, E4B, Muse Glimmer 1.5 30B at IQ2_XXS) | no catalog GGUF; 32B Q4+ | GGUFs up to ~2.5 GB of weights load fully; Inkling 2 Mini loads with its experts on the CPU |
+| ~4.5 GB (8 GB device, entitled) | up to ~13.5 GB (same set) | no catalog GGUF; 32B Q4+ | Qwen3.5 4B and Gemma 4 E2B also load fully |
 
 Computed from the shipping catalog with the current fit rules (streaming needs RAM for a third of
-the weights) — no 13B model is in the catalog. 32B (18 GB of weights) is refused up to a ~6 GB
-budget; at the ~6.4 GB `iphone-17-pro` estimate it rates Streaming.
+the weights) — its largest GGUF has 7.4 GB of weights. A 32B Q4 (18 GB of weights, not in the catalog) is
+refused up to a ~6 GB budget; at the ~6.4 GB `iphone-17-pro` estimate it rates Streaming.
 
 ### macOS
 
 | Mac preset | Largest catalog GGUF that loads fully | GPU layers |
 |-----------|----------------------|-----------|
-| 16 GB | 14B (Phi-3 Medium) | All |
-| 32 GB | 32B (marginal) | All |
-| 64 GB | 70B (marginal) | All |
+| 16 GB | Muse Glimmer 1.5 30B (IQ2_XXS, 7.4 GB) | All |
+| 32 GB | the same | All |
+| 64 GB | the same | All |
 
 The largest model `HardwareAnalyzer.assess` rates as a full load at each [device preset]({{ '/guide/models' | relative_url }}#device-presets):
 the Metal budget is estimated at ≈2/3 of RAM up to 36 GB and ≈3/4 above, and the 32 GB row uses a measured 20 GB.
-One size down, each preset streams the larger model instead (32B on 16 GB, 70B on 32 GB).
+That is the largest GGUF in the catalog. By the same rules a 32B Q4 (~18 GB) streams on 16 GB and loads fully, rated
+marginal, on 32 GB; a 70B Q4 (~39 GB) streams on 32 GB and loads fully, rated marginal, on 64 GB.
 
 On the running Mac, `HardwareProfile.current()` reports the memory the kernel can hand out now (free +
 inactive + purgeable pages), not the Metal budget. `HardwareAnalyzer.assess`, `BackendRouter` and the
@@ -297,7 +298,7 @@ Two entitlements matter, and Tonamox needs **both**:
 <true/>
 ```
 
-With the entitlement, the limit is raised to ~3 GB on 6 GB devices and proportionally higher on larger devices.
+With both entitlements, the limit is raised to ~3 GB on 6 GB devices and proportionally higher on larger devices.
 
 > **Trade-off worth knowing:** raising the resident limit also makes the app a *bigger* jetsam
 > target — iOS preferentially kills high-memory apps once they are backgrounded. Pair it with

@@ -2,7 +2,7 @@
   "site": "https://iosdevc.github.io/Tonamox",
   "languages": ["es", "ko", "zh-Hans"],
   "scaffold_with_review_notice": ["ko", "zh-Hans"],
-  "active_tiers": [1],
+  "active_tiers": [1, 2, 3],
   "pages": [
     { "source": "docs/index.md", "tier": 1 },
     { "source": "README.md", "tier": 1, "intro_until": "Highlights", "sections": ["Requirements", "Installation", "License"] },

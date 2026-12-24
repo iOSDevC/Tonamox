@@ -141,7 +141,7 @@ struct MyApp: App {
 }
 ```
 
-Las pestañas no descargan nada por su cuenta: mientras el modelo seleccionado no está en el dispositivo, muestran una vista provisional con su tamaño, el espacio libre y un botón **Descargar**, y continúan cuando termina la descarga. Pasa `autoDownload: true` para que, en cambio, la descarga empiece con el primer envío o la primera ejecución.
+Las pestañas no descargan nada por su cuenta: mientras el modelo seleccionado no está en el dispositivo, muestran una vista provisional con su tamaño, el espacio libre y un botón **Download**, y continúan cuando termina la descarga. Pasa `autoDownload: true` para que, en cambio, la descarga empiece con el primer envío o la primera ejecución.
 
 `TextChatTab(offersHuggingFaceSearch: true)` pone al principio del menú de modelos **Buscar en Hugging Face…**, que busca, comprueba y descarga modelos para este dispositivo. Para que esas descargas vuelvan a aparecer en la lista después de reiniciar la app, llama a `DownloadRecords.standard.registerDownloaded()` (`import TonamoxCore`) en el `init` de tu `App`, antes de que la primera vista lea las listas de modelos. Consulta [Las apps de ejemplo]({{ '/guide/models' | relative_url }}#the-example-apps).
 

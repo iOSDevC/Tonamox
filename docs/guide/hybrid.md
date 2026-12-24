@@ -183,7 +183,7 @@ raises the bar for the latter).
 ### Consent sees the exact payload
 
 `routeAndEscalate` builds the request once: it redacts per `policy.piiRedaction`, compresses the
-context to `policy.keepRatio` of the target's context window minus `maxTokens`, and passes that
+context to the target's context window times `policy.keepRatio`, minus `maxTokens` (at least 256 tokens), and passes that
 `EscalationPayload` to your gate as `offer.payload`, with `offer.projectedCostUSD` priced from it
 (`payload.estimatedInputTokens` plus `maxTokens`). Approving sends exactly its messages and
 `maxTokens`, with no second compression; when the same provider and model already answered an
@@ -224,9 +224,9 @@ let decision = EscalationRouter.decideUserRequested(RoutingInput(
 
 In order: mode Off refuses; a cloud target refuses without `allowCloud` (a target you picked yourself was
 never filtered by `candidateTargets`) or without a network; a priced request that would cross
-`costCapUSDPerSession` refuses (exactly at the cap is allowed; a $0 LAN request is never capped); an
-unpriced cloud target, or a session with unpriced records, asks with `.costUnknown`; otherwise
-"Ask each time" asks and "Auto (LAN)" asks for cloud and sends to the LAN. The Example apps wrap this,
+`costCapUSDPerSession` refuses (exactly at the cap is allowed; a $0 LAN request is never capped); a
+cloud target that is unpriced, or in a session with unpriced records, asks with `.costUnknown`; otherwise
+"Ask each time" asks and "Auto (LAN) + ask cloud" asks for cloud and sends to the LAN. The Example apps wrap this,
 the consent sheet and the send in `RemoteEscalation` (`Sources/TonamoxExample/CommonUI`).
 
 ## Cloud targets (BYOK)
@@ -350,62 +350,67 @@ invisible characters and variation selectors removed, random boundary lines). Ea
 Web search is off unless the host passes `run(..., webSearch: WebSearchConfiguration(source:approver:))`. The
 Extractor and Reviewer then also get `searchWeb`, which takes only a query. The run builds one `WebSearchSession`, so
 the host's `WebSearchApprover` is asked once, on the first search, and again only when the allowance is spent; a
-denial holds for the run. Each search fetches at least two result pages, counted as one search, and returns framed
-untrusted text. Every search is written to the run's memory as `WebSearchLog` and published in `crew.webSearchLog`.
-Tonamox ships no real provider yet, only `ScriptedWebSearchSource` for tests; see
-[Web search](../api/core.md#web-search).
+denial holds for the run. Each search asks for at least two result pages (a source may have only one), counted as one
+search, and returns framed untrusted text. Every search is written to the run's memory as `WebSearchLog` and
+published in `crew.webSearchLog`.
+Tonamox ships one real source, `BraveWebSearchSource`, which needs your own key
+([Web Search (Brave)]({{ '/guide/web-search' | relative_url }})), and `ScriptedWebSearchSource` for tests; see
+[Web search]({{ '/api/core' | relative_url }}#web-search).
 
-The Tonamox Remote example app (TonamoxTerminal) has a «Búsqueda web» toggle in **Añadir al chat** ›
-**Configuración**, off by default. It is shown only when the app has a web search source, decided at each read: with
-a Brave Search API key saved in **Proveedores**, `BraveWebSearchSource` ([Web Search (Brave)](web-search.md)); without
-one, release builds have none and DEBUG builds use a `ScriptedWebSearchSource` named «Simulada (DEBUG)» that
-generates example results on the device. With the toggle on, each typed message first opens «¿Buscar en la web?»,
+The Tonamox Remote example app (TonamoxTerminal) has a **Web Search** toggle in **Add to Chat** ›
+**Settings**, off by default. It is shown only when the app has a web search source, decided at each read: with
+a Brave Search API key saved in **Providers**, `BraveWebSearchSource`
+([Web Search (Brave)]({{ '/guide/web-search' | relative_url }})); without
+one, release builds have none and DEBUG builds use a `ScriptedWebSearchSource` named “Simulated (DEBUG)” that
+generates example results on the device. With the toggle on, each typed message first opens “Search the Web?”,
 which shows the source, the exact query that would leave the device (`WebSearchApprovalRequest.query`), the pages per
-search, how many searches the approval covers and the source's egress note. On «Buscar» the turn runs `WebSearchTurn.run` with `WebSearchLimits.chatTurn`
-(one search, two result pages); the rendered untrusted results go into the user message before the question, never
-into the system prompt, and the transcript shows what was sent, to which source, how many pages were fetched and how
-many results and which hosts the model was given (`WebSearchDigest.shownResults`, at most six, as «6 de 20
-resultados» when the source returned more). A turn stopped after the search says the results were not used.
-«No buscar», a failure or an empty query answer without web results and say so. With the toggle off, nothing is
-asked and the source is never called. Test Mode questions, «Pegar salida» turns, image turns and the capability battery
-never search.
+search, how many searches the approval covers and the source's egress note. On **Search** the turn runs
+`WebSearchTurn.run` with `WebSearchLimits.chatTurn` (one search, two result pages); the rendered untrusted results go
+into the user message before the question, never into the system prompt, and the transcript shows what was sent, to
+which source, how many pages were fetched and how many results and which hosts the model was given
+(`WebSearchDigest.shownResults`, at most six, as “6 of 20 results” when the source returned more). A turn stopped after
+the search says the results were not used. **Don't Search**, a failure or an empty query answer without web results and
+say so. With the toggle off, nothing is asked and the source is never called. Test Mode questions, **Paste Computer
+Output** turns, image turns and the capability battery never search.
 
 Web results can carry instructions aimed at the model, so the chat adds deterministic guards:
 
 - **Web mark.** A reply whose prompt held results stores a `WebTurnMark` on its `TerminalEntry` (`webOrigin`), set
-  from `WebSearchTurnResult.searched(.results, _)`, never from the reply's text. A «Pegar salida» turn traced by its
-  network ticket takes that line's mark; any other paste fails closed (`PasteWebInheritance.webOrigin(command:replies:)`):
-  the newest marked reply that proposed the named command, else the newest marked reply of the session, because a
-  clipboard paste or a stale capture proves nothing about where the output came from. Its reply is marked too, so
-  the mark chains. App-made capture lines are never marked. A marked reply shows «Respuesta con resultados web» and
-  its prose and reasoning are not selectable.
-- **Confirmation on every send.** Each line of a marked reply shows «De resultados web» and asks on every tap of
-  «Escribir», the Bluetooth keyboard and «Copiar», the first included. `WebTurnMark.matches(command:)` only adds
-  «Coincide con el resultado [n] (host)» when a host, URL or package of the line appears in a result and not in the
-  question. Lines that upload data, copy to another host, open `nc`/`ncat`/`socat`, run `ssh host command`, install
-  packages (pip, uv, pipx, uvx, npm, npx, yarn, pnpm, brew, gem, cargo, go), read the keychain or remove the
-  quarantine flag (`RiskyCommandRules.egress(_:)`, `EgressRule`) ask the same way in every turn. Both are a
+  from `WebSearchTurnResult.searched(.results, _)`, never from the reply's text. A **Paste Computer Output** turn
+  traced by its network ticket takes that line's mark; any other paste fails closed
+  (`PasteWebInheritance.webOrigin(command:replies:)`): the newest marked reply that proposed the named command, else
+  the newest marked reply of the session, because a clipboard paste or a stale capture proves nothing about where the
+  output came from. Its reply is marked too, so the mark chains. App-made capture lines are never marked. A marked
+  reply shows “Reply with Web Results” and its prose and reasoning are not selectable.
+- **Confirmation on every send.** Each line of a marked reply shows “From Web Results” and asks on every tap of
+  **Type over USB**, the Bluetooth keyboard and **Copy to Paste**, the first included.
+  `WebTurnMark.matches(command:)` only adds “Matches result [n] (host)” when a host, URL or package of the line
+  appears in a result and not in the question. Lines that upload data, copy to another host, open
+  `nc`/`ncat`/`socat`, run `ssh host command`, install packages (pip, uv, pipx, uvx, npm, npx, yarn, pnpm, pnpx, bun,
+  bunx, brew, gem, cargo, go), read the keychain or remove the quarantine flag (`RiskyCommandRules.egress(_:)`,
+  `EgressRule`) ask the same way in every turn. Both are a
   `LineCaution` on `OutgoingLine`, computed from the original line only, so the app's own `| curl --data-binary @-`
   suffix never triggers it. They are not `RiskyRule` wire ids: the Mac helper never sees them, so the phone
   re-checks before sending and `KeyboardTypingPlan.make` and `ClipboardCopyPlan.make` refuse a line whose caution
   was not confirmed in its dialog. Command lines are not selectable, so the edit menu's Copy and Share cannot skip
   the dialog or the clipboard expiry.
 - **Offline Markdown.** Every reply is drawn by `OfflineStructuredText`, whose Textual image and emoji loaders never
-  touch the network or the disk: `![x](https://…)` shows «[Imagen no cargada: x]» and fetches nothing. Links stay
+  touch the network or the disk: `![x](https://…)` shows “[Image not loaded: x]” and fetches nothing. Links stay
   discarded. A Kit test (`StructuredTextWrapperLintTests`) fails if any view uses `StructuredText` directly.
-- **Models without safety filters.** With a choice flagged «Modificado: sin filtros de seguridad» (or a remote model
+- **Models without safety filters.** With a choice flagged “Modified: no safety filters” (or a remote model
   id `ModifiedModelHeuristic` flags) the turn never searches; the stored toggle is kept and the row says why.
   Results only go to the model the search started with (`WebSearchChatPolicy.mayAnswerWithResults`): switching
   models while it runs drops the turn with a notice.
 
 Known limits: prose of unmarked replies stays selectable; commands outside a fenced shell block are not lines (in a
-marked reply they only get the banner); pasting an answer into another Markdown app can load images there; «Pegar salida» content
-gets control-token escaping only on GGUF; natural-language persuasion is not stopped by anything deterministic.
+marked reply they only get the banner); pasting an answer into another Markdown app can load images there; **Paste
+Computer Output** content gets control-token escaping only on GGUF; natural-language persuasion is not stopped by
+anything deterministic.
 
 ## Orchestration (preview)
 
 TonamoxCore has the building blocks for one task whose steps run on a local engine and, when needed, hand off to a
-remote one. The Tonamox Remote example app uses them in its [«Tarea» mode](#task-mode-in-tonamox-remote). They have
+remote one. The Tonamox Remote example app uses them in its [Task mode](#task-mode-in-tonamox-remote). They have
 run against fakes and, in the Simulator, with a scripted remote; not yet with a real local model or a real provider.
 
 - **`TaskContextStore`** (actor) holds the task's `TaskEntry` values. Each has a `Provenance` (`.user`, `.local`,
@@ -433,7 +438,7 @@ run against fakes and, in the Simulator, with a scripted remote; not yet with a 
   calls, a cache hit at zero cost. An `offerStep` call that fails or is stopped before any output has no ledger record:
   it is still listed, with an unknown cost.
 - **`EscalationTrigger`** rows, last in the standard table, treat a confident draft as a weak one when code sees a
-  problem: the text says it failed («no pude», "failed to"…, `.suspiciousDone`), the same text came a third time
+  problem: the text says it failed ("no pude", "failed to"…, `.suspiciousDone`), the same text came a third time
   (`.repeatedState(3)`), four steps in a row added no new text (`.noProgress(4)`), or ten steps passed
   (`.reviewEvery(10)`). The policy still decides: under `.autoWithConsentMemory` an untainted step goes to the LAN
   server without a prompt. A count reached on a step that skips the check (`.local`, image, size overflow) is due on
@@ -468,40 +473,40 @@ Not built yet: the remote planner and rating a task's steps (`RunTrace` accepts 
 
 ### Task mode in Tonamox Remote
 
-The «Tarea» chip in the composer turns a message into a two-step task instead of one reply. Typed text runs
-`.draftAndReview`; «Pegar salida» runs `.diagnoseOutput`. The first step always runs on the selected model, which must be one on the
-iPhone; with a remote model selected a task cannot start.
+The **Task** chip in the composer turns a message into a two-step task instead of one reply. Typed text runs
+`.draftAndReview`; **Paste Computer Output** runs `.diagnoseOutput`. The first step always runs on the selected model,
+which must be one on the iPhone; with a remote model selected a task cannot start.
 
-- **Where the second step goes** is chosen in the chip's menu: «Solo este iPhone» (the default until you pick another),
+- **Where the second step goes** is chosen in the chip's menu: **This iPhone Only** (the default until you pick another),
   the server on your local network, Claude or Venice. A configured server whose address is not on the local network is
-  not offered. With «Solo este iPhone» a draft is not reviewed, and pasted output is diagnosed on the iPhone. The choice
+  not offered. With **This iPhone Only** a draft is not reviewed, and pasted output is diagnosed on the iPhone. The choice
   is remembered. If the chosen one is locked (no key,
   cloud sends off), the task stays on the iPhone and says why; it never switches to another remote.
 - **Consent.** The remote step always asks. The sheet lists your request, the step's instructions, what goes with them
   and how many secrets were replaced. After pasted output the approval is for that call only.
 - **What leaves.** Your request, the step's instructions and the first step's output. The pasted output itself is not
   sent, but the extract may quote lines from it: read the sheet's exact text.
-- **If it is not sent** (declined, refused, failed, empty answer), a draft is shown with «Sin revisar» and a diagnosis is
+- **If it is not sent** (declined, refused, failed, empty answer), a draft is shown with “Not Reviewed” and a diagnosis is
   finished on the iPhone. If you stop it, the last finished step stays. An extract shown on its own is plain text: it
   copies pasted output, so none of its lines get command buttons.
-- **Limits.** Local steps are sized for the window you chose in «Contexto», else the one measured the last time the
+- **Limits.** Local steps are sized for the window you chose in **Context**, else the one measured the last time the
   model ran, between 2,048 and 4,096 tokens (2,048 when neither is known). A long paste keeps its end. If the model loads
   with less room than that, the step is built once more for 2,048 tokens and marked as shortened. The request itself must
   fit 2,048 tokens whatever the window; a longer one cannot be sent as a task. The iPhone's steps run without
-  thinking and with short answers, whatever the «Pensamiento» chip says. A task does not search the web, takes no images
+  thinking and with short answers, whatever the **Thinking** chip says. A task does not search the web, takes no images
   and sends no commands to the computer. Each
   template makes at most one remote call, so the allowance's later calls and its limit question do not come up yet; nor
   do the `EscalationTrigger` rows, which act on steps run through `runStep`.
 - **What is saved.** Only the request, the final answer and one notice, plus the notices any turn may add; for a paste,
   also the text the model got, as in a normal paste turn. The steps stay in memory and go with the conversation. A
   temporary chat saves nothing and neither reads nor stores `ResponseCache`.
-- **Export.** «Pasos de la tarea» › «Exportar» shows what the masking misses, then writes a folder with `steps.jsonl`
+- **Export.** **Task Steps** › **Export** shows what the masking misses, then writes a folder with `steps.jsonl`
   and `review.json` (its `verdicts` list is empty) and opens the share sheet. The temporary copy is deleted when the
   share sheet closes. A temporary chat has no export.
 
 In a normal chat too, a command that comes after one whose output should be seen first carries a note to send the
-earlier one first; its buttons do not change. If the last two outputs you pasted for a command are the same, «Escribir
-por USB» asks before writing it again; the Bluetooth keyboard and copying do not.
+earlier one first; its buttons do not change. If the last two outputs you pasted for a command are the same, **Type
+over USB** asks before writing it again; the Bluetooth keyboard and copying do not.
 
 ## Privacy & cost
 
@@ -551,7 +556,7 @@ por USB» asks before writing it again; the Bluetooth keyboard and copying do no
 - **`ResponseCache`** avoids paying twice for a repeated request. `HybridEscalator` keys it on
   the provider's `cacheIdentity` (for `OpenAICompatibleProvider` and `AnthropicProvider`, the id plus
   the base URL's scheme, host, port and path, never the key; plus an `OpenAICompatibleProvider`'s
-  `extraBodyFields` when it has any), model id, the whole payload: the system
+  `extraBodyFields`, `reasoningDialect` and `defaultReasoning` when set), model id, the whole payload: the system
   prompt, the user message (context + question) and `maxTokens`, a non-default `temperature`, and the
   `reasoning` when the provider sends a field for it. Pass `temperature:` to `escalate` or
   `routeAndEscalate` to sample at other than 0.7, and `reasoning:` (`RemoteReasoning`) to turn thinking

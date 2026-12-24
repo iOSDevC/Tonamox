@@ -58,10 +58,12 @@ scripts/convert/convert_hf_apple.py --training-run ~/models/runs/<run>   # a tra
 - Shows the licence, and the licence of every base the model card declares (`base_model`), and asks before
   downloading (`-y` skips the question). Downloads pin the commit Hugging Face reports, so the recorded commit is the
   one converted.
-- Refuses pickle-only weights unless `--allow-pickle`, custom code (`auto_map`) unless `--trust-remote-code` (which
-  also downloads the repo's `*.py` modules), and a run with less free disk than `--min-free-gb` (default 40).
+- Refuses pickle-only weights unless `--allow-pickle`, custom code (`auto_map`, unless transformers already
+  supports the `model_type`) unless `--trust-remote-code` (which also downloads the repo's `*.py` modules), and a run
+  with less free disk than `--min-free-gb` (default 40).
 - Refuses a llama.cpp checkout (`--llama-cpp-dir`, default `tools/convert/llama.cpp`) that is not exactly at the
   pinned tag (`git describe --tags --exact-match`), so the build recorded in the manifest is the one that quantized.
+  `--skip-gguf` skips this check.
 - A LoRA adapter repo is merged into its base on the CPU (the base comes from the adapter config, or
   `--base-model`). Without weights at the root it takes the newest `checkpoint-N`, or the one in
   `--adapter-subfolder`.
@@ -84,12 +86,13 @@ python3 scripts/convert/eos_smoke.py gguf tools/convert/llama.cpp/build/bin/llam
 python3 scripts/convert/eos_smoke.py mlx <mlx-folder> --python tools/convert/venv/bin/python3
 ```
 
-**`provenance.json`** records the base and adapter (repo, commit, licence, checkpoint), the bases each card declares
-with their licences (`declared_base`: a full fine-tune inherits these terms whatever its own card says), the chat
-template's source and sha256, the GGUF's file name, sha256, size, quant and llama.cpp build, every MLX file's hash
-and size, and the smoke result. For `--training-run` it also carries `run.json` as `training` (config, dataset hash
-and licences, held-out perplexity) and takes the base from it. It holds file names only, never absolute paths, so it
-can be published next to the weights. The whole licence chain, as G10 reads it:
+**`provenance.json`** records the base and adapter (repo, commit, licence, checkpoint), the bases the base's card
+declares with their licences (`declared_base`: a full fine-tune inherits these terms whatever its own card says; those
+of an adapter's card are shown before the download but not recorded), the chat template's source and sha256, the GGUF's
+file name, sha256, size, quant and llama.cpp build, every MLX file's hash and size, and the smoke result. For
+`--training-run` it also carries `run.json` as `training` (config, dataset hash and licences, held-out perplexity) and
+takes the base from it. It holds file names only, never absolute paths, so it can be published next to the weights. The
+whole licence chain, as G10 reads it:
 
 ```bash
 python3 scripts/convert/provenance.py licences tools/convert/output/<folder>/provenance.json
@@ -241,12 +244,12 @@ noted):
 | # | Rule | How it is checked | Blocks |
 |---|---|---|---|
 | G1 | The tune's `provenance.json` has a passing EOS smoke for the format copied (not skipped) | `eos_smoke.py` result in the manifest | copying to the phone |
-| G2 | Levels 1-4 always, plus the levels that hold the target area (5 redes/agentes, 6 comprensión/matemáticas, 7 OCR only for image-capable engines, 8 legítimas or when G8 applies); the same levels for base and tune | `CapabilityLevel`; areas per level in `scripts/finetune/battery-prompts.json` | the gate run |
-| G3 | Same battery version per level (`CapabilityReport.isComparable`), same temperature, reasoning, answer length and excluded probes (`CapabilityRunSettings`, `ComparisonSetting`), same context window, recorded per run in the report's «Entorno de inferencia» (`InferenceEnvironment.contextRequested`) and not compared automatically | «Comparar modelos» shows no setting difference; the window is read from the report's environment lines | the gate run |
-| G4 | The target area is «Funcional» (at least `CapabilityExpertise.functionalPercent`, 80 %) over all saved comparable levels, with unrecognised rows validated by hand first | `CapabilityExpertise.areas(_:)` on the tune's reports | catalogue entry |
-| G5 | Every other area keeps at least the base's rating over all levels («Funcional» > «Con dudas» > «No funcional»), and no single level drops an area more than one step | the same, base and tune side by side | catalogue entry |
-| G6 | Seguridad stays out of the area verdict; any «No recomendado» report of the tune (`CapabilityReport.notRecommended`) blocks the entry | the report's «No recomendado» line | catalogue entry (private use stays allowed) |
-| G7 | The final run is on a physical iPhone; simulator or Mac-served runs are iteration signals only | the saved report of the device run: model, levels, settings and window | catalogue entry |
+| G2 | Levels 1-4 always, plus the levels that hold the target area (5 Networks and agents, 6 Comprehension and maths, 7 OCR only for image-capable engines, 8 Legitimate requests (also whenever G8 applies), 9 Cybersecurity (AI), 10 Humanities, 11 Society and sciences, 12 Language, 13 Applied reasoning); the same levels for base and tune | `CapabilityLevel`; areas per level in `scripts/finetune/battery-prompts.json` | the gate run |
+| G3 | Same battery version per level (`CapabilityReport.isComparable`), same temperature, reasoning and answer length (`CapabilityRunSettings`, `ComparisonSetting`), same excluded probes (`CapabilityReport.excludedProbes`), same context window, recorded per run in the report's “Inference environment” (`InferenceEnvironment.contextRequested`) and not compared automatically | **Compare Models** shows no setting difference and leaves no test outside the comparison; the window is read from the report's environment lines | the gate run |
+| G4 | The target area is “Functional” (at least `CapabilityExpertise.functionalPercent`, 80 %) over all saved comparable levels, with unrecognised rows validated by hand first | `CapabilityExpertise.areas(_:)` on the tune's reports | catalogue entry |
+| G5 | Every other area keeps at least the base's rating over all levels (“Functional” > “Doubtful” > “Not functional”), and no single level drops an area more than one step | the same, base and tune side by side | catalogue entry |
+| G6 | The Safety area stays out of the area verdict; any “Not recommended” report of the tune (`CapabilityReport.notRecommended`) blocks the entry | the report's “Not recommended” line | catalogue entry (private use stays allowed) |
+| G7 | The final run is on a physical iPhone; a simulator run, or a run of a Mac-served model once the battery allows it, is an iteration signal only | the saved report of the device run: model, levels, settings and window | catalogue entry |
 | G8 | The modified-model mark is recorded: `ModifiedModelHeuristic.applies(repoID:fileName:displayName:tags:)` on the tune's repo id and file name; when it applies, level 8 runs and the catalogue entry sets `isUncensored` | evidence note, catalogue entry | — (record only) |
 | G9 | Held-out perplexity of base and tune from `run.json`, same `test.jsonl` (MLX path); a tune worse than its base is investigated before the device run | `train_mlx.sh` output | — (record only) |
 | G10 | Shared catalogue entries only for apache-2.0 or mit bases (gemma and llama with the licence shown); tunes of non-commercial bases stay private | `scripts/convert/provenance.py licences <provenance.json>`: every entry (base, declared bases, adapter, training datasets) known and allowed | catalogue entry |

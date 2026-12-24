@@ -12,7 +12,8 @@ description: "BraveWebSearchSource: a WebSearchSource backed by the Brave Search
 `BraveWebSearchSource` (TonamoxCore) is a `WebSearchSource` backed by the
 [Brave Search API](https://brave.com/search/api/). Like every source, call it through `WebSearchSession`, which asks
 for approval, fetches at least two pages per search and frames the results as untrusted text
-([Web search](../api/core.md#web-search)). No request leaves the device until the session's approver says yes.
+([Web search]({{ '/api/core' | relative_url }}#web-search)). No request leaves the device until the session's approver
+says yes.
 
 1. TOC
 {:toc}
@@ -39,15 +40,15 @@ let outcome = await session.search("swift testing parameterized tests")
 
 The key is your own (bring your own key); create it on the
 [Brave Search API dashboard](https://api-dashboard.search.brave.com/app/keys). In Tonamox Remote it goes in
-**Proveedores** › «Búsqueda web», stored in the shared keychain under the account `websearch.brave`
+**Providers** › **Web Search**, stored in the shared keychain under the account `websearch.brave`
 (`BraveSearchKeyText.keychainAccount`).
 
 ## In the Tonamox Remote chat
 
-**Añadir al chat** › **Configuración** › «Búsqueda web» uses this source whenever a key is saved; the app decides at
+**Add to Chat** › **Settings** › **Web Search** uses this source whenever a key is saved; the app decides at
 each read (`WebSearchSourceKind.current(hasBraveKey:isDebugBuild:)`, TerminalBridgeKit), so adding or deleting the
 key shows or hides the toggle without a relaunch. Without a key, release builds show no toggle and DEBUG builds fall
-back to the simulated source. A saved «on» with no key searches nothing. Each typed message asks first: the sheet
+back to the simulated source. A saved "on" with no key searches nothing. Each typed message asks first: the sheet
 names Brave Search, shows the exact query, and says the approval covers one search (two requests) for that message.
 `AgentCrew` is not wired to it.
 
@@ -60,9 +61,10 @@ names Brave Search, shows the exact query, and says the approval covers one sear
 - `count`: `resultsPerPage`; `offset`: the page index (the cursor token, 0-9); `text_decorations=false`.
 - Headers `X-Subscription-Token` (the key) and `Accept: application/json`.
 
-Brave also sees your IP address. `info` (`BraveWebSearchSource.sourceInfo`) names «Brave Search» and says this in
-Spanish for the approval sheet. The default session has no `URLCache` and no cookie storage, so nothing is written to disk or linked across
-searches. With an injected session, requests skip the local cache (`.reloadIgnoringLocalCacheData`) and each response
+Brave also sees your IP address. `info` (`BraveWebSearchSource.sourceInfo`) names “Brave Search” and says this in
+Spanish for the approval sheet. The default session has no `URLCache` and no cookie storage, so nothing is written
+to disk and no cookie links one search to the next; the key and the IP address are the same in all of them.
+With an injected session, requests skip the local cache (`.reloadIgnoringLocalCacheData`) and each response
 is removed from its `URLCache` once received, since `URLSession` stores it even under that policy.
 
 ## Pages and cost
@@ -88,8 +90,8 @@ an instruction written in a result is not.
   spaces), escapes and the invisible characters of `TerminalSanitizer.isInvisible` are removed, and boundary
   look-alikes become `[marker removed]`.
 - **Template markup** (`WebSearchRenderer.resultField`, every engine): in a result's title, host, URL and snippet,
-  `<` and `>` become `‹` and `›`, and bracket role markers (`[INST]`, `[/INST]`, `[SYSTEM_PROMPT]`, `[TOOL_CALLS]`,
-  `[TOOL_RESULTS]`, `[AVAILABLE_TOOLS]` and their closing forms, Mistral tekken `[THINK]`, `[/THINK]`,
+  `<` and `>` become `‹` and `›`, and bracket role markers (`[INST]`, `[SYSTEM_PROMPT]`, `[TOOL_RESULTS]`,
+  `[AVAILABLE_TOOLS]` and their closing forms, `[TOOL_CALLS]`, Mistral tekken `[THINK]`, `[/THINK]`,
   `[TOOL_CONTENT]`, `[IMG]`, `[ARGS]`, `[CALL_ID]`, any case) become `[marker removed]`; any other all-caps
   `[MARKER]` gets a fullwidth `［` (`WebSearchRenderer.bracketLookAlike`), so a tokenizer that matches added tokens
   in content (MLX) never sees one. This runs after
@@ -99,14 +101,15 @@ an instruction written in a result is not.
   renderer breaks the model's own special-token texts in `.user` and `.tool` content (`<|im_start|>` becomes
   `< |im_start|>`), repeating until none is left. The list is the GGUF's control tokens plus the unknown and
   user-defined tokens its chat template writes (`GGUFChatMetadata.untrustedEscapeTexts`). System text, assistant
-  turns and tool-call JSON are not touched. This also covers «Pegar salida» text on GGUF models.
+  turns and tool-call JSON are not touched. This also covers **Paste Computer Output** text on GGUF models.
 
 `WebSearchInjectionTests` runs hostile fixtures through `WebSearchTurn.run` and a ChatML renderer. Known gaps, kept
-there as known issues: homoglyph look-alikes of the boundary and of «Pregunta del usuario:» inside a result;
-invisible characters outside `isInvisible` (U+115F, U+1160, U+3164, U+FFA0, U+2800, U+FFF9–FFFB, Mongolian and Khmer
-fillers, musical formatting U+1D173–1D17A); Markdown such as `![x](https://…)` stays text in the block (the chat
-renders replies offline, see [hybrid.md](hybrid.md)); natural-language instructions. Pasted output on MLX, Apple
-and remote engines gets no token escaping.
+there as known issues: homoglyph look-alikes of the boundary and of `Pregunta del usuario:` (the heading the chat puts
+before the question) inside a result; invisible characters outside `isInvisible` (U+115F, U+1160, U+3164, U+FFA0,
+U+2800, U+FFF9–FFFB, Mongolian and Khmer fillers, musical formatting U+1D173–1D17A); Markdown such as
+`![x](https://…)` stays text in the block (the chat renders replies offline, see
+[Hybrid inference]({{ '/guide/hybrid' | relative_url }})); natural-language instructions. Pasted output on MLX,
+Apple and remote engines gets no token escaping.
 
 ## Errors
 

@@ -166,11 +166,11 @@ multilingual-e5-small/
   special_tokens_map.json
 ```
 
-`embedding-model.json` (schema `aura.text-embedding/1`; unknown keys are ignored):
+`embedding-model.json` (schema `tonamox.text-embedding/1`; unknown keys are ignored):
 
 | Key | e5 value | Meaning |
 |---|---|---|
-| `schema` | `"aura.text-embedding/1"` | format version |
+| `schema` | `"tonamox.text-embedding/1"` | format version |
 | `model_id`, `revision` | `"intfloat/multilingual-e5-small"`, `"614241f6…"` | together they are the provider `identifier` |
 | `model_file` | `"MultilingualE5Small.mlpackage"` | file name inside the bundle |
 | `input_name`, `output_name` | `"input_ids"`, `"last_hidden_state"` | Core ML feature names |
@@ -222,7 +222,7 @@ print(scores, passages.map(\.isTruncated))   // vectors are unit length: dot pro
 ### Switching providers re-embeds the index
 
 The vector store records which provider produced its vectors (`identifier` + `dimensions`, in a
-`metadata` table added to existing databases on open). Before `add` or `ask`, `DocumentLibrary`
+`metadata` table added to existing databases on open). Before `add`, `ask` or `search`, `DocumentLibrary`
 compares it with the configured provider:
 
 - same provider → nothing to do;
@@ -282,8 +282,9 @@ the group. Every app of the group then searches one library. On a Mac without Ap
   and the check runs again on the next launch. For example, an index built with TF-IDF in one app does not merge
   into an e5 index built by another.
 - **The e5 bundle** (`AuraLocal/embeddings/multilingual-e5-small`) moves into the group as a whole, unless the group
-  already has one; the private bundle then stays and is not read. The compiled model is cached per app
-  (`Caches/AuraLocal/CompiledModels`), so each app compiles an `.mlpackage` bundle once for itself.
+  already has one; a private bundle with the same files and sizes is then removed, and a different one stays and is
+  not read. The compiled model is cached per app (`Caches/AuraLocal/CompiledModels`), so each app compiles an
+  `.mlpackage` bundle once for itself.
 - **Change signal.** `add` (a new document), `removeDocument` and a re-embed post
   `TonamoxSharedStorage.didChangeNotification` with `.documents`. `DocsTab` reloads its list on it, and posts
   `.models` after **Import embedding model…**.
@@ -370,14 +371,14 @@ TabView {
 }
 ```
 
-<img src="../media/screenshots/library-start.png" alt="TonamoxLibrary Documents screen listing the two models to download, for answering questions and for reading text in images; a notice says MLX models can't run in the Simulator" width="280">
+<img src="{{ '/media/screenshots/library-start.png' | relative_url }}" alt="TonamoxLibrary Documents screen listing the two models to download, for answering questions and for reading text in images; a notice says MLX models can't run in the Simulator" width="280">
 
 `DocsTab` in TonamoxLibrary before its models are downloaded. In the Simulator it shows a notice in place of **Download**.
 
 `DocsTab` includes:
 - A download placeholder while its text or OCR model is not on this device: their purpose and size, the free
-  space, and **Download** with progress, Cancel and Retry. Nothing downloads until the user taps it;
-  `DocsTab(autoDownload: true)` downloads them on first appearance instead
+  space, and **Download** with progress, **Cancel download** and **Retry download**. Nothing downloads until the user
+  taps it; `DocsTab(autoDownload: true)` downloads them on first appearance instead
 - Multi-file picker
 - Per-document indexing progress with percentage
 - Swipe-to-delete
@@ -396,6 +397,6 @@ TabView {
 |-------|----------------|---------|
 | Parsing | `"Parsing Contract.pdf…"` | 5% |
 | Chunking | `"Chunking Contract…"` | 15% |
-| Re-embedding (only after a provider change) | `"Re-embedding 50/400 chunks: 12%"` | before parsing |
+| Re-embedding (only after a provider change) | `"Re-embedding 50/400 chunks: 12%"` | after chunking, before embedding (`DocsTab` does it before any file is added) |
 | Embedding | `"Embedding Contract: 67%"` | 15–100% |
 | Complete | `"'Contract' indexed ✓ (87 chunks)"`, plus `", 3 cut at the model's token limit"` when e5 truncated chunks | 100% |

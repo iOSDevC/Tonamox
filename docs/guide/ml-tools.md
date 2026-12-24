@@ -64,8 +64,8 @@ Every tool follows the same contract:
 ## Discover what runs on this device
 
 `SystemToolRegistry.all` lists every tool that needs no configuration, grouped by category.
-`CoreMLModelTool`, `TextClassifierTool` and `CoreMLTextEmbeddingTool` are not in it: each wraps one model file or bundle, so you
-create them with its URL.
+`CoreMLModelTool`, `TextClassifierTool` and `CoreMLTextEmbeddingTool` are not in it: each wraps one model file or
+bundle, so you create them with its URL.
 
 ```swift
 import Foundation
@@ -99,7 +99,7 @@ What changes is whether it can **run**:
 | Sound classification | ✓ | ✓ | ✓ |
 | `CoreMLModelTool`, `TextClassifierTool` | ✓ | ✓ | depends on the model (see below) |
 | `CoreMLTextEmbeddingTool` (e5 bundle) | ✓ | not run yet | not run yet |
-| `VisionDocumentTool` | macOS 26+ (CI) | not run yet; reports unavailable before iOS 26 | not run yet |
+| `VisionDocumentTool` | macOS 26+ (test suite) | not run yet; reports unavailable before iOS 26 | not run yet |
 | `TextClassifierTrainer` | ✓ | ✓ | reports unavailable (no Create ML in the Simulator SDKs) |
 
 {: .note }
@@ -246,7 +246,7 @@ import Foundation
 import TonamoxCore
 
 let receipt = try Data(contentsOf: URL(fileURLWithPath: "/path/to/receipt.jpg"))
-if #available(iOS 26, macOS 26, *) {
+if #available(iOS 26, macOS 26, visionOS 26, *) {
     let documents = try await VisionDocumentTool().readDocuments(inImageData: receipt, languages: ["es-MX"])
     for document in documents {
         for amount in document.amounts {
@@ -269,8 +269,8 @@ the retry does not recover that case; a new process does.
 table and detected value. A table's rows follow it as cell text, without boxes.
 
 Data Detection decides which spans are amounts or dates. It does not decide which amount is the total, so an app
-still picks the right one, for example by the label on the same line. It has been run only on rendered test
-images in CI on macOS 26, not yet on photos of real receipts or on iOS.
+still picks the right one, for example by the label on the same line. It has been run only on the test suite's
+rendered images on macOS 26, not yet on photos of real receipts or on iOS.
 
 ### Drawing Vision boxes
 
@@ -449,8 +449,9 @@ converted with `coremltools`, or downloaded at runtime. It accepts `.mlmodel` an
 `.mlmodelc`, such as the one Xcode puts in your app bundle.
 
 Inputs and outputs are the `Sendable` enum `CoreMLModelTool.FeatureValue`: `.string`, `.int`,
-`.double`, `.doubles` / `.multiArray` (converted to the input's shape and element type),
-`.image(CGImage)` (scaled to the input's size), `.dictionary`, `.strings`. Literals work too.
+`.double`, `.doubles` (takes the input's shape when the count matches) / `.multiArray` (keeps the shape you
+pass), both converted to the input's element type, `.image(CGImage)` (scaled to the input's size),
+`.dictionary`, `.strings`. String, number and `[Double]` literals work too.
 Not supported: sequence inputs other than strings (e.g. `Int64` sequences), which throw
 `incompatibleInput`, and stateful models, since there is no API to pass `MLState`.
 In the example below, `FlatPrice.mlmodel` is a toy Create ML linear regressor with a `Double`
@@ -693,6 +694,6 @@ print(answer)
   availability, analyses text, images (with boxes drawn over the picture) and audio files, and on
   macOS trains the expense classifier above and classifies what you type.
 
-<img src="../media/screenshots/example-on-device-ml.png" alt="TonamoxExample's On-device ML screen listing Apple Vision tools: OCR and document reader available, image classification, barcode reader and face detection marked as unavailable in the Simulator" width="280">
+<img src="{{ '/media/screenshots/example-on-device-ml.png' | relative_url }}" alt="TonamoxExample's On-device ML screen listing Apple Vision tools: OCR and document reader available, image classification, barcode reader and face detection marked as unavailable in the Simulator" width="280">
 
 The **ML** tab in the Simulator, where some Vision tools are unavailable.

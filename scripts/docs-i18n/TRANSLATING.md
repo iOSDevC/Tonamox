@@ -47,6 +47,8 @@ Headings, prose, text in tables, alternative text of images (not the logo and ba
   - the `pick(es:en:ko:zh:)` texts in `Sources/TonamoxExample/TerminalBridge/Sources/TerminalBridgeKit/*.swift`.
 
   If the app has no text in that language, keep the English label. The other example apps are not translated.
+- **The server's browser page** exists only in Spanish and English: keep its “Español” / “English” pairs as they are.
+- Phrases that the code looks for or writes in a prompt ("no pude", `Pregunta del usuario:`) stay as they are.
 - **Xcode** exists only in English: keep its menus and settings as they are (**File → Add Package Dependencies…**,
   **Signing & Capabilities**).
 - **iOS and macOS settings**: Apple's own name in that language when you know it, with the English in parentheses the
@@ -57,6 +59,7 @@ Headings, prose, text in tables, alternative text of images (not the logo and ba
 - Do not add, remove, soften or correct anything. Keep every limit and every "not verified", and make texts about
   privacy, cost, licences and deletion as direct as the English.
 - An error in the English goes in your report and is fixed there first.
+- One exception: the licence sections of the README and of Installation say that the English text and `LICENSE` prevail.
 
 ## Terms
 

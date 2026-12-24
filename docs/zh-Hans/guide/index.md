@@ -3,8 +3,8 @@ layout: docs
 title: 指南
 permalink: /zh-Hans/guide/
 lang: zh-Hans
-source_rev: d9b07fd4c323f836655baa2b8fa4665341a4627d
-source_hash: fdf6dae4d3be0006
+source_rev: 51df6e1e9275efff4361f9ce1fb4ee1d73be5c62
+source_hash: 6331651ea05f22f3
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -35,7 +35,7 @@ search_exclude: true
 ## 对话
 {: id="conversations" }
 
-[对话与历史记录]({{ '/guide/conversations' | relative_url }})将多轮聊天存储在SQLite中，并支持全文搜索。如果取消用于运行`stream(_:in:)`循环的任务，生成会随之取消，到目前为止生成的文本会保存为回答；如果没有生成任何文本，则移除用户的那一轮。对于加载时带有工具、且调用格式在LocalLLMClient的`LlamaClient`上运行的GGUF模型（例如Llama 3.1或Mistral的格式），llama.cpp会继续解码，直到生成结束，下一轮会等待它完成；对于使用`<tool_call>` JSON的模板（Qwen2.5的模板，以及不支持工具的模板），解码会像没有工具时一样停止（[多轮聊天]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)）。
+[对话与历史记录]({{ '/guide/conversations' | relative_url }})将多轮聊天存储在SQLite中，并支持全文搜索。如果取消用于运行`stream(_:in:)`循环的任务，生成会随之取消，到目前为止生成的文本会保存为回答；如果没有生成任何文本，则移除用户的那一轮。对于加载时带有工具、且调用格式在LocalLLMClient的`LlamaClient`上运行的GGUF模型（例如Llama 3.1或Mistral的格式），llama.cpp会继续解码，直到生成结束，下一轮会等待它完成；对于使用`<tool_call>`的模板（Qwen2.5和Qwen4的模板，以及不支持工具的模板），解码会像没有工具时一样停止（[多轮聊天]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)）。
 
 ## 下载并保留模型
 {: id="download-models-and-keep-them" }

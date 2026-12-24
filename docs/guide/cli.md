@@ -22,7 +22,9 @@ description: "The tonamox command-line tool — a headless integration harness f
 `tonamox` is a small **macOS** command-line tool that drives Tonamox's hybrid and
 native-tool features headlessly — useful as an integration reference and a CI smoke test.
 
-Build it from the package, with Xcode 26.4 or later (it links `TonamoxImageGen`, which needs the 26.4 SDK):
+Build it from the package, with Xcode 26.4 or later (it links `TonamoxImageGen`, which needs the 26.4 SDK). This
+branch also needs an unpublished LocalLLMClient fork, so a fresh clone does not build yet: see
+[Building this branch]({{ '/guide/installation' | relative_url }}#building-this-branch).
 
 ```sh
 swift build -c release --product tonamox
@@ -344,9 +346,10 @@ Serves one model through the OpenAI-compatible API of [TonamoxServer]({{ '/guide
   a slower reply that opens with a `<think>` block as model `scripted-reasoning`, to see reasoning served apart.
   Six more replies exercise the chat page: `scripted-channel` (Inkling markers), `scripted-harmony` (gpt-oss
   Harmony) and `scripted-gemma` (Gemma channel), which the server splits; `scripted-lone-close` (a closing tag
-  after the answer started, which a stream cannot retract) and `scripted-raw-think` (`<think>` tags the server does
-  not split), which the page splits itself; and `scripted-code`, a Markdown reply with a list and a code block.
-  These report usage, so the page shows its stats line.
+  after the answer started, when a stream cannot take back the text it already sent) and `scripted-raw-think`
+  (`<think>` tags the server does not split), which the page splits itself; and `scripted-code`, a Markdown reply with
+  a list and a code block.
+  These six report usage, so the page shows its stats line.
 - **`--browser`** also serves the chat page at `http://127.0.0.1:<port>/` and opens a 120 s pairing window at start.
   The terminal plays the phone's part: each pairing request prints the requester's address, its untrusted name and the
   code to type into the page. Press Enter to open another window (one browser per window).

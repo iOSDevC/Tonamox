@@ -50,11 +50,11 @@ memory mode under **Advanced** (steps 1–50, so few-step models fit: 4 for turb
 shares each image with **Share**. The share sheet's **Save Image** adds the image to Photos only when the app declares
 `NSPhotoLibraryAddUsageDescription`, which the Example does. **Delete** (or **Remove**, when a Hugging Face
 model is not fully downloaded) drops an adopted model with its files and selects the built-in one. On a
-device where the engine can run, **Use** (after an alert with the size and license) adds and selects the model and
-starts its download; in the Simulator it only adds and selects it, nothing is downloaded, and the fit verdicts
-there use the Mac's memory.
+device where the engine can run, **Use this model** (then **Use** in an alert with the size and license) adds and
+selects the model and starts its download; in the Simulator it only adds and selects it, nothing is downloaded,
+and the fit verdicts there use the Mac's memory.
 
-<img src="../media/screenshots/image-start.png" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="280">
+<img src="{{ '/media/screenshots/image-start.png' | relative_url }}" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="280">
 
 The Image tab in TonamoxImage, in the Simulator, where this engine cannot produce images.
 
@@ -146,9 +146,9 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
   `all` lists the built-in model first, then the records by display name, and the built-in model is never stored.
   Call `remember(_:)` when a download starts, so a partial download is listed after a relaunch; `forget(_:)` drops
   a record and leaves the files (`delete()` removes them). The model id leaves the revision out, so adopting a
-  newer commit of the same folder replaces the record. Adopting the built-in model's own folder gives `stableDiffusion21Base` at
-  its pinned revision, since both would share one folder on disk. Files on disk stay the source of truth
-  (`isDownloaded`).
+  newer commit of the same folder replaces the record. Adopting the built-in model's own folder gives
+  `stableDiffusion21Base` at its pinned revision, since both would share one folder on disk. Files on disk stay
+  the source of truth (`isDownloaded`).
 - **Deleting.** `CoreMLDiffusionModel.delete()` removes the folder's downloaded and partial files, in the storage
   root, in the app's private root when storage is shared, and in Caches. While a download of the repo holds its
   lock, in this app or another one, it throws `ModelFilesInUseError` and deletes nothing. Core ML keeps its
@@ -196,7 +196,8 @@ found, or private"; a gated repo lists fine and gets the R17 finding instead.
   throws `GenerationInterrupted` (`.appBackgrounded`); while the app is in the background, `generate` throws it
   before loading. `CoreMLDiffusionEngine(deviceGuard: DeviceConditions())` opts in to the heat, Low Power Mode
   and battery guard, checked before the run and every `checkInterval` steps; at block it throws
-  `GenerationInterrupted` (`.deviceConditions`). See [Memory]({{ '/guide/memory' | relative_url }}#device-conditions).
+  `GenerationInterrupted` (`.deviceConditions`). With the defaults only critical heat blocks: Low Power Mode just
+  warns and the battery is ignored. See [Memory]({{ '/guide/memory' | relative_url }}#device-conditions).
 
 Errors are `OnDeviceImageGenError`: `.unsupportedPlatform` (visionOS), `.simulatorUnsupported`,
 `.modelNotDownloaded`, `.insufficientMemory`, `.invalidRequest`, `.busy`, `.modelLoadFailed`,
@@ -218,7 +219,7 @@ Errors are `OnDeviceImageGenError`: `.unsupportedPlatform` (visionOS), `.simulat
 and Mac Catalyst (1.1.1 declares no visionOS, where the engine throws `.unsupportedPlatform`). It is exact
 because upstream `main` pins `swift-transformers` 0.1.8, which conflicts with Tonamox's 1.3 floor. It adds
 one pin to a downstream resolve, `ml-stable-diffusion`. The `swift-argument-parser` its CLI target uses is
-already in the graph through mlx-swift, LocalLLMClient and swift-syntax. Tonamox's own lockfile gained both.
+already in the graph through LocalLLMClient. Tonamox's own lockfile gained both.
 Apple presents Core AI as Core ML's successor, so expect a migration later.
 
 ## Apple Image Playground
@@ -345,8 +346,8 @@ limit, so don't co-load an LLM. Lower resolution (512×512) is substantially fas
 
 `HuggingFaceSearch` searches HF, and `ModelCompatibilityChecker` says whether a result runs on **this**
 machine — for a diffusion pipeline it sizes every `.safetensors` and applies the peak multiplier below (see
-[Finding compatible models]({{ '/guide/models' | relative_url }})). The Example's Image tab (FLUX, macOS) has
-**Search HuggingFace…**, with an *"Only what runs"* toggle, gated/kind badges, and a **Use** button that fills
+[Finding compatible models]({{ '/guide/models' | relative_url }}#finding-compatible-models)). The Example's Image tab (FLUX, macOS) has
+**Search HuggingFace…**, with an **Only what runs** toggle, gated/kind badges, and a **Use** button that fills
 in the model.
 
 ```swift
@@ -367,8 +368,9 @@ for hit in hits {
 
 The 2.2× is measured, not assumed — FLUX schnell 4-bit is 9.2 GB on disk and peaks ~20 GB. Validated
 against the live repo: 8.9 GB of `.safetensors` → estimated 19.7 GB peak vs ~20 GB measured. So a 6.8 GB
-FLUX correctly reads **too large** on a Mac with 13 GB free, **good** with ~20 GB free and **excellent** only
-from ~25 GB free — where naive size-based math would have called it "excellent" every time.
+FLUX correctly reads **too large** on a Mac with a 13 GB budget (its Metal working-set limit, not its free
+memory), **good** with ~20 GB and **excellent** only from ~25 GB — where naive size-based math would have
+called it "excellent" every time.
 
 `hit.gated` flags repos that need a HuggingFace login (black-forest-labs' FLUX repos are gated) so you
 can pick an ungated mirror instead.

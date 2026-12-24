@@ -258,7 +258,8 @@ print(llm.lastToolTurn?.rounds ?? 0)
 > parser: every call in a reply runs, and a round's reply joins the conversation as the model wrote it. On a template
 > that renders tool turns natively (Qwen2.5's) the next reply then decodes only what the round added while another
 > round may run, and the reply after the last allowed round prefills the whole conversation; on a template without
-> tool support each round's results join the reply's assistant turn, so every round prefills the whole conversation.
+> tool support each round's results join the reply's assistant turn, so a round prefills the whole conversation unless
+> a marked special token lies in the part it shares with the cache.
 > Other formats run on LocalLLMClient's parser, which keeps only the first call per tool name in one reply, and every
 > round prefills the whole conversation again. A tool's output is not capped: a large one makes the oldest exchanges
 > drop out of the window, or overflows it. The native tool-turn format has been checked on Qwen2.5 only. See
@@ -2355,7 +2356,7 @@ public struct TextEmbeddingTokens: Sendable, Equatable {
 }
 
 public struct TextEmbeddingManifest: Codable, Sendable, Equatable {
-    static let schemaName: String            // "aura.text-embedding/1"
+    static let schemaName: String            // "tonamox.text-embedding/1"
     static let fileName: String              // "embedding-model.json"
     let modelID: String                      // JSON: model_id
     let revision: String

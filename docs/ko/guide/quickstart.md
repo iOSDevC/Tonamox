@@ -141,7 +141,7 @@ struct MyApp: App {
 }
 ```
 
-탭은 자동으로는 아무것도 다운로드하지 않습니다. 선택한 모델이 이 기기에 없으면 모델의 크기, 여유 공간, **다운로드** 버튼이 있는 안내 화면을 표시하고, 다운로드가 끝나면 이어서 진행합니다. 처음 보내거나 실행할 때 다운로드하게 하려면 `autoDownload: true` 인수를 전달하십시오.
+탭은 자동으로는 아무것도 다운로드하지 않습니다. 선택한 모델이 이 기기에 없으면 모델의 크기, 여유 공간, **Download** 버튼이 있는 안내 화면을 표시하고, 다운로드가 끝나면 이어서 진행합니다. 처음 보내거나 실행할 때 다운로드하게 하려면 `autoDownload: true` 인수를 전달하십시오.
 
 `TextChatTab(offersHuggingFaceSearch: true)` 뷰를 사용하면 모델 메뉴의 맨 앞에 **Hugging Face 검색…** 항목이 표시되며, 이 항목으로 이 기기에 맞는 모델을 검색하고 확인하고 다운로드할 수 있습니다. 앱을 다시 실행한 후에도 다운로드한 모델을 목록에 표시하려면, 첫 번째 뷰가 모델 목록을 읽기 전에 `App` 타입의 `init` 안에서 `DownloadRecords.standard.registerDownloaded()` 메서드를 호출하십시오(`import TonamoxCore` 필요). [예제 앱]({{ '/guide/models' | relative_url }}#the-example-apps) 섹션을 참고하십시오.
 

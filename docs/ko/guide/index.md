@@ -3,8 +3,8 @@ layout: docs
 title: 가이드
 permalink: /ko/guide/
 lang: ko
-source_rev: d9b07fd4c323f836655baa2b8fa4665341a4627d
-source_hash: fdf6dae4d3be0006
+source_rev: 51df6e1e9275efff4361f9ce1fb4ee1d73be5c62
+source_hash: 6331651ea05f22f3
 source_date: "2026-12-23"
 search_exclude: true
 ---
@@ -20,7 +20,7 @@ Tonamox를 앱에 통합하는 방법을 단계별로 설명하는 문서입니�
 ## LLM만이 아닌 온디바이스 ML
 {: id="on-device-ml-not-just-llms" }
 
-[온디바이스 ML 도구]({{ '/guide/ml-tools' | relative_url }}) 페이지는 `TonamoxCore` 모듈의 Vision, NaturalLanguage, SoundAnalysis, Core ML, Create ML 도구를 다룹니다. 각 도구가 하는 일과 실행되는 위치, Swift 및 `tonamox ml` 예제, 학습 → 배포 → 분류로 이어지는 실습, 직접 만든 Core ML 모델을 실행하는 방법을 설명합니다.
+[온디바이스 ML 도구]({{ '/guide/ml-tools' | relative_url }}) 페이지는 `TonamoxCore` 모듈의 Vision, NaturalLanguage, SoundAnalysis, Core ML, Create ML 도구를 다룹니다. 각 도구가 하는 일과 실행되는 위치, Swift 및 `tonamox ml` 예제, 학습 → 배포 → 분류로 이어지는 실습, 직접 준비한 Core ML 모델을 실행하는 방법을 설명합니다.
 
 ## 이 Hugging Face 모델의 작동 가능 여부
 {: id="will-this-hugging-face-model-run" }
@@ -35,7 +35,7 @@ Tonamox를 앱에 통합하는 방법을 단계별로 설명하는 문서입니�
 ## 대화
 {: id="conversations" }
 
-[대화 및 기록]({{ '/guide/conversations' | relative_url }}) 기능은 여러 턴으로 이루어진 대화를 SQLite에 저장하며 전체 텍스트 검색을 지원합니다. `stream(_:in:)` 루프를 실행하는 작업을 취소하면 생성이 취소되고 그때까지 생성된 텍스트가 답변으로 저장되며, 생성된 텍스트가 없으면 사용자 턴이 제거됩니다. 도구와 함께 로드한 GGUF 모델 중 호출 형식이 LocalLLMClient의 `LlamaClient` 타입에서 처리되는 모델(예: Llama 3.1 또는 Mistral의 형식)에서는 생성이 끝날 때까지 llama.cpp가 디코딩을 계속하며, 다음 턴은 그 작업이 끝나기를 기다립니다. `<tool_call>` JSON 템플릿(Qwen2.5의 템플릿 및 도구를 지원하지 않는 템플릿)에서는 도구가 없을 때와 마찬가지로 디코딩이 중단됩니다([여러 턴 대화]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)).
+[대화 및 기록]({{ '/guide/conversations' | relative_url }}) 기능은 여러 턴으로 이루어진 대화를 SQLite에 저장하며 전체 텍스트 검색을 지원합니다. `stream(_:in:)` 루프를 실행하는 작업을 취소하면 생성이 취소되고 그때까지 생성된 텍스트가 답변으로 저장되며, 생성된 텍스트가 없으면 사용자 턴이 제거됩니다. 도구와 함께 로드한 GGUF 모델 중 호출 형식이 LocalLLMClient의 `LlamaClient` 타입에서 처리되는 모델(예: Llama 3.1 또는 Mistral의 형식)에서는 생성이 끝날 때까지 llama.cpp가 디코딩을 계속하며, 다음 턴은 그 작업이 끝나기를 기다립니다. `<tool_call>` 템플릿(Qwen2.5 및 Qwen4의 템플릿, 그리고 도구를 지원하지 않는 템플릿)에서는 도구가 없을 때와 마찬가지로 디코딩이 중단됩니다([여러 턴 대화]({{ '/guide/conversations' | relative_url }}#multi-turn-chat)).
 
 ## 모델 다운로드 및 보관
 {: id="download-models-and-keep-them" }

@@ -14,12 +14,14 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 ### Documentation in four languages
 
 - The site and the README have versions in Spanish, Korean and Simplified Chinese, with a language menu on every page.
-  Translated so far: the home page, the guide index, Quick Start, Installation and the main sections of the README;
-  the rest opens in English and is marked EN. Each page says which English version it comes from, and the Korean and
+  Translated: the home page, all the guides except Model Catalog and Distributed Inference, and the main sections of the
+  README; the rest, with the API reference, opens in English and is marked EN. Each page says which English version it comes from, and the Korean and
   Chinese ones that no native speaker has reviewed them. The English addresses do not change.
 - `scripts/docs_i18n.py` finds translations that fell behind the English or lost code, links or headings.
 - Long commands, wide tables and some placeholders in the English pages were cut off or hidden; they can be read now.
 - The home page now names web search among the features that send data off the device.
+- The English guides name the buttons of Tonamox Remote as the app shows them in English, and were read against the
+  code: outdated defaults, limits, models and links are corrected. The fit tables in Memory use the current catalog.
 
 ### TonamoxTerminal: chat, models and downloads
 
@@ -1712,6 +1714,8 @@ same history, so it already contains the first hybrid, SystemTool and `aura` CLI
 
 ### Fixed
 
+- `scripts/embeddings/convert_e5_coreml.py` writes the schema name that `CoreMLTextEmbeddingTool` accepts. Bundles it
+  built since the rename to Tonamox were refused; the converter was not run again.
 - Korean and Chinese text is counted with more tokens per character in prices, `estimatedInputTokens`, the size rule and
   saved turns (`Turn.tokenEstimate`; turns already saved keep theirs), where 4 characters per token was too low.
   `EgressPlanBuilder` still fits such a context in its budget. `ContextCompressor` splits at `。！？`, keeps those signs
