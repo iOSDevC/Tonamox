@@ -94,24 +94,25 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
     func testAStoppedOrCancelledTurnForcesAFullPrefill() async throws {
         let engine = try await makeEngine(context: 2048)
         var history: [LlamaChatMessage] = [.system(Self.system), .user(Self.questions[0])]
-        let first = try await engine.respond(to: history, maxTokens: 96, shouldStop: nil) { _ in }
+        let first = try await engine.respond(to: history, sampling: .greedy, maxTokens: 96, shouldStop: nil) { _ in }
         history += [.assistant(first.text), .user("Write a long story about a lighthouse.")]
-        let stopped = try await engine.respond(to: history, maxTokens: 200, shouldStop: { $0 == 5 }) { _ in }
+        let stopped = try await engine.respond(to: history, sampling: .greedy, maxTokens: 200,
+                                               shouldStop: { $0 == 5 }) { _ in }
         XCTAssertGreaterThan(engine.lastReusedBytes, 0, "the second turn extended the first")
         history += [.assistant(stopped.text), .user(Self.questions[1])]
-        let answered = try await engine.respond(to: history, maxTokens: 96, shouldStop: nil) { _ in }
+        let answered = try await engine.respond(to: history, sampling: .greedy, maxTokens: 96, shouldStop: nil) { _ in }
         XCTAssertEqual(engine.lastReusedBytes, 0, "a turn stopped by shouldStop leaves nothing to reuse")
 
         history += [.assistant(answered.text), .user("Write another long story.")]
         let call = Task { @MainActor in
-            try await engine.respond(to: history, maxTokens: 300, shouldStop: nil) { _ in
+            try await engine.respond(to: history, sampling: .greedy, maxTokens: 300, shouldStop: nil) { _ in
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
         let cancelled = try await call.value
         XCTAssertGreaterThan(engine.lastReusedBytes, 0, "the cancelled turn extended the one before")
         _ = try await engine.respond(to: history + [.assistant(cancelled.text), .user(Self.questions[2])],
-                                     maxTokens: 64, shouldStop: nil) { _ in }
+                                     sampling: .greedy, maxTokens: 64, shouldStop: nil) { _ in }
         XCTAssertEqual(engine.lastReusedBytes, 0, "a cancelled turn leaves nothing to reuse")
     }
 
@@ -177,7 +178,8 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
                 XCTAssertEqual(whole, held.tokens + Self.tokens(of: suffix, in: context), question)
             }
             var pieces: [String] = []
-            let reply = try await engine.respond(to: history, maxTokens: maxTokens, shouldStop: nil) { pieces.append($0) }
+            let reply = try await engine.respond(to: history, sampling: .greedy, maxTokens: maxTokens,
+                                                 shouldStop: nil) { pieces.append($0) }
             XCTAssertLessThan(pieces.count, maxTokens, "the reply ended by itself")
             let replyTokens = pieces.flatMap { Self.tokens(of: $0, in: context) }
             XCTAssertEqual(replyTokens.count, pieces.count, "each piece is one sampled token's text")
@@ -240,11 +242,11 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         let request: [LlamaChatMessage] = [.user("First call get_secret to learn the secret word. "
                                                  + "Then call echo with that word. Finally tell me the word.")]
         let options = ToolLoopOptions(maxToolRounds: 3)
-        let fresh = try await timed { try await baseline.respond(to: request, maxTokens: 256,
+        let fresh = try await timed { try await baseline.respond(to: request, sampling: .greedy, maxTokens: 256,
                                                                    toolLoop: ToolLoopContext(options: options, onEvent: nil),
                                                                    shouldStop: nil) { _ in } }
         let freshCalls = log.calls
-        let reused = try await timed { try await reusing.respond(to: request, maxTokens: 256,
+        let reused = try await timed { try await reusing.respond(to: request, sampling: .greedy, maxTokens: 256,
                                                                    toolLoop: ToolLoopContext(options: options, onEvent: nil),
                                                                    shouldStop: nil) { _ in } }
         let turn = try XCTUnwrap(reused.value.tools)
@@ -321,7 +323,8 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
         let start = clock.now
         var first: Duration?
         var pieces = 0
-        let reply = try await engine.respond(to: history, maxTokens: maxTokens, shouldStop: nil) { _ in
+        let reply = try await engine.respond(to: history, sampling: .greedy, maxTokens: maxTokens,
+                                             shouldStop: nil) { _ in
             if first == nil { first = clock.now - start }
             pieces += 1
         }
@@ -384,7 +387,9 @@ final class GGUFPromptReuseLiveTests: XCTestCase {
     private func makeEngine(context: Int, tools: [any LLMTool] = [], reuses: Bool = true) async throws
         -> LlamaTurnEngine {
         let url = try modelURL()
-        let parameter = LlamaClient.Parameter(context: context, batch: min(context, 2048), temperature: 0, topP: 0.95)
+        let parameter = LlamaClient.Parameter(context: context, batch: min(context, 2048),
+                                              temperature: SamplingSettings.greedy.temperature,
+                                              topP: SamplingSettings.greedy.topP)
         let renderer = await GGUFTurnEngines.renderer(for: url, tools: tools)
         guard let engine = try await GGUFTurnEngines.engine(url: url, parameter: parameter, renderer: renderer)
             as? LlamaTurnEngine else {

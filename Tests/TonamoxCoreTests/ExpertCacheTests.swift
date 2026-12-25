@@ -90,6 +90,17 @@ struct ExpertCacheTests {
         #expect(backend.loadParameter().options.moeCacheBytes == 0)
     }
 
+    @Test func everyContextAsksForOneOutputRow() {
+        var parameters = [LayerStreamingBackend(model: mixture).loadParameter()]
+        for model in [mixture, mixture.withExpertCache(cached)] {
+            for placement in [GGUFExpertPlacement.gpu, .cpu] {
+                let backend = backend(model, placement)
+                parameters += [backend.loadParameter(), backend.constrainedParameter(window: 1024, format: .json)]
+            }
+        }
+        #expect(parameters.map(\.options.maxOutputRows) == Array(repeating: 1, count: 9))
+    }
+
     // MARK: Instances
 
     private func variants() throws -> [Model] {

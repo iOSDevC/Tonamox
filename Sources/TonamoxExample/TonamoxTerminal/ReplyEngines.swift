@@ -183,8 +183,8 @@ enum ReplyEngines {
 }
 
 /// ModelManager as the chat and the web server share it, for ``SingleResidentLoad``. Call it inside the turnstile:
-/// releasing unloads instances a decode could otherwise be using. An instance at another temperature is not
-/// resident, so loading this one releases it first.
+/// releasing unloads instances a decode could otherwise be using. A loaded GGUF is resident at any temperature; an MLX
+/// model at another one is not, so loading this one releases it first.
 struct SharedModelCache: ResidentModelCache {
     var temperature = ReplyEngines.defaultTemperature
     /// Nil: the backend default, as the web server loads it.
@@ -224,8 +224,8 @@ struct SharedModelCache: ResidentModelCache {
 }
 
 /// A model from disk through ModelManager. GGUF is a `.localFile` model: a missing file fails, never downloads.
-/// The instance is ModelManager's cached one, which the web server serves too; every turn waits in the shared
-/// turnstile.
+/// The instance is ModelManager's cached one for its temperature; the web server's has the same GGUF context. Every
+/// turn waits in the shared turnstile.
 final class TonamoxReplyEngine: ReplyEngine {
     private let choiceID: String
     private let turnstile: GenerationTurnstile

@@ -40,7 +40,8 @@ public final class Tonamox {
     
     let engine: TonamoxEngine
     public let model: Model
-    /// What the backend samples with; part of ``ModelManager``'s cache key.
+    /// What the backend samples with, fixed for this instance. GGUF instances of one model at different values share
+    /// the context ``ModelManager`` loaded, its KV cache and its turn order.
     let sampling: SamplingSettings
     /// The GGUF expert placement it was loaded with; part of ``ModelManager``'s cache key.
     let expertPlacement: GGUFExpertPlacement
@@ -104,11 +105,11 @@ public final class Tonamox {
         self.engine = TonamoxEngine(model: model, sampling: settings, tools: tools, experts: experts)
     }
 
-    /// An instance around a prepared engine (tests, and MLX tool instances sharing loaded weights).
-    init(engine: TonamoxEngine, sampling: SamplingSettings? = nil) {
+    /// An instance around a prepared engine (tests, and instances sharing loaded weights).
+    init(engine: TonamoxEngine, sampling: SamplingSettings? = nil, experts: GGUFExpertPlacement = .automatic) {
         self.model = engine.model
         self.sampling = sampling ?? .defaults(for: engine.model)
-        self.expertPlacement = .automatic
+        self.expertPlacement = experts
         self.engine = engine
     }
     

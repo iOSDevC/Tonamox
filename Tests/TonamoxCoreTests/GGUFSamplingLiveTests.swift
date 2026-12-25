@@ -40,6 +40,29 @@ final class GGUFSamplingLiveTests: XCTestCase {
         }
     }
 
+    func testOverlappingTurnsOfOneModelKeepTheirOwnTemperatures() async throws {
+        let model = try localModel()
+        let greedy = try await loaded(model, temperature: 0)
+        let hot = try await loaded(model, temperature: 1)
+        let shared = try XCTUnwrap(greedy.engine.backend as? any WeightSharingBackend)
+        XCTAssertTrue(shared.sharesWeights(with: hot.engine.backend), "one load")
+
+        let alone = try await greedy.chat(prompt, maxTokens: 32)
+        XCTAssertFalse(alone.isEmpty)
+        for _ in 0..<3 {
+            let hotTurn = Task { try await hot.chat(prompt, maxTokens: 32) }
+            let greedyTurn = Task { try await greedy.chat(prompt, maxTokens: 32) }
+            let hotReply = try await hotTurn.value
+            let greedyReply = try await greedyTurn.value
+            XCTAssertEqual(greedyReply, alone)
+            XCTAssertNotEqual(hotReply, alone)
+        }
+
+        ModelManager.shared.release(hot)
+        let afterRelease = try await greedy.chat(prompt, maxTokens: 32)
+        XCTAssertEqual(afterRelease, alone)
+    }
+
     func testCancelLoadKeepsALoadedModelReady() async throws {
         let model = try localModel()
         let manager = ModelManager.shared

@@ -7,6 +7,7 @@ import XCTest
 /// reads `enable_thinking` and opens `<think>` in the prompt, and the model can reason past any small budget.
 @MainActor
 final class LFM3ReasoningLiveTests: XCTestCase {
+    private static let sampling = SamplingSettings(temperature: 0.2, topP: 0.95)
     private static let question = "¿Qué número octal de chmod corresponde a rwxr-xr--? Solo el número."
 
     func testTemplateCanDisableThinking() async throws {
@@ -23,7 +24,7 @@ final class LFM3ReasoningLiveTests: XCTestCase {
     func testThinkingOffAnswersDirectly() async throws {
         let (engine, profile) = try await makeEngine()
         var text = ""
-        let reply = try await engine.respond(to: [.user(Self.question)], maxTokens: 64,
+        let reply = try await engine.respond(to: [.user(Self.question)], sampling: Self.sampling, maxTokens: 64,
                                              reasoning: profile.plan(for: .disabled), shouldStop: nil) { text += $0 }
         let split = ReasoningSplitter.split(text)
         print("---- thinking off: \(reply.reasoning.map(String.init(describing:)) ?? "-")\n\(text)\n----")
@@ -37,7 +38,7 @@ final class LFM3ReasoningLiveTests: XCTestCase {
     func testBudgetClosesTheReasoningAndTheAnswerFollows() async throws {
         let (engine, profile) = try await makeEngine()
         var text = ""
-        let reply = try await engine.respond(to: [.user(Self.question)], maxTokens: 128,
+        let reply = try await engine.respond(to: [.user(Self.question)], sampling: Self.sampling, maxTokens: 128,
                                              reasoning: profile.plan(for: .budgeted(256)), shouldStop: nil) {
             text += $0
         }
@@ -67,7 +68,8 @@ final class LFM3ReasoningLiveTests: XCTestCase {
             await backend.awaitRelease()
         }
         let engine = try XCTUnwrap(backend.turnEngine as? LlamaTurnEngine)
-        _ = try await engine.respond(to: [.user("Hola")], maxTokens: 1, shouldStop: nil) { _ in }
+        _ = try await engine.respond(to: [.user("Hola")], sampling: llm.sampling, maxTokens: 1,
+                                     shouldStop: nil) { _ in }
         try await engine.waitForDecoder()
         let window = try XCTUnwrap(llm.contextWindow)
         print("---- contextWindow: \(window)")
@@ -92,7 +94,7 @@ final class LFM3ReasoningLiveTests: XCTestCase {
     }
 
     private func promptTokens(_ messages: [LlamaChatMessage], on engine: LlamaTurnEngine) async throws -> Int {
-        _ = try await engine.respond(to: messages, maxTokens: 1, shouldStop: nil) { _ in }
+        _ = try await engine.respond(to: messages, sampling: Self.sampling, maxTokens: 1, shouldStop: nil) { _ in }
         try await engine.waitForDecoder()
         return Int(try XCTUnwrap(engine.contextForTesting?.position))
     }
@@ -129,7 +131,8 @@ final class LFM3ReasoningLiveTests: XCTestCase {
 
     private func makeEngine() async throws -> (LlamaTurnEngine, GGUFReasoningProfile) {
         let url = try modelURL()
-        let parameter = LlamaClient.Parameter(context: 4096, batch: 2048, temperature: 0.2, topP: 0.95)
+        let parameter = LlamaClient.Parameter(context: 4096, batch: 2048, temperature: Self.sampling.temperature,
+                                              topP: Self.sampling.topP)
         let core = try await LlamaTurnCore.load(url: url, parameter: parameter)
         let renderer = await GGUFTurnEngines.renderer(for: url, tools: [])
         return (LlamaTurnEngine(renderer: renderer, core: core), GGUFReasoningProfile(renderer: renderer))

@@ -157,6 +157,19 @@ final class GGUFContextWindowTests: XCTestCase {
         XCTAssertEqual(chosen, ModelManager.InstanceKey(base: model.withContextWindow(4096), sampling: sampling))
     }
 
+    @MainActor
+    func testCacheKeyTellsSamplingsApartOnlyForMLX() throws {
+        let mlx = try XCTUnwrap(ModelRegistry.shared.models.first { $0.format == .mlx })
+        let samplings = [SamplingSettings(temperature: 0.2, topP: 0.95), SamplingSettings(temperature: 0.7, topP: 0.95)]
+        let keys = { (model: Model) in Set(samplings.map { ModelManager.InstanceKey(base: model, sampling: $0) }) }
+        XCTAssertEqual(keys(.qwen35_4b_gguf).count, 1)
+        XCTAssertEqual(keys(mlx).count, 2)
+        for sampling in samplings {
+            XCTAssertTrue(keys(.qwen35_4b_gguf).allSatisfy { $0.serves(.qwen35_4b_gguf, sampling: sampling) })
+            XCTAssertEqual(keys(mlx).filter { $0.serves(mlx, sampling: sampling) }.count, 1)
+        }
+    }
+
     // MARK: Fixtures
 
     /// A sparse 512 MiB dense GGUF: 16 blocks, 8 KV heads of 64, trained on `contextLength` tokens.

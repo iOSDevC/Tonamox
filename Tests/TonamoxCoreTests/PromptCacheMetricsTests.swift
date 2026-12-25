@@ -53,7 +53,8 @@ final class PromptCacheMetricsTests: XCTestCase {
     func testGGUFFullPrefillReportsZeroCachedTokens() async throws {
         let engine = ReplyingTurnEngine(reply: GGUFTurnReply(text: "ok", prompt: "abcdefgh", history: [],
                                                              reusedBytes: 0))
-        let stats = try await engine.measuredTurn([], maxTokens: 8, backend: .llamaCpp, source: .measured) { _ in }.stats
+        let stats = try await engine.measuredTurn([], sampling: .greedy, maxTokens: 8, backend: .llamaCpp,
+                                                  source: .measured) { _ in }.stats
         XCTAssertEqual(stats.cachedPromptTokens, 0, "nothing reused is known exactly")
         XCTAssertEqual(stats.cachedPromptBytes, 0)
     }
@@ -61,7 +62,8 @@ final class PromptCacheMetricsTests: XCTestCase {
     func testGGUFReuseReportsBytesButNoTokenCount() async throws {
         let engine = ReplyingTurnEngine(reply: GGUFTurnReply(text: "ok", prompt: "abcdefghijkl", history: [],
                                                              prefilled: "ijkl", reusedBytes: 8))
-        let stats = try await engine.measuredTurn([], maxTokens: 8, backend: .llamaCpp, source: .measured) { _ in }.stats
+        let stats = try await engine.measuredTurn([], sampling: .greedy, maxTokens: 8, backend: .llamaCpp,
+                                                  source: .measured) { _ in }.stats
         XCTAssertNil(stats.cachedPromptTokens, "llama.cpp's token count is not reachable without the fork")
         XCTAssertEqual(stats.cachedPromptBytes, 8)
         XCTAssertEqual(stats.promptTokens, 1, "the decoded part only, as before")
@@ -69,7 +71,8 @@ final class PromptCacheMetricsTests: XCTestCase {
 
     func testGGUFEngineWithoutAReuseReportLeavesBothUnknown() async throws {
         let engine = ReplyingTurnEngine(reply: GGUFTurnReply(text: "ok", prompt: "abcd", history: []))
-        let stats = try await engine.measuredTurn([], maxTokens: 8, backend: .llamaCpp, source: .estimated) { _ in }.stats
+        let stats = try await engine.measuredTurn([], sampling: .greedy, maxTokens: 8, backend: .llamaCpp,
+                                                  source: .estimated) { _ in }.stats
         XCTAssertNil(stats.cachedPromptTokens)
         XCTAssertNil(stats.cachedPromptBytes)
     }
@@ -132,8 +135,8 @@ private final class ReplyingTurnEngine: GGUFTurnEngine {
         self.reply = reply
     }
 
-    func respond(to messages: [LlamaChatMessage], maxTokens: Int, reasoning: ReasoningPlan,
-                 toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
+    func respond(to messages: [LlamaChatMessage], sampling: SamplingSettings, maxTokens: Int,
+                 reasoning: ReasoningPlan, toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
                  onPiece: (String) -> Void) async throws -> GGUFTurnReply {
         onPiece(reply.text)
         return reply

@@ -154,7 +154,8 @@ struct ExpertCacheLoadTests {
         }
     }
 
-    /// Calls `onFree` when freed. Its first `failingResets` decodes throw, so the core replaces it.
+    /// Calls `onFree` when freed. Its first `failingResets` decodes throw, or every prompt when `isDead`, so the core
+    /// replaces it.
     final class FakeContext: GGUFTurnCache {
         struct Pieces: AsyncIteratorProtocol {
             mutating func next() async throws -> String? { nil }
@@ -162,9 +163,11 @@ struct ExpertCacheLoadTests {
 
         private let onFree: () -> Void
         private var failingResets: Int
+        private let isDead: Bool
 
-        init(failingResets: Int = 0, onFree: @escaping () -> Void = {}) {
+        init(failingResets: Int = 0, isDead: Bool = false, onFree: @escaping () -> Void = {}) {
             self.failingResets = failingResets
+            self.isDead = isDead
             self.onFree = onFree
         }
 
@@ -172,8 +175,12 @@ struct ExpertCacheLoadTests {
 
         var position: Int32 { 0 }
         func removeCache(from start: Int32) -> Bool { false }
-        func decode(text: String) throws {}
+        func decode(text: String) throws {
+            if isDead { throw LLMError.failedToDecode(reason: "batch decode failed") }
+        }
         func clear() {}
+        func resetSampling() {}
+        func setSampling(temperature: Float, topP: Float) {}
         func pieces() -> Pieces { Pieces() }
 
         func decode() throws -> Int32 {
@@ -227,8 +234,8 @@ struct ExpertCacheLoadTests {
 
     private func runTurn(on core: Core) async throws {
         let (events, sink) = AsyncThrowingStream<Core.Event, any Error>.makeStream()
-        await core.run(.init(messages: [.user("Hi")], maxTokens: 8, renderer: .init(template: nil, tools: [])),
-                       into: sink)
+        await core.run(.init(messages: [.user("Hi")], sampling: .greedy, maxTokens: 8,
+                             renderer: .init(template: nil, tools: [])), into: sink)
         for try await _ in events {}
     }
 
@@ -332,6 +339,21 @@ struct ExpertCacheLoadTests {
         await #expect(throws: tooLarge) { try await runTurn(on: core) }
         #expect(llama.environments.count == 1, "no second context")
         #expect(Self.environment() == [nil, nil])
+    }
+
+    @Test func memoryForARebuildIsCheckedOnceTheDeadContextIsFreed() async throws {
+        let freed = Mutex(0)
+        let freedAtCheck = Mutex<[Int]>([])
+        let load = newLoad(checkMemory: {
+            let now = freed.withLock { $0 }
+            freedAtCheck.withLock { $0.append(now) }
+        })
+        var dead = [true, false]
+        let core = try await self.load(load) {
+            FakeContext(isDead: dead.removeFirst()) { freed.withLock { $0 += 1 } }
+        }
+        try await runTurn(on: core)
+        #expect(freedAtCheck.withLock { $0 } == [0, 1])
     }
 
     // MARK: Refusals

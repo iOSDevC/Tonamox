@@ -362,8 +362,9 @@ final class CapabilityRunner: ObservableObject {
         return executionOrder(rows.indices.filter { toRun.contains(rows[$0].id) })
     }
 
-    /// An engine at `temperature` (nil: the default, for presets that send none). Local models fix the temperature
-    /// at load: another value is another cached instance, which the engine's load swaps in inside the turnstile.
+    /// An engine at `temperature` (nil: the default, for presets that send none). Another value is
+    /// another cached instance of a local model, which the engine asks for inside the turnstile: a GGUF stays loaded, an
+    /// MLX model loads again.
     private func makeEngine(for choice: ModelChoice, temperature: Double?) throws -> any ReplyEngine {
         let value = temperature.map(Float.init) ?? ReplyEngines.defaultTemperature
         return try ReplyEngines.make(for: choice, turnstile: turnstile, resolved: runReasoning.resolved,
@@ -1244,7 +1245,7 @@ final class CapabilityRunner: ObservableObject {
     }
 
     /// The model loads inside the first reply, so its settings are known only once an attempt's stream ended; a
-    /// later reload (another sampling) updates them.
+    /// later change (a reload, or another sampling) updates them.
     private func captureRuntime(from engine: any ReplyEngine) {
         guard let runtime = engine.lastReplyRuntime, var run = openRun else { return }
         let updated = run.environment.applying(runtime)

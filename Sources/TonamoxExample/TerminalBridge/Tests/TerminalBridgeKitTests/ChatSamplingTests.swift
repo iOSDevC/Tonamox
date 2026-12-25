@@ -66,6 +66,18 @@ import Testing
         #expect(ChatTemperatureMode.stored("custom") == .custom)
     }
 
+    @Test(arguments: [
+        (AppLanguage.es, "Un modelo MLX del dispositivo se vuelve a cargar al cambiarla; uno GGUF no."),
+        (.en, "An on-device MLX model is reloaded when it changes; a GGUF one is not."),
+        (.ko, "온도를 변경하면 온디바이스 MLX 모델은 다시 로드하지만 GGUF 모델은 다시 로드하지 않습니다."),
+        (.zhHans, "更改温度后，设备端MLX模型会重新加载，GGUF模型不会。")
+    ])
+    func footerSaysOnlyMLXReloads(_ language: AppLanguage, _ sentence: String) {
+        AppLanguage.$override.withValue(language) {
+            #expect(ChatSamplingText.footer.contains(sentence))
+        }
+    }
+
     @Test func numbersUseSpanishDecimals() {
         #expect(ChatSamplingText.number(0.1) == "0,1")
         #expect(ChatSamplingText.number(0.95) == "0,95")

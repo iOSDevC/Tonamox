@@ -39,9 +39,10 @@ public enum ModelLoadState: Equatable {
 /// `ModelManager` is the recommended way to load models across your app.
 /// It provides four key guarantees:
 ///
-/// 1. **LRU cache** — keeps up to ``memoryBudget`` instances in RAM, one per model and sampling setting,
-///    automatically evicting the least-recently-used when the budget is exceeded.
-/// 2. **In-flight deduplication** — concurrent requests for the same model and sampling
+/// 1. **LRU cache** — keeps up to ``memoryBudget`` loaded models in RAM, automatically evicting the
+///    least-recently-used when the budget is exceeded. A GGUF counts once at any number of samplings; an MLX model
+///    is loaded, and counts, once per sampling.
+/// 2. **In-flight deduplication** — concurrent requests for the same model (for MLX, at the same sampling)
 ///    share a single download/load `Task`, avoiding redundant work.
 /// 3. **Memory-pressure handling** — listens for OS memory warnings
 ///    (`DispatchSource` + `UIApplication` notifications) and evicts every model but the most recent one, or that one
@@ -71,11 +72,12 @@ public final class ModelManager: ObservableObject {
 
     // MARK: - Private storage
 
-    /// One cache slot per model, sampling, expert placement, chosen window and expert cache: a GGUF's sampler, tensor
-    /// placement and context are fixed when it loads.
+    /// One cache slot per load: model, expert placement, chosen window and expert cache, which are fixed when a GGUF
+    /// loads, and for MLX the sampling.
     struct InstanceKey: Hashable {
         let base: Model
-        let sampling: SamplingSettings
+        /// `nil` for GGUF, whose instances at any sampling share one context.
+        let sampling: SamplingSettings?
         var experts: GGUFExpertPlacement = .automatic
         /// `Model ==` compares ids only, so the chosen window and the expert cache need their own fields.
         let window: Int?
@@ -83,7 +85,7 @@ public final class ModelManager: ObservableObject {
 
         init(base: Model, sampling: SamplingSettings, experts: GGUFExpertPlacement = .automatic) {
             self.base = base
-            self.sampling = sampling
+            self.sampling = base.format == .gguf ? nil : sampling
             self.experts = experts
             self.window = base.contextWindowOverride
             self.expertCache = base.expertCache
@@ -91,7 +93,7 @@ public final class ModelManager: ObservableObject {
 
         /// Whether this slot answers for `model` at `sampling`, at any expert placement.
         func serves(_ model: Model, sampling: SamplingSettings) -> Bool {
-            base == model && self.sampling == sampling && hasContextOptions(of: model)
+            base == model && (self.sampling == nil || self.sampling == sampling) && hasContextOptions(of: model)
         }
 
         /// Whether loading `model` replaces this slot: the same file with another window or expert cache.
@@ -104,12 +106,16 @@ public final class ModelManager: ObservableObject {
         }
     }
 
-    private var cache:    [InstanceKey: Tonamox] = [:]
+    /// The instances of one load, by their sampling.
+    private typealias Slot = [SamplingSettings: Tonamox]
+
+    /// The budget and ``lruOrder`` count slots, not their instances.
+    private var cache:    [InstanceKey: Slot] = [:]
     private var lruOrder: [InstanceKey] = []
     /// Unloaded instances a decode still keeps in memory, so a later wait does not miss them.
     private var unreleased: [Tonamox] = []
 
-    /// In-flight load tasks — deduplicates concurrent requests for the same model and sampling.
+    /// In-flight load tasks — deduplicates concurrent requests for the same slot.
     private var inFlight: [InstanceKey: Task<Tonamox, Error>] = [:]
     /// Every shared load until it ends: a cancelled one leaves ``inFlight`` at once and goes on holding memory.
     private var runningLoads: [UUID: Task<Tonamox, Error>] = [:]
@@ -202,8 +208,7 @@ public final class ModelManager: ObservableObject {
     private func evictAllButMostRecentReturningInstances() -> [Tonamox] {
         var evicted = stillInMemory()
         while cache.count > 1, let lru = lruOrder.last {
-            if let instance = cache[lru] { evicted.append(instance) }
-            evict(lru)
+            evicted += evict(lru)
         }
         return evicted
     }
@@ -211,22 +216,23 @@ public final class ModelManager: ObservableObject {
     // MARK: - Public API
 
     /// Load a model and return the instance.
-    /// Returns immediately from cache if already loaded with the same sampling.
-    /// Deduplicates concurrent loads — multiple callers requesting the same model and sampling
+    /// Returns immediately from cache if already loaded with the same sampling, and for a GGUF at any sampling.
+    /// Deduplicates concurrent loads — multiple callers requesting the same model (for MLX, at the same sampling)
     /// share a single in-flight load Task.
     ///
     /// For GGUF models, this automatically downloads the GGUF file from HuggingFace
     /// if not already present, then loads via the llama.cpp backend.
     ///
     /// `temperature` and `topP` hold for the instance's lifetime; `nil` keeps the backend default, and temperature
-    /// 0 is greedy. Each distinct setting is its own cached instance, a separate load of the model. `tools` need
-    /// a GGUF model or an MLX text model. Both are checked before anything is downloaded and throw
-    /// ``ModelConfigurationError``. An MLX instance with tools runs on the weights of a cached instance of the same
-    /// model when there is one, instead of loading them again.
+    /// 0 is greedy. Each distinct setting is its own cached instance. The GGUF instances of one model share one load,
+    /// with its KV cache, and take turns on it; a turn at another sampling than the one before reads its whole prompt
+    /// again. An MLX model loads once per setting. `tools` need a GGUF model or an MLX text model. Both are checked
+    /// before anything is downloaded and throw ``ModelConfigurationError``. An MLX instance with tools runs on the
+    /// weights of a cached instance of the same model when there is one, instead of loading them again.
     ///
     /// `experts` places a GGUF mixture of experts' routed experts: ``GGUFExpertPlacement/automatic`` maps them from
     /// the file only when the whole model does not fit but the rest does. MLX models ignore it. Each placement is
-    /// its own cached instance.
+    /// a separate load.
     public func load(
         _ model: Model,
         tools: [any LLMTool] = [],
@@ -247,14 +253,21 @@ public final class ModelManager: ObservableObject {
         let key = InstanceKey(base: model, sampling: sampling, experts: experts)
 
         // Return cached immediately
-        if let cached = cache[key] {
-            touch(key)
-            return cached
+        if let slot = cache[key] {
+            if let cached = slot[sampling] ?? newSibling(of: slot, sampling: sampling) {
+                cache[key]?[sampling] = cached
+                touch(key)
+                return cached
+            }
+            evict(key)
         }
 
-        // Deduplicate: if this model is already loading with this sampling, join the existing Task
+        // Deduplicate: if this slot is already loading, join the existing Task
         if let existing = inFlight[key] {
-            return try await existing.value
+            let instance = try await existing.value
+            guard instance.sampling != sampling else { return instance }
+            return try await load(model, temperature: sampling.temperature, topP: sampling.topP, experts: experts,
+                                  onProgress: onProgress)
         }
 
         // Create a new load Task and register it
@@ -273,8 +286,20 @@ public final class ModelManager: ObservableObject {
         return try await task.value
     }
 
-    /// Current load state for a model. While another sampling setting of a loaded model loads, this reports that
-    /// load's progress, and returns to `.ready` if it fails or is cancelled.
+    /// Another instance on what `slot` has loaded; `nil` when no backend there can give one.
+    private func newSibling(of slot: Slot, sampling: SamplingSettings) -> Tonamox? {
+        for loaded in slot.values {
+            guard let backend = (loaded.engine.backend as? any SamplingSiblingBackend)?.sibling(sampling: sampling)
+            else { continue }
+            let engine = TonamoxEngine(model: loaded.model, backend: backend, lifecycle: loaded.engine.appLifecycle)
+            return Tonamox(engine: engine, sampling: sampling, experts: loaded.expertPlacement)
+        }
+        return nil
+    }
+
+    /// Current load state for a model. While a loaded model loads again (an MLX model at another sampling, a GGUF
+    /// at another expert placement), this reports that load's progress, and returns to `.ready` if it fails or is
+    /// cancelled.
     public func state(for model: Model) -> ModelLoadState {
         states[model] ?? .idle
     }
@@ -293,16 +318,27 @@ public final class ModelManager: ObservableObject {
         settle(model, otherwise: .idle)
     }
 
-    /// Release a specific instance obtained from `load`: unload its llama.cpp context, and — only if it is the
-    /// SHARED cached instance for its model — drop the cache entry so the next `load` rebuilds instead of serving
-    /// a torn-down zombie. A tool-enabled instance is never cached, so this just unloads it (identity check via
-    /// `===` distinguishes the two). Use this from `TonamoxSession` teardown instead of a bare `unload()`.
+    /// Release a specific instance obtained from `load`: unload it, and — only if it is a SHARED cached instance —
+    /// drop it from the cache so the next `load` rebuilds instead of serving a torn-down zombie. A GGUF's context
+    /// stays in memory while an instance at another sampling holds it. A tool-enabled instance is never cached, so
+    /// this just unloads it (identity check via `===` distinguishes the two). Use this from `TonamoxSession` teardown
+    /// instead of a bare `unload()`.
     public func release(_ instance: Tonamox) {
         unload(instance)
-        let key = InstanceKey(base: instance.model, sampling: instance.sampling, experts: instance.expertPlacement)
-        if cache[key] === instance {
-            drop(key)
-        }
+        guard let key = slotKey(of: instance) else { return }
+        cache[key]?[instance.sampling] = nil
+        if cache[key]?.isEmpty == true { drop(key) }
+    }
+
+    /// Whether `instance` is still the one the cache serves. `false` once it was evicted or released, also when its
+    /// model has been loaded again since, and for an instance its caller owns (one with tools, or from a factory such
+    /// as ``Tonamox/text(_:temperature:topP:onProgress:)``).
+    public func holds(_ instance: Tonamox) -> Bool {
+        slotKey(of: instance) != nil
+    }
+
+    private func slotKey(of instance: Tonamox) -> InstanceKey? {
+        cache.first { $0.value[instance.sampling] === instance }?.key
     }
 
     /// Evict a model from memory, at every sampling setting it is loaded with.
@@ -375,8 +411,9 @@ public final class ModelManager: ObservableObject {
     }
 
     private func evictAllReturningInstances() -> [Tonamox] {
-        let evicted = stillInMemory() + cache.values
-        for instance in cache.values {
+        let loaded = cache.values.flatMap(\.values)
+        let evicted = stillInMemory() + loaded
+        for instance in loaded {
             unload(instance)
         }
         cache     = [:]
@@ -410,7 +447,9 @@ public final class ModelManager: ObservableObject {
 
     /// Whether the model is loaded with the sampling ``load(_:tools:temperature:topP:experts:onProgress:)`` resolves
     /// for `temperature` and `topP` (`nil`: the backend default) and with `model`'s chosen window and expert cache, at
-    /// any expert placement.
+    /// any expert placement. A loaded GGUF answers for every valid sampling. `load` reuses the weights only at the
+    /// placement they were loaded with; another one reads them again. It says nothing about an instance held since
+    /// before; ask ``holds(_:)``.
     public func isLoaded(_ model: Model, temperature: Float?, topP: Float? = nil) -> Bool {
         guard let sampling = try? SamplingSettings.resolve(temperature: temperature, topP: topP, for: model) else {
             return false
@@ -470,8 +509,8 @@ public final class ModelManager: ObservableObject {
         if tools.isEmpty, cachesInstance {
             // A newly chosen window or expert cache replaces the cached copy, or a still-loading one, of the same file.
             for key in cache.keys where key.isReplaced(by: model) {
-                if model.expertCache != nil, let instance = cache[key] { evicted.append(instance) }
-                evict(key)
+                let copies = evict(key)
+                if model.expertCache != nil { evicted += copies }
             }
             for (key, task) in inFlight where key.isReplaced(by: model) {
                 if model.expertCache != nil { superseded.append(task) }
@@ -509,8 +548,8 @@ public final class ModelManager: ObservableObject {
         }
         evicted = []
         for lru in residents.suffix(evictions).reversed() {
-            if model.expertCache != nil, let instance = cache[lru] { evicted.append(instance) }
-            evict(lru)
+            let copies = evict(lru)
+            if model.expertCache != nil { evicted += copies }
         }
 
         let progress: @MainActor (String) -> Void = { [weak self] p in
@@ -552,7 +591,7 @@ public final class ModelManager: ObservableObject {
             // Only plain (tool-less) instances are cached; tool-enabled and uncached ones are caller-owned.
             if tools.isEmpty, cachesInstance {
                 let key = InstanceKey(base: model, sampling: sampling, experts: experts)
-                cache[key] = instance
+                cache[key, default: [:]][sampling] = instance
                 touch(key)
             }
             states[model] = .ready
@@ -643,7 +682,8 @@ public final class ModelManager: ObservableObject {
                                              tools: [any LLMTool]) async throws -> Tonamox? {
         #if canImport(MLXLLM)
         guard !tools.isEmpty,
-              let loaded = cache.first(where: { $0.key.base == model })?.value.engine.backend as? MLXBackend,
+              let slot = cache.first(where: { $0.key.base == model })?.value,
+              let loaded = slot.values.first?.engine.backend as? MLXBackend,
               let backend = loaded.sharingWeights(sampling: sampling, tools: tools) else { return nil }
         let instance = Tonamox(engine: TonamoxEngine(model: model, backend: backend, toolsEnabled: true),
                                sampling: sampling)
@@ -671,14 +711,18 @@ public final class ModelManager: ObservableObject {
         lruOrder.insert(key, at: 0)
     }
 
-    private func evict(_ key: InstanceKey) {
-        if let instance = cache[key] { unload(instance) }
+    /// Unloads every instance of a slot and returns them: one of them is the one to wait for.
+    @discardableResult
+    private func evict(_ key: InstanceKey) -> [Tonamox] {
+        let evicted = cache[key].map { Array($0.values) } ?? []
+        for instance in evicted { unload(instance) }
         drop(key)
+        return evicted
     }
 
     private func unload(_ instance: Tonamox) {
         // Weights a cached instance also holds are freed with that one, not with this.
-        let sharesCachedWeights = cache.values.contains { cached in
+        let sharesCachedWeights = cache.values.lazy.flatMap(\.values).contains { cached in
             cached !== instance && ((instance.engine.backend as? any WeightSharingBackend)?
                 .sharesWeights(with: cached.engine.backend) ?? false)
         }
@@ -692,7 +736,7 @@ public final class ModelManager: ObservableObject {
         return unreleased
     }
 
-    /// Forgets one cached instance without unloading it. The model stays `.ready` while another setting of it is
+    /// Forgets one slot without unloading its instances. The model stays `.ready` while another setting of it is
     /// still cached.
     private func drop(_ key: InstanceKey) {
         cache[key] = nil

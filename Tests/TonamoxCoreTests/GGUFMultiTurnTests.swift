@@ -45,12 +45,12 @@ final class GGUFMultiTurnTests: XCTestCase {
     // MARK: - Engine
 
     func testTwentyTwoTurnsAtContext1024NeverOverflow() async throws {
-        let engine = try await makeEngine(context: 1024)
+        let engine = try await makeEngine(context: 1024, sampling: .warm)
         var history: [LlamaChatMessage] = [.system("You are a friendly assistant. Answer in one or two sentences.")]
         var trimmedTurns = 0
         for turn in 0..<22 {
             history.append(.user(Self.facts[turn % Self.facts.count] + Self.padding))
-            let reply = try await engine.respond(to: history, maxTokens: 48, shouldStop: nil) { _ in }
+            let reply = try await engine.respond(to: history, sampling: .warm, maxTokens: 48, shouldStop: nil) { _ in }
             XCTAssertFalse(reply.text.isEmpty, "turn \(turn + 1) returned nothing")
             if reply.history.count < history.count { trimmedTurns += 1 }
             XCTAssertEqual(reply.history.first, history.first, "trimming keeps the system prompt")
@@ -64,57 +64,62 @@ final class GGUFMultiTurnTests: XCTestCase {
 
     /// A turn after a cut reply (the last probe here) starts from an empty cache, whatever the turns before held.
     func testATurnAfterACutReplyStartsFromAnEmptyKVCacheAndBatch() async throws {
-        let engine = try await makeEngine(context: 2048)
-        let fresh = try await promptLength(of: Self.probe, on: engine)
+        let engine = try await makeEngine(context: 2048, sampling: .warm)
+        let fresh = try await promptLength(of: Self.probe, on: engine, sampling: .warm)
 
         var history: [LlamaChatMessage] = [.system("Be brief.")]
         for fact in Self.facts.prefix(4) {
             history.append(.user(fact))
-            history.append(.assistant(try await engine.respond(to: history, maxTokens: 32, shouldStop: nil) { _ in }.text))
+            history.append(.assistant(try await engine.respond(to: history, sampling: .warm, maxTokens: 32,
+                                                               shouldStop: nil) { _ in }.text))
             let after = try await position(of: engine)
             XCTAssertGreaterThan(after, fresh, "the cache held this turn's prompt and reply")
         }
         // Cut by the budget, then by `shouldStop`: each leaves its last sampled token queued in the batch.
-        _ = try await engine.respond(to: [.user("Count from one to fifty.")], maxTokens: 3, shouldStop: nil) { _ in }
-        _ = try await engine.respond(to: [.user("List ten fruits.")], maxTokens: 50, shouldStop: { $0 == 4 }) { _ in }
+        _ = try await engine.respond(to: [.user("Count from one to fifty.")], sampling: .warm, maxTokens: 3,
+                                     shouldStop: nil) { _ in }
+        _ = try await engine.respond(to: [.user("List ten fruits.")], sampling: .warm, maxTokens: 50,
+                                     shouldStop: { $0 == 4 }) { _ in }
 
-        let again = try await promptLength(of: Self.probe, on: engine)
+        let again = try await promptLength(of: Self.probe, on: engine, sampling: .warm)
         XCTAssertEqual(again, fresh, "the KV cache held \(again - fresh) stale positions")
     }
 
     func testTheLastTurnStillSeesTheFirstTurn() async throws {
-        let engine = try await makeEngine(context: 4096, temperature: 0)
+        let engine = try await makeEngine(context: 4096, sampling: .greedy)
         var history: [LlamaChatMessage] = [.system("You are a helpful assistant. Answer briefly.")]
         for fact in Self.facts {
             history.append(.user(fact))
-            history.append(.assistant(try await engine.respond(to: history, maxTokens: 40, shouldStop: nil) { _ in }.text))
+            history.append(.assistant(try await engine.respond(to: history, sampling: .greedy, maxTokens: 40,
+                                                               shouldStop: nil) { _ in }.text))
         }
         history.append(.user("What is my name? Answer with the name only."))
-        let reply = try await engine.respond(to: history, maxTokens: 16, shouldStop: nil) { _ in }
+        let reply = try await engine.respond(to: history, sampling: .greedy, maxTokens: 16, shouldStop: nil) { _ in }
         XCTAssertEqual(reply.history.count, history.count, "nothing was trimmed at 4096")
         XCTAssertTrue(reply.text.contains("Ximena"), reply.text)
     }
 
     func testAMaxTokensCutLeavesTheNextTurnLikeAFreshOne() async throws {
         let question: [LlamaChatMessage] = [.system("Be brief."), .user("What is the capital of France?")]
-        let freshEngine = try await makeEngine(context: 2048, temperature: 0)
-        let expected = try await freshEngine.respond(to: question, maxTokens: 24, shouldStop: nil) { _ in }.text
+        let freshEngine = try await makeEngine(context: 2048, sampling: .greedy)
+        let expected = try await freshEngine.respond(to: question, sampling: .greedy, maxTokens: 24,
+                                                     shouldStop: nil) { _ in }.text
 
-        let engine = try await makeEngine(context: 2048, temperature: 0)
-        let cut = try await engine.respond(to: [.user("Write a long poem about the sea.")], maxTokens: 5,
-                                           shouldStop: nil) { _ in }
+        let engine = try await makeEngine(context: 2048, sampling: .greedy)
+        let cut = try await engine.respond(to: [.user("Write a long poem about the sea.")], sampling: .greedy,
+                                           maxTokens: 5, shouldStop: nil) { _ in }
         XCTAssertFalse(cut.text.isEmpty)
-        let reply = try await engine.respond(to: question, maxTokens: 24, shouldStop: nil) { _ in }
+        let reply = try await engine.respond(to: question, sampling: .greedy, maxTokens: 24, shouldStop: nil) { _ in }
         XCTAssertEqual(reply.text, expected)
     }
 
     func testACancelledTurnLeavesTheNextTurnHealthy() async throws {
-        let engine = try await makeEngine(context: 2048)
-        let fresh = try await promptLength(of: Self.probe, on: engine)
+        let engine = try await makeEngine(context: 2048, sampling: .warm)
+        let fresh = try await promptLength(of: Self.probe, on: engine, sampling: .warm)
         let counter = PieceCounter()
         let call = Task { @MainActor in
-            try await engine.respond(to: [.user("Write a long story about a lighthouse.")], maxTokens: 400,
-                                     shouldStop: nil) { _ in
+            try await engine.respond(to: [.user("Write a long story about a lighthouse.")], sampling: .warm,
+                                     maxTokens: 400, shouldStop: nil) { _ in
                 counter.pieces += 1
                 if counter.pieces == 10 { withUnsafeCurrentTask { $0?.cancel() } }
             }
@@ -123,9 +128,9 @@ final class GGUFMultiTurnTests: XCTestCase {
         XCTAssertLessThan(counter.pieces, 400, "cancellation stopped the reply")
         XCTAssertFalse(partial.text.isEmpty)
 
-        let next = try await engine.respond(to: Self.probe, maxTokens: 24, shouldStop: nil) { _ in }
+        let next = try await engine.respond(to: Self.probe, sampling: .warm, maxTokens: 24, shouldStop: nil) { _ in }
         XCTAssertFalse(next.text.isEmpty)
-        let again = try await promptLength(of: Self.probe, on: engine)
+        let again = try await promptLength(of: Self.probe, on: engine, sampling: .warm)
         XCTAssertEqual(again, fresh, "the KV cache held \(again - fresh) stale positions")
     }
 
@@ -143,7 +148,7 @@ final class GGUFMultiTurnTests: XCTestCase {
             await backend.awaitRelease()
         }
         let engine = try XCTUnwrap(backend.turnEngine as? LlamaTurnEngine)
-        let fresh = try await promptLength(of: Self.probe, on: engine)
+        let fresh = try await promptLength(of: Self.probe, on: engine, sampling: backend.sampling)
 
         let counter = PieceCounter()
         let call = Task { @MainActor in
@@ -164,7 +169,7 @@ final class GGUFMultiTurnTests: XCTestCase {
         let next = try await auraEngine.generate(prompt: "Name one primary color.", systemPrompt: "Be brief.",
                                                  maxTokens: 24) { _ in }
         XCTAssertFalse(next.isEmpty)
-        let again = try await promptLength(of: Self.probe, on: engine)
+        let again = try await promptLength(of: Self.probe, on: engine, sampling: backend.sampling)
         XCTAssertEqual(again, fresh, "the KV cache held \(again - fresh) stale positions")
     }
 
@@ -196,7 +201,7 @@ final class GGUFMultiTurnTests: XCTestCase {
     func testCancelledStreamLeavesTheNextChatHealthy() async throws {
         let llm = try await loadModel()
         let engine = try turnEngine(of: llm)
-        let fresh = try await promptLength(of: Self.probe, on: engine)
+        let fresh = try await promptLength(of: Self.probe, on: engine, sampling: llm.sampling)
         let stream = Task { @MainActor in
             var received = ""
             for try await delta in llm.stream("Write a long story about a lighthouse.", maxTokens: 400) {
@@ -209,7 +214,7 @@ final class GGUFMultiTurnTests: XCTestCase {
         XCTAssertGreaterThan(received.count, 20)
         let after = try await llm.chat("Name one primary color.", maxTokens: 24)
         XCTAssertFalse(after.isEmpty)
-        let again = try await promptLength(of: Self.probe, on: engine)
+        let again = try await promptLength(of: Self.probe, on: engine, sampling: llm.sampling)
         XCTAssertEqual(again, fresh, "the KV cache held \(again - fresh) stale positions")
     }
 
@@ -290,17 +295,17 @@ final class GGUFMultiTurnTests: XCTestCase {
     // MARK: - Tools
 
     func testAToolCallIsExecutedAndTheNextTurnIsHealthy() async throws {
-        let engine = try await makeToolEngine(temperature: 0)
+        let engine = try await makeToolEngine(sampling: .greedy)
         let calls = CallLog()
         EchoTool.log = calls
         let reply = try await engine.respond(to: [.user("Use the echo tool to repeat the word pineapple.")],
-                                             maxTokens: 128, shouldStop: nil) { _ in }
+                                             sampling: .greedy, maxTokens: 128, shouldStop: nil) { _ in }
         // Only templates with a native tool-call format are expected to call it.
         if engine.renderer.template?.contains("<tool_call>") == true {
             XCTAssertEqual(calls.texts, ["pineapple"], reply.text)
             XCTAssertEqual(reply.history.last?.role, .tool, "the resumed prompt carried the tool output")
         }
-        let next = try await engine.respond(to: [.user("Name one primary color.")], maxTokens: 24,
+        let next = try await engine.respond(to: [.user("Name one primary color.")], sampling: .greedy, maxTokens: 24,
                                             shouldStop: nil) { _ in }
         XCTAssertFalse(next.text.isEmpty)
         try await waitUntilIdle(engine)
@@ -309,26 +314,26 @@ final class GGUFMultiTurnTests: XCTestCase {
     /// Each cut reply decodes on to end of generation before the next turn starts; a small window bounds that wait.
     func testToolTurnsCutShortLeaveTheNextTurnHealthy() async throws {
         // Greedy: a sampled 4-token cut can be all whitespace or a held-back <tool_call> start, leaving no visible text.
-        let engine = try await makeToolEngine(context: 1024, temperature: 0)
+        let engine = try await makeToolEngine(context: 1024, sampling: .greedy)
         let requests = (0..<3).map { [LlamaChatMessage.user("Write a long story number \($0).")] }
         for request in requests {
-            let cut = try await engine.respond(to: request, maxTokens: 4, shouldStop: nil) { _ in }
+            let cut = try await engine.respond(to: request, sampling: .greedy, maxTokens: 4, shouldStop: nil) { _ in }
             XCTAssertFalse(cut.text.isEmpty)
         }
         let start = ContinuousClock.now
-        let reply = try await engine.respond(to: Self.probe, maxTokens: 32, shouldStop: nil) { _ in }
+        let reply = try await engine.respond(to: Self.probe, sampling: .greedy, maxTokens: 32, shouldStop: nil) { _ in }
         print("tools: the turn after a cut waited \(ContinuousClock.now - start) in all")
         XCTAssertFalse(reply.text.isEmpty)
         try await waitUntilIdle(engine)
     }
 
     func testToolTurnsSurviveTwentyTurnsAtContext1024() async throws {
-        let engine = try await makeToolEngine(context: 1024)
+        let engine = try await makeToolEngine(context: 1024, sampling: .warm)
         var history: [LlamaChatMessage] = [.system("Be brief.")]
         var trimmedTurns = 0
         for turn in 0..<20 {
             history.append(.user(Self.facts[turn % Self.facts.count] + Self.padding))
-            let reply = try await engine.respond(to: history, maxTokens: 32, shouldStop: nil) { _ in }
+            let reply = try await engine.respond(to: history, sampling: .warm, maxTokens: 32, shouldStop: nil) { _ in }
             if reply.history.count < history.count { trimmedTurns += 1 }
             history.append(.assistant(reply.text))
         }
@@ -353,19 +358,20 @@ final class GGUFMultiTurnTests: XCTestCase {
         ["role": role, "content": content]
     }
 
-    private func parameter(context: Int, temperature: Float) -> LlamaClient.Parameter {
-        LlamaClient.Parameter(context: context, batch: min(context, 2048), temperature: temperature, topP: 0.95)
+    private func parameter(context: Int, sampling: SamplingSettings) -> LlamaClient.Parameter {
+        LlamaClient.Parameter(context: context, batch: min(context, 2048), temperature: sampling.temperature,
+                              topP: sampling.topP)
     }
 
-    private func makeEngine(context: Int, temperature: Float = 0.7) async throws -> LlamaTurnEngine {
+    private func makeEngine(context: Int, sampling: SamplingSettings) async throws -> LlamaTurnEngine {
         let url = try modelURL()
-        let core = try await LlamaTurnCore.load(url: url, parameter: parameter(context: context, temperature: temperature))
+        let core = try await LlamaTurnCore.load(url: url, parameter: parameter(context: context, sampling: sampling))
         return LlamaTurnEngine(renderer: await GGUFTurnEngines.renderer(for: url, tools: []), core: core)
     }
 
-    private func makeToolEngine(context: Int = 4096, temperature: Float = 0.7) async throws -> LlamaToolTurnEngine {
+    private func makeToolEngine(context: Int = 4096, sampling: SamplingSettings) async throws -> LlamaToolTurnEngine {
         let url = try modelURL()
-        let settings = parameter(context: context, temperature: temperature)
+        let settings = parameter(context: context, sampling: sampling)
         let renderer = await GGUFTurnEngines.renderer(for: url, tools: [EchoTool()])
         let client = try await LlamaToolTurnEngine.makeClient(url: url, parameter: settings, tools: renderer.tools)
         return LlamaToolTurnEngine(url: url, parameter: settings, renderer: renderer, client: client)
@@ -378,8 +384,9 @@ final class GGUFMultiTurnTests: XCTestCase {
     }
 
     /// With a one-token budget the sampled token stays queued, so the cache holds exactly the prefilled prompt.
-    private func promptLength(of messages: [LlamaChatMessage], on engine: LlamaTurnEngine) async throws -> Int32 {
-        _ = try await engine.respond(to: messages, maxTokens: 1, shouldStop: nil) { _ in }
+    private func promptLength(of messages: [LlamaChatMessage], on engine: LlamaTurnEngine,
+                              sampling: SamplingSettings) async throws -> Int32 {
+        _ = try await engine.respond(to: messages, sampling: sampling, maxTokens: 1, shouldStop: nil) { _ in }
         return try await position(of: engine)
     }
 

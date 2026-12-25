@@ -23,7 +23,7 @@ final class PinnedRuntimesTests: XCTestCase {
     func testForkStillLeavesTheReportedDefaultsAlone() throws {
         let sources = fork.appendingPathComponent("Sources/LocalLLMClientLlama")
         let context = try String(contentsOf: sources.appendingPathComponent("Context.swift"), encoding: .utf8)
-        XCTAssertTrue(context.contains("llama_sampler_init_min_p(1 - parameter.topP"))
+        XCTAssertTrue(context.contains("llama_sampler_init_min_p(1 - topP"))
         XCTAssertFalse(context.contains("flash_attn"))
         XCTAssertFalse(context.contains("type_k"))
         XCTAssertFalse(context.contains("type_v"))

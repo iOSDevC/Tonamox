@@ -37,7 +37,7 @@ public struct BackendRuntimeReport: Sendable, Hashable {
     public var typicalP: Double?
     public var repeatPenalty: Double?
     public var repeatLastN: Int?
-    /// `random` when the engine draws a seed per load.
+    /// `random` when the engine draws a seed for each reply.
     public var seed: String?
     /// `gguf`, `tokenizerConfig` or `fallback` (role-labelled transcript).
     public var chatTemplateSource: String?

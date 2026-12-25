@@ -162,8 +162,8 @@ private final class FakeTurnEngine: GGUFTurnEngine {
     var isIdle: Bool { !decode.running }
     var modelResources: AnyObject? { resources }
 
-    func respond(to messages: [LlamaChatMessage], maxTokens: Int, reasoning: ReasoningPlan,
-                 toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
+    func respond(to messages: [LlamaChatMessage], sampling: SamplingSettings, maxTokens: Int,
+                 reasoning: ReasoningPlan, toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
                  onPiece: (String) -> Void) async throws -> GGUFTurnReply {
         GGUFTurnReply(text: "", prompt: "", history: [])
     }

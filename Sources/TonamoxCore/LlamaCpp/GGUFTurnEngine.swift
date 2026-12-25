@@ -21,16 +21,20 @@ protocol GGUFTurnEngine: AnyObject {
     /// frees the model right away.
     var isIdle: Bool { get }
     /// The object whose deinit frees the model's weights and contexts; a weak reference to it says when they are gone.
+    /// The engine itself while it loads its model again.
     var modelResources: AnyObject? { get }
+    /// Its owner dropped it. A turn may still be running, but it must not load the model again from here on.
+    func retire()
     /// Messages the last prefill rendered, after normalisation and trimming.
     var lastHistory: [LlamaChatMessage] { get }
-    /// Contexts or clients rebuilt (a model reload) because a failed prefill could not be flushed.
+    /// Contexts or clients rebuilt (a model reload) because the one before could not decode.
     var rebuildCount: Int { get }
     /// When the decoder produced the piece `onPiece` is receiving; `nil` when the engine cannot say. Pieces reach
     /// `onPiece` on the main actor, so its own clock would time main-actor stalls as decode gaps.
     var pieceDecodedAt: ContinuousClock.Instant? { get }
 
-    /// Streams the reply to `messages` through `onPiece`. Stops after `maxTokens` pieces, when `shouldStop` returns
+    /// Streams the reply to `messages`, sampled at `sampling`, through `onPiece`. `sampling` has no default anywhere:
+    /// callers with different values can share an engine. Stops after `maxTokens` pieces, when `shouldStop` returns
     /// `true` for the pieces so far, or when the task is cancelled; then it returns the text so far. An engine with
     /// tools runs them as `toolLoop` says, with every round sharing `maxTokens`.
     ///
@@ -39,6 +43,7 @@ protocol GGUFTurnEngine: AnyObject {
     /// (``LlamaTurnEngine`` only; the tool engine ignores the budget and caps the whole reply at `maxTokens`).
     func respond(
         to messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         reasoning: ReasoningPlan,
         toolLoop: ToolLoopContext,
@@ -68,34 +73,39 @@ struct GGUFTurnReply: Sendable {
 extension GGUFTurnEngine {
     var pieceDecodedAt: ContinuousClock.Instant? { nil }
 
+    func retire() {}
+
     /// A turn with the default tool loop.
     func respond(
         to messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         reasoning: ReasoningPlan = .automatic,
         shouldStop: ((Int) -> Bool)?,
         onPiece: (String) -> Void
     ) async throws -> GGUFTurnReply {
-        try await respond(to: messages, maxTokens: maxTokens, reasoning: reasoning, toolLoop: .standard,
-                          shouldStop: shouldStop, onPiece: onPiece)
+        try await respond(to: messages, sampling: sampling, maxTokens: maxTokens, reasoning: reasoning,
+                          toolLoop: .standard, shouldStop: shouldStop, onPiece: onPiece)
     }
 
     /// A turn without reasoning control.
     func respond(
         to messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         toolLoop: ToolLoopContext,
         shouldStop: ((Int) -> Bool)?,
         onPiece: (String) -> Void
     ) async throws -> GGUFTurnReply {
-        try await respond(to: messages, maxTokens: maxTokens, reasoning: .automatic, toolLoop: toolLoop,
-                          shouldStop: shouldStop, onPiece: onPiece)
+        try await respond(to: messages, sampling: sampling, maxTokens: maxTokens, reasoning: .automatic,
+                          toolLoop: toolLoop, shouldStop: shouldStop, onPiece: onPiece)
     }
 
     /// A turn timed with a ``StreamMeter``: `onToken` receives the accumulated text, and the stats estimate the
     /// prompt that was actually decoded.
     func measuredTurn(
         _ conversation: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         reasoning: ReasoningPlan = .automatic,
         backend: BackendKind,
@@ -106,8 +116,8 @@ extension GGUFTurnEngine {
     ) async throws -> (text: String, stats: GenerationStats, tools: ToolTurnSummary?, reasoning: ReasoningTurn?) {
         var meter = StreamMeter()
         var fullText = ""
-        let reply = try await respond(to: conversation, maxTokens: maxTokens, reasoning: reasoning, toolLoop: toolLoop,
-                                      shouldStop: shouldStop) { piece in
+        let reply = try await respond(to: conversation, sampling: sampling, maxTokens: maxTokens, reasoning: reasoning,
+                                      toolLoop: toolLoop, shouldStop: shouldStop) { piece in
             meter.recordPiece(at: pieceDecodedAt ?? .now)
             fullText += piece
             onToken(fullText)
@@ -222,6 +232,8 @@ final class DecodeActivity: Sendable {
 
 // MARK: - LlamaTurnEngine
 
+typealias LlamaTurnEngine = ContextTurnEngine<LocalLLMClientLlama.Context>
+
 /// Drives the model's one `Context` with `.plain` semantics: when the rendered prompt shares a marked prefix with what
 /// the KV cache holds (``GGUFResidentTrack/resumed(_:after:in:)``) keep that part and decode only the rest, otherwise
 /// reset the KV cache and batch and prefill the whole conversation; then sample. The decode runs in a task of its own, so a cancelled caller returns at once even while
@@ -230,12 +242,14 @@ final class DecodeActivity: Sendable {
 /// With tools the model writes its calls in `<tool_call>` tags (``LlamaPromptRenderer/asksForTaggedToolCalls``) and
 /// ``ToolCallTagParser`` reads them. Each reply that asks for tools is a round: ``ToolLoopDriver`` runs its calls,
 /// and the reply exactly as the model wrote it, tags included, joins the conversation with one tool turn per result,
-/// so the next reply's prompt extends what the KV cache holds.
+/// so the next reply's prompt extends what the KV cache holds. Generic so tests can drive it with a scripted cache.
 @MainActor
-final class LlamaTurnEngine: GGUFTurnEngine {
+final class ContextTurnEngine<Cache: GGUFTurnCache & Sendable>: GGUFTurnEngine {
+    typealias TurnCore = GGUFTurnCore<Cache>
+
     let renderer: LlamaPromptRenderer
     /// Never reassigned; a `var` only so ``isIdle`` can check that no decode task still holds it.
-    private var core: LlamaTurnCore
+    private var core: TurnCore
     private var decoder: Task<Void, Never>?
     private let activity = DecodeActivity()
     private(set) var lastHistory: [LlamaChatMessage] = []
@@ -244,7 +258,7 @@ final class LlamaTurnEngine: GGUFTurnEngine {
     var reusesPromptCache = true
     /// The text the KV cache holds, known only after a reply that ended by itself (end of generation or a full
     /// window); `nil` after a cut, cancelled or failed one.
-    private var resident: String?
+    private var resident: TurnCore.Resident?
     /// Prefills that decoded only the end of their prompt, and the prompt bytes the last prefill found in the cache.
     private(set) var reusedPrefills = 0
     private(set) var lastReusedBytes = 0
@@ -273,7 +287,7 @@ final class LlamaTurnEngine: GGUFTurnEngine {
         let history: [LlamaChatMessage]
         let prompt: String
         let prefilled: String?
-        /// ``LlamaTurnCore/Prefill/reused``; `nil` when the reply stopped before prefilling.
+        /// ``GGUFTurnCore/Prefill/reused``; `nil` when the reply stopped before prefilling.
         let reused: Int?
         /// Everything the model wrote, tool-call tags included.
         let raw: String
@@ -281,7 +295,7 @@ final class LlamaTurnEngine: GGUFTurnEngine {
         let calls: [LLMToolCall]?
     }
 
-    init(renderer: LlamaPromptRenderer, core: LlamaTurnCore) {
+    init(renderer: LlamaPromptRenderer, core: TurnCore) {
         self.renderer = renderer
         self.core = core
     }
@@ -291,10 +305,11 @@ final class LlamaTurnEngine: GGUFTurnEngine {
     var modelResources: AnyObject? { core }
 
     /// The context, for tests that read its KV position while the engine is idle.
-    var contextForTesting: LocalLLMClientLlama.Context? { core.currentContext }
+    var contextForTesting: Cache? { core.currentContext }
 
     func respond(
         to messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         reasoning: ReasoningPlan,
         toolLoop: ToolLoopContext,
@@ -309,8 +324,8 @@ final class LlamaTurnEngine: GGUFTurnEngine {
                             answerLimit: reasoning.budget == nil ? nil : maxTokens)
         var history = LlamaChatNormalizer.normalize(messages)
         guard !renderer.tools.isEmpty else {
-            let reply = try await stream(history, toolRoundsRemain: false, reasoning: reasoning, budget: &budget,
-                                         shouldStop: shouldStop, onPiece: onPiece)
+            let reply = try await stream(history, sampling: sampling, toolRoundsRemain: false, reasoning: reasoning,
+                                         budget: &budget, shouldStop: shouldStop, onPiece: onPiece)
             return GGUFTurnReply(text: budget.text, prompt: reply.prompt, history: reply.history,
                                  prefilled: reply.prefilled, reasoning: budget.reasoning, reusedBytes: reply.reused)
         }
@@ -327,8 +342,9 @@ final class LlamaTurnEngine: GGUFTurnEngine {
                     try Task.checkCancellation()
                 }
                 replies += 1
-                let streamed = try await stream(history, toolRoundsRemain: rounds < limit, reasoning: reasoning,
-                                                budget: &budget, shouldStop: shouldStop, onPiece: onPiece)
+                let streamed = try await stream(history, sampling: sampling, toolRoundsRemain: rounds < limit,
+                                                reasoning: reasoning, budget: &budget, shouldStop: shouldStop,
+                                                onPiece: onPiece)
                 history = streamed.history
                 last = streamed
                 return streamed.calls
@@ -352,6 +368,7 @@ final class LlamaTurnEngine: GGUFTurnEngine {
     /// ``ToolCallTagParser`` and only the text outside calls reaches `onPiece`.
     private func stream(
         _ messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         toolRoundsRemain: Bool,
         reasoning: ReasoningPlan,
         budget: inout Budget,
@@ -362,12 +379,12 @@ final class LlamaTurnEngine: GGUFTurnEngine {
         resident = nil
         let reserve = GGUFTurnEngines.replyReserve(answer: budget.answerRemaining ?? budget.remaining,
                                                    total: budget.remaining, reasoning: reasoning)
-        let request = LlamaTurnCore.Request(messages: messages, maxTokens: budget.remaining,
-                                            renderer: renderer.applying(reasoning),
-                                            toolRoundsRemain: toolRoundsRemain, resident: held, reasoning: reasoning,
-                                            answerTokens: budget.answerRemaining, replyReserve: reserve,
-                                            reasoningSpent: budget.reasoning?.reasoningTokens ?? 0)
-        let (events, sink) = AsyncThrowingStream<LlamaTurnCore.Event, any Error>.makeStream()
+        let request = TurnCore.Request(messages: messages, sampling: sampling, maxTokens: budget.remaining,
+                                   renderer: renderer.applying(reasoning),
+                                   toolRoundsRemain: toolRoundsRemain, resident: held, reasoning: reasoning,
+                                   answerTokens: budget.answerRemaining, replyReserve: reserve,
+                                   reasoningSpent: budget.reasoning?.reasoningTokens ?? 0)
+        let (events, sink) = AsyncThrowingStream<TurnCore.Event, any Error>.makeStream()
         let core = self.core
         let activity = self.activity
         activity.begin()
@@ -380,38 +397,44 @@ final class LlamaTurnEngine: GGUFTurnEngine {
 
         var parser = renderer.toolCallParser
         var raw = ""
-        var prefilled: LlamaTurnCore.Prefill?
+        var prefilled: TurnCore.Prefill?
         var completed = false
-        reading: for try await event in events {
-            switch event {
-            case .prefilled(let report):
-                prefilled = report
-                record(report)
-            case .piece(let piece, let decoded, let instant):
-                pieceDecodedAt = instant
-                raw += decoded
-                budget.produced += 1
-                if parser == nil {
-                    show(piece, in: &budget, onPiece: onPiece)
-                } else if let visible = parser?.consume(piece), !visible.isEmpty {
-                    show(visible, in: &budget, onPiece: onPiece)
+        // Reaches the decode at once, also while the main actor is too busy to resume this loop: a decode that then
+        // fails, as GPU work does in the background, must not load the model again.
+        try await withTaskCancellationHandler {
+            reading: for try await event in events {
+                switch event {
+                case .prefilled(let report):
+                    prefilled = report
+                    record(report)
+                case .piece(let piece, let decoded, let instant):
+                    pieceDecodedAt = instant
+                    raw += decoded
+                    budget.produced += 1
+                    if parser == nil {
+                        show(piece, in: &budget, onPiece: onPiece)
+                    } else if let visible = parser?.consume(piece), !visible.isEmpty {
+                        show(visible, in: &budget, onPiece: onPiece)
+                    }
+                    if let shouldStop, shouldStop(budget.produced) { break reading }
+                case .reasoning(let turn):
+                    budget.record(turn)
+                case .completed:
+                    completed = true
                 }
-                if let shouldStop, shouldStop(budget.produced) { break reading }
-            case .reasoning(let turn):
-                budget.record(turn)
-            case .completed:
-                completed = true
             }
+        } onCancel: {
+            decoder.cancel()
         }
         let ended = completed && !Task.isCancelled
         if let rest = parser?.finish(includingOpenCall: ended), !rest.isEmpty { show(rest, in: &budget, onPiece: onPiece) }
-        if ended, let prefilled { resident = prefilled.prompt + raw }
+        if ended, let prefilled { resident = .init(text: prefilled.prompt + raw, sampling: sampling) }
         return Streamed(history: prefilled?.history ?? [], prompt: prefilled?.prompt ?? "",
                         prefilled: prefilled?.decoded, reused: prefilled?.reused, raw: raw,
                         calls: ended ? parser?.calls ?? [] : nil)
     }
 
-    private func record(_ report: LlamaTurnCore.Prefill) {
+    private func record(_ report: TurnCore.Prefill) {
         lastHistory = report.history
         if report.rebuilt { rebuildCount += 1 }
         lastReusedBytes = report.reused
@@ -448,14 +471,22 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
     /// The load whose log lines the contexts write; `nil` without an expert cache.
     private let expertCache: ExpertCacheLoad?
 
+    /// The text the KV cache holds and the sampling of the reply that ended it.
+    struct Resident: Sendable {
+        let text: String
+        let sampling: SamplingSettings
+    }
+
     struct Request: Sendable {
         let messages: [LlamaChatMessage]
+        /// The context can be left at another turn's values, so every turn brings its own.
+        let sampling: SamplingSettings
         let maxTokens: Int
         let renderer: LlamaPromptRenderer
         /// Passed to ``LlamaPromptRenderer/render(_:toolRoundsRemain:)``.
         var toolRoundsRemain = false
-        /// The text the KV cache holds, when the reply before ended by itself; `nil` starts from an empty cache.
-        var resident: String? = nil
+        /// What the KV cache holds, when the reply before ended by itself; `nil` starts from an empty cache.
+        var resident: Resident? = nil
         var reasoning = ReasoningPlan.automatic
         /// Answer pieces allowed after the reasoning; `nil` leaves only `maxTokens`.
         var answerTokens: Int? = nil
@@ -465,10 +496,13 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
         var reasoningSpent = 0
 
         var reserve: Int { replyReserve ?? maxTokens }
+        /// The text this turn may resume from. One at another sampling belongs to another conversation's handle, and
+        /// its turns must read their prompt as on a context of their own.
+        var heldText: String? { resident?.sampling == sampling ? resident?.text : nil }
         /// Without a resident (first turn, reuse off, or after a cut) the prompt decodes in one call:
         /// llama.cpp is not batch-invariant, so splitting it could change a temperature-0 reply. With one it is still
         /// one call when the memory cannot be cut (``GGUFResidentTrack/keepsMarks``).
-        var marksPrefill: Bool { resident != nil }
+        var marksPrefill: Bool { heldText != nil }
     }
 
     struct Prefill: Sendable {
@@ -523,6 +557,9 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
             let (context, report) = try expertCache?.attributing { try prepared(request) } ?? prepared(request)
             events.yield(.prefilled(report))
 
+            // After `prepared`, which can replace the context and flushes a token a cut reply left queued.
+            try context.setSampling(temperature: request.sampling.temperature, topP: request.sampling.topP)
+            context.resetSampling()
             var source = ContextPieces(context: context, track: track, marking: request.marksPrefill)
             let outcome = try await BudgetedDecode.runDecoded(
                 &source, plan: request.reasoning, maxTokens: request.maxTokens, answerTokens: request.answerTokens,
@@ -534,13 +571,13 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
             if outcome.endedByItself && !Task.isCancelled { events.yield(.completed) }
             events.finish()
         } catch {
-            events.finish(throwing: error)
+            events.finish(throwing: LlamaDecodeFailure.isStop(error) ? nil : error)
         }
     }
 
-    /// In 0.5.0 `Context.clear()` empties only the KV cache. A reply cut short leaves its last sampled token queued
-    /// in the batch, and a prefill that overflowed leaves a whole chunk; decoding into the emptied cache flushes it,
-    /// and the second clear drops what that wrote. An empty batch decodes nothing.
+    /// `Context.clear()` empties only the KV cache. A reply cut short leaves its last sampled token queued in the
+    /// batch, and a decode that failed leaves its tokens; decoding into the emptied cache flushes them, and the second
+    /// clear drops what that wrote. An empty batch decodes nothing.
     static func reset(_ context: Cache) throws {
         context.clear()
         try context.decode()
@@ -548,25 +585,48 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
     }
 
     /// The context with the request's prompt decoded: only what follows the part of the cache it shares
-    /// (``GGUFResidentTrack/resumed(_:after:in:)``), otherwise in full after a reset.
+    /// (``GGUFResidentTrack/resumed(_:after:in:)``), otherwise in full after a reset. A context that cannot decode it
+    /// is replaced once (``LlamaDecodeFailure/callsForRebuild(_:isNew:)``).
     private func prepared(_ request: Request) throws -> (context: Cache, report: Prefill) {
         let render = { (messages: [LlamaChatMessage]) throws -> String in
             try request.renderer.render(messages, toolRoundsRemain: request.toolRoundsRemain)
         }
         let (history, prompt) = try fitter.fitted(LlamaChatNormalizer.normalize(request.messages),
                                                   replyBudget: request.reserve, render: render)
-        if let resident = request.resident, let context = liveContext,
+        if let resident = request.heldText, let context = liveContext,
            let kept = track.resumed(prompt, after: resident, in: context) {
             return (context, Prefill(history: history, prompt: prompt, rebuilt: false, reused: kept))
         }
-        track.reset()
-        let (context, rebuilt) = try preparedContext()
-        let fitted = try prefill(history, prompt: prompt, budget: request.reserve, render: render,
-                                 marking: request.marksPrefill, into: context)
-        return (context, Prefill(history: fitted.history, prompt: fitted.prompt, rebuilt: rebuilt, reused: 0))
+        // `resumed` answers a stop with `nil` too.
+        try Task.checkCancellation()
+        let prefillAll = { (isNew: inout Bool) in
+            try self.fullPrefill(history, prompt: prompt, request: request, render: render, isNew: &isNew)
+        }
+        var isNew = false
+        do {
+            return try prefillAll(&isNew)
+        } catch where LlamaDecodeFailure.callsForRebuild(error, isNew: isNew) {
+            dropContext()
+            return try prefillAll(&isNew)
+        }
     }
 
-    /// A context whose reset fails is replaced, which reloads the model; the old one is freed first.
+    /// Decodes the whole prompt into an emptied context. Holds the context only while it runs, so that
+    /// ``dropContext()`` frees it before the next one is created. `isNew` says whether this call created it, also when
+    /// it throws.
+    private func fullPrefill(_ history: [LlamaChatMessage], prompt: String, request: Request,
+                             render: ([LlamaChatMessage]) throws -> String,
+                             isNew: inout Bool) throws -> (context: Cache, report: Prefill) {
+        track.reset()
+        let context: Cache
+        (context, isNew) = try preparedContext()
+        let fitted = try prefill(history, prompt: prompt, budget: request.reserve, render: render,
+                                 marking: request.marksPrefill, into: context)
+        return (context, Prefill(history: fitted.history, prompt: fitted.prompt, rebuilt: isNew, reused: 0))
+    }
+
+    /// A context whose reset fails is replaced, which reloads the model; the old one is freed first. A turn cancelled
+    /// by then leaves that to the next one.
     private func preparedContext() throws -> (context: Cache, rebuilt: Bool) {
         if let liveContext {
             do {
@@ -576,6 +636,7 @@ final class GGUFTurnCore<Cache: GGUFTurnCache>: @unchecked Sendable {
                 dropContext()
             }
         }
+        try Task.checkCancellation()
         let fresh = try makeCache()
         liveContext = fresh
         return (fresh, true)
@@ -676,7 +737,34 @@ struct ContextPieces<Cache: GGUFTurnCache>: PieceSource {
     }
 }
 
+// MARK: - ToolTurnClient
+
+/// What ``ToolTurnEngine`` needs from a `LlamaClient`; tests use a scripted one.
+protocol ToolTurnClient: AnyObject, Sendable {
+    /// Reads `prompt` into an emptied KV cache, then streams the reply.
+    func replyStream(to prompt: String) async throws -> AsyncThrowingStream<StreamingChunk, any Error>
+    /// Decodes and drops the tokens a failed decode left queued; `false` when that fails too.
+    func flushQueuedTokens() async -> Bool
+}
+
+extension LlamaClient: ToolTurnClient {
+    func replyStream(to prompt: String) async throws -> AsyncThrowingStream<StreamingChunk, any Error> {
+        try await responseStream(from: .plain(prompt))
+    }
+
+    /// The client keeps its `Context` private, so it is read by reflection; `false` too when a LocalLLMClient upgrade
+    /// renamed it.
+    func flushQueuedTokens() async -> Bool {
+        guard let context = Mirror(reflecting: self).descendant("context") as? LocalLLMClientLlama.Context else {
+            return false
+        }
+        return await Task.detached { (try? LlamaTurnCore.reset(context)) != nil }.value
+    }
+}
+
 // MARK: - LlamaToolTurnEngine
+
+typealias LlamaToolTurnEngine = ToolTurnEngine<LlamaClient>
 
 /// The tool-calling turn for call formats ``ToolCallTagParser`` does not read (``LlamaPromptRenderer/asksForTaggedToolCalls``):
 /// LocalLLMClient's parser on a `LlamaClient`, fed `.plain` prompts (which clear the KV cache) rendered with real roles.
@@ -684,22 +772,27 @@ struct ContextPieces<Cache: GGUFTurnCache>: PieceSource {
 /// their results) joins the conversation, and the whole conversation is prefilled again for the next reply, up to
 /// ``ToolLoopOptions/maxToolRounds`` rounds.
 ///
-/// `LlamaClient.responseStream` decodes in a task nobody can cancel. A reply cut by `maxTokens`, `shouldStop` or
-/// cancellation returns at once, but the next turn waits until that decode reaches end of generation or fills the
-/// window, so it never decodes on top of it.
+/// `LlamaClient.responseStream` stops its prefill when the turn is cancelled, but decodes the reply in a task nobody
+/// can cancel. A reply cut by `maxTokens`, `shouldStop` or cancellation returns at once, but the next turn waits until
+/// that decode reaches end of generation or fills the window, so it never decodes on top of it.
 @MainActor
-final class LlamaToolTurnEngine: GGUFTurnEngine {
+final class ToolTurnEngine<TurnClient: ToolTurnClient>: GGUFTurnEngine {
     let renderer: LlamaPromptRenderer
-    private let modelFile: URL
-    private let loadParameters: LlamaClient.Parameter
-    private var client: LlamaClient?
+    /// Loads the model again, for a client that can no longer decode.
+    private let remakeClient: @Sendable () async throws -> TurnClient
+    private var client: TurnClient?
+    /// Whether ``remakeClient`` is running, with no client yet to say that a model is in memory.
+    private var isReloading = false
+    private var isRetired = false
+    /// What every client is loaded with; it cannot change, since a `LlamaClient` keeps its context private.
+    private let loadedSampling: SamplingSettings
     private var fitter: GGUFPromptFitter
     /// Reads the current stream to its end, so finishing means the client's decode has stopped.
     private var drain: Task<Void, Never>?
     private let activity = DecodeActivity()
     /// Messages the last stream rendered, after normalisation and trimming.
     private(set) var lastHistory: [LlamaChatMessage] = []
-    /// Clients replaced (a model reload) because a failed prefill could not be flushed.
+    /// Clients replaced (a model reload) because the one before could not decode.
     private(set) var rebuildCount = 0
     private(set) var pieceDecodedAt: ContinuousClock.Instant?
 
@@ -719,34 +812,36 @@ final class LlamaToolTurnEngine: GGUFTurnEngine {
         var meter: ReasoningBudgetMeter
     }
 
-    init(url: URL, parameter: LlamaClient.Parameter, renderer: LlamaPromptRenderer, client: LlamaClient) {
-        modelFile = url
-        loadParameters = parameter
+    init(windowSize: Int, sampling: SamplingSettings, renderer: LlamaPromptRenderer, client: TurnClient,
+         remakeClient: @escaping @Sendable () async throws -> TurnClient) {
+        self.remakeClient = remakeClient
         self.renderer = renderer
         self.client = client
-        fitter = GGUFPromptFitter(windowSize: parameter.context)
-    }
-
-    nonisolated static func makeClient(url: URL, parameter: LlamaClient.Parameter,
-                                       tools: [AnyLLMTool]) async throws -> LlamaClient {
-        try await LocalLLMClient.llama(url: url, parameter: parameter, tools: tools.map(\.underlyingTool))
+        loadedSampling = sampling
+        fitter = GGUFPromptFitter(windowSize: windowSize)
     }
 
     var isIdle: Bool {
-        guard !activity.isRunning else { return false }
+        guard !activity.isRunning, !isReloading else { return false }
         return client == nil || isKnownUniquelyReferenced(&client)
     }
 
-    var modelResources: AnyObject? { client }
+    var modelResources: AnyObject? { client ?? (isReloading ? self : nil) }
+
+    func retire() { isRetired = true }
 
     func respond(
         to messages: [LlamaChatMessage],
+        sampling: SamplingSettings,
         maxTokens: Int,
         reasoning: ReasoningPlan,
         toolLoop: ToolLoopContext,
         shouldStop: ((Int) -> Bool)?,
         onPiece: (String) -> Void
     ) async throws -> GGUFTurnReply {
+        guard sampling == loadedSampling else {
+            throw LLMError.unsupportedOperation(reason: "this tool engine keeps the sampling it was loaded with")
+        }
         try await waitForDrain()
         try Task.checkCancellation()
         pieceDecodedAt = nil
@@ -806,13 +901,18 @@ final class LlamaToolTurnEngine: GGUFTurnEngine {
         }
         var (history, prompt) = try fitter.fitted(messages, replyBudget: progress.limit, render: render)
         let chunks: AsyncThrowingStream<StreamingChunk, any Error>
+        var isNew = false
         while true {
+            isNew = isNew || client == nil
             let client = try await liveClient()
             do {
-                chunks = try await client.responseStream(from: .plain(prompt))
+                chunks = try await client.replyStream(to: prompt)
                 break
+            } catch where LlamaDecodeFailure.callsForRebuild(error, isNew: isNew) {
+                self.client = nil
             } catch {
                 await discardQueuedTokens(of: client)
+                if LlamaDecodeFailure.isStop(error) { throw LlamaDecodeFailure.normalized(error) }
                 guard fitter.learn(from: error, promptBytes: prompt.utf8.count),
                       let shorter = try fitter.shortened(history, replyBudget: progress.limit,
                                                          render: render) else { throw error }
@@ -867,21 +967,34 @@ final class LlamaToolTurnEngine: GGUFTurnEngine {
         if self.drain == drain { self.drain = nil }
     }
 
-    private func liveClient() async throws -> LlamaClient {
+    private func liveClient() async throws -> TurnClient {
         if let client { return client }
-        let fresh = try await Self.makeClient(url: modelFile, parameter: loadParameters, tools: renderer.tools)
+        guard !isRetired else { throw TonamoxError.modelNotLoaded }
+        isReloading = true
+        defer { isReloading = false }
+        let fresh = try await remakeClient()
         rebuildCount += 1
         client = fresh
         return fresh
     }
 
-    /// A failed prefill leaves its chunk queued in the client's batch. The client keeps its `Context` private, so it
-    /// is read by reflection; if that fails (a LocalLLMClient upgrade renamed it), the client is replaced instead.
-    private func discardQueuedTokens(of failed: LlamaClient) async {
-        if let context = Mirror(reflecting: failed).descendant("context") as? LocalLLMClientLlama.Context {
-            let flushed = await Task.detached { (try? LlamaTurnCore.reset(context)) != nil }.value
-            if flushed { return }
+    /// A failed decode leaves its tokens queued in the client's batch; a client that cannot flush them is replaced.
+    private func discardQueuedTokens(of failed: TurnClient) async {
+        if await !failed.flushQueuedTokens() { client = nil }
+    }
+}
+
+extension ToolTurnEngine where TurnClient == LlamaClient {
+    convenience init(url: URL, parameter: LlamaClient.Parameter, renderer: LlamaPromptRenderer, client: LlamaClient) {
+        let tools = renderer.tools
+        let sampling = SamplingSettings(temperature: parameter.temperature, topP: parameter.topP)
+        self.init(windowSize: parameter.context, sampling: sampling, renderer: renderer, client: client) {
+            try await Self.makeClient(url: url, parameter: parameter, tools: tools)
         }
-        client = nil
+    }
+
+    nonisolated static func makeClient(url: URL, parameter: LlamaClient.Parameter,
+                                       tools: [AnyLLMTool]) async throws -> LlamaClient {
+        try await LocalLLMClient.llama(url: url, parameter: parameter, tools: tools.map(\.underlyingTool))
     }
 }

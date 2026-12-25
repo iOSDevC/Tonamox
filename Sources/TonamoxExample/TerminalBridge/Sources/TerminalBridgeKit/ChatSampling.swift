@@ -25,7 +25,7 @@ public enum ChatTemperatureMode: String, CaseIterable, Sendable {
 
 /// What an engine does with the sampling values.
 public enum ChatSamplingEngine: Equatable, Sendable {
-    /// A model on this device: temperature and top_p, both fixed when the model loads.
+    /// A model on this device: temperature and top_p. An MLX model reloads when they change, a GGUF does not.
     case onDevice
     /// Apple Intelligence or a remote engine that sends a temperature: no top_p.
     case temperatureOnly
@@ -144,21 +144,21 @@ public enum ChatSamplingText {
     public static var footer: String {
         AppLanguage.current.pick(
             es: "«Recomendada del modelo» usa la temperatura y el top_p de la ficha del modelo, o 0,2 si no tiene. "
-                + "«Personalizada» cambia solo la temperatura. Un modelo del dispositivo se vuelve a cargar al "
-                + "cambiarla. Apple Intelligence y los motores remotos reciben solo la temperatura, sin top_p. La "
-                + "batería de pruebas y el servidor web usan sus propios valores.",
+                + "«Personalizada» cambia solo la temperatura. Un modelo MLX del dispositivo se vuelve a cargar al "
+                + "cambiarla; uno GGUF no. Apple Intelligence y los motores remotos reciben solo la temperatura, sin "
+                + "top_p. La batería de pruebas y el servidor web usan sus propios valores.",
             en: "“Model recommended” uses the temperature and top_p from the model's card, or 0.2 if it has none. "
-                + "“Custom” changes only the temperature. An on-device model is reloaded when it changes. Apple "
-                + "Intelligence and remote engines receive only the temperature, without top_p. The test battery "
-                + "and the web server use their own values.",
+                + "“Custom” changes only the temperature. An on-device MLX model is reloaded when it changes; a GGUF "
+                + "one is not. Apple Intelligence and remote engines receive only the temperature, without top_p. The "
+                + "test battery and the web server use their own values.",
             ko: """
                 ‘\(ChatTemperatureMode.recommended.title)’ 옵션은 모델 카드의 온도와 top_p를 사용하며, 값이 없으면 0.2를 사용합니다. \
-                ‘\(ChatTemperatureMode.custom.title)’ 옵션은 온도만 변경합니다. 온도를 변경하면 온디바이스 모델을 다시 로드합니다. Apple \
-                Intelligence와 원격 실행 엔진은 top_p 없이 온도만 받습니다. 테스트 모음과 웹 서버는 자체 값을 사용합니다.
+                ‘\(ChatTemperatureMode.custom.title)’ 옵션은 온도만 변경합니다. 온도를 변경하면 온디바이스 MLX 모델은 다시 로드하지만 \
+                GGUF 모델은 다시 로드하지 않습니다. Apple Intelligence와 원격 실행 엔진은 top_p 없이 온도만 받습니다. 테스트 모음과 웹 서버는 자체 값을 사용합니다.
                 """,
             zh: """
                 “\(ChatTemperatureMode.recommended.title)”使用模型卡片中的温度和top_p；如果没有，则使用0.2。\
-                “\(ChatTemperatureMode.custom.title)”只更改温度。更改温度后，设备端模型会重新加载。Apple智能和远程引擎只接收温度，不接收top_p。测试套件和网页服务器使用各\
+                “\(ChatTemperatureMode.custom.title)”只更改温度。更改温度后，设备端MLX模型会重新加载，GGUF模型不会。Apple智能和远程引擎只接收温度，不接收top_p。测试套件和网页服务器使用各\
                 自的值。
                 """)
     }

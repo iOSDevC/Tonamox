@@ -119,6 +119,8 @@ final class WebServerController {
     @ObservationIgnored private var selectedChoice: ModelChoice?
     /// The model as it was loaded to be served, with its window and expert cache; nil for Apple Intelligence.
     @ObservationIgnored private var servedWeights: Model?
+    /// The instance the server replies with, set and cleared with `servedWeights`.
+    @ObservationIgnored private var servedInstance: Tonamox?
     /// The selection the switch in progress serves; nil while none runs.
     @ObservationIgnored private var switchTargetID: String?
     @ObservationIgnored private var ingestWatch: Task<Void, Never>?
@@ -295,6 +297,7 @@ final class WebServerController {
         }
         server = created
         servedWeights = served.weights
+        servedInstance = served.instance
         servedChoiceID = choice.id
         servedTitle = choice.title
         watch(created)
@@ -356,6 +359,7 @@ final class WebServerController {
         abandonSwitch()
         server.setModels([])
         servedWeights = nil
+        servedInstance = nil
         servedChoiceID = nil
         servedTitle = nil
         memoryHold = MemoryPressureText.serverUnloaded(isManual: isManual)
@@ -372,12 +376,11 @@ final class WebServerController {
         requestSwitch(on: server, force: true)
     }
 
-    /// After a chat turn or a battery run on an on-disk model: at other sampling, or with another window or expert
-    /// cache, its load unloaded the served copy. In the background it waits for ``returnedToForeground()``.
+    /// After a chat turn or a battery run on an on-disk model: the load of another model, window or expert cache, or
+    /// of an MLX model at other sampling, unloaded the served copy. The same model may be loaded again since, so the
+    /// served instance is asked for, not the model. In the background it waits for ``returnedToForeground()``.
     func reloadIfCopyWasReplaced() {
-        let copyIsLoaded = servedWeights.map {
-            ModelManager.shared.isLoaded($0, temperature: ReplyEngines.defaultTemperature)
-        }
+        let copyIsLoaded = servedInstance.map { ModelManager.shared.holds($0) }
         // A later chat turn loaded a model again, so the memory it takes is already in use.
         if !isReleasingForMemory, ModelManager.shared.states.values.contains(.ready) { memoryHold = nil }
         guard isInForeground, ServedCopyCheck.needsReload(servedChoiceID: servedChoiceID, copyIsLoaded: copyIsLoaded,
@@ -412,6 +415,7 @@ final class WebServerController {
         macEnrollment.close()
         memoryHold = nil
         servedWeights = nil
+        servedInstance = nil
         servedChoiceID = nil
         servedTitle = nil
         refreshScreenAwake()
@@ -442,10 +446,12 @@ final class WebServerController {
         let model: ServedModel
         /// Nil when nothing was loaded for it.
         let weights: Model?
+        let instance: Tonamox?
     }
 
-    /// ModelManager's cached instance with the web server's own sampling (0.2, backend top_p). Apple Intelligence
-    /// loads nothing: each served request opens its own session.
+    /// ModelManager's cached instance with the web server's own sampling (0.2, backend top_p); the chat's instance of
+    /// the same GGUF shares its context and keeps its own values. Apple Intelligence loads nothing: each served
+    /// request opens its own session.
     private func loadServedModel(_ choice: ModelChoice) async throws -> LoadedModel {
         // The turnstile may open once the app has left the screen, with the models already evicted.
         try Task.checkCancellation()
@@ -460,7 +466,7 @@ final class WebServerController {
             let apple = try AppleIntelligenceServedModel(id: ServedModelName.id(from: choice.title),
                                                          displayName: choice.title, turnstile: turnstile,
                                                          temperature: Double(ReplyEngines.defaultTemperature))
-            return LoadedModel(model: apple.served, weights: nil)
+            return LoadedModel(model: apple.served, weights: nil, instance: nil)
         }
         let weights = try LocalModelCatalog.readyModel(for: choice.id)
         let llm = try await SingleResidentLoad.load(weights, in: SharedModelCache { [weak self] in
@@ -469,7 +475,7 @@ final class WebServerController {
         try Task.checkCancellation()
         let local = try LocalServedModel(llm, id: ServedModelName.id(from: choice.title), displayName: choice.title,
                                          turnstile: turnstile)
-        return LoadedModel(model: local.served, weights: weights)
+        return LoadedModel(model: local.served, weights: weights, instance: llm)
     }
 
     private func requireForeground() throws {
@@ -533,6 +539,7 @@ final class WebServerController {
         // Serve nothing first: running requests on the old model end before the next one loads.
         server.setModels([])
         servedWeights = nil
+        servedInstance = nil
         servedChoiceID = nil
         servedTitle = nil
         guard let choice = selectedChoice, Self.servingProblem(for: choice) == nil else { return }
@@ -543,6 +550,7 @@ final class WebServerController {
                   selectedChoice?.id == choice.id else { return }
             server.setModels([served.model])
             servedWeights = served.weights
+            servedInstance = served.instance
             servedChoiceID = choice.id
             servedTitle = choice.title
             startError = nil

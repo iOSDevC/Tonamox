@@ -60,7 +60,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let engine = try await makeToolEngine(tools: tools, renderer: renderer)
         let events = EventLog()
         let reply = try await engine.respond(
-            to: [.user("Use the echo tool to repeat the word pineapple.")], maxTokens: 128,
+            to: [.user("Use the echo tool to repeat the word pineapple.")], sampling: .greedy, maxTokens: 128,
             toolLoop: context(.default, events), shouldStop: nil) { _ in }
         let turn = try XCTUnwrap(reply.tools)
         report("text form", reply: reply.text, turn: turn, events: events, prompt: reply.prompt)
@@ -89,7 +89,8 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let events = EventLog()
         let reply = try await engine.respond(
             to: [.user("First call get_secret to learn the secret word. Then call echo with that word.")],
-            maxTokens: 192, toolLoop: context(ToolLoopOptions(maxToolRounds: 3), events), shouldStop: nil) { _ in }
+            sampling: .greedy, maxTokens: 192, toolLoop: context(ToolLoopOptions(maxToolRounds: 3), events),
+            shouldStop: nil) { _ in }
         let turn = try XCTUnwrap(reply.tools)
         report("text form, 3 rounds", reply: reply.text, turn: turn, events: events, prompt: reply.prompt)
         assertInvariants(turn, events: events, limit: 3, log: log)
@@ -108,7 +109,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let reply = try await engine.respond(
             to: [.user("First call get_secret to learn the secret word. Then call echo with that word. "
                        + "Finally tell me the word.")],
-            maxTokens: 192, toolLoop: context(options, events), shouldStop: nil) { _ in }
+            sampling: .greedy, maxTokens: 192, toolLoop: context(options, events), shouldStop: nil) { _ in }
         let turn = try XCTUnwrap(reply.tools)
         report("chain", reply: reply.text, turn: turn, events: events, prompt: reply.prompt)
         assertInvariants(turn, events: events, limit: 3, log: log)
@@ -120,7 +121,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let engine = try await makeToolEngine(tools: [EchoTool(log: log)])
         let events = EventLog()
         let reply = try await engine.respond(
-            to: [.user("Use the echo tool to repeat the word pineapple.")], maxTokens: 128,
+            to: [.user("Use the echo tool to repeat the word pineapple.")], sampling: .greedy, maxTokens: 128,
             toolLoop: context(ToolLoopOptions(maxToolRounds: 0), events), shouldStop: nil) { _ in }
         let turn = try XCTUnwrap(reply.tools)
         report("zero rounds", reply: reply.text, turn: turn, events: events, prompt: reply.prompt)
@@ -139,7 +140,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let engine = try await makeToolEngine(tools: [FailTool(log: log)])
         let events = EventLog()
         let reply = try await engine.respond(
-            to: [.user("What is the weather in Lima? Use the get_weather tool.")], maxTokens: 160,
+            to: [.user("What is the weather in Lima? Use the get_weather tool.")], sampling: .greedy, maxTokens: 160,
             toolLoop: context(.default, events), shouldStop: nil) { _ in }
         let turn = try XCTUnwrap(reply.tools)
         report("throwing tool", reply: reply.text, turn: turn, events: events, prompt: reply.prompt)
@@ -159,8 +160,9 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let events = EventLog()
         do {
             let reply = try await engine.respond(
-                to: [.user("What is the weather in Lima? Use the get_weather tool.")], maxTokens: 160,
-                toolLoop: context(ToolLoopOptions(toolErrors: .failTurn), events), shouldStop: nil) { _ in }
+                to: [.user("What is the weather in Lima? Use the get_weather tool.")], sampling: .greedy,
+                maxTokens: 160, toolLoop: context(ToolLoopOptions(toolErrors: .failTurn), events),
+                shouldStop: nil) { _ in }
             try await waitUntilIdle(engine)
             print("fail turn: no call; reply \(reply.text)")
             throw XCTSkip("the model made no tool call")
@@ -171,7 +173,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
             XCTAssertTrue(result.isError)
         }
         try await waitUntilIdle(engine)
-        let next = try await engine.respond(to: Self.probe, maxTokens: 24, shouldStop: nil) { _ in }
+        let next = try await engine.respond(to: Self.probe, sampling: .greedy, maxTokens: 24, shouldStop: nil) { _ in }
         XCTAssertFalse(next.text.isEmpty)
         try await waitUntilIdle(engine)
     }
@@ -187,7 +189,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
         let start = ContinuousClock.now
         let turn = Task { @MainActor in
             try await engine.respond(to: [.user("Look up the population of Lima with the lookup tool.")],
-                                     maxTokens: 128, toolLoop: loop, shouldStop: nil) { _ in }
+                                     sampling: .greedy, maxTokens: 128, toolLoop: loop, shouldStop: nil) { _ in }
         }
         let outcome = await turn.result
         let elapsed = ContinuousClock.now - start
@@ -204,7 +206,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
             guard case .started? = events.all.last else { return XCTFail("\(events.all)") }
         }
 
-        let next = try await engine.respond(to: Self.probe, maxTokens: 24, shouldStop: nil) { _ in }
+        let next = try await engine.respond(to: Self.probe, sampling: .greedy, maxTokens: 24, shouldStop: nil) { _ in }
         XCTAssertFalse(next.text.isEmpty)
         try await waitUntilIdle(engine)
     }
@@ -221,8 +223,8 @@ final class GGUFToolLoopLiveTests: XCTestCase {
             history.append(.user(Self.request(forTurn: turn)))
             events.removeAll()
             let before = log.calls.count
-            let reply = try await engine.respond(to: history, maxTokens: 48, toolLoop: context(options, events),
-                                                 shouldStop: nil) { _ in }
+            let reply = try await engine.respond(to: history, sampling: .greedy, maxTokens: 48,
+                                                 toolLoop: context(options, events), shouldStop: nil) { _ in }
             let summary = try XCTUnwrap(reply.tools)
             assertInvariants(summary, events: events, limit: 2, log: log, alreadyRan: before)
             roundsRun += summary.rounds
@@ -296,7 +298,9 @@ final class GGUFToolLoopLiveTests: XCTestCase {
     private func makeToolEngine(tools: [any LLMTool], context: Int = 4096,
                                 renderer custom: LlamaPromptRenderer? = nil) async throws -> any GGUFTurnEngine {
         let url = try modelURL()
-        let settings = LlamaClient.Parameter(context: context, batch: min(context, 2048), temperature: 0, topP: 0.95)
+        let settings = LlamaClient.Parameter(context: context, batch: min(context, 2048),
+                                             temperature: SamplingSettings.greedy.temperature,
+                                             topP: SamplingSettings.greedy.topP)
         var renderer = await GGUFTurnEngines.renderer(for: url, tools: tools)
         if let custom { renderer = custom }
         let engine = try await GGUFTurnEngines.engine(url: url, parameter: settings, renderer: renderer)
@@ -307,7 +311,7 @@ final class GGUFToolLoopLiveTests: XCTestCase {
     private func loadModel(tools: [any LLMTool]) async throws -> Tonamox {
         let url = try modelURL()
         let model = try XCTUnwrap(Model.from(.localFile(url)))
-        let llm = Tonamox(model: model, sampling: SamplingSettings(temperature: 0, topP: 0.95), tools: tools)
+        let llm = Tonamox(model: model, sampling: .greedy, tools: tools)
         XCTAssertTrue(llm.engine.backend is LlamaCppBackend)
         try await llm.engine.load { _ in }
         addTeardownBlock { @MainActor in

@@ -7,14 +7,15 @@ public protocol ResidentModelCache {
     associatedtype Weights
     associatedtype Instance
 
-    /// Whether an instance of `weights` with the app's sampling is cached.
+    /// Whether `load` returns an instance of `weights` without reading them again. A loaded GGUF does at any sampling,
+    /// an MLX model only at the one it was loaded with.
     func isResident(_ weights: Weights) -> Bool
     /// Unloads every cached instance and returns once their memory is freed, or `false` when the wait gave up
     /// (timeout or cancellation) with a decode still holding one.
     func releaseAll() async -> Bool
     /// Keeps only the most recently used instance.
     func releaseAllButMostRecent()
-    /// Returns the cached instance when there is one and marks it most recently used; loads it otherwise.
+    /// Returns an instance of a resident model and marks it most recently used; loads the model otherwise.
     func load(_ weights: Weights) async throws -> Instance
 }
 

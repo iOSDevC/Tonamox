@@ -19,11 +19,10 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
 
     // MARK: - State
 
-    private var engine: (any GGUFTurnEngine)?
-    /// Engines `unload()` dropped while a decode may still hold their model; see ``awaitRelease(timeout:)``.
-    private let releases = ModelReleaseTracker()
-    /// Turns would otherwise overlap on the one context.
-    private let decodeLock = DecodeGate()
+    /// Shared with the handles ``sibling(sampling:)`` made.
+    private let shared: GGUFLoadedModel
+    private var isAttached = false
+    private var loaded: GGUFLoadedModel.Contents? { isAttached ? shared.contents : nil }
     private let model: Model
     let sampling: SamplingSettings
     private let memoryManager: MemoryBudgetManager
@@ -32,30 +31,51 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     var toolLoop = ToolLoopOptions.default
     var onToolEvent: (@MainActor (ToolEvent) -> Void)?
     private(set) var lastToolTurn: ToolTurnSummary?
-    private var reasoningProfile = GGUFReasoningProfile.none
+    private var reasoningProfile: GGUFReasoningProfile { loaded?.reasoningProfile ?? .none }
     private(set) var lastReasoningTurn: ReasoningTurn?
     /// Fixed at load, as in ``LlamaCppBackend``.
-    private(set) var contextWindow: Int?
+    var contextWindow: Int? { loaded?.parameter.context }
 
     var promptOpenedReasoningTag: String? { reasoningProfile.openedTag }
 
-    var isLoaded: Bool { engine != nil }
+    var isLoaded: Bool { loaded != nil }
     /// Tool names registered for function-calling — a testable view of what was threaded in (empty = none).
     var registeredToolNames: [String] { tools.map(\.name) }
 
     // MARK: - Init
 
-    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = []) {
+    private let loadEngine: GGUFLoadedModel.EngineLoader
+
+    /// `loadEngine` replaces llama.cpp in tests.
+    init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
+         loadEngine: @escaping GGUFLoadedModel.EngineLoader = {
+             try await GGUFTurnEngines.load(url: $0, parameter: $1, tools: $2, expertCache: $3)
+         }) {
+        self.shared = GGUFLoadedModel()
+        self.loadEngine = loadEngine
         self.model = model
         self.sampling = sampling ?? .defaults(for: model)
         self.memoryManager = MemoryBudgetManager(safetyMarginMB: 250)
         self.tools = tools
     }
 
+    /// Another handle on what `other` has loaded.
+    private init(sharing other: LayerStreamingBackend, sampling: SamplingSettings) {
+        shared = other.shared
+        loadEngine = other.loadEngine
+        model = other.model
+        self.sampling = sampling
+        memoryManager = other.memoryManager
+        tools = []
+        attach()
+    }
+
     // MARK: - InferenceBackend
 
     func load(onProgress: @escaping @MainActor (String) -> Void) async throws {
-        guard engine == nil else { return }
+        guard !isLoaded else { return }
+        // Another handle kept it loaded after this one left.
+        if shared.contents != nil { return attach() }
 
         guard let filename = model.ggufFilename else {
             throw TonamoxError.invalidResponse("Model \(model.displayName) has no GGUF filename")
@@ -74,9 +94,9 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         onProgress("Preparing \(model.displayName) (streaming mode)...")
 
         let parameter = loadParameter()
-        engine = try await GGUFTurnEngines.load(url: ggufURL, parameter: parameter, tools: tools)
-        contextWindow = parameter.context
-        reasoningProfile = engine.map { GGUFReasoningProfile(renderer: $0.renderer) } ?? .none
+        let engine = try await loadEngine(ggufURL, parameter, tools, nil)
+        shared.open(.init(engine: engine, fileURL: ggufURL, parameter: parameter))
+        attach()
 
         onProgress("\(model.displayName) ready (streaming mode)")
     }
@@ -137,8 +157,8 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     }
 
     var reasoningSupport: ReasoningCapabilities {
-        guard let engine else { return .unsupported }
-        return reasoningProfile.capabilities(enforcesBudget: engine is LlamaTurnEngine)
+        guard let loaded else { return .unsupported }
+        return loaded.reasoningProfile.capabilities(enforcesBudget: loaded.engine is LlamaTurnEngine)
     }
 
     func promptOpenedReasoningTag(for options: ReasoningOptions) -> String? {
@@ -151,25 +171,26 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         reasoning: ReasoningOptions,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        guard engine != nil else { throw TonamoxError.modelNotLoaded }
-        return try await decodeLock.run {
+        guard isLoaded else { throw TonamoxError.modelNotLoaded }
+        return try await shared.turns.run {
             try Task.checkCancellation()
-            guard let engine else { throw TonamoxError.modelNotLoaded }
+            guard let loaded else { throw TonamoxError.modelNotLoaded }
 
             memoryManager.refresh()
             // Adapt max tokens based on memory pressure
             let underPressure = memoryManager.isUnderPressure
             let safeMaxTokens = underPressure ? min(maxTokens, 256) : maxTokens
             // The reasoning budget comes on top of the answer's tokens, so the cap must shrink it too.
-            let plan = reasoningProfile.plan(for: reasoning)
+            let plan = loaded.reasoningProfile.plan(for: reasoning)
             let memoryManager = memoryManager
 
             lastGenerationStats = nil
             lastToolTurn = nil
             lastReasoningTurn = nil
             let loop = ToolLoopContext(options: toolLoop, onEvent: onToolEvent)
-            let reply = try await engine.measuredTurn(
+            let reply = try await loaded.engine.measuredTurn(
                 conversation,
+                sampling: sampling,
                 maxTokens: safeMaxTokens,
                 reasoning: underPressure ? plan.cappingBudget(at: safeMaxTokens / 4) : plan,
                 backend: .layerStreaming,
@@ -187,21 +208,25 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     }
 
     func unload() {
-        contextWindow = nil
-        reasoningProfile = .none
-        guard let engine else { return }
-        self.engine = nil
-        releases.hold(engine)
+        guard isAttached else { return }
+        isAttached = false
+        shared.detach()
+    }
+
+    private func attach() {
+        guard !isAttached else { return }
+        isAttached = true
+        shared.attach()
     }
 
     /// Waits at most `timeout` until the models `unload()` dropped are freed; see
     /// ``LlamaCppBackend/awaitRelease(timeout:)``.
     @discardableResult
     func awaitRelease(timeout: Duration = .seconds(5)) async -> ModelRelease {
-        await releases.awaitRelease(timeout: timeout)
+        await shared.releases.awaitRelease(timeout: timeout)
     }
 
-    var hasUnreleasedModels: Bool { releases.hasUnreleasedModels }
+    var hasUnreleasedModels: Bool { shared.releases.hasUnreleasedModels }
 
     // MARK: - Adaptive Configuration
 
@@ -215,7 +240,8 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
             // bump over the 512 default, still bounded by the (already small) context.
             batch: min(adaptiveContextLength(), 1024),
             temperature: sampling.temperature,
-            topP: sampling.topP
+            topP: sampling.topP,
+            options: LlamaClient.Options(maxOutputRows: 1)
         )
     }
 
@@ -235,6 +261,18 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
         #else
         return min(ProcessInfo.processInfo.activeProcessorCount, 3)
         #endif
+    }
+}
+
+extension LayerStreamingBackend: SamplingSiblingBackend {
+    func sibling(sampling: SamplingSettings) -> (any InferenceBackend)? {
+        guard isLoaded, tools.isEmpty else { return nil }
+        return LayerStreamingBackend(sharing: self, sampling: sampling)
+    }
+
+    func sharesWeights(with other: any InferenceBackend) -> Bool {
+        guard let other = other as? LayerStreamingBackend else { return false }
+        return isLoaded && other.isLoaded && shared === other.shared
     }
 }
 

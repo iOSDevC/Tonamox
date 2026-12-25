@@ -29,7 +29,8 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
     private let parameter = LlamaCppBackend(model: .abliterated_qwen35_4b_gguf).loadParameter()
 
     func testSamplingIsStoredWithoutFloatNoise() {
-        let report = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: false, template: nil)
+        let report = LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: false,
+                                                   template: nil)
         XCTAssertEqual(report.topP, 0.95)
         XCTAssertEqual(report.minP, 0.05)
         XCTAssertEqual(report.repeatPenalty, 1.1)
@@ -42,8 +43,20 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
         XCTAssertEqual(report.expertsOnCPU, false)
     }
 
+    /// The context can be loaded by a handle at other values.
+    func testTheReportHasTheHandlesSampling() {
+        var loaded = parameter
+        loaded.temperature = 0.2
+        let own = SamplingSettings(temperature: 0.9, topP: 0.5)
+        let report = LlamaCppBackend.runtimeReport(parameter: loaded, sampling: own, expertsOnCPU: false, template: nil)
+        XCTAssertEqual(report.temperature, 0.9)
+        XCTAssertEqual(report.topP, 0.5)
+        XCTAssertEqual(report.minP, 0.5)
+    }
+
     func testForkDefaultsAreLabelledAsConfigured() {
-        let report = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: false, template: nil)
+        let report = LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: false,
+                                                   template: nil)
         XCTAssertEqual(report.flashAttention, "auto")
         XCTAssertEqual(report.kvCacheType, "f16")
         XCTAssertEqual(report.speculative, "none")
@@ -52,10 +65,12 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
     }
 
     func testTemplateSourceAndHash() {
-        let fallback = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: false, template: nil)
+        let fallback = LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: false,
+                                                     template: nil)
         XCTAssertEqual(fallback.chatTemplateSource, "fallback")
         XCTAssertNil(fallback.chatTemplateSHA256)
-        let own = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: false, template: "abc")
+        let own = LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: false,
+                                                template: "abc")
         XCTAssertEqual(own.chatTemplateSource, "gguf")
         XCTAssertEqual(own.chatTemplateSHA256, "ba7816bf8f01cfea")
     }
@@ -64,7 +79,8 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
         var offloaded = parameter
         offloaded.batch = 128
         offloaded.options.physicalBatch = 256
-        let report = LlamaCppBackend.runtimeReport(parameter: offloaded, expertsOnCPU: true, template: nil)
+        let report = LlamaCppBackend.runtimeReport(parameter: offloaded, sampling: .warm, expertsOnCPU: true,
+                                                   template: nil)
         XCTAssertEqual(report.microBatch, 128)
         XCTAssertEqual(report.expertsOnCPU, true)
     }
@@ -75,7 +91,8 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
     }
 
     func testExpertCacheFieldsAreNilWithoutOne() {
-        let report = LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: true, template: nil)
+        let report = LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: true,
+                                                   template: nil)
         XCTAssertEqual(cacheFields(report), [nil, nil, nil, nil])
     }
 
@@ -84,8 +101,8 @@ final class LlamaRuntimeReportMappingTests: XCTestCase {
         var asking = parameter
         asking.options.moeCacheBytes = requested.bytes
         func fields(_ parameter: LlamaClient.Parameter, _ reading: ExpertCacheReading?) -> [AnyHashable?] {
-            cacheFields(LlamaCppBackend.runtimeReport(parameter: parameter, expertsOnCPU: true, template: nil,
-                                                      expertCache: requested, reading: reading))
+            cacheFields(LlamaCppBackend.runtimeReport(parameter: parameter, sampling: .warm, expertsOnCPU: true,
+                                                      template: nil, expertCache: requested, reading: reading))
         }
         var reading = ExpertCacheReading()
         XCTAssertEqual(fields(asking, reading), [2 << 30, "direct", nil, nil], "unconfirmed")

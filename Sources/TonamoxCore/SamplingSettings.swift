@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - SamplingSettings
 
-/// Temperature and top-p, fixed for an instance's lifetime: llama.cpp builds its sampler chain with the context and
-/// the pinned LocalLLMClient keeps it private. MLX could change them per call; both keep one setting per instance.
+/// Temperature and top-p, fixed for an instance's lifetime. Instances of one GGUF share a llama.cpp context, which
+/// each turn sets to its instance's values before the first sample.
 struct SamplingSettings: Hashable, Sendable {
     let temperature: Float
     let topP: Float

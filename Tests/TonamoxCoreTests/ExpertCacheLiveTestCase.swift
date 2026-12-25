@@ -61,7 +61,8 @@ class ExpertCacheLiveTestCase: XCTestCase {
         let parameter = LlamaCppBackend(model: model, sampling: Self.greedy, experts: .cpu).loadParameter()
         let engine = try await GGUFTurnEngines.load(url: try modelURL(), parameter: parameter, tools: [],
                                                     expertCache: load)
-        _ = try await engine.respond(to: [.user(prompt)], maxTokens: Self.replyTokens, shouldStop: nil) { _ in }
+        _ = try await engine.respond(to: [.user(prompt)], sampling: Self.greedy, maxTokens: Self.replyTokens,
+                                     shouldStop: nil) { _ in }
         try await (engine as? LlamaTurnEngine)?.waitForDecoder()
     }
 

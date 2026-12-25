@@ -17,19 +17,32 @@ final class GGUFTurnCoreTests: XCTestCase {
 
     /// Tokens are the special tokens and single characters, split as llama.cpp splits; a sampled piece is one token.
     /// Like the fork's `Context`, a sampled token waits in the batch until the next decode, and `position` counts
-    /// only decoded tokens.
-    final class ScriptedTurnCache: GGUFTurnCache {
+    /// only decoded tokens. A text decodes in chunks, and a cancelled task stops it before the next one.
+    final class ScriptedTurnCache: GGUFTurnCache, @unchecked Sendable {
         let reuse: GGUFPromptReuse
         let window: Int
         private(set) var tokens: [String] = []
         private(set) var queued: [String] = []
         /// Each text decode, in order.
         private(set) var textDecodes: [String] = []
+        enum Step: Equatable { case prompt, sampling(SamplingSettings), reset, sample }
+        /// Prompt decodes, changes and resets of the sampler, and samples, in order.
+        private(set) var steps: [Step] = []
         /// Pieces the next replies sample, in order; the generator ends when it runs out.
         var script: [String] = []
         /// As a memory with recurrent state answers, or a sliding window past the cut.
         var refusesRemoval = false
         private(set) var removals = 0
+        var chunkSize = Int.max
+        var willDecodeText: ((String) -> Void)?
+        /// Called after each chunk with the number of chunks its text has decoded.
+        var didDecodeChunk: ((Int) -> Void)?
+        /// As a context whose GPU work failed: every decode with tokens fails and leaves them queued.
+        var isDead = false
+        var willFail: (() -> Void)?
+        var refusesSampling = false
+        /// As a chunk already running when its task is cancelled: the decode ends by itself, not with a stop.
+        var ignoresCancellation = false
 
         init(reuse: GGUFPromptReuse, window: Int) {
             self.reuse = reuse
@@ -47,31 +60,56 @@ final class GGUFTurnCoreTests: XCTestCase {
         }
 
         func decode(text: String) throws {
+            willDecodeText?(text)
             textDecodes.append(text)
-            let new = queued + Self.tokenize(text, reuse: reuse)
-            queued.removeAll()
-            let needed = tokens.count + new.count
-            guard needed <= window else {
-                // Earlier chunks stay decoded, as in the fork.
-                tokens += new.prefix(window - tokens.count)
-                throw LLMError.failedToDecode(reason: "context size exceeded[\(window) < \(needed)]")
+            steps.append(.prompt)
+            var rest = Self.tokenize(text, reuse: reuse)[...]
+            var chunks = 0
+            while !rest.isEmpty {
+                if Task.isCancelled, !ignoresCancellation {
+                    queued.removeAll()
+                    throw LLMError.cancelled
+                }
+                queued += rest.prefix(chunkSize)
+                rest = rest.dropFirst(chunkSize)
+                let needed = tokens.count + queued.count
+                guard needed <= window else {
+                    // Earlier chunks stay decoded, as in the fork.
+                    tokens += queued.prefix(window - tokens.count)
+                    queued.removeAll()
+                    throw LLMError.failedToDecode(reason: "context size exceeded[\(window) < \(needed)]")
+                }
+                try decode()
+                chunks += 1
+                didDecodeChunk?(chunks)
             }
-            tokens += new
         }
 
         func clear() { tokens.removeAll() }
 
         @discardableResult func decode() throws -> Int32 {
             let count = Int32(queued.count)
+            if isDead, count > 0 {
+                willFail?()
+                throw LLMError.failedToDecode(reason: "batch decode failed")
+            }
             tokens += queued
             queued.removeAll()
             return count
+        }
+
+        func resetSampling() { steps.append(.reset) }
+
+        func setSampling(temperature: Float, topP: Float) throws {
+            if refusesSampling { throw LLMError.unsupportedOperation(reason: "refused") }
+            steps.append(.sampling(SamplingSettings(temperature: temperature, topP: topP)))
         }
 
         func pieces() -> ScriptedPieces { ScriptedPieces(owner: self) }
 
         /// Samples the script's next piece and queues its token.
         func sampleNext() -> String? {
+            steps.append(.sample)
             guard !script.isEmpty else { return nil }
             let piece = script.removeFirst()
             queued.append(piece)
@@ -97,11 +135,12 @@ final class GGUFTurnCoreTests: XCTestCase {
         }
     }
 
-    /// The fork's generator: decode what is queued, sample, queue the new token.
+    /// The fork's generator: decode what is queued, sample, queue the new token; a cancelled task does neither.
     struct ScriptedPieces: AsyncIteratorProtocol {
         let owner: ScriptedTurnCache
 
         mutating func next() async throws -> String? {
+            if Task.isCancelled { return nil }
             try owner.decode()
             return owner.sampleNext()
         }
@@ -116,12 +155,15 @@ final class GGUFTurnCoreTests: XCTestCase {
         var resident: String { prefill.prompt + raw }
     }
 
+    /// `resident` was left at `residentSampling`, or at `sampling` when that is `nil`.
     private static func run(_ messages: [LlamaChatMessage], on core: Core, cache: ScriptedTurnCache,
-                            resident: String?, reply: [String], maxTokens: Int = 64,
+                            resident: String?, reply: [String], sampling: SamplingSettings = .greedy,
+                            residentSampling: SamplingSettings? = nil, maxTokens: Int = 64,
                             reasoning: ReasoningPlan = .automatic) async throws -> Ran {
         cache.script = reply
-        let request = Core.Request(messages: messages, maxTokens: maxTokens, renderer: renderer, resident: resident,
-                                   reasoning: reasoning)
+        let held = resident.map { Core.Resident(text: $0, sampling: residentSampling ?? sampling) }
+        let request = Core.Request(messages: messages, sampling: sampling, maxTokens: maxTokens, renderer: renderer,
+                                   resident: held, reasoning: reasoning)
         let (events, sink) = AsyncThrowingStream<Core.Event, any Error>.makeStream()
         await core.run(request, into: sink)
         var prefill: Core.Prefill?
@@ -188,6 +230,75 @@ final class GGUFTurnCoreTests: XCTestCase {
         XCTAssertTrue(rest.hasPrefix("</think>Hello"))
         XCTAssertEqual(cache.tokens, Self.fresh(first.prefill.prompt) + ["<think>", "ok"] + Self.fresh(rest),
                        "the sampled </think> was dropped with the old answer")
+    }
+
+    // MARK: - Sampler resets
+
+    /// Tool rounds are runs of their own too.
+    func testEachReplyResetsTheSamplerBetweenItsPromptAndItsFirstSample() async throws {
+        let (core, cache) = try Self.makeCore()
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+        XCTAssertEqual(cache.steps, [.prompt, .sampling(.greedy), .reset, .sample, .sample])
+
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let second = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"])
+        XCTAssertGreaterThan(second.prefill.reused, 0)
+        let resumed = cache.steps.dropFirst(5)
+        XCTAssertEqual(Array(resumed.drop { $0 == .prompt }), [.sampling(.greedy), .reset, .sample, .sample])
+        XCTAssertEqual(resumed.first, .prompt)
+    }
+
+    func testAForcedReasoningCloseDoesNotResetTheSamplerAgain() async throws {
+        let (core, cache) = try Self.makeCore()
+        let reasoning = ReasoningPlan(rendersWithoutThinking: false, budget: 2, openedTag: "<think>")
+        let turn = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil,
+                                      reply: ["a", "b", "Ok"], reasoning: reasoning)
+        XCTAssertTrue(turn.raw.contains("</think>"), turn.raw)
+        XCTAssertEqual(cache.steps.prefix(3), [.prompt, .sampling(.greedy), .reset])
+        XCTAssertEqual(cache.steps.filter { $0 == .reset }.count, 1)
+        XCTAssertGreaterThan(cache.steps.filter { $0 == .prompt }.count, 1, "the forced text was decoded")
+    }
+
+    // MARK: - Sampling
+
+    func testEachTurnSamplesAtItsOwnValues() async throws {
+        let (core, cache) = try Self.makeCore()
+        let own = [SamplingSettings(temperature: 0.2, topP: 0.95), SamplingSettings(temperature: 0.9, topP: 0.5)]
+        for sampling in own + own.reversed() {
+            let earlier = cache.steps.count
+            _ = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"],
+                                   sampling: sampling)
+            XCTAssertEqual(Array(cache.steps.dropFirst(earlier)),
+                           [.prompt, .sampling(sampling), .reset, .sample, .sample])
+        }
+    }
+
+    func testATurnWhoseSamplingIsRefusedEndsBeforeItSamples() async throws {
+        let (core, cache) = try Self.makeCore()
+        cache.refusesSampling = true
+        do {
+            _ = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"])
+            XCTFail("the reply would use another turn's values")
+        } catch LLMError.unsupportedOperation {}
+        XCTAssertEqual(cache.steps, [.prompt])
+    }
+
+    func testATurnReusesTheCacheOnlyOfAReplyAtItsOwnSampling() async throws {
+        let (core, cache) = try Self.makeCore()
+        let first = try await Self.run(Self.firstTurn, on: core, cache: cache, resident: nil, reply: ["Hi"],
+                                       sampling: .warm)
+        XCTAssertTrue(first.completed)
+        let next = Self.firstTurn + [.assistant(first.raw), .user("Again")]
+        let other = try await Self.run(next, on: core, cache: cache, resident: first.resident, reply: ["Ok"],
+                                       sampling: .greedy, residentSampling: .warm)
+        XCTAssertEqual(other.prefill.reused, 0)
+        XCTAssertEqual(Self.decodes(of: cache, after: 1), [other.prefill.prompt], "one decode, as on a new context")
+        XCTAssertEqual(cache.removals, 0)
+
+        let last = next + [.assistant(other.raw), .user("More")]
+        let same = try await Self.run(last, on: core, cache: cache, resident: other.resident, reply: [],
+                                      sampling: .greedy)
+        XCTAssertEqual(same.prefill.reused, other.resident.utf8.count)
     }
 
     func testForcedTextFollowsThePrefillsMarking() throws {

@@ -17,16 +17,12 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
     // MARK: - State
 
-    private var engine: (any GGUFTurnEngine)?
-    /// Engines `unload()` dropped while a decode may still hold their model; see ``awaitRelease(timeout:)``.
-    private let releases = ModelReleaseTracker()
-    /// The GGUF the engine loaded; dedicated constrained clients map the same file.
-    private var loadedFileURL: URL?
-    /// Orders turns and dedicated constrained clients. A turn cut short can leave its decode finishing in the
-    /// background; the engine waits for it before the next turn touches the context.
-    private let decodeLock = DecodeGate()
+    /// Shared with the handles ``sibling(sampling:)`` made.
+    private let shared: GGUFLoadedModel
+    private var isAttached = false
+    private var loaded: GGUFLoadedModel.Contents? { isAttached ? shared.contents : nil }
     private let model: Model
-    /// Fixed at load: the sampler chain is built with the context. Dedicated constrained clients use it too.
+    /// Every turn of this handle brings it to the shared engine; dedicated constrained clients use it too.
     let sampling: SamplingSettings
     private let tools: [any LLMTool]
     /// Fixed at init; the loaded model and every dedicated constrained client use it.
@@ -37,42 +33,48 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     var toolLoop = ToolLoopOptions.default
     var onToolEvent: (@MainActor (ToolEvent) -> Void)?
     private(set) var lastToolTurn: ToolTurnSummary?
-    /// Read from the template once per load.
-    private var reasoningProfile = GGUFReasoningProfile.none
+    private var reasoningProfile: GGUFReasoningProfile { loaded?.reasoningProfile ?? .none }
     private(set) var lastReasoningTurn: ReasoningTurn?
     /// Fixed at load: ``contextSize()`` follows free memory, so a later reading could differ from the real window.
-    private(set) var contextWindow: Int?
-    /// What the loaded engine was built with; ``runtimeReport`` reads it rather than calling `loadParameter()` again.
-    private var loadedParameter: LlamaClient.Parameter?
-    /// The load whose expert cache llama.cpp was asked for; `nil` without one.
-    private var trackedCacheLoad: ExpertCacheLoad?
+    var contextWindow: Int? { loaded?.parameter.context }
 
     var promptOpenedReasoningTag: String? { reasoningProfile.openedTag }
 
-    var isLoaded: Bool { engine != nil }
+    var isLoaded: Bool { loaded != nil }
     /// Tool names registered for function-calling — a testable view of what was threaded in (empty = none).
     var registeredToolNames: [String] { tools.map(\.name) }
     /// The loaded engine, for tests.
-    var turnEngine: (any GGUFTurnEngine)? { engine }
+    var turnEngine: (any GGUFTurnEngine)? { loaded?.engine }
 
-    typealias EngineLoader = @MainActor (URL, LlamaClient.Parameter, [any LLMTool], ExpertCacheLoad?) async throws
-        -> any GGUFTurnEngine
-    private let loadEngine: EngineLoader
+    private let loadEngine: GGUFLoadedModel.EngineLoader
 
     // MARK: - Init
 
     /// `loadEngine` replaces llama.cpp in tests.
     init(model: Model, sampling: SamplingSettings? = nil, tools: [any LLMTool] = [],
          experts: GGUFExpertPlacement = .gpu,
-         loadEngine: @escaping EngineLoader = {
+         loadEngine: @escaping GGUFLoadedModel.EngineLoader = {
              try await GGUFTurnEngines.load(url: $0, parameter: $1, tools: $2, expertCache: $3)
          }) {
+        self.shared = GGUFLoadedModel()
         self.loadEngine = loadEngine
         self.model = model
         self.sampling = sampling ?? .defaults(for: model)
         self.tools = tools
         self.experts = Self.placement(experts)
         self.requestedPlacement = experts
+    }
+
+    /// Another handle on what `other` has loaded.
+    private init(sharing other: LlamaCppBackend, sampling: SamplingSettings) {
+        shared = other.shared
+        loadEngine = other.loadEngine
+        model = other.model
+        self.sampling = sampling
+        tools = []
+        experts = other.experts
+        requestedPlacement = other.requestedPlacement
+        attach()
     }
 
     nonisolated static func placement(_ experts: GGUFExpertPlacement) -> LlamaClient.ExpertPlacement {
@@ -86,7 +88,9 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     // MARK: - InferenceBackend
 
     func load(onProgress: @escaping @MainActor (String) -> Void) async throws {
-        guard engine == nil else { return }
+        guard !isLoaded else { return }
+        // Another handle kept it loaded after this one left.
+        if shared.contents != nil { return attach() }
 
         guard let filename = model.ggufFilename else {
             throw TonamoxError.invalidResponse("Model \(model.displayName) has no GGUF filename")
@@ -109,12 +113,9 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
         // With `tools` the engine runs the tool loop (`toolLoop`), so the generate calls below invoke tools and feed
         // their results back transparently.
-        engine = try await loadEngine(ggufURL, parameter, tools, expertCache)
-        loadedFileURL = ggufURL
-        contextWindow = parameter.context
-        loadedParameter = parameter
-        trackedCacheLoad = expertCache
-        reasoningProfile = engine.map { GGUFReasoningProfile(renderer: $0.renderer) } ?? .none
+        let engine = try await loadEngine(ggufURL, parameter, tools, expertCache)
+        shared.open(.init(engine: engine, fileURL: ggufURL, parameter: parameter, expertCache: expertCache))
+        attach()
 
         onProgress("\(model.displayName) ready")
     }
@@ -135,7 +136,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
                        reasoning: reasoning, onToken: onToken)
     }
 
-    // Pinned LocalLLMClient never resets its sampler (contrib/localllmclient/0003): each call gets its own client.
+    // A context's grammar is fixed when it is created, so each call gets its own client.
     func generate(
         prompt: String,
         systemPrompt: String?,
@@ -147,25 +148,25 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
            gbnf.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw GenerationConstraintError.invalidGrammar(root: root)
         }
-        guard let engine, loadedFileURL != nil else { throw TonamoxError.modelNotLoaded }
+        guard let loaded else { throw TonamoxError.modelNotLoaded }
 
-        let fullPrompt = try engine.renderer.withoutTools.render(
+        let fullPrompt = try loaded.engine.renderer.withoutTools.render(
             LlamaChatMessage.list(prompt: prompt, systemPrompt: systemPrompt)
         )
         let window = Self.constrainedContextWindow(forPrompt: fullPrompt, maxTokens: maxTokens, cap: contextSize())
         let parameter = constrainedParameter(window: window, format: constraint.llamaFormat)
 
-        return try await decodeLock.run {
+        return try await shared.turns.run {
             try Task.checkCancellation()
             // unload() (e.g. ModelManager.evict) may have run while this call was queued.
-            guard self.engine != nil, let loadedFileURL else { throw TonamoxError.modelNotLoaded }
+            guard let loaded = self.loaded else { throw TonamoxError.modelNotLoaded }
             lastGenerationStats = nil
             lastToolTurn = nil
             lastReasoningTurn = nil
             let reply = try await Self.generateOnDedicatedClient(
-                url: loadedFileURL,
+                url: loaded.fileURL,
                 parameter: parameter,
-                watched: releases.watched,
+                watched: shared.releases.watched,
                 constraint: constraint,
                 prompt: fullPrompt,
                 maxTokens: maxTokens,
@@ -206,8 +207,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     }
 
     var reasoningSupport: ReasoningCapabilities {
-        guard let engine else { return .unsupported }
-        return reasoningProfile.capabilities(enforcesBudget: engine is LlamaTurnEngine)
+        guard let loaded else { return .unsupported }
+        return loaded.reasoningProfile.capabilities(enforcesBudget: loaded.engine is LlamaTurnEngine)
     }
 
     func promptOpenedReasoningTag(for options: ReasoningOptions) -> String? {
@@ -221,18 +222,19 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         reasoning: ReasoningOptions,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        guard engine != nil else { throw TonamoxError.modelNotLoaded }
-        return try await decodeLock.run {
+        guard isLoaded else { throw TonamoxError.modelNotLoaded }
+        return try await shared.turns.run {
             try Task.checkCancellation()
-            guard let engine else { throw TonamoxError.modelNotLoaded }
+            guard let loaded else { throw TonamoxError.modelNotLoaded }
             lastGenerationStats = nil
             lastToolTurn = nil
             lastReasoningTurn = nil
             let loop = ToolLoopContext(options: toolLoop, onEvent: onToolEvent)
-            let reply = try await engine.measuredTurn(
+            let reply = try await loaded.engine.measuredTurn(
                 conversation,
+                sampling: sampling,
                 maxTokens: maxTokens,
-                reasoning: reasoningProfile.plan(for: reasoning),
+                reasoning: loaded.reasoningProfile.plan(for: reasoning),
                 backend: .llamaCpp,
                 source: .llamaStream(toolsRegistered: !tools.isEmpty),
                 toolLoop: loop,
@@ -245,15 +247,17 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         }
     }
 
+    /// Leaves the shared model, which is freed when its last handle does.
     func unload() {
-        loadedFileURL = nil
-        contextWindow = nil
-        loadedParameter = nil
-        trackedCacheLoad = nil
-        reasoningProfile = .none
-        guard let engine else { return }
-        self.engine = nil
-        releases.hold(engine)
+        guard isAttached else { return }
+        isAttached = false
+        shared.detach()
+    }
+
+    private func attach() {
+        guard !isAttached else { return }
+        isAttached = true
+        shared.attach()
     }
 
     /// Waits at most `timeout` until the models `unload()` dropped are freed, including a decode a cancelled turn
@@ -264,10 +268,10 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     /// A process that exits before then aborts in `ggml_metal_device_free`.
     @discardableResult
     func awaitRelease(timeout: Duration = .seconds(5)) async -> ModelRelease {
-        await releases.awaitRelease(timeout: timeout)
+        await shared.releases.awaitRelease(timeout: timeout)
     }
 
-    var hasUnreleasedModels: Bool { releases.hasUnreleasedModels }
+    var hasUnreleasedModels: Bool { shared.releases.hasUnreleasedModels }
 
     // MARK: - Constrained generation
 
@@ -306,8 +310,12 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
         var tokenCount = 0
         // Started after the client loads: `textStream` tokenizes and prefills before it returns.
         var meter = StreamMeter()
-        // A fresh client, so `.plain` (which clears only the KV cache) also starts from an empty batch.
-        let pieces = try client.textStream(from: .plain(prompt))
+        let pieces: LocalLLMClientLlama.Generator
+        do {
+            pieces = try client.textStream(from: .plain(prompt))
+        } catch {
+            throw LlamaDecodeFailure.normalized(error)
+        }
         // Timed here, not in the loop below: that loop waits for `onToken` on the main actor after every piece.
         let (stream, continuation) = AsyncThrowingStream<(piece: String, at: ContinuousClock.Instant), any Error>
             .makeStream()
@@ -318,6 +326,8 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
             } catch {
                 continuation.finish(throwing: error)
             }
+            // `pieces` keeps the context alive but not the client, which is what `watched` sees.
+            withExtendedLifetime(client) {}
         }
         defer { decoder.cancel() }
         // Iterating the stream returns at once when this task is cancelled, even while the decoder is parked.
@@ -380,13 +390,13 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     }
 
     func clientOptions(responseFormat: LlamaClient.ResponseFormat?, expertCacheBytes: Int) -> LlamaClient.Options {
-        guard experts != .gpu else { return LlamaClient.Options(responseFormat: responseFormat) }
+        guard experts != .gpu else { return LlamaClient.Options(responseFormat: responseFormat, maxOutputRows: 1) }
         // Host-op offload copied whole expert tensors to the GPU for every prompt chunk of inkling2_loop until
         // b13580, which lifts that exclusion (#33256); untried on a device, so it stays off.
         return LlamaClient.Options(responseFormat: responseFormat, experts: experts, offloadHostOps: false,
                                    physicalBatch: Self.offloadPhysicalBatch,
                                    // llama.cpp refuses the context of a dense model that asks for a cache.
-                                   moeCacheBytes: model.experts == nil ? 0 : expertCacheBytes)
+                                   moeCacheBytes: model.experts == nil ? 0 : expertCacheBytes, maxOutputRows: 1)
     }
 
     /// `nil` when `parameter` asks for no cache; throws when it asks for one that cannot work or fit now.
@@ -452,17 +462,19 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
 
 extension LlamaCppBackend: RuntimeReporting {
     var runtimeReport: BackendRuntimeReport? {
-        guard let parameter = loadedParameter, let engine else { return nil }
-        var report = Self.runtimeReport(parameter: parameter, expertsOnCPU: experts != .gpu,
-                                        template: engine.renderer.template, expertCache: model.expertCache,
-                                        reading: trackedCacheLoad?.reading)
+        guard let loaded else { return nil }
+        var report = Self.runtimeReport(parameter: loaded.parameter, sampling: sampling, expertsOnCPU: experts != .gpu,
+                                        template: loaded.engine.renderer.template, expertCache: model.expertCache,
+                                        reading: loaded.expertCache?.reading)
         report.engineFeatures = LlamaBinaryInfo.systemInfo
         report.engineBinaryUUID = LlamaBinaryInfo.imageUUID
         return report
     }
 
-    /// What `parameter`, the template and the expert cache's log lines give, apart from the binary facts.
-    nonisolated static func runtimeReport(parameter: LlamaClient.Parameter, expertsOnCPU: Bool, template: String?,
+    /// What `parameter`, the template and the expert cache's log lines give, apart from the binary facts. `sampling`
+    /// is what this handle's turns use; `parameter` has the values of the handle that loaded the context.
+    nonisolated static func runtimeReport(parameter: LlamaClient.Parameter, sampling: SamplingSettings,
+                                          expertsOnCPU: Bool, template: String?,
                                           expertCache: ExpertCacheOptions? = nil,
                                           reading: ExpertCacheReading? = nil) -> BackendRuntimeReport {
         var report = BackendRuntimeReport(backend: BackendKind.llamaCpp.rawValue)
@@ -483,11 +495,11 @@ extension LlamaCppBackend: RuntimeReporting {
         report.flashAttention = "auto"
         report.kvCacheType = "f16"
         report.speculative = "none"
-        report.temperature = BackendRuntimeReport.stored(parameter.temperature)
-        report.topP = BackendRuntimeReport.stored(parameter.topP)
+        report.temperature = BackendRuntimeReport.stored(sampling.temperature)
+        report.topP = BackendRuntimeReport.stored(sampling.topP)
         report.topK = parameter.topK
         // The fork chains min_p at 1 - top_p (Context.swift).
-        report.minP = BackendRuntimeReport.stored(1 - parameter.topP)
+        report.minP = BackendRuntimeReport.stored(1 - sampling.topP)
         report.typicalP = BackendRuntimeReport.stored(parameter.typicalP)
         report.repeatPenalty = BackendRuntimeReport.stored(parameter.penaltyRepeat)
         report.repeatLastN = parameter.penaltyLastN
@@ -507,6 +519,18 @@ extension LlamaCppBackend: RuntimeReporting {
         #else
         "default"
         #endif
+    }
+}
+
+extension LlamaCppBackend: SamplingSiblingBackend {
+    func sibling(sampling: SamplingSettings) -> (any InferenceBackend)? {
+        guard isLoaded, tools.isEmpty else { return nil }
+        return LlamaCppBackend(sharing: self, sampling: sampling)
+    }
+
+    func sharesWeights(with other: any InferenceBackend) -> Bool {
+        guard let other = other as? LlamaCppBackend else { return false }
+        return isLoaded && other.isLoaded && shared === other.shared
     }
 }
 

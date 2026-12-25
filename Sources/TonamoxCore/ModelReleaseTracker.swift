@@ -32,6 +32,7 @@ final class ModelReleaseTracker {
     }
 
     func hold(_ engine: any GGUFTurnEngine, for timeout: Duration = .seconds(5)) {
+        engine.retire()
         if let resources = engine.modelResources { watched.watch(resources) }
         pending.append(PendingEngine(engine: engine, deadline: .now + timeout))
         sweep(now: .now)
@@ -54,13 +55,13 @@ final class ModelReleaseTracker {
         }
     }
 
-    /// Drops the idle engines, which frees their model here, then the ones past their deadline. A tool engine can
-    /// rebuild its client during a turn, so the resources are read again as each engine leaves.
+    /// Drops the idle engines, which frees their model here, then the ones past their deadline. A tool engine
+    /// released while it loads its client again stays past its deadline: the client to watch does not exist yet.
     private func sweep(now: ContinuousClock.Instant) {
         pending.removeAll { entry in
-            guard entry.engine.isIdle || entry.deadline <= now else { return false }
             if let resources = entry.engine.modelResources { watched.watch(resources) }
-            return true
+            if entry.engine.isIdle { return true }
+            return entry.deadline <= now && entry.engine.modelResources !== entry.engine
         }
     }
 
@@ -109,4 +110,12 @@ final class WeakResourceSet: @unchecked Sendable {
 @MainActor
 protocol WeightSharingBackend {
     func sharesWeights(with other: any InferenceBackend) -> Bool
+}
+
+/// A backend that can hand out another handle on its loaded context, for turns at another sampling.
+@MainActor
+protocol SamplingSiblingBackend: WeightSharingBackend {
+    /// A loaded handle at `sampling`, which shares the weights, the KV cache and the turn order and has its own
+    /// statistics; `nil` before a load and for a backend with tools. Unload it like any other.
+    func sibling(sampling: SamplingSettings) -> (any InferenceBackend)?
 }

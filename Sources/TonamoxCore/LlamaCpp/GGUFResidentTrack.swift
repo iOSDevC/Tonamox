@@ -12,13 +12,17 @@ protocol GGUFResumableCache: AnyObject {
     func decode(text: String) throws
 }
 
-/// What a turn core needs from a llama.cpp `Context`: the resumable cache, a reset, and its sampled pieces.
+/// What a turn core needs from a llama.cpp `Context`: the resumable cache, its resets, and its sampled pieces.
 protocol GGUFTurnCache: GGUFResumableCache {
     associatedtype Pieces: AsyncIteratorProtocol where Pieces.Element == String
     /// Empties the KV cache; a token still queued in the batch stays queued.
     func clear()
     /// Decodes the tokens queued in the batch.
     @discardableResult func decode() throws -> Int32
+    /// Starts the sampler over: no penalties, a grammar at its root, a fixed seed from its start.
+    func resetSampling()
+    /// The values the next samples use. Throws, with the old ones in place, when it cannot change them.
+    func setSampling(temperature: Float, topP: Float) throws
     /// Samples from the last logits; each piece's token is queued at ``position`` until the next call decodes it.
     func pieces() -> Pieces
 }

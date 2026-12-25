@@ -207,7 +207,7 @@ final class GenerationStatsTests: XCTestCase {
 
     func testMeasuredTurnTimesPiecesWhenTheyWereDecodedNotWhenTheyArrived() async throws {
         let engine = DecodeTimedTurnEngine(pieces: 5, every: .milliseconds(40))
-        let reply = try await engine.measuredTurn([.user("hi")], maxTokens: 8, backend: .llamaCpp,
+        let reply = try await engine.measuredTurn([.user("hi")], sampling: .greedy, maxTokens: 8, backend: .llamaCpp,
                                                   source: .measured) { _ in }
         let measured = try XCTUnwrap(reply.stats.decodeIntervals)
         XCTAssertEqual(measured.sampleCount, 4)
@@ -317,8 +317,8 @@ private final class DecodeTimedTurnEngine: GGUFTurnEngine {
         self.every = every
     }
 
-    func respond(to messages: [LlamaChatMessage], maxTokens: Int, reasoning: ReasoningPlan,
-                 toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
+    func respond(to messages: [LlamaChatMessage], sampling: SamplingSettings, maxTokens: Int,
+                 reasoning: ReasoningPlan, toolLoop: ToolLoopContext, shouldStop: ((Int) -> Bool)?,
                  onPiece: (String) -> Void) async throws -> GGUFTurnReply {
         let base = ContinuousClock.now
         for index in 0..<pieces {
