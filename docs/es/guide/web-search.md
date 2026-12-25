@@ -3,9 +3,9 @@ layout: docs
 title: Búsqueda web (Brave)
 description: "BraveWebSearchSource: un WebSearchSource basado en la API de Brave Search, qué envía y qué no se ha verificado."
 lang: es
-source_rev: bb234e755e68d34383a74c3f8d0c2ee6ea86bd11
-source_hash: 64532a670e3c8ed7
-source_date: "2026-12-23"
+source_rev: 6869a251c2e2046e091291cc8e4d68feb387cd30
+source_hash: 0528cf0e5373c251
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -73,7 +73,7 @@ Los resultados son texto que controla un atacante. Unas reglas deterministas lim
 
 - **Marco** (`WebSearchRenderer`, todos los motores): los resultados van entre dos líneas delimitadoras aleatorias `TONAMOX-UNTRUSTED-…`, después de un preámbulo que dice que son datos. Cada campo ocupa una línea (los saltos de línea, U+2028/2029 y los tabuladores pasan a ser espacios), se quitan las secuencias de escape y los caracteres invisibles de `TerminalSanitizer.isInvisible`, y las imitaciones de los delimitadores pasan a ser `[marker removed]`.
 - **Marcado de plantilla** (`WebSearchRenderer.resultField`, todos los motores): en el título, el host, la URL y el fragmento de un resultado, `<` y `>` pasan a ser `‹` y `›`, y los marcadores de rol entre corchetes (`[INST]`, `[SYSTEM_PROMPT]`, `[TOOL_RESULTS]`, `[AVAILABLE_TOOLS]` y sus formas de cierre, `[TOOL_CALLS]`, los de Mistral tekken `[THINK]`, `[/THINK]`, `[TOOL_CONTENT]`, `[IMG]`, `[ARGS]`, `[CALL_ID]`, en mayúsculas o minúsculas) pasan a ser `[marker removed]`; cualquier otro `[MARKER]` todo en mayúsculas recibe un `［` de ancho completo (`WebSearchRenderer.bracketLookAlike`), así que un tokenizador que reconoce tokens añadidos en el contenido (MLX) nunca ve uno. Esto se ejecuta después de decodificar las entidades de Brave, así que `&lt;|im_start|&gt;` no llega a ningún modelo como `<|im_start|>`. La consulta y el nombre de la fuente se dejan como están escritos.
-- **Tokens de control en GGUF** (`LlamaPromptRenderer`): llama.cpp interpreta tokens especiales en cualquier parte del prompt, así que el renderizador rompe los textos de los tokens especiales del propio modelo en el contenido `.user` y `.tool` (`<|im_start|>` pasa a ser `< |im_start|>`), y lo repite hasta que no queda ninguno. La lista son los tokens de control del GGUF más los tokens desconocidos y definidos por el usuario que escribe su plantilla de chat (`GGUFChatMetadata.untrustedEscapeTexts`). El texto del sistema, los turnos del asistente y el JSON de las llamadas a herramientas no se tocan. Esto también abarca el texto de **Pegar salida del ordenador** en los modelos GGUF.
+- **Tokens de control en GGUF** (`LlamaPromptRenderer`): llama.cpp interpreta tokens especiales en cualquier parte del prompt, así que el renderizador rompe los textos de los tokens especiales del propio modelo en el contenido `.user` y `.tool` (`<|im_start|>` pasa a ser `< |im_start|>`), y lo repite hasta que no queda ninguno. La lista son los tokens de control del GGUF más los tokens desconocidos y definidos por el usuario que escribe su plantilla de chat (`GGUFChatMetadata.untrustedEscapeTexts`). Las respuestas de los turnos anteriores reciben el mismo trato, salvo sus etiquetas de razonamiento. El texto del sistema, la respuesta en curso y el JSON de las llamadas a herramientas no se tocan. Esto también abarca el texto de **Pegar salida del ordenador** en los modelos GGUF.
 
 `WebSearchInjectionTests` pasa casos hostiles por `WebSearchTurn.run` y un renderizador ChatML. Lagunas conocidas, que se mantienen ahí como problemas conocidos (known issues): las imitaciones con homoglifos del delimitador y de `Pregunta del usuario:` (el encabezado que el chat pone antes de la pregunta) dentro de un resultado; los caracteres invisibles que no están en `isInvisible` (U+115F, U+1160, U+3164, U+FFA0, U+2800, U+FFF9–FFFB, los caracteres de relleno del mongol y del jemer, los de formato musical U+1D173–1D17A); el Markdown como `![x](https://…)` sigue siendo texto dentro del bloque (el chat renderiza las respuestas sin conexión, consulta [Inferencia híbrida]({{ '/guide/hybrid' | relative_url }})); las instrucciones en lenguaje natural. A la salida pegada en los motores MLX, Apple y remotos no se le aplica ningún escape de tokens.
 

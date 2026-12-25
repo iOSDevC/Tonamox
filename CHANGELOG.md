@@ -79,6 +79,21 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### TonamoxTerminal: chat, models and downloads
 
+- **«Recordar la conversación» / “Remember the Conversation”.** A switch in «Añadir al chat» › «Configuración» of Tonamox Remote, off at first.
+  With a downloaded model, each message also sends the recent questions and answers that fit in the context, and a line in
+  the chat shows where the model's memory starts or says that nothing fits. Never sent to remote models or Apple
+  Intelligence, and not available for models that read their experts from storage. Pasted output, web results, images,
+  tasks, Test Mode and failed replies are not sent again. In the four languages; the Korean and Chinese texts were not
+  reviewed by a native speaker, and it has not been tried with a real model. See
+  [Model Catalog](docs/guide/models.md#the-example-apps).
+- **New in Core:** `ChatExchange`, `Tonamox.generate(_:history:…)`, `Tonamox.lastHistoryKept` and
+  `Model.historySupport(profile:)` send earlier exchanges without a `ConversationStore`.
+- **Changed: MLX drops the oldest exchanges of a conversation that does not fit its window**, as GGUF does, in every
+  multi-turn call and the web server. Before, it overwrote the start of the prompt, system prompt included. A single turn
+  is unchanged. Tested without a real model.
+- **Earlier answers cannot forge a turn on GGUF.** The model's own special-token texts are now broken in the answers of
+  earlier turns too, in every multi-turn call and the web server; before, only in user and tool content. MLX has no such
+  protection, for user text either.
 - **A chat that cannot be saved asks before you leave it.** Starting a new or a temporary chat, or opening one from the
   history, saves the current one first. If that save is refused, Tonamox Remote asks “Leave without saving this
   conversation?”, says why and offers **Retry**, **Leave Without Saving** and **Cancel**; before, the unsaved turns were

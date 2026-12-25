@@ -3,9 +3,9 @@ layout: docs
 title: 대화 및 기록
 description: "ConversationStore로 여러 턴 대화의 기록을 저장하고, 컨텍스트 창 관리, 자동 제목, 요약을 사용하는 방법입니다."
 lang: ko
-source_rev: d65dbbf46a92c9e0e7591854f0e82c1d25d2b350
-source_hash: dc93e24a879e5a83
-source_date: "2026-12-23"
+source_rev: 31cd94a7f1555ec36230c40cecda0d9edb50c621
+source_hash: a68d8093d04b9344
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -87,8 +87,18 @@ for try await token in llm.stream("Tell me more", in: conv.id) {
 
 도구와 함께 로드한 GGUF 모델 중 호출 형식이 LocalLLMClient의 `LlamaClient` 타입에서 처리되는 모델(예: Llama 3.1 또는 Mistral의 형식)에서는 답변이 즉시 잘리고 저장되지만, llama.cpp는 생성이 끝나거나 컨텍스트 창이 가득 찰 때까지 디코딩을 계속하며, 해당 인스턴스의 다음 턴은 그 작업이 끝나기를 기다립니다. `<tool_call>` 템플릿(Qwen2.5 및 Qwen4의 템플릿과 도구를 지원하지 않는 템플릿)에서는 도구가 없을 때와 마찬가지로 디코딩이 중단됩니다. 즉, 토큰을 최대 하나 더 처리한 후 또는 실행 중인 프리필이 끝날 때 중단됩니다. [여러 턴 대화]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf) 섹션을 참고하십시오.
 
+대화를 `ConversationStore`에 저장하지 않고 직접 관리하려면 이전 질문과 답변을 오래된 것부터 순서대로 프롬프트와 함께 전달하십시오. 답변 앞부분의 추론은 제거되고, 아무것도 저장되지 않으며, 한쪽이 비어 있는 항목은 제외됩니다.
+
+```swift
+let earlier = [ChatExchange(question: "What is 2+2?", answer: "4")]
+try await llm.generate("Why?", history: earlier) { print($0, terminator: "") }
+print(llm.lastHistoryKept ?? 0)   // exchanges the model really read
+```
+
+`Model.historySupport(profile:)` 메서드는 그 비용을 알려 줍니다. `.reusesPrompt`(읽은 내용을 대부분 유지), `.rereadsPrompt`(메시지마다 대화 전체를 다시 읽음), `.tooSlow`(저장 공간에 있는 전문가를 사용해 다시 읽으므로 몇 분이 걸릴 수 있음) 중 하나입니다.
+
 {: .note }
-> MLX 및 GGUF 모델은 턴을 역할과 함께 전달받습니다. GGUF에서는 `summarizeAndPrune` 메서드의 요약을 포함한 모든 시스템 턴이 맨 앞의 시스템 턴 하나로 합쳐지므로, 요약은 시스템 프롬프트를 대체하지 않고 시스템 프롬프트에 추가됩니다. 그래도 창이 모델의 컨텍스트를 초과하면 GGUF 백엔드는 시스템 턴과 새 메시지는 유지하면서, 컨텍스트에 들어갈 때까지 가장 오래된 질문과 답변부터 제외합니다. [여러 턴 대화]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf) 섹션을 참고하십시오. MLX는 아무것도 잘라내지 않습니다. KV 창(`maxKVSize`)을 넘으면 오류 없이 가장 오래된 토큰을 덮어쓰며, 이때 `llm.lastContextOverflow` 속성이 들어가지 못한 토큰 수를 알려 줍니다. Qwen 3.5 텍스트 모델, Gemma 3 및 4, LFM2는 이 창을 무시하며 이 속성을 `nil` 값으로 둡니다([메모리 › MLX KV 창]({{ '/guide/memory' | relative_url }}#mlx-kv-window) 참고).
+> MLX 및 GGUF 모델은 턴을 역할과 함께 전달받습니다. GGUF에서는 `summarizeAndPrune` 메서드의 요약을 포함한 모든 시스템 턴이 맨 앞의 시스템 턴 하나로 합쳐지므로, 요약은 시스템 프롬프트를 대체하지 않고 시스템 프롬프트에 추가됩니다. 그래도 창이 모델의 컨텍스트를 초과하면 GGUF 백엔드는 시스템 턴과 새 메시지는 유지하면서, 컨텍스트에 들어갈 때까지 가장 오래된 질문과 답변부터 제외합니다. [여러 턴 대화]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf) 섹션을 참고하십시오. MLX도 프롬프트와 답변에 필요한 공간이 KV 창(`maxKVSize`)을 넘는 동안 가장 오래된 질문과 답변부터 제외합니다. 그래도 남은 내용이 창을 넘으면 오류 없이 가장 오래된 토큰을 덮어쓰며, 이때 `llm.lastContextOverflow` 속성이 들어가지 못한 토큰 수를 알려 줍니다. Qwen 3.5 텍스트 모델, Gemma 3 및 4, LFM2는 이 창을 무시하며 이 속성을 `nil` 값으로 둡니다([메모리 › MLX KV 창]({{ '/guide/memory' | relative_url }}#mlx-kv-window) 참고).
 
 ---
 

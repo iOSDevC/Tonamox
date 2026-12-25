@@ -770,8 +770,8 @@ itself.
   - **TonamoxLibrary** (`io.iosdevc.TonamoxLibrary`, iOS and macOS): `DocsTab`, with its download placeholder
     and **Import embedding model…**.
   - **TonamoxTerminal** (`io.iosdevc.Tonamox.Remote`, iOS only; links TonamoxCore, TonamoxUI, TonamoxAppleIntelligence,
-    TonamoxServer and `TerminalBridgeKit`, and compiles `CommonUI`): a single-turn chat that answers with shell
-    commands, plus the **Shared Models** list (storage scope, models folder, whether a Hugging Face token is stored,
+    TonamoxServer and `TerminalBridgeKit`, and compiles `CommonUI`): a chat that answers with shell
+    commands (each message goes alone unless **Remember the Conversation** is on), plus the **Shared Models** list (storage scope, models folder, whether a Hugging Face token is stored,
     GGUF files and MLX snapshots on disk). Its interface is in English, Spanish, Korean or Simplified Chinese, following
     the device language, and in Spanish for any other language; this guide quotes the English texts. Prompts, probe
     texts and grader reasons stay in Spanish in every language. It has no Mac destination, including "Designed for
@@ -908,8 +908,8 @@ itself.
       conversations and 2 MiB of text each (`HistoryLimits.standard`): at either limit the save is refused and said in
       the note above the composer, nothing is deleted on its own, and the conversation stays open in memory. A file
       written by a newer version of the app, or a damaged one, is listed as unreadable and never overwritten. A launch
-      starts a new conversation. A reopened conversation is still single-turn: the note “Each message is sent on its
-      own” says the next prompt goes to the model without the earlier turns. Not saved: image bytes, and Test Mode
+      starts a new conversation. In a reopened conversation the note “Each message is sent on its own” says that
+      the next prompt goes to the model without the earlier turns; it is hidden when **Remember the Conversation** applies. Not saved: image bytes, and Test Mode
       turns, that is, a question sent from a chip and everything after it until the next prompt (nothing on screen says
       so). The rest of the conversation is saved as usual (`SavableTranscript`), prompts typed with the toggle on
       included. **Leaving a chat that cannot be saved.** Starting a new or a temporary chat, or opening one from the
@@ -1754,10 +1754,25 @@ itself.
       their text with the address, never tappable. A LaTeX `\boxed{…}` shows its content in bold; selecting and copying
       gives the shown text. Commands are still parsed from the raw answer's code blocks, which formatting never touches.
       Bold that CommonMark leaves open next to Korean or Chinese (`**중요:**이`) is closed after the parse (`CJKBold` in
-      `TerminalBridgeKit`). The reply being streamed stays plain text until it ends. The chat is single-turn, so no
-      reasoning is ever sent back to a model. In DEBUG builds the echo engine replies to a prompt starting with
+      `TerminalBridgeKit`). The reply being streamed stays plain text until it ends. No reasoning is ever sent back to
+      a model, with **Remember the Conversation** on either. In DEBUG builds the echo engine replies to a prompt starting with
       `<think>` with the prompt itself in three-character chunks (`\n` typed as two characters becomes a line break), to
       exercise the block without a model.
+    - **Remember the Conversation** (**Add to Chat** › **Settings**, `terminal.conversationMemory`, off at first, one setting for
+      every chat). With a downloaded model, each message also sends the recent questions and answers that fit. It never
+      sends them to a remote model or to Apple Intelligence, and the switch is off for a model that reads its experts
+      from storage (`Model.historySupport`), because it would read the conversation again each time; the reason is under
+      the switch. A model that keeps a recurrent state (Qwen3.5, LFM2) can use it but reads every remembered message
+      again, so the reply takes longer to start. The answer and the reasoning keep their limits: the earlier turns get
+      what is left of the context, at most 4,096 estimated tokens. The first remembered turn stays the same until they stop
+      fitting; then it moves forward to use about half of that room, so a model that can reuse what it read does. The
+      line “The model remembers from here” marks it, and another line says when nothing fits and what to change. Pasted
+      output, web results and images are not sent again: the model gets the typed question, the answer and a line that says
+      what is missing. Tasks, Test Mode and replies that failed are left out, and a message with an image goes alone. A
+      reply that remembers a turn made from web results carries its web mark, so its commands ask first, and a model
+      without safety filters, which may not search the web, does not get those turns. A task or a Test Mode question is not
+      marked in the saved chat, so after reopening it can be remembered like any other turn (`ConversationMemory` in
+      `TerminalBridgeKit`). Not tried with a real model yet: neither the quality nor the wait on an iPhone is known.
     - Each command block has a send button. A paired Mac running `tonamox-bridge run` types the command into
       window 0 of a dedicated GNU `screen` session and never presses Enter: you run it yourself on the Mac.
     - The helper lives in `Sources/TonamoxExample/TerminalBridge`, a separate package with no dependencies

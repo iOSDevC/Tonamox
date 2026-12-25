@@ -3,9 +3,9 @@ layout: docs
 title: 对话与历史记录
 description: "使用ConversationStore持久保存多轮聊天的历史记录、管理上下文窗口、自动生成标题以及生成摘要。"
 lang: zh-Hans
-source_rev: d65dbbf46a92c9e0e7591854f0e82c1d25d2b350
-source_hash: dc93e24a879e5a83
-source_date: "2026-12-23"
+source_rev: 31cd94a7f1555ec36230c40cecda0d9edb50c621
+source_hash: a68d8093d04b9344
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -87,8 +87,18 @@ for try await token in llm.stream("Tell me more", in: conv.id) {
 
 如果GGUF模型加载时带有工具，且其调用格式在LocalLLMClient的`LlamaClient`上运行（例如Llama 3.1或Mistral的格式），回答会立即截断并保存，但llama.cpp会继续解码，直到生成结束或上下文窗口已满，该实例上的下一轮会等待它完成。使用`<tool_call>`模板时（Qwen2.5和Qwen4的模板，以及不支持工具的模板），解码会像没有工具时一样停止：最多再生成一个token之后，或正在运行的预填充结束时。请参阅[多轮对话]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf)。
 
+如果想自行保存对话，而不使用`ConversationStore`，请将之前的问答按从旧到新的顺序与提示词一起传入。回答开头的推理内容会被移除，不会保存任何内容，任一侧为空的问答会被略过：
+
+```swift
+let earlier = [ChatExchange(question: "What is 2+2?", answer: "4")]
+try await llm.generate("Why?", history: earlier) { print($0, terminator: "") }
+print(llm.lastHistoryKept ?? 0)   // exchanges the model really read
+```
+
+`Model.historySupport(profile:)`说明这样做的代价：`.reusesPrompt`（保留大部分已读取的内容）、`.rereadsPrompt`（每条消息都会重新读取整个对话）或`.tooSlow`（重新读取时专家位于储存空间中，可能需要几分钟）。
+
 {: .note }
-> MLX和GGUF模型收到的各轮对话都带有各自的角色。在GGUF上，所有系统轮次（包括`summarizeAndPrune`的摘要）都会合并为开头的一个系统轮次，因此摘要会添加到你的系统提示词中，而不是替换它。如果窗口仍然超出模型的上下文，GGUF后端会从最旧的问答开始舍弃，直到能够容纳，同时保留系统轮次和你的新消息。请参阅[多轮对话]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf)。MLX不会裁剪任何内容：超过其KV窗口（`maxKVSize`）后，它会覆盖最旧的token，且不报错；随后`llm.lastContextOverflow`会说明有多少token已无法容纳。Qwen 3.5文本模型、Gemma 3和4，以及LFM2会忽略该窗口，并使该值保持为`nil`（请参阅[内存 › MLX KV窗口]({{ '/guide/memory' | relative_url }}#mlx-kv-window)）。
+> MLX和GGUF模型收到的各轮对话都带有各自的角色。在GGUF上，所有系统轮次（包括`summarizeAndPrune`的摘要）都会合并为开头的一个系统轮次，因此摘要会添加到你的系统提示词中，而不是替换它。如果窗口仍然超出模型的上下文，GGUF后端会从最旧的问答开始舍弃，直到能够容纳，同时保留系统轮次和你的新消息。请参阅[多轮对话]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf)。当提示词加上为回答预留的空间超过其KV窗口（`maxKVSize`）时，MLX也会从最旧的问答开始舍弃。如果剩余内容仍超过该窗口，它会覆盖最旧的token，且不报错；随后`llm.lastContextOverflow`会说明有多少token已无法容纳。Qwen 3.5文本模型、Gemma 3和4，以及LFM2会忽略该窗口，并使该值保持为`nil`（请参阅[内存 › MLX KV窗口]({{ '/guide/memory' | relative_url }}#mlx-kv-window)）。
 
 ---
 

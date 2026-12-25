@@ -3,9 +3,9 @@ layout: docs
 title: Conversaciones e historial
 description: "Historial de chat persistente de varios turnos con ConversationStore, gestión de la ventana de contexto, título automático y resúmenes."
 lang: es
-source_rev: d65dbbf46a92c9e0e7591854f0e82c1d25d2b350
-source_hash: dc93e24a879e5a83
-source_date: "2026-12-23"
+source_rev: 31cd94a7f1555ec36230c40cecda0d9edb50c621
+source_hash: a68d8093d04b9344
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -87,8 +87,18 @@ Al cancelar la tarea que ejecuta un bucle `stream(_:in:)` (un botón para detene
 
 En un modelo GGUF cargado con herramientas cuyo formato de llamada se ejecuta en `LlamaClient` de LocalLLMClient (por ejemplo, el de Llama 3.1 o el de Mistral), la respuesta se corta y se guarda de inmediato, pero llama.cpp sigue decodificando hasta que termina la generación o se llena la ventana de contexto, y el turno siguiente en esa instancia espera a que acabe. Con plantillas `<tool_call>` (la de Qwen2.5, la de Qwen4 y las plantillas sin compatibilidad con herramientas), la decodificación se detiene igual que sin herramientas: después de un token más como máximo, o cuando termina un prefill en curso. Consulta [Conversaciones de varios turnos]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf).
 
+Para guardar tú la conversación en lugar de usar un `ConversationStore`, pasa los intercambios anteriores junto con el prompt, del más antiguo al más reciente. El razonamiento al principio de una respuesta se quita, no se guarda nada y se omite un intercambio que tenga un lado vacío:
+
+```swift
+let earlier = [ChatExchange(question: "What is 2+2?", answer: "4")]
+try await llm.generate("Why?", history: earlier) { print($0, terminator: "") }
+print(llm.lastHistoryKept ?? 0)   // exchanges the model really read
+```
+
+`Model.historySupport(profile:)` indica lo que cuesta: `.reusesPrompt` (se conserva la mayor parte de lo leído), `.rereadsPrompt` (toda la conversación se vuelve a leer con cada mensaje) o `.tooSlow` (se vuelve a leer con los expertos en el almacenamiento, lo que puede tardar minutos).
+
 {: .note }
-> Los modelos MLX y GGUF reciben los turnos con sus roles. En GGUF, todos los turnos del sistema, incluido un resumen de `summarizeAndPrune`, se fusionan en un solo turno del sistema al principio, así que el resumen se añade a tus instrucciones del sistema en lugar de reemplazarlas. Si la ventana sigue superando el contexto del modelo, los backends GGUF descartan los intercambios más antiguos hasta que quepa, y conservan el turno del sistema y tu mensaje nuevo. Consulta [Conversaciones de varios turnos]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf). MLX no recorta nada: más allá de su ventana KV (`maxKVSize`), sobrescribe los tokens más antiguos sin ningún error, y `llm.lastContextOverflow` indica después cuántos ya no cabían. Los modelos de texto Qwen 3.5, Gemma 3 y 4, y LFM2 ignoran la ventana y dejan ese valor en `nil` (consulta [Memoria › Ventana KV de MLX]({{ '/guide/memory' | relative_url }}#mlx-kv-window)).
+> Los modelos MLX y GGUF reciben los turnos con sus roles. En GGUF, todos los turnos del sistema, incluido un resumen de `summarizeAndPrune`, se fusionan en un solo turno del sistema al principio, así que el resumen se añade a tus instrucciones del sistema en lugar de reemplazarlas. Si la ventana sigue superando el contexto del modelo, los backends GGUF descartan los intercambios más antiguos hasta que quepa, y conservan el turno del sistema y tu mensaje nuevo. Consulta [Conversaciones de varios turnos]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf). MLX también descarta los intercambios más antiguos mientras el prompt y el espacio para la respuesta superen su ventana KV (`maxKVSize`). Si lo que queda sigue superando la ventana, sobrescribe los tokens más antiguos sin ningún error, y `llm.lastContextOverflow` indica después cuántos ya no cabían. Los modelos de texto Qwen 3.5, Gemma 3 y 4, y LFM2 ignoran la ventana y dejan ese valor en `nil` (consulta [Memoria › Ventana KV de MLX]({{ '/guide/memory' | relative_url }}#mlx-kv-window)).
 
 ---
 

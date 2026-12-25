@@ -100,8 +100,9 @@ an instruction written in a result is not.
 - **Control tokens on GGUF** (`LlamaPromptRenderer`): llama.cpp parses special tokens anywhere in the prompt, so the
   renderer breaks the model's own special-token texts in `.user` and `.tool` content (`<|im_start|>` becomes
   `< |im_start|>`), repeating until none is left. The list is the GGUF's control tokens plus the unknown and
-  user-defined tokens its chat template writes (`GGUFChatMetadata.untrustedEscapeTexts`). System text, assistant
-  turns and tool-call JSON are not touched. This also covers **Paste Computer Output** text on GGUF models.
+  user-defined tokens its chat template writes (`GGUFChatMetadata.untrustedEscapeTexts`). The answers of
+  earlier turns are treated the same, except for their reasoning tags. System text, the reply in progress and tool-call
+  JSON are not touched. This also covers **Paste Computer Output** text on GGUF models.
 
 `WebSearchInjectionTests` runs hostile fixtures through `WebSearchTurn.run` and a ChatML renderer. Known gaps, kept
 there as known issues: homoglyph look-alikes of the boundary and of `Pregunta del usuario:` (the heading the chat puts

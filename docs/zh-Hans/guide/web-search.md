@@ -3,9 +3,9 @@ layout: docs
 title: 网页搜索（Brave）
 description: "BraveWebSearchSource：基于Brave Search API的WebSearchSource、它发送的内容，以及尚未验证的内容。"
 lang: zh-Hans
-source_rev: bb234e755e68d34383a74c3f8d0c2ee6ea86bd11
-source_hash: 64532a670e3c8ed7
-source_date: "2026-12-23"
+source_rev: 6869a251c2e2046e091291cc8e4d68feb387cd30
+source_hash: 0528cf0e5373c251
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -73,7 +73,7 @@ Brave的`offset`是以`count`为每页大小的页索引，范围为0到9。只�
 
 - **包装**（`WebSearchRenderer`，所有运行引擎）：结果位于两个随机的`TONAMOX-UNTRUSTED-…`边界行之间，前面有一段说明，指出它们是数据。每个字段占一行（换行符、U+2028/2029和制表符会变为空格），转义序列和`TerminalSanitizer.isInvisible`所涵盖的不可见字符会被移除，形似边界的内容会变为`[marker removed]`。
 - **模板标记**（`WebSearchRenderer.resultField`，所有运行引擎）：在结果的标题、主机、URL和摘要中，`<`和`>`会变为`‹`和`›`，方括号形式的角色标记（`[INST]`、`[SYSTEM_PROMPT]`、`[TOOL_RESULTS]`、`[AVAILABLE_TOOLS]`及其结束形式，`[TOOL_CALLS]`，Mistral tekken的`[THINK]`、`[/THINK]`、`[TOOL_CONTENT]`、`[IMG]`、`[ARGS]`、`[CALL_ID]`，不区分大小写）会变为`[marker removed]`；任何其他全大写的`[MARKER]`会改用全角的`［`（`WebSearchRenderer.bracketLookAlike`），因此会在内容中匹配附加token（added token）的分词器（MLX）绝不会看到这类标记。这一步在Brave的实体解码之后运行，因此`&lt;|im_start|&gt;`绝不会以`<|im_start|>`的形式到达任何模型。查询和来源名称保持原样。
-- **GGUF上的控制token**（`LlamaPromptRenderer`）：llama.cpp会解析提示词中任何位置的特殊token，因此渲染器会拆开`.user`和`.tool`内容中模型自身的特殊token文本（`<|im_start|>`会变为`< |im_start|>`），并反复处理，直到一个不剩。该列表由GGUF的控制token，以及其聊天模板写出的未知token和用户定义token组成（`GGUFChatMetadata.untrustedEscapeTexts`）。系统文本、助手轮次和工具调用的JSON不会改动。这也涵盖GGUF模型上“**粘贴电脑输出**”的文本。
+- **GGUF上的控制token**（`LlamaPromptRenderer`）：llama.cpp会解析提示词中任何位置的特殊token，因此渲染器会拆开`.user`和`.tool`内容中模型自身的特殊token文本（`<|im_start|>`会变为`< |im_start|>`），并反复处理，直到一个不剩。该列表由GGUF的控制token，以及其聊天模板写出的未知token和用户定义token组成（`GGUFChatMetadata.untrustedEscapeTexts`）。之前各轮的回答也会同样处理，但其推理标签除外。系统文本、正在生成的回答和工具调用的JSON不会改动。这也涵盖GGUF模型上“**粘贴电脑输出**”的文本。
 
 `WebSearchInjectionTests`会让带有恶意内容的测试数据（fixture）经过`WebSearchTurn.run`和一个ChatML渲染器。已知的缺口在其中保留为已知问题：结果中与边界以及`Pregunta del usuario:`（聊天放在问题之前的标题）形似的同形字（homoglyph）；`isInvisible`未涵盖的不可见字符（U+115F、U+1160、U+3164、U+FFA0、U+2800、U+FFF9–FFFB、蒙古文和高棉文的填充字符、音乐格式字符U+1D173–1D17A）；`![x](https://…)`之类的Markdown在该文本块中仍为文本（聊天以离线方式渲染回答，请参阅[混合推理]({{ '/guide/hybrid' | relative_url }})）；自然语言形式的指令。在MLX、Apple和远程引擎上，粘贴的输出不会进行token转义。
 

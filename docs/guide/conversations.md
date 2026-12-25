@@ -112,8 +112,21 @@ templates without tool support) the decode stops as without tools: after at most
 prefill ends. See
 [Multi-turn conversations]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf).
 
+To keep the conversation yourself instead of in a `ConversationStore`, pass the earlier exchanges with the prompt, oldest
+first. Reasoning at the start of an answer is removed, nothing is saved, and an exchange with an empty side is left out:
+
+```swift
+let earlier = [ChatExchange(question: "What is 2+2?", answer: "4")]
+try await llm.generate("Why?", history: earlier) { print($0, terminator: "") }
+print(llm.lastHistoryKept ?? 0)   // exchanges the model really read
+```
+
+`Model.historySupport(profile:)` says what that costs: `.reusesPrompt` (most of what was read is kept), `.rereadsPrompt`
+(the whole conversation is read again with every message) or `.tooSlow` (read again with the experts in storage, which can
+take minutes).
+
 {: .note }
-> MLX and GGUF models receive the turns with their roles. On GGUF every system turn, a `summarizeAndPrune` summary included, merges into one leading system turn, so the summary is added to your system prompt rather than replacing it. If the window still exceeds the model's context, the GGUF backends drop the oldest exchanges until it fits, keeping the system turn and your new message. See [Multi-turn conversations]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf). MLX trims nothing: past its KV window (`maxKVSize`) it overwrites the oldest tokens without an error, and `llm.lastContextOverflow` then says how many no longer fit. Qwen 3.5 text models, Gemma 3 and 4, and LFM2 ignore the window and leave it `nil` (see [Memory › MLX KV window]({{ '/guide/memory' | relative_url }}#mlx-kv-window)).
+> MLX and GGUF models receive the turns with their roles. On GGUF every system turn, a `summarizeAndPrune` summary included, merges into one leading system turn, so the summary is added to your system prompt rather than replacing it. If the window still exceeds the model's context, the GGUF backends drop the oldest exchanges until it fits, keeping the system turn and your new message. See [Multi-turn conversations]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf). MLX also drops the oldest exchanges while the prompt and the room for the reply exceed its KV window (`maxKVSize`). If what is left still passes the window, it overwrites the oldest tokens without an error, and `llm.lastContextOverflow` then says how many no longer fit. Qwen 3.5 text models, Gemma 3 and 4, and LFM2 ignore the window and leave it `nil` (see [Memory › MLX KV window]({{ '/guide/memory' | relative_url }}#mlx-kv-window)).
 
 ---
 

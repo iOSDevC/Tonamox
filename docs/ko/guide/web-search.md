@@ -3,9 +3,9 @@ layout: docs
 title: 웹 검색(Brave)
 description: "Brave Search API를 사용하는 WebSearchSource 구현인 BraveWebSearchSource, 이 타입이 보내는 내용, 그리고 확인하지 않은 사항을 설명합니다."
 lang: ko
-source_rev: bb234e755e68d34383a74c3f8d0c2ee6ea86bd11
-source_hash: 64532a670e3c8ed7
-source_date: "2026-12-23"
+source_rev: 6869a251c2e2046e091291cc8e4d68feb387cd30
+source_hash: 0528cf0e5373c251
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -73,7 +73,7 @@ Brave의 `offset` 값은 `count`개 단위로 나눈 페이지의 인덱스이�
 
 - **구분자로 감싸기**(`WebSearchRenderer`, 모든 실행 엔진): 결과가 데이터임을 알리는 머리말 다음에, 무작위로 만든 `TONAMOX-UNTRUSTED-…` 경계 줄 두 개 사이에 결과를 넣습니다. 각 필드는 한 줄이며(줄바꿈, U+2028/2029, 탭은 공백으로 바뀜), 이스케이프와 `TerminalSanitizer.isInvisible`에 해당하는 보이지 않는 문자를 제거하고, 경계 줄과 비슷한 텍스트는 `[marker removed]`로 바꿉니다.
 - **템플릿 마크업**(`WebSearchRenderer.resultField`, 모든 실행 엔진): 결과의 제목, 호스트, URL, 발췌문에서 `<` 및 `>` 문자는 `‹` 및 `›` 문자로 바뀌고, 대괄호로 된 역할 표시(`[INST]`, `[SYSTEM_PROMPT]`, `[TOOL_RESULTS]`, `[AVAILABLE_TOOLS]` 및 각각의 닫는 형태, `[TOOL_CALLS]`, Mistral tekken의 `[THINK]`, `[/THINK]`, `[TOOL_CONTENT]`, `[IMG]`, `[ARGS]`, `[CALL_ID]`, 대소문자 무관)는 `[marker removed]`로 바뀝니다. 그 밖에 모두 대문자로 된 `[MARKER]` 형태는 여는 대괄호가 전각 `［` 문자로 바뀌므로(`WebSearchRenderer.bracketLookAlike`), 내용 안에서 추가 토큰(added token)을 인식하는 토크나이저(MLX)가 이를 보는 일은 절대 없습니다. 이 처리는 Brave의 엔티티를 디코딩한 후에 실행되므로, `&lt;|im_start|&gt;`가 `<|im_start|>`로 모델에 전달되는 일은 없습니다. 검색어와 소스 이름은 작성된 그대로 둡니다.
-- **GGUF의 제어 토큰**(`LlamaPromptRenderer`): llama.cpp는 프롬프트의 어느 위치에서든 특수 토큰을 파싱합니다. 따라서 렌더러는 `.user` 및 `.tool` 내용에 있는 모델 자체의 특수 토큰 텍스트를 하나도 남지 않을 때까지 반복하여 깨뜨립니다(`<|im_start|>`는 `< |im_start|>`로 바뀜). 대상 목록은 GGUF의 제어 토큰과, 채팅 템플릿이 쓰는 알 수 없는(unknown) 토큰 및 사용자 정의(user-defined) 토큰입니다(`GGUFChatMetadata.untrustedEscapeTexts`). 시스템 텍스트, 어시스턴트 턴, 도구 호출 JSON은 건드리지 않습니다. 이 처리는 GGUF 모델에서 **컴퓨터 출력 붙여넣기** 텍스트에도 적용됩니다.
+- **GGUF의 제어 토큰**(`LlamaPromptRenderer`): llama.cpp는 프롬프트의 어느 위치에서든 특수 토큰을 파싱합니다. 따라서 렌더러는 `.user` 및 `.tool` 내용에 있는 모델 자체의 특수 토큰 텍스트를 하나도 남지 않을 때까지 반복하여 깨뜨립니다(`<|im_start|>`는 `< |im_start|>`로 바뀜). 대상 목록은 GGUF의 제어 토큰과, 채팅 템플릿이 쓰는 알 수 없는(unknown) 토큰 및 사용자 정의(user-defined) 토큰입니다(`GGUFChatMetadata.untrustedEscapeTexts`). 이전 턴의 답변도 추론 태그를 제외하고 똑같이 처리합니다. 시스템 텍스트, 진행 중인 답변, 도구 호출 JSON은 건드리지 않습니다. 이 처리는 GGUF 모델에서 **컴퓨터 출력 붙여넣기** 텍스트에도 적용됩니다.
 
 `WebSearchInjectionTests` 테스트는 악의적인 픽스처를 `WebSearchTurn.run` 메서드와 ChatML 렌더러로 실행합니다. 알려진 허점은 다음과 같으며, 이 테스트에 알려진 문제(known issue)로 남겨 두었습니다. 먼저, 결과 안에 있는 동형 문자(homoglyph) 텍스트로, 경계 줄이나 `Pregunta del usuario:`(대화에서 질문 앞에 넣는 제목)와 비슷하게 보이는 것입니다. 다음은 `isInvisible`에 해당하지 않는 보이지 않는 문자(U+115F, U+1160, U+3164, U+FFA0, U+2800, U+FFF9–FFFB, 몽골 문자와 크메르 문자의 채움 문자, 음악 서식 문자 U+1D173–1D17A)입니다. `![x](https://…)` 같은 Markdown은 블록 안에 텍스트로 남습니다(대화는 답변을 오프라인으로 렌더링함. [하이브리드 추론]({{ '/guide/hybrid' | relative_url }}) 참고). 자연어로 된 지시도 알려진 허점입니다. MLX, Apple, 원격 실행 엔진에서는 붙여넣은 출력의 토큰을 이스케이프 처리하지 않습니다.
 

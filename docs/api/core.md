@@ -100,6 +100,10 @@ func stream(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 1024
 // Awaitable stream: returns only after the backend stopped, cancellation included (for GenerationTurnstile.run)
 func generate(_ prompt: String, systemPrompt: String? = nil, maxTokens: Int = 1024,
               reasoning: ReasoningOptions? = nil, onPiece: @escaping @MainActor (String) -> Void) async throws
+// The same with the exchanges before the prompt, oldest first; nothing is saved (see below)
+func generate(_ prompt: String, history: [ChatExchange], systemPrompt: String? = nil, maxTokens: Int = 1024,
+              reasoning: ReasoningOptions? = nil, onPiece: @escaping @MainActor (String) -> Void) async throws
+var lastHistoryKept: Int? { get }   // exchanges the last prompt really had
 
 // Vision (image nil = text-only)
 func analyze(_ prompt: String, image: PlatformImage? = nil, maxTokens: Int = 800) async throws -> String
@@ -117,6 +121,23 @@ func stream(_ prompt: String, in conversationID: UUID, systemPrompt: String? = n
             maxContextTokens: Int = 3072, store: ConversationStore = .shared) -> AsyncThrowingStream<String, Error>
 // Stopping iteration cancels the generation; what it produced is stored as the reply (see below).
 ```
+
+`ChatExchange(question:answer:)` is one question and its answer. `generate(_:history:…)` removes reasoning at the start of
+each answer and leaves out an exchange with a blank side; with nothing left it is the single-turn call. A prompt over the
+context window loses its oldest exchanges, never the system prompt or `prompt`, and `lastHistoryKept` counts those that
+stayed, from the newest. It is also set when the reply was stopped (on GGUF, when it failed) after the prompt was read, and
+is `nil` after a turn without history, when the prompt was not read, and for Apple Intelligence and remote models.
+
+```swift
+enum HistorySupport { case reusesPrompt, rereadsPrompt, tooSlow }
+func historySupport(profile: HardwareProfile = .current()) -> HistorySupport   // on Model
+```
+
+`historySupport(profile:)` says what sending history costs: most of what was read is kept; everything is read again with each
+message, or it is not known; or it is read again with the experts in storage, which can take minutes. It reads no file. For a
+file outside the catalogue pass the model `withLocalHeaderMetadata()` returned: without the header's figures the answer is
+`.rereadsPrompt`, even for one that would be `.tooSlow`. With `.reusesPrompt` the second message of a conversation still reads
+everything; reuse starts with the third when the template removes earlier reasoning.
 
 When the consumer of `stream(_:in:)` stops early, the generation is cancelled and the conversation is settled as
 for a `GenerationInterrupted`: the text generated until then becomes the assistant turn, and the user turn is removed
