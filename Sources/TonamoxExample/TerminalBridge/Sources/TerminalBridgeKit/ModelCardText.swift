@@ -402,4 +402,17 @@ public enum ModelCardText {
     public static func versionLabel(_ weights: LocalWeightsSummary) -> String {
         AppLanguage.current.pick(es: "Versión: ", en: "Version: ", ko: "버전: ", zh: "版本：") + weights.versionText
     }
+
+    /// What the version menu of a card with several changes; ``versionMenuItem(_:fit:download:)`` is its value.
+    public static func versionMenuLabel(name: String) -> String {
+        AppLanguage.current.pick(es: "Versión de \(name)", en: "Version of \(name)", ko: "\(name) 버전",
+                                 zh: "\(name)的版本")
+    }
+
+    /// One line of the version menu: «GGUF · Q4_K_M · aprox. 3,2 GB · Cabe bien», then «En pausa» with a download.
+    public static func versionMenuItem(_ weights: LocalWeightsSummary, fit: DeviceFit?,
+                                       download: CardDownloadState? = nil) -> String {
+        ([weights.detail] + [fit?.title, download.map(ModelCardDownloadText.statusWord)].compactMap { $0 })
+            .joined(separator: " · ")
+    }
 }

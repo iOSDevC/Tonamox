@@ -38,9 +38,9 @@ final class ContextWindowTests: XCTestCase {
     /// larger window than a KV-heavy one. The old hardcode gave both the same tier.
     func testContextWindowIsModelAware() {
         // security_slm_1_5b: 1066 MB, 28 layers x 2 kv-heads x 128 dim → ~28 KB/token
-        // qwen35_4b_gguf:    2873 MB, 33 layers x 4 kv-heads x 256 dim → ~132 KB/token
-        let light = HardwareAnalyzer.recommendedContextWindow(for: .security_slm_1_5b_gguf, availableGB: 6)
-        let heavy = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 6)
+        // granite4_2_3b_gguf: 2140 MB, 40 layers x 8 kv-heads x 64 dim → ~80 KB/token
+        let light = HardwareAnalyzer.recommendedContextWindow(for: .security_slm_1_5b_gguf, availableGB: 4)
+        let heavy = HardwareAnalyzer.recommendedContextWindow(for: .granite4_2_3b_gguf, availableGB: 4)
 
         XCTAssertGreaterThan(light, heavy,
             "a KV-light model must earn a larger window than a KV-heavy one at the same memory")
@@ -49,8 +49,8 @@ final class ContextWindowTests: XCTestCase {
 
     /// More memory must never shrink the window.
     func testContextWindowScalesWithMemory() {
-        let tight = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 6)
-        let roomy = HardwareAnalyzer.recommendedContextWindow(for: .qwen35_4b_gguf, availableGB: 12)
+        let tight = HardwareAnalyzer.recommendedContextWindow(for: .granite4_2_3b_gguf, availableGB: 4)
+        let roomy = HardwareAnalyzer.recommendedContextWindow(for: .granite4_2_3b_gguf, availableGB: 12)
         XCTAssertGreaterThanOrEqual(roomy, tight)
     }
 
@@ -93,12 +93,12 @@ final class ContextWindowTests: XCTestCase {
 
     /// The cap must not inflate a window that memory already constrained below it.
     func testDeclaredMaxContextNeverRaisesTheWindow() {
-        let qwen = Model.qwen35_4b_gguf
-        XCTAssertGreaterThan(qwen.maxContextLength ?? 0, 8192, "precondition: the declared ceiling is above 8k")
-        let ctx = HardwareAnalyzer.recommendedContextWindow(for: qwen, availableGB: 4)
+        let granite = Model.granite4_2_3b_gguf
+        XCTAssertGreaterThan(granite.maxContextLength ?? 0, 8192, "precondition: the declared ceiling is above 8k")
+        let ctx = HardwareAnalyzer.recommendedContextWindow(for: granite, availableGB: 3)
         XCTAssertLessThanOrEqual(ctx, 8192)
         XCTAssertEqual(ctx, HardwareAnalyzer.recommendedContextWindow(
-            for: model(qwen, maxContextLength: nil), availableGB: 4))
+            for: model(granite, maxContextLength: nil), availableGB: 3))
     }
 
     /// Models that declare no ceiling keep the pure memory-derived behaviour.

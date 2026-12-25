@@ -17,6 +17,8 @@ struct ModelCardContent: Identifiable {
     /// The GGUF file name, or the MLX repo the snapshot came from.
     let fileID: String
     let license: String?
+    /// Other names the catalogue lists the same download under, for the search.
+    var otherNames: [String] = []
 
     var spokenLabel: String {
         AppLanguage.current.phrases([
@@ -27,7 +29,7 @@ struct ModelCardContent: Identifiable {
     }
 
     var searchFields: [String] {
-        [name, weights.format.rawValue, weights.versionText, originLine] + tags.map(\.title)
+        [name, weights.format.rawValue, weights.versionText, originLine] + otherNames + tags.map(\.title)
     }
 
     // MARK: Building
@@ -77,21 +79,27 @@ struct ModelCardContent: Identifiable {
             license: catalogueEntry?.license)
     }
 
+    /// `entry` as a version of `group`: a card with several takes the group's name, and one whose file the catalogue
+    /// lists twice takes the domain and the names of both entries.
     @MainActor
-    static func catalogue(_ entry: Model, length: ReplyLength, profile: HardwareProfile) -> ModelCardContent {
+    static func catalogue(_ entry: Model, in group: SuggestionGroup, length: ReplyLength,
+                          profile: HardwareProfile) -> ModelCardContent {
         let weights = LocalModelCatalog.catalogueWeights(entry)
         let limits = DeviceLimits(context: HardwareAnalyzer.automaticContextWindow(for: entry, profile: profile),
                                   isApproximate: true, length: length, systemPromptTokens: systemPromptTokens)
+        var cardTraits = traits(of: entry, entry: entry, weights: weights,
+                                bytesInMemory: bytesInMemory(entry, weights: weights), thinks: nil, profile: profile)
+        cardTraits.domainRaw = group.domain(of: entry)?.rawValue
         return ModelCardContent(
-            id: "catalogue:" + entry.id, name: entry.displayName, weights: weights,
+            id: "catalogue:" + entry.id, name: group.versions.count > 1 ? group.id : entry.displayName,
+            weights: weights,
             originLine: ModelCardText.originLine(.catalogue(repoID: entry.repoID, license: entry.license)),
-            tags: ModelCardTag.tags(traits(of: entry, entry: entry, weights: weights,
-                                           bytesInMemory: bytesInMemory(entry, weights: weights), thinks: nil,
-                                           profile: profile)),
+            tags: ModelCardTag.tags(cardTraits),
             safetyFiltersRemoved: entry.isUncensored
                 || ModifiedModelHeuristic.applies(repoID: entry.repoID, displayName: entry.displayName),
             summary: nil, limits: limits, fit: DeviceFit(HardwareAnalyzer.assess(entry, profile: profile).fitLevel.on(.current)),
-            repoID: entry.repoID, fileID: entry.ggufFilename ?? entry.repoID, license: entry.license)
+            repoID: entry.repoID, fileID: entry.ggufFilename ?? entry.repoID, license: entry.license,
+            otherNames: group.entries(sharingDownloadWith: entry).map(\.displayName))
     }
 
     /// The size on disk, or what stays in memory when llama.cpp leaves the model's lookup table in the file.
@@ -204,6 +212,8 @@ struct ModelCard<VersionControl: View>: View {
             }
             if let download {
                 ModelCardDownloadControls(name: content.name, download: download)
+                    // A card can change version, and an open confirmation must not cancel another one's download.
+                    .id(content.id)
             }
             HStack(spacing: 8) {
                 primaryButton
@@ -261,7 +271,7 @@ struct ModelCard<VersionControl: View>: View {
             if let fitNote {
                 Label(fitNote, systemImage: content.fit?.symbol ?? "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(content.fit?.cardNote == nil ? Color.secondary : Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

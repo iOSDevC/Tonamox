@@ -5,10 +5,9 @@ public enum QuantHint {
 
     /// `balanced, common default` for `Q4_K_M`; `nil` for a token it does not know.
     public static func text(for label: String) -> String? {
-        let token = label.uppercased()
-        if ["F32", "F16", "BF16", "FP16", "FP32"].contains(token) { return "unquantized, full size" }
-        if token == "Q4_K_M" { return "balanced, common default" }
-        switch bits(of: token) {
+        if label.uppercased() == "Q4_K_M" { return "balanced, common default" }
+        switch bits(of: label) {
+        case 16?, 32?: return "unquantized, full size"
         case 8?: return "near-lossless, large"
         case 6?: return "very high quality, large"
         case 5?: return "high quality, larger"
@@ -19,8 +18,10 @@ public enum QuantHint {
         }
     }
 
-    /// The bit width in `Q5_K_S`, `IQ3_XXS`, `TQ1_0`, `MXFP4`.
-    private static func bits(of token: String) -> Int? {
+    /// The bit width in `Q5_K_S`, `IQ3_XXS`, `TQ1_0`, `MXFP4`, `BF16`; `nil` for a token it does not know.
+    static func bits(of label: String) -> Int? {
+        let token = label.uppercased()
+        if let width = unquantizedBits[token] { return width }
         let digits: Substring
         if token.hasPrefix("MXFP") {
             digits = token.dropFirst(4)
@@ -33,4 +34,6 @@ public enum QuantHint {
         }
         return digits.first?.wholeNumberValue
     }
+
+    private static let unquantizedBits = ["F16": 16, "BF16": 16, "FP16": 16, "F32": 32, "FP32": 32]
 }

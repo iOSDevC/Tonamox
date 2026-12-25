@@ -2,58 +2,41 @@ import Foundation
 import Testing
 @testable import TerminalBridgeKit
 
+/// Shared with the other package's detector (`Tests/SharedFixtures`), so the two term lists cannot drift apart.
+struct ModifiedModelNames: Decodable, Sendable {
+    let terms: [String]
+    let marked: [String]
+    let unmarked: [String]
+
+    static let shared: ModifiedModelNames = {
+        let root = (0..<6).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let url = root.appendingPathComponent("Tests/SharedFixtures/modified-model-names.json")
+        guard let data = try? Data(contentsOf: url),
+              let names = try? JSONDecoder().decode(ModifiedModelNames.self, from: data) else {
+            return ModifiedModelNames(terms: [], marked: [], unmarked: [])
+        }
+        return names
+    }()
+}
+
 @Suite struct ModifiedModelHeuristicTests {
-    @Test(arguments: [
-        "AtomicChat/LFM3-1.7B-Uncensored-AD-GGUF",
-        "LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf",
-        "LFM3-1.7B-Uncensored-AD",
-        "mlx-community/Josiefied-Qwen3-4B-abliterated-v1-4bit",
-        "Meta-Llama-3.1-8B-Instruct-abliterated-Q4_K_M.gguf",
-        "Llama 3.1 8B Abliterated (GGUF)",
-        "mlx:llama32_3b_uncensored_gguf",
-        "gguf:LFM3-1.7B-Uncensored-AD-Q4_K_M.gguf:1229000000",
-        "Qwen3Uncensored",
-        "someone/Qwen3-4B-Instruct-heretic",
-        "someone/Mistral-7B-Decensored",
-        "someone/Phi-4-unfiltered",
-        "someone/Gemma-3-unaligned",
-        "someone/llama-nsfw-chat",
-        "someone/Qwen-Jailbroken-8B",
-        "someone/jailbreak-llama",
-        "someone/Qwen3-NoRefusal",
-        "someone/qwen3-no-refusals",
-        "someone/qwen3_refusal_removed",
-        "someone/qwen3-refusals-removed",
-        "UNCENSORED",
-        "LlamaUncensored",
-        "WizardUncensoredGGUF",
-        "model-uncensoredv2",
-        "Qwen3-AbliteratedV1"
-    ])
+    @Test func theSharedTableLoads() {
+        #expect(ModifiedModelNames.shared.marked.count >= 33)
+        #expect(ModifiedModelNames.shared.unmarked.count >= 24)
+    }
+
+    @Test(arguments: ModifiedModelNames.shared.marked)
     func namesWithATermAreMarked(_ name: String) {
         #expect(ModifiedModelHeuristic.matches(name))
     }
 
-    @Test(arguments: [
-        "censored",
-        "someone/Censored-Model",
-        "AtomicChat/LFM2.5-1.2B-Instruct-GGUF",
-        "AtomicChat/Qwen3-4B-Instruct-2507-GGUF",
-        "LiquidAI/LFM2-1.2B",
-        "bartowski/Llama-3.2-3B-Instruct-GGUF",
-        "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        "mlx:qwen3_4b_mlx",
-        "someone/heretical-poetry",
-        "HERETICAL",
-        "someone/Heretical-Llama",
-        "someone/llamauncensored",
-        "someone/refusal-classifier",
-        "someone/nonrefusal",
-        "Josiefied Qwen3 4B",
-        ""
-    ])
+    @Test(arguments: ModifiedModelNames.shared.unmarked)
     func namesWithoutATermAreNotMarked(_ name: String) {
         #expect(!ModifiedModelHeuristic.matches(name))
+    }
+
+    @Test func theTermsAreTheSharedOnes() {
+        #expect(ModifiedModelHeuristic.terms == ModifiedModelNames.shared.terms)
     }
 
     @Test func anyFieldOrTagIsEnough() {

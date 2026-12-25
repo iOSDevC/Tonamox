@@ -331,6 +331,30 @@ struct ModelArtifactTests {
         #expect(QuantHint.text(for: token) == hint)
     }
 
+    @Test(arguments: [
+        ("m-IQ2_XXS.gguf", 2), ("m-Q2_K_XL.gguf", 2), ("m-UD-IQ1_S.gguf", 1), ("m-AD-IQ2_V2.gguf", 2),
+        ("m-TQ1_0.gguf", 1), ("m-UD-Q3_K_XL.gguf", 3), ("m-F16.gguf", 16), ("m-BF16.gguf", 16), ("m-MXFP4.gguf", 4),
+        ("Q2.5-Veltha-14B.Q4_K_M.gguf", 4), ("Q3-8B-Kintsugi.Q2_K.gguf", 2), ("Q3-8B-Kintsugi.IQ1_S.gguf", 1),
+        ("Q3_14B_Q4_K_M.gguf", 4), ("Q3-8B-mxfp4.gguf", 4), ("m.f16.q6.gguf", 6), ("m-Q8_0-f16.gguf", 16), ("Q8_0.gguf", 8),
+        ("Q2.5-Veltha-14B.gguf", nil), ("Q2.5-Veltha-14B.fp16.gguf", nil), ("m-7bQ4_K_M.gguf", nil), ("m.gguf", nil),
+    ] as [(String, Int?)])
+    func bitsComeFromTheFileName(path: String, bits: Int?) {
+        #expect(HuggingFaceRepo.quantLabel(for: path).flatMap(QuantHint.bits(of:)) == bits)
+    }
+
+    @Test(arguments: [
+        ("m-AD-IQ2_V2.gguf", "IQ2_V2"), ("m-TQ1_0.gguf", "TQ1_0"), ("Q3-8B-Kintsugi.Q2_K-PLE.gguf", "Q2_K-PLE"),
+        ("m-IQ2_XS-PLE.gguf", "IQ2_XS-PLE"), ("gpt-oss-20b-mxfp4.gguf", "MXFP4"),
+    ])
+    func theVariantStartsAtTheVersionToken(path: String, variant: String) {
+        #expect(HuggingFaceRepo.quantVariant(for: path) == variant)
+    }
+
+    @Test(arguments: [("TQ1_0", 1), ("MXFP4", 4), ("fp16", 16), ("XYZ", nil)] as [(String, Int?)])
+    func bitsComeFromTheToken(token: String, bits: Int?) {
+        #expect(QuantHint.bits(of: token) == bits)
+    }
+
     @Test(arguments: ["GGUF", "", "XYZ"])
     func unknownQuantTokenHasNoHint(token: String) {
         #expect(QuantHint.text(for: token) == nil)

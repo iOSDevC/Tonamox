@@ -73,6 +73,7 @@ final class InspectorStubProtocol: URLProtocol, @unchecked Sendable {
     struct Reply: Sendable {
         let status: Int
         let body: Data
+        var headers: [String: String] = [:]
     }
 
     private struct Ledger {
@@ -92,8 +93,8 @@ final class InspectorStubProtocol: URLProtocol, @unchecked Sendable {
         table.withLock { $0 = Ledger() }
     }
 
-    static func serve(_ url: URL, status: Int = 200, body: Data) {
-        table.withLock { $0.routes[url.absoluteString] = Reply(status: status, body: body) }
+    static func serve(_ url: URL, status: Int = 200, body: Data, headers: [String: String] = [:]) {
+        table.withLock { $0.routes[url.absoluteString] = Reply(status: status, body: body, headers: headers) }
     }
 
     static var requests: [URLRequest] {
@@ -114,8 +115,9 @@ final class InspectorStubProtocol: URLProtocol, @unchecked Sendable {
             ledger.requests.append(request)
             return ledger.routes[url.absoluteString] ?? Reply(status: 404, body: Data())
         }
+        let headers = reply.headers.merging(["Content-Type": "application/json"]) { _, type in type }
         if let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
-                                          headerFields: ["Content-Type": "application/json"]) {
+                                          headerFields: headers) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }
         client?.urlProtocol(self, didLoad: reply.body)

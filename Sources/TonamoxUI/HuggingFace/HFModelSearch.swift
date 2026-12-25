@@ -50,6 +50,8 @@ public final class HFModelSearch {
     private(set) var matches: [HFModelHit] = []
     private(set) var searchError: String?
     private(set) var reports: [String: CompatibilityReport] = [:]
+    /// Closed while Hugging Face limits requests; the rows not checked yet then wait for its next round.
+    private(set) var pause = HuggingFaceRequestPause()
 
     let devices: [DevicePreset]
     /// Hides results whose declared pipeline it does not admit; `nil` shows every pipeline.
@@ -57,6 +59,8 @@ public final class HFModelSearch {
     private var snapshots: [String: RepoSnapshot] = [:]
     private var fetches: [String: SnapshotFetch] = [:]
     private var searchTask: Task<Void, Never>?
+    /// The last search itself was limited, so resuming repeats it.
+    private var needsSearch = false
     private let inspector = ModelCompatibilityChecker()
 
     /// - Parameters:
@@ -99,40 +103,86 @@ public final class HFModelSearch {
         compatibleOnly ? admittedMatches.count - visibleMatches.count : 0
     }
 
+    /// Why ``hiddenCount`` results are hidden.
+    var hiddenReasons: HiddenResultReasons {
+        HiddenResultReasons(compatibleOnly ? admittedMatches.compactMap { reports[$0.id] } : [])
+    }
+
     private var admittedMatches: [HFModelHit] {
         pipelineFilter.map { filter in matches.filter(filter.admits) } ?? matches
     }
 
     /// Starts a search and cancels the one in flight, so an older query can never overwrite a newer one.
     public func search() {
+        // The rows a pause left pending belong to the old results: they must not use up requests now.
+        if !pause.allowsRequests { matches = [] }
+        pause.restart()
+        runSearch()
+    }
+
+    /// Asks again after the automatic retry was limited too.
+    func tryAgain() {
+        pause.restart()
+        if needsSearch { runSearch() }
+    }
+
+    /// Waits for the reset, then retries once: the search if it failed, else the pending rows, which follow
+    /// ``pause``'s round. Views run it in a `task(id:)`, so nothing retries once they are all gone.
+    func retryAfterPause() async {
+        while let date = pause.retryDate {
+            do {
+                try await Task.sleep(for: .seconds(max(date.timeIntervalSinceNow, 0)))
+            } catch {
+                return
+            }
+            if pause.resume(now: .now), needsSearch { runSearch() }
+        }
+    }
+
+    private func runSearch() {
         // An empty query lists the top models for the chosen order instead of searching.
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         searchTask?.cancel()
         searchError = nil
+        needsSearch = false
         let sort = ordering
         let tag = formatChoice.tag
         searchTask = Task {
             let found: [HFModelHit]
-            let failure: String?
+            let failure: (any Error)?
             do {
                 found = try await HuggingFaceSearch.search(text, limit: 40, sort: sort, tag: tag)
                 failure = nil
             } catch {
                 found = []
-                failure = error.localizedDescription
+                failure = error
             }
             // Runs on the main actor, so a newer search() either cancelled this one already or has not started.
             guard !Task.isCancelled else { return }
             matches = found
-            searchError = failure
             searchTask = nil
+            if case .rateLimited(let wait)? = failure as? HuggingFaceRepo.RepoError {
+                needsSearch = true
+                // Nothing else repeats the latest search, so its 429 counts whatever round it started in.
+                stopAsking(startedIn: pause.round, retryAfter: wait)
+            } else {
+                searchError = failure?.localizedDescription
+            }
         }
     }
 
+    private func stopAsking(startedIn round: Int, retryAfter wait: TimeInterval?) {
+        pause.recordRateLimit(startedIn: round, retryAfter: wait, now: .now)
+        guard !pause.allowsRequests else { return }
+        fetches.values.forEach { $0.work.cancel() }
+        fetches = [:]
+    }
+
     /// Fetches one repo's snapshot the first time a row or the detail asks. Every caller waits on the same
-    /// fetch; it is cancelled only when all of them have gone away, and a finished fetch is always cached.
+    /// fetch; it is cancelled only when all of them have gone away or Hugging Face limits requests, and a finished
+    /// fetch is cached unless it was limited.
     func loadReport(for repoID: String) async {
-        guard snapshots[repoID] == nil else { return }
+        guard snapshots[repoID] == nil, pause.allowsRequests else { return }
         let fetch = join(repoID)
         let token = fetch.token
         let snapshot = await withTaskCancellationHandler {
@@ -142,18 +192,23 @@ public final class HFModelSearch {
         }
         if fetches[repoID]?.token == token { fetches[repoID] = nil }
         guard !fetch.work.isCancelled, snapshots[repoID] == nil else { return }
+        if let limited = snapshot.rateLimitProblem {
+            stopAsking(startedIn: fetch.round, retryAfter: limited.retryAfter)
+            return
+        }
         snapshots[repoID] = snapshot
         reports[repoID] = CompatibilityEvaluator.evaluate(snapshot, on: currentTarget)
     }
 
     private func join(_ repoID: String) -> SnapshotFetch {
-        if var running = fetches[repoID] {
+        if var running = fetches[repoID], running.round == pause.round {
             running.waiters += 1
             fetches[repoID] = running
             return running
         }
         let inspector = inspector
-        let started = SnapshotFetch(work: Task { await inspector.snapshot(of: repoID) }, token: UUID(), waiters: 1)
+        let started = SnapshotFetch(work: Task { await inspector.snapshot(of: repoID) }, token: UUID(),
+                                    round: pause.round, waiters: 1)
         fetches[repoID] = started
         return started
     }
@@ -175,9 +230,17 @@ public final class HFModelSearch {
     }
 }
 
+/// Identifies a row's or page's check: a new round starts the ones a pause left pending.
+struct ReportRequest: Hashable {
+    let repoID: String
+    let round: Int
+}
+
 /// One in-flight snapshot fetch and how many views wait on it.
 private struct SnapshotFetch {
     let work: Task<RepoSnapshot, Never>
     let token: UUID
+    /// ``HuggingFaceRequestPause/round`` when it started.
+    let round: Int
     var waiters: Int
 }

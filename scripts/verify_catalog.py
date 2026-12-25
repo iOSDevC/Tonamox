@@ -43,9 +43,9 @@ EXCEPTIONS = ROOT / "scripts/catalog-exceptions.json"
 HF = "https://huggingface.co"
 WINDOW_SECONDS = 300
 # CatalogEntry.jsonText order; `domain` sits after `id` in the hand-written entries.
-KEY_ORDER = ["id", "domain", "repoID", "displayName", "category", "docTags", "format", "approximateSizeMB",
-             "isUncensored", "license", "ggufFilename", "defaultDocumentPrompt", "numLayers", "kvHeads", "headDim",
-             "maxContextLength", "kvLayers", "experts", "recommendedTemperature", "recommendedTopP",
+KEY_ORDER = ["id", "domain", "repoID", "displayName", "baseName", "category", "docTags", "format",
+             "approximateSizeMB", "isUncensored", "license", "ggufFilename", "defaultDocumentPrompt", "numLayers",
+             "kvHeads", "headDim", "maxContextLength", "kvLayers", "experts", "recommendedTemperature", "recommendedTopP",
              "thinkingByDefault"]
 CONTEXT_CEILING = 32_768  # CatalogEntry.contextCeiling
 SHARD = re.compile(r"-\d{5}-of-\d{5}\.gguf$")

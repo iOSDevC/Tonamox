@@ -230,7 +230,7 @@ enum CheckerNumbers {
 
     /// Core's ``CompatibilityReport/gigabytesText(_:)`` in the app's locale: `12.34 GB` / `12,34 GB`.
     static func gigabytes(_ bytes: Int64) -> String {
-        "\(decimal(Double(bytes) / 1_073_741_824, digits: 2)) GB"
+        "\(decimal(Double(bytes) / 1_000_000_000, digits: 2)) GB"
     }
 
     /// Whole megabytes (MiB) of a byte count.

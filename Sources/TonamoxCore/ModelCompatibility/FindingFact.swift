@@ -19,6 +19,8 @@ public enum FindingFact: Sendable, Equatable {
     case sizeAsShipped(FitEstimate)
     /// How the weights (MLX, image pipeline) or the recommended GGUF version fit; `tally` counts the GGUF versions.
     case fit(FitSubject, FitEstimate, tally: VersionTally?)
+    /// The recommended GGUF version has 1 or 2 bits per weight: none of 3 bits or more loads fully.
+    case lowBitVersion(bits: Int)
     /// No GGUF version loads on the target.
     case noVersionFits(SmallestVersion)
 
@@ -26,6 +28,9 @@ public enum FindingFact: Sendable, Equatable {
 
     /// Every GGUF is an auxiliary file of one `role`.
     case auxiliaryOnly(AuxiliaryArtifact, files: [String])
+    /// The weights are a speculative-decoding draft model (`architectures` in `config.json`); `target` is the model it
+    /// drafts for, when the card says.
+    case draftModel(architecture: String, target: String?)
     /// A signal points at an adapter, but no file header confirms it.
     case possibleAdapter(signal: ArtifactSignal?, evidence: String?)
     /// Files kept out of the version list (other than projectors and draft heads).
@@ -252,9 +257,11 @@ extension FindingFact {
             switch problem?.statusCode {
             case 404?: return "Repository not found"
             case 401?, 403?: return "Repository is private or needs a token"
+            case HuggingFaceRateLimit.statusCode?: return "Hugging Face is limiting requests"
             default: return "Could not reach Hugging Face"
             }
         case .quantInSubfolder: return "Suggested quant sits in a subfolder"
+        case .lowBitVersion(let bits): return "\(bits)-bit version: much lower quality"
         case .sizeAsShipped: return "Size as shipped"
         case .fit, .noVersionFits:
             switch fitVerdict {
@@ -267,6 +274,7 @@ extension FindingFact {
             case .tooLarge?, .sizeAsShipped?, nil: return "Too large for \(device)"
             }
         case .auxiliaryOnly(let role, _): return "No model file, only a \(role.label.lowercased())"
+        case .draftModel: return "Draft model, not a chat model"
         case .possibleAdapter: return "Might be an adapter (LoRA)"
         case .filesNotVersions: return "Files not offered as versions"
         case .draftHeadsIgnored(let files):
@@ -349,6 +357,9 @@ extension FindingFact {
         case .fit(let subject, let fit, let tally):
             let base = Self.englishFitDetail(subject: subject, fit: fit, device: device)
             return tally.map { base + " " + $0.englishText } ?? base
+        case .lowBitVersion:
+            return "So few bits per weight usually make answers much worse, unless the model was trained that way. No "
+                + "downloadable version marked as 3 bits or more loads fully on \(device)."
         case .noVersionFits(let smallest):
             let needed = smallest.requiredGB.map { String(format: "%.1f GB", $0) } ?? "?"
             let detail = "The smallest\(smallest.singleFileOnly ? " single-file" : "") version (\(smallest.name ?? "?")) "
@@ -357,6 +368,10 @@ extension FindingFact {
         case .auxiliaryOnly(_, let files):
             return "Every GGUF here is auxiliary (\(files.map { "`\($0)`" }.joined(separator: ", "))): "
                 + "it helps a model but is not one, so there is nothing to chat with."
+        case .draftModel(let architecture, let target):
+            return "`config.json` says `\(architecture)`, a draft model: it speeds up its target model"
+                + "\(target.map { " (`\($0)`)" } ?? "") and cannot answer on its own. Tonamox does not run speculative "
+                + "decoding."
         case .possibleAdapter(let signal, let evidence):
             return "\(signal?.label ?? "A signal")\(evidence.map { " (\($0))" } ?? "") suggests an adapter, but no file "
                 + "header could confirm it. An adapter cannot be loaded on its own and Tonamox does not apply adapters; "

@@ -125,7 +125,7 @@ extension Model {
             headDim: kvHeads > 0 ? headDim : cache?.headDim ?? header.headDimension ?? 0,
             kvLayers: kvLayers ?? cache?.layout, experts: routing, maxContextLength: maxContextLength,
             downloadURL: downloadURL, localFileURL: localFileURL, recommendedTemperature: recommendedTemperature,
-            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault,
+            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault, baseName: baseName,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = lookupTableSizeMB ?? local.lookupTableBytes.map { Int($0 / 1_048_576) }
         sized.expertCache = expertCache

@@ -105,6 +105,12 @@ import Testing
         #expect(ModelPickerText.quantization(in: "mlx-community/Qwen3-4B-4bit") == "4 bits")
         #expect(ModelPickerText.quantization(in: "Qwen3-4B.gguf") == nil)
         #expect(ModelPickerText.quantization(in: "Qwen-Instruct") == nil)
+        let quantization = { (names: [String]) in ModelPickerText.quantization(inFirstOf: names) }
+        #expect(quantization(["qwen35_4b", "mlx-community/Qwen3.5-4B-4bit"]) == "4 bits")
+        #expect(quantization(["gemma4_e2b_ud", "unsloth/gemma-4-E2B-it-UD-MLX-4bit"]) == "4 bits")
+        #expect(quantization(["granite4_2_3b", "ibm-granite/granite-4.2-3b-q4-mlx"]) == "Q4")
+        #expect(quantization(["m-8bit", "o/m-4bit"]) == "8 bits")
+        #expect(quantization(["m", "o/m"]) == nil)
     }
 
     @Test func localDetailIsOneLine() {

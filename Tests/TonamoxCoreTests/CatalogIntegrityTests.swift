@@ -171,6 +171,20 @@ final class CatalogIntegrityTests: XCTestCase {
         #endif
     }
 
+    /// llama.cpp keeps a cache on every fourth trunk layer, none for the next-token-prediction block (the 33rd of
+    /// `qwen35_4b_gguf`), and an f32 state on the rest.
+    func testQwen35GGUFEntriesDeclareTheirHybridCache() {
+        let layout = KVCacheLayout(fullAttentionLayers: 8, recurrentLayers: 24, recurrentStateBytes: 52_690_944)
+        for model in [Model.qwen35_4b_gguf, .abliterated_qwen35_4b_gguf, .qwen35_9b_gguf] {
+            XCTAssertEqual(model.kvLayers, layout, model.id)
+            XCTAssertEqual(model.estimatedKVCacheGB(contextLength: 2048),
+                           (8.0 * 2 * 4 * 256 * 2 * 2048 + 52_690_944) / 1_073_741_824, accuracy: 1e-9, model.id)
+        }
+        #if canImport(MLXLLM)
+        XCTAssertEqual(Model.qwen35_4b.kvLayers?.recurrentStateBytes, 52_690_944 / 2, "MLX keeps the state at 2 bytes")
+        #endif
+    }
+
     func testMuseGlimmerAddedOn20261221ResolvesToItsIQ2XXSFile() throws {
         let muse = Model.muse_glimmer_1_5_30b_gguf
         XCTAssertEqual(muse.id, "muse_glimmer_1_5_30b_gguf")

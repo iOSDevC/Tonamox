@@ -83,16 +83,33 @@ public struct QuantFit: Sendable, Equatable, Identifiable {
         return fits.filter { !dwarfs.contains($0.id) }
     }
 
-    /// The largest usable quant with at least 20 % headroom, else the best-fitting usable quant. Top-level files
-    /// first: a subfolder quant is picked only when no other is usable.
+    /// The bit width its label states; `nil` for an unlabelled file.
+    var labelledBits: Int? { option.label.flatMap(QuantHint.bits(of:)) }
+
+    /// 1 or 2 bits per weight, where quality drops a lot.
+    var isLowBit: Bool { labelledBits.map { $0 < 3 } ?? false }
+
+    /// The largest usable quant with at least 20 % headroom, else the best-fitting usable quant. A 1-2 bit quant is
+    /// picked only when none of 3 bits or more loads fully, even as a tight fit; expert offload and layer streaming
+    /// do not count as loading fully. Top-level files first: a subfolder quant is picked only when no other is usable.
     /// An unlabelled file far smaller than every labelled quant (``GGUFQuantGroup/unlabelledDwarfs(in:)``) is never picked.
     public static func recommended(in fits: [QuantFit]) -> QuantFit? {
         let loadable = withoutSidecars(fits).filter(\.isUsable)
         let topLevel = loadable.filter(\.isTopLevel)
         let usable = topLevel.isEmpty ? loadable : topLevel
-        let comfortable = usable.filter { $0.memory.rating <= .good }
+        guard let pick = largestComfortableOrBestFitting(in: usable) else { return nil }
+        guard pick.isLowBit else { return pick }
+        let milder = usable.filter { fit in
+            fit.labelledBits.map { $0 >= 3 } ?? false
+                && fit.memory.rating <= .marginal && fit.memory.expertOffload == nil
+        }
+        return largestComfortableOrBestFitting(in: milder) ?? pick
+    }
+
+    private static func largestComfortableOrBestFitting(in fits: [QuantFit]) -> QuantFit? {
+        let comfortable = fits.filter { $0.memory.rating <= .good }
         return comfortable.max { $0.option.totalBytes < $1.option.totalBytes }
-            ?? usable.min { ($0.memory.rating, $0.option.totalBytes) < ($1.memory.rating, $1.option.totalBytes) }
+            ?? fits.min { ($0.memory.rating, $0.option.totalBytes) < ($1.memory.rating, $1.option.totalBytes) }
     }
 }
 
@@ -142,6 +159,8 @@ public struct CompatibilityReport: Sendable {
     public let gatedMode: String?
     /// What the repo is: a standalone model, an adapter (LoRA) for a base model, or only auxiliary files.
     public let artifact: ArtifactClassification
+    /// The models this one derives from, as its card lists them; empty when it lists none.
+    public let baseModels: [String]
 
     public var blockers: [CompatibilityFinding] { findings.filter { $0.level == .blocker } }
     public var caveats: [CompatibilityFinding] { findings.filter { $0.level == .caveat } }
@@ -172,11 +191,21 @@ public struct CompatibilityReport: Sendable {
         return (usable.isEmpty ? fits : usable).min { $0.option.totalBytes < $1.option.totalBytes }
     }
 
+    /// Set when Hugging Face answered HTTP 429 to any read: the report says nothing about the repo, so ask again
+    /// later instead of keeping it.
+    public var rateLimitProblem: FetchProblem? {
+        findings.lazy.compactMap { finding in
+            guard case .repositoryUnreadable(let problem?)? = finding.fact, problem.isRateLimited else { return nil }
+            return problem
+        }.first
+    }
+
     public var huggingFaceURL: URL? { URL(string: "https://huggingface.co/\(repoID)") }
 
-    /// `12.34 GB`, in binary gigabytes like the fit math.
+    /// `12.34 GB`: the size of a file in decimal gigabytes, like Hugging Face and the system's storage figures.
+    /// Memory figures are binary, so a large file can read higher than the memory it needs.
     public static func gigabytesText(_ bytes: Int64) -> String {
-        String(format: "%.2f GB", Double(bytes) / 1_073_741_824)
+        String(format: "%.2f GB", Double(bytes) / 1_000_000_000)
     }
 }
 
@@ -185,8 +214,11 @@ public struct CompatibilityReport: Sendable {
 /// Turns a fetched snapshot into a report for a device. Pure: re-run it to switch devices without refetching.
 public enum CompatibilityEvaluator {
 
+    /// The rule id of the caveat for a recommended version of 1 or 2 bits (``FindingFact/lowBitVersion(bits:)``).
+    public static let lowBitRuleID = "quality"
+
     public static func evaluate(_ snapshot: RepoSnapshot, on target: DevicePreset) -> CompatibilityReport {
-        guard snapshot.listing != nil else { return unreadable(snapshot, target: target) }
+        guard snapshot.listing != nil, snapshot.rateLimitProblem == nil else { return unreadable(snapshot, target: target) }
         let input = RuleInput(snapshot: snapshot, target: target)
 
         let isModel = input.artifact.kind.isStandaloneModel
@@ -208,13 +240,19 @@ public enum CompatibilityEvaluator {
             findings.append(CompatibilityFinding(rule: "entry", level: .info, fact: .quantInSubfolder(path: path),
                                                  on: target))
         }
+        if entry?.ggufFilename != nil, let pick = QuantFit.recommended(in: quantFits), pick.isLowBit,
+           let bits = pick.labelledBits {
+            findings.append(CompatibilityFinding(rule: lowBitRuleID, level: .caveat, fact: .lowBitVersion(bits: bits),
+                                                 on: target))
+        }
 
         return CompatibilityReport(
             repoID: snapshot.repoID, target: target, weightFormat: input.weightFormat, modelCategory: category,
             status: verdict(input, findings: findings), findings: sorted(findings),
             overview: overview(input, category: category), weightsBytes: weightsBytes, weightsFit: weightsFit,
             quantFits: quantFits, suggestedEntry: entry, licenseID: input.listing?.licenseID,
-            licenseName: input.listing?.licenseName, gatedMode: input.listing?.gatedMode, artifact: input.artifact)
+            licenseName: input.listing?.licenseName, gatedMode: input.listing?.gatedMode, artifact: input.artifact,
+            baseModels: input.listing?.baseModels ?? [])
     }
 
     // MARK: Verdict
@@ -234,15 +272,16 @@ public enum CompatibilityEvaluator {
     }
 
     private static func unreadable(_ snapshot: RepoSnapshot, target: DevicePreset) -> CompatibilityReport {
-        let finding = CompatibilityFinding(rule: "repository", level: .caveat,
-                                           fact: .repositoryUnreadable(snapshot.problem(for: .repository)), on: target)
+        let problem = snapshot.rateLimitProblem ?? snapshot.problem(for: .repository)
+        let finding = CompatibilityFinding(rule: "repository", level: .caveat, fact: .repositoryUnreadable(problem),
+                                           on: target)
         return CompatibilityReport(
             repoID: snapshot.repoID, target: target, weightFormat: .unknown, modelCategory: nil, status: .unknown,
             findings: [finding], overview: ArchitectureFacts(family: nil, layers: nil, trainedContext: nil, kvHeads: nil,
                                                             headDim: nil, hasVision: false, quantization: nil,
                                                             kvLayers: nil, experts: nil),
             weightsBytes: nil, weightsFit: nil, quantFits: [], suggestedEntry: nil, licenseID: nil, licenseName: nil,
-            gatedMode: nil, artifact: .standaloneModel)
+            gatedMode: nil, artifact: .standaloneModel, baseModels: [])
     }
 
     // MARK: Fit
@@ -346,6 +385,11 @@ public enum CompatibilityEvaluator {
                 : .probableAdapter(base: base, evidence: artifact.evidence)
             return [CompatibilityFinding(rule: "artifact", level: .blocker, fact: fact, on: input.target)]
         case .auxiliary(let role):
+            if artifact.signal == .configArchitecture, let architecture = input.settings?.draftArchitecture {
+                let fact = FindingFact.draftModel(architecture: architecture,
+                                                  target: ModelArtifactClassifier.draftTarget(input.source))
+                return [CompatibilityFinding(rule: "artifact", level: .blocker, fact: fact, on: input.target)]
+            }
             guard input.weightFormat == .gguf, input.quantGroups.isEmpty else { return [] }
             let fact = FindingFact.auxiliaryOnly(role, files: artifact.excludedFiles.map(\.path))
             return [CompatibilityFinding(rule: "artifact", level: .blocker, fact: fact, on: input.target)]

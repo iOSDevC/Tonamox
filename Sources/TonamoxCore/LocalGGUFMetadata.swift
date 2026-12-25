@@ -50,7 +50,7 @@ extension Model {
             ggufFilename: ggufFilename, defaultDocumentPrompt: defaultDocumentPrompt, numLayers: layers,
             kvHeads: heads, headDim: width, kvLayers: layout, experts: routing, maxContextLength: trained,
             downloadURL: downloadURL, localFileURL: localFileURL, recommendedTemperature: recommendedTemperature,
-            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault,
+            recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault, baseName: baseName,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = table
         sized.expertCache = expertCache

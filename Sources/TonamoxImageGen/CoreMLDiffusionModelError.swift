@@ -10,6 +10,9 @@ public enum CoreMLDiffusionModelError: LocalizedError, Equatable, Sendable {
     case searchFailed(status: Int?)
     /// The listing answered 401/403/404 (or another non-2xx status), or it had no commit sha (`status` `nil`).
     case repositoryUnavailable(repoID: String, status: Int?)
+    /// Hugging Face answered HTTP 429 to a search or to any read of a repo, which says nothing about the repo.
+    /// `retryAfter` is the wait in seconds, when it gave one.
+    case rateLimited(retryAfter: TimeInterval?)
     /// The request did not reach Hugging Face.
     case network(detail: String)
     /// The variant failed the compatibility rules, or its size or image side is unknown.
@@ -23,6 +26,8 @@ public enum CoreMLDiffusionModelError: LocalizedError, Equatable, Sendable {
             "The Hugging Face search failed\(Self.statusSuffix(status))."
         case .repositoryUnavailable(let repoID, let status):
             "\(repoID) could not be read\(Self.statusSuffix(status))."
+        case .rateLimited:
+            "Hugging Face limits how many requests it answers, and this network reached the limit."
         case .network(let detail):
             "Hugging Face could not be reached: \(detail)"
         case .notRunnable(let repoID, let folder, let reasons):
@@ -41,6 +46,8 @@ public enum CoreMLDiffusionModelError: LocalizedError, Equatable, Sendable {
             "Not found, or private: check the id. TonamoxImageGen sends no Hugging Face token."
         case .repositoryUnavailable:
             "Check the id, then try again."
+        case .rateLimited(let wait):
+            "Try again in \(wait.map { "\(Int($0.rounded(.up))) seconds" } ?? "a few minutes")."
         case .network:
             "Check the connection and try again."
         case .notRunnable:

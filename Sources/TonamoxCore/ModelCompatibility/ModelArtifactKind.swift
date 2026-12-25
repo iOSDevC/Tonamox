@@ -64,6 +64,8 @@ public enum ArtifactSignal: String, Sendable, CaseIterable {
     case adapterFiles
     /// A `lora` / `adapter` word in a file or repo name. Alone it means "probably".
     case nameToken
+    /// `architectures` in `config.json` names a draft model (`DFlash2DraftModel`).
+    case configArchitecture
 
     public var label: String {
         switch self {
@@ -74,6 +76,7 @@ public enum ArtifactSignal: String, Sendable, CaseIterable {
         case .huggingFaceTags: "Hugging Face tags"
         case .adapterFiles: "Adapter files"
         case .nameToken: "File or repo name"
+        case .configArchitecture: "config.json architectures"
         }
     }
 }
@@ -191,6 +194,11 @@ public enum ModelArtifactClassifier {
         }
 
         let candidates = ggufs.filter { byName[$0.path] == nil }
+        if let architecture = draftArchitecture(snapshot, ggufModels: candidates) {
+            return ArtifactClassification(kind: draftHead, signal: .configArchitecture,
+                                          evidence: "`architectures` = `\(architecture)`",
+                                          excludedFiles: excluded(ggufs, byName: byName, base: base))
+        }
         let nameAdapters = ggufs.filter { byName[$0.path]?.isAdapter == true }
         let sampleIsNamedDraft = sample.map { byName[$0] == draftHead } ?? false
         let confirmedModel = !sampleIsDraftHead && !sampleIsNamedDraft && confirmsModel(snapshot, header: header)
@@ -335,6 +343,19 @@ public enum ModelArtifactClassifier {
     /// draft: DFlash heads say `model`.
     static func isDraftHead(_ header: GGUFHeader?) -> Bool {
         header?.architecture.map { PinnedRuntimes.llamaCppDraftArchitectures.contains($0.lowercased()) } ?? false
+    }
+
+    /// The draft architecture that decides a safetensors repo; `nil` when it also ships a whole GGUF model, which
+    /// ``RuleInput`` then judges instead.
+    private static func draftArchitecture(_ snapshot: RepoSnapshot, ggufModels: [RepoFile]) -> String? {
+        guard [.mlx, .unconvertedSafetensors].contains(DetectedFormat.detect(snapshot)),
+              !GGUFQuantGroup.groups(in: ggufModels).contains(where: \.isComplete) else { return nil }
+        return snapshot.configuration?.draftArchitecture
+    }
+
+    /// The model a draft proposes tokens for. A converted draft lists the original draft as its base, which is not it.
+    static func draftTarget(_ snapshot: RepoSnapshot) -> String? {
+        baseModel(snapshot).flatMap { nameKind(of: $0) == .auxiliary(.draftHead) ? nil : $0 }
     }
 
     private static func auxiliaryKind(_ kind: ModelArtifactKind?) -> ModelArtifactKind? {

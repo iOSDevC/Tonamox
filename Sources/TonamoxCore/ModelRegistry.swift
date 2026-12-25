@@ -48,6 +48,13 @@ public final class ModelRegistry: @unchecked Sendable {
         return storage
     }
 
+    /// ``models`` without the ones only ``register(_:)`` added, such as downloads from a search.
+    package var catalogModels: [Model] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.filter { !runtimeIDs.contains($0.id) }
+    }
+
     /// Read and written only while `lock` is held. `NSLock` is not recursive, so code holding it must use this,
     /// never `models`.
     private var storage: [Model] = []

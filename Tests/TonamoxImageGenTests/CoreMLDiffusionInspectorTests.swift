@@ -116,6 +116,40 @@ final class CoreMLDiffusionInspectorTests: XCTestCase {
         }
     }
 
+    // MARK: HTTP 429
+
+    private static let limitHeaders = ["RateLimit": #""api";r=0;t=249"#]
+
+    func testALimitedSearchThrowsEvenWhenAnotherQueryAnswers() async throws {
+        let urls = CoreMLDiffusionInspector.searchURLs(query: "x", limit: 50)
+        let entry = Self.searchEntry("d/untagged", files: Fixtures.compiledFiles(in: "R").map(\.path))
+        Stub.serve(urls[0], body: try Self.json([entry]))
+        Stub.serve(urls[1], body: try Self.json([entry]))
+        Stub.serve(urls[2], status: 429, body: Data(), headers: Self.limitHeaders)
+
+        await assertThrows(.rateLimited(retryAfter: 249)) { _ = try await client.search("x") }
+    }
+
+    func testALimitedListingThrowsWithoutANumberWhenNoneWasSent() async throws {
+        let repo = "o/limited"
+        Stub.serve(try Self.listingURL(repo), status: 429, body: Data())
+
+        await assertThrows(.rateLimited(retryAfter: nil)) { _ = try await client.inspect(repo, on: .iPhone17Pro) }
+        let error = CoreMLDiffusionModelError.rateLimited(retryAfter: nil)
+        XCTAssertEqual(error.recoverySuggestion, "Try again in a few minutes.")
+    }
+
+    func testALimitedProbeIsNotAVerdictOnTheRepo() async throws {
+        let repo = "o/limited-probe"
+        Stub.serve(try Self.listingURL(repo), body: try Self.listing(repo, folders: 2))
+        Stub.serve(try Self.probeURL(repo, revision: Fixtures.sd15Revision, folder: "f0"),
+                   body: try Fixtures.data(Fixtures.sd21Split))
+        Stub.serve(try Self.probeURL(repo, revision: Fixtures.sd15Revision, folder: "f1"),
+                   status: 429, body: Data(), headers: Self.limitHeaders)
+
+        await assertThrows(.rateLimited(retryAfter: 249)) { _ = try await client.inspect(repo, on: .iPhone17Pro) }
+    }
+
     // MARK: Inspect
 
     func testRecordedAppleListingGivesTwoPinnedVariants() async throws {

@@ -204,6 +204,26 @@ private struct Row: Identifiable, Equatable {
         #expect(ModelCardText.useLabel(name: "X", weights: estimate) == "Usar X")
     }
 
+    @Test func theVersionMenuNamesItsModelAndReadsTheVersionItsSizeAndItsFit() {
+        let gguf = LocalWeightsSummary(format: .gguf, quantization: "Q4_K_M", byteCount: 3_200_000_000,
+                                       sizeIsApproximate: true)
+        let unnamed = LocalWeightsSummary(format: .mlx, quantization: nil, byteCount: 2_700_000_000)
+        #expect(ModelCardText.versionMenuItem(gguf, fit: .good) == "GGUF · Q4_K_M · aprox. 3,2 GB · Cabe bien")
+        #expect(ModelCardText.versionMenuItem(unnamed, fit: .marginal) == "MLX · 2,7 GB · Ajustado a la memoria")
+        #expect(ModelCardText.versionMenuItem(unnamed, fit: nil) == "MLX · 2,7 GB")
+        #expect(ModelCardText.versionMenuItem(unnamed, fit: .good, download: .paused(fraction: 0.4))
+            == "MLX · 2,7 GB · Cabe bien · En pausa")
+        let labels = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { ModelCardText.versionMenuLabel(name: "Qwen3.5 4B") }
+        }
+        #expect(labels == ["Versión de Qwen3.5 4B", "Version of Qwen3.5 4B", "Qwen3.5 4B 버전", "Qwen3.5 4B的版本"])
+        let hints = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { ModelBrowserText.versionMenuHint }
+        }
+        #expect(Set(hints).count == AppLanguage.allCases.count)
+        #expect(hints[0] != ModelBrowserText.catalogueVersionHint, "one changes the card, the other opens a page")
+    }
+
     @Test func spokenLabelReadsTheCardInOrder() {
         let weights = LocalWeightsSummary(format: .gguf, quantization: "Q4_K_M", byteCount: 3_200_000_000)
         let limits = DeviceLimits(context: 2048, length: .short, systemPromptTokens: 300)

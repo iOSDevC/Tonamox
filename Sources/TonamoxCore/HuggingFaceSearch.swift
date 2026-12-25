@@ -54,7 +54,8 @@ public enum HuggingFaceSearch {
     }
 
     /// Search HuggingFace models by keyword. Network wrapper around ``models(fromSearchJSON:)``.
-    /// `tag` narrows the results server-side (`mlx`, `gguf`, …).
+    /// `tag` narrows the results server-side (`mlx`, `gguf`, …). Throws ``HuggingFaceRepo/RepoError``; HTTP 429 is
+    /// `.rateLimited`.
     public static func search(
         _ query: String,
         limit: Int = 30,
@@ -70,6 +71,9 @@ public enum HuggingFaceSearch {
         let (data, response) = try await session.data(from: url)
         guard let http = response as? HTTPURLResponse else {
             throw HuggingFaceRepo.RepoError.noResponse
+        }
+        if http.statusCode == HuggingFaceRateLimit.statusCode {
+            throw HuggingFaceRepo.RepoError.rateLimited(retryAfter: HuggingFaceRateLimit.retryAfter(in: http))
         }
         guard (200..<300).contains(http.statusCode) else {
             throw HuggingFaceRepo.RepoError.http(http.statusCode)

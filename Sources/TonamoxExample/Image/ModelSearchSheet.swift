@@ -58,6 +58,9 @@ struct ModelSearchSheet: View {
                 .toggleStyle(.switch).controlSize(.mini)
             }
             .onChange(of: vm.sort) { Task { await vm.search() } }
+            if let notice = vm.limitNotice {
+                Label(notice, systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+            }
         }
         .padding()
     }
@@ -70,11 +73,11 @@ struct ModelSearchSheet: View {
                                    description: Text("Try a different query."))
         } else {
             List(vm.visibleHits) { hit in
-                ModelSearchRow(hit: hit, verdict: vm.reports[hit.id]) {
+                ModelSearchRow(hit: hit, verdict: vm.reports[hit.id], isLimited: vm.limitedIDs.contains(hit.id)) {
                     onSelect(hit.id, baseModelGuess(hit))
                     dismiss()
                 }
-                .task { await vm.loadReport(for: hit, on: target) }
+                .task(id: vm.searchRound) { await vm.loadReport(for: hit, on: target) }
             }
             .listStyle(.plain)
         }
@@ -95,6 +98,8 @@ struct ModelSearchSheet: View {
 private struct ModelSearchRow: View {
     let hit: HFModelHit
     let verdict: CompatibilityReport?
+    /// Hugging Face limited its check.
+    let isLimited: Bool
     let use: () -> Void
 
     var body: some View {
@@ -126,6 +131,8 @@ private struct ModelSearchRow: View {
             Label(verdict.status.label, systemImage: verdict.status.systemImage)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(color(for: verdict.status))
+        } else if isLimited {
+            Label("not checked yet", systemImage: "clock")
         } else {
             HStack(spacing: 3) { ProgressView().controlSize(.mini); Text("checking…") }
         }
@@ -157,6 +164,13 @@ final class SearchVM {
     var onlyCompatible = false
     var isSearching = false
     var error: String?
+    /// The rows Hugging Face stopped; each is checked again when it reappears.
+    private(set) var limitedIDs: Set<String> = []
+    private var limitText: String?
+    /// Says why some rows are not checked; `nil` once none is left.
+    var limitNotice: String? { limitedIDs.isEmpty ? nil : limitText }
+    /// Grows with every list of results, so a row that stays on screen is checked again.
+    private(set) var searchRound = 0
 
     private(set) var hits: [HFModelHit] = []
     /// repo id → the checker's report (once fetched).
@@ -170,10 +184,13 @@ final class SearchVM {
 
     @MainActor
     func search() async {
-        error = nil; isSearching = true; defer { isSearching = false }
+        error = nil; isSearching = true
+        // Rows still being checked while the search ran belong to the old results.
+        defer { isSearching = false; limitedIDs = [] }
         do {
             hits = try await HuggingFaceSearch.search(query, limit: 30, sort: sort)
             reports = [:]
+            searchRound += 1
         } catch {
             self.error = error.localizedDescription
             hits = []
@@ -185,6 +202,12 @@ final class SearchVM {
         guard reports[hit.id] == nil else { return }
         let report = await inspector.check(hit.id, on: target)
         guard !Task.isCancelled else { return }
+        if let limited = report.rateLimitProblem {
+            limitText = HuggingFaceRepo.RepoError.rateLimited(retryAfter: limited.retryAfter).localizedDescription
+            limitedIDs.insert(hit.id)
+            return
+        }
+        limitedIDs.remove(hit.id)
         reports[hit.id] = report
     }
 }

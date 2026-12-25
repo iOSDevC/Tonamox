@@ -26,9 +26,12 @@ extension FindingFact {
             switch problem?.statusCode {
             case 404?: return String(localized: "Repository not found", bundle: .module)
             case 401?, 403?: return String(localized: "Repository is private or needs a token", bundle: .module)
+            case HuggingFaceRateLimit.statusCode?:
+                return String(localized: "Hugging Face is limiting requests", bundle: .module)
             default: return String(localized: "Could not reach Hugging Face", bundle: .module)
             }
         case .quantInSubfolder: return String(localized: "Suggested quant sits in a subfolder", bundle: .module)
+        case .lowBitVersion(let bits): return String(localized: "\(bits)-bit version: much lower quality", bundle: .module)
         case .sizeAsShipped: return String(localized: "Size as shipped", bundle: .module)
         case .fit, .noVersionFits:
             return fitVerdict.map { Self.fitTitle($0, target: target) }
@@ -36,6 +39,7 @@ extension FindingFact {
         case .auxiliaryOnly(let role, _):
             let name = SentenceGlue.current.midSentence(ModelArtifactKind.auxiliary(role).localizedLabel)
             return String(localized: "No model file, only a \(name)", bundle: .module)
+        case .draftModel: return String(localized: "Draft model, not a chat model", bundle: .module)
         case .possibleAdapter: return String(localized: "Might be an adapter (LoRA)", bundle: .module)
         case .filesNotVersions: return String(localized: "Files not offered as versions", bundle: .module)
         case .draftHeadsIgnored(let files):
@@ -139,6 +143,8 @@ extension FindingFact {
         case .fit(let subject, let fit, let tally):
             let base = Self.fitDetail(subject: subject, fit: fit, device: device)
             return tally.map { SentenceGlue.current.sentences([base, $0.localizedText]) } ?? base
+        case .lowBitVersion:
+            return String(localized: "So few bits per weight usually make answers much worse, unless the model was trained that way. No downloadable version marked as 3 bits or more loads fully on \(device).", bundle: .module)
         case .noVersionFits(let smallest):
             let name = smallest.name ?? "?"
             let needed = smallest.requiredGB.map { "\(CheckerNumbers.decimal($0, digits: 1)) GB" } ?? "?"
@@ -152,6 +158,10 @@ extension FindingFact {
         case .auxiliaryOnly(_, let files):
             let list = Self.code(files)
             return String(localized: "Every GGUF here is auxiliary (\(list)): it helps a model but is not one, so there is nothing to chat with.", bundle: .module)
+        case .draftModel(let architecture, let target?):
+            return String(localized: "`config.json` says `\(architecture)`, a draft model: it speeds up its target model (`\(target)`) and cannot answer on its own. Tonamox does not run speculative decoding.", bundle: .module)
+        case .draftModel(let architecture, nil):
+            return String(localized: "`config.json` says `\(architecture)`, a draft model: it speeds up its target model and cannot answer on its own. Tonamox does not run speculative decoding.", bundle: .module)
         case .possibleAdapter(let signal, let evidence):
             let cause = Self.signalText(signal, evidence: evidence)
             return String(localized: "\(cause) suggests an adapter, but no file header could confirm it. An adapter cannot be loaded on its own and Tonamox does not apply adapters; a merged model works. The versions below are listed as model files.", bundle: .module)
@@ -529,6 +539,7 @@ extension ArtifactSignal {
         case .huggingFaceTags: String(localized: "Hugging Face tags", bundle: .module)
         case .adapterFiles: String(localized: "Adapter files", bundle: .module)
         case .nameToken: String(localized: "File or repo name", bundle: .module)
+        case .configArchitecture: String(localized: "config.json architectures", bundle: .module)
         }
     }
 }
@@ -555,6 +566,8 @@ extension FetchProblem {
             return String(localized: "\(resource): HTTP \(code) — gated or private, a Hugging Face token is required", bundle: .module)
         case 404?:
             return String(localized: "\(resource): not found (HTTP 404)", bundle: .module)
+        case HuggingFaceRateLimit.statusCode?:
+            return String(localized: "\(resource): Hugging Face limits how many requests it answers. Try again in a few minutes.", bundle: .module)
         case let code?:
             return SentenceGlue.current.labeled(resource, "HTTP \(code)")
         case nil:
@@ -571,7 +584,7 @@ extension FetchProblem {
             return String(localized: "\(path): not a safetensors header", bundle: .module)
         case .unreadableSafetensorsHeader(let path):
             return String(localized: "\(path): unreadable safetensors header", bundle: .module)
-        case .other:
+        case .other, .rateLimited:
             return message
         }
     }

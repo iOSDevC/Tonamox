@@ -155,7 +155,7 @@ public enum HuggingFaceRepo {
     }
 
     /// Parse the quantization token out of a GGUF file name — e.g. `…-Q4_K_M.gguf` → `Q4_K_M`,
-    /// `…-IQ3_XS.gguf` → `IQ3_XS`, `…-BF16.gguf` → `BF16`. Returns `nil` when none is recognizable.
+    /// `…-IQ3_XS.gguf` → `IQ3_XS`, `…-MXFP4.gguf` → `MXFP4`. Returns `nil` when none is recognizable.
     public static func quantLabel(for filename: String) -> String? {
         let base = (filename as NSString).deletingPathExtension
         return quantRange(in: base).map { base[$0].uppercased() }
@@ -167,9 +167,17 @@ public enum HuggingFaceRepo {
         return quantRange(in: base).map { base[$0].uppercased() + base[$0.upperBound...] }
     }
 
+    /// The last token that starts a word: a model's own name can hold one (`Q3-8B-Kintsugi.Q2_K`).
     private static func quantRange(in base: String) -> Range<String.Index>? {
-        base.range(of: "(?i)(IQ[0-9][A-Z0-9_]*|Q[0-9](_[A-Z0-9]+)*|BF16|F16|F32)", options: .regularExpression)
+        base.range(of: quantPattern, options: .regularExpression)
     }
+
+    /// `Q2.5` is a model version, never a width.
+    private static let quantPattern: String = {
+        let head = "(IQ[0-9]|T?Q[0-9](?!\\.[0-9])|MXFP[0-9]|BF16|F16|F32)"
+        let token = "(IQ[0-9][A-Z0-9_]*|T?Q[0-9](?!\\.[0-9])(_[A-Z0-9]+)*|MXFP[0-9]|BF16|F16|F32)"
+        return "(?i)(?<![A-Z0-9])(?!.+[^A-Z0-9]\(head))\(token)"
+    }()
 
     /// Why a repository enumeration failed. A dedicated type so the message reaches the UI clean, without the
     /// generic `TonamoxError.invalidResponse` "Invalid model response:" prefix.
@@ -179,6 +187,8 @@ public enum HuggingFaceRepo {
         case authRequired
         case http(Int)
         case noResponse
+        /// HTTP 429; `retryAfter` is the wait in seconds, when the server gave one (``HuggingFaceRateLimit``).
+        case rateLimited(retryAfter: TimeInterval?)
 
         public var errorDescription: String? {
             switch self {
@@ -187,16 +197,19 @@ public enum HuggingFaceRepo {
             case .authRequired: "This repository is gated or private — add a Hugging Face token in Settings."
             case .http(let code): "Hugging Face returned HTTP \(code)."
             case .noResponse: "No response from Hugging Face."
+            case .rateLimited(let wait): HuggingFaceRateLimit.englishText(retryAfter: wait)
             }
         }
 
-        /// The error for an HTTP status; `nil` for a success (2xx).
-        init?(status: Int) {
-            switch status {
+        /// The error an answer stands for; `nil` for a success (2xx).
+        init?(_ response: HTTPURLResponse) {
+            switch response.statusCode {
             case 200..<300: return nil
             case 401, 403: self = .authRequired
             case 404: self = .notFound
-            default: self = .http(status)
+            case HuggingFaceRateLimit.statusCode:
+                self = .rateLimited(retryAfter: HuggingFaceRateLimit.retryAfter(in: response))
+            default: self = .http(response.statusCode)
             }
         }
     }
@@ -217,7 +230,7 @@ public enum HuggingFaceRepo {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw RepoError.noResponse }
-        if let failure = RepoError(status: http.statusCode) { throw failure }
+        if let failure = RepoError(http) { throw failure }
         return ggufFiles(fromTreeJSON: data, owner: ref.owner, repo: ref.repo, revision: ref.revision)
     }
 
@@ -253,7 +266,7 @@ public enum HuggingFaceRepo {
         auth.authorize(&request)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw RepoError.noResponse }
-        if let failure = RepoError(status: http.statusCode) { throw failure }
+        if let failure = RepoError(http) { throw failure }
         return weightBytes(fromTreeJSON: data, kind: kind)
     }
 }

@@ -87,6 +87,7 @@ import Testing
     @Test func statusWordHasNoPercentage() {
         #expect(ModelCardDownloadText.statusWord(.downloading(fraction: 0.5)) == "Descargando")
         #expect(ModelCardDownloadText.statusWord(.paused(fraction: 0.5)) == "En pausa")
+        #expect(ModelCardDownloadText.statusWord(.failed(message: "x", canResume: true)) == "La descarga falló")
     }
 
     @Test func statusLines() {

@@ -17,6 +17,8 @@ struct ModelBrowserView: View {
     @State private var catalogueSearch = HFModelSearch(query: "", devices: [DevicePreset.thisDevice()],
                                                        compatibleOnly: true, pipelineFilter: .chat)
     @State private var offers: [Model] = []
+    /// The version chosen on each card, by ``SuggestionGroup/id``.
+    @State private var versionPicks: [String: VersionPick] = [:]
     @State private var openedRepoID: String?
     @State private var detailsCard: ModelCardContent?
     @State private var showsImport = false
@@ -34,9 +36,9 @@ struct ModelBrowserView: View {
 
     var body: some View {
         let profile = HardwareProfile.current()
-        let queryMatches = catalogueCards(profile: profile)
-            .filter { ModelSearchFilter.matches(query: query, fields: $0.content.searchFields + [$0.content.fileID]) }
-        let catalogue = queryMatches.filter { filter.matches($0.content.tags) }
+        let groups = catalogueGroups(profile: profile)
+        let queryMatches = groups.filter { $0.versions.contains(where: matchesQuery) }
+        let catalogue = queryMatches.filter { $0.versions.contains(where: isMatch) }
         List {
             filterChips
             // The search found nothing; when only the chip empties the list, the section says so instead.
@@ -62,6 +64,7 @@ struct ModelBrowserView: View {
         .navigationDestination(item: $openedRepoID) { repoID in
             HFRepoDetailView(repoID: repoID, search: catalogueSearch)
                 .environment(\.hfRepoCaution, SafetyFiltersMark.repoCaution)
+                .environment(\.hfSuggestsUncensored, includeUncensored)
         }
         .sheet(item: $detailsCard) { card in
             ModelDetailSheet(content: card)
@@ -92,6 +95,9 @@ struct ModelBrowserView: View {
         }
         .onAppear(perform: reload)
         .onChange(of: ModelDownloadCenter.shared.revision) { reload() }
+        .onChange(of: groups.map(\.suggestion.runningID), initial: true) { followDownloads(in: groups) }
+        .onChange(of: query) { dropUnmatchedPicks(in: groups) }
+        .onChange(of: filter) { dropUnmatchedPicks(in: groups) }
         .onChange(of: includeTight) { reload() }
         .onChange(of: includeUncensored) { reload() }
         .onChange(of: downloadsUseCellular) { _, allowed in
@@ -125,7 +131,9 @@ struct ModelBrowserView: View {
 
     // MARK: Catalogue
 
+    /// One version of a model, as its card shows it.
     private struct CatalogueCard: Identifiable {
+        let entry: Model
         let content: ModelCardContent
         /// The model whose download the card shows: the entry, or a search record of the same repo started on its
         /// Hugging Face page.
@@ -134,7 +142,52 @@ struct ModelBrowserView: View {
         var id: String { content.id }
     }
 
-    private func catalogueCards(profile: HardwareProfile) -> [CatalogueCard] {
+    /// One card of the list: a model and the versions of it on offer.
+    private struct CatalogueGroup: Identifiable {
+        let suggestion: SuggestionGroup
+        /// In the order of ``SuggestionGroup/versions``.
+        let versions: [CatalogueCard]
+        var id: String { suggestion.id }
+    }
+
+    private struct ShownDownload {
+        let target: Model
+        let status: ModelDownloadStatus
+    }
+
+    private func matchesQuery(_ card: CatalogueCard) -> Bool {
+        ModelSearchFilter.matches(query: query, fields: card.content.searchFields + [card.content.fileID])
+    }
+
+    private func matchesFilter(_ card: CatalogueCard) -> Bool {
+        filter.matches(card.content.tags)
+    }
+
+    private func isMatch(_ card: CatalogueCard) -> Bool {
+        matchesQuery(card) && matchesFilter(card)
+    }
+
+    private func matchingIDs(in group: CatalogueGroup) -> Set<String> {
+        Set(group.versions.filter(isMatch).map(\.entry.id))
+    }
+
+    /// Keeps each card on the version whose download ran last, once it pauses or fails.
+    private func followDownloads(in groups: [CatalogueGroup]) {
+        for group in groups {
+            versionPicks[group.id] = group.suggestion.pickFollowingDownload(versionPicks[group.id])
+        }
+    }
+
+    /// A new search or chip shows the version it finds; one picked afterwards stays.
+    private func dropUnmatchedPicks(in groups: [CatalogueGroup]) {
+        for group in groups {
+            let matching = matchingIDs(in: group)
+            versionPicks[group.id] = group.suggestion.pick(versionPicks[group.id]) { matching.contains($0.id) }
+        }
+        followDownloads(in: groups)
+    }
+
+    private func catalogueGroups(profile: HardwareProfile) -> [CatalogueGroup] {
         let center = ModelDownloadCenter.shared
         let offeredRepos = Set(offers.map(\.repoID))
         // Read once per render: the records live in a shared file.
@@ -142,12 +195,29 @@ struct ModelBrowserView: View {
             .filter { offeredRepos.contains($0.repoID) }
             .map { (model: $0, status: center.status(of: $0)) }
             .filter { Self.showsControls($0.status) }
-        return offers.map { entry in
+        let shownDownload = { (entry: Model) -> ShownDownload in
             let own = center.status(of: entry)
             let record = Self.showsControls(own) ? nil : searchDownloads.first { $0.model.repoID == entry.repoID }
-            return CatalogueCard(content: ModelCardContent.catalogue(entry, length: length, profile: profile),
-                                 downloadTarget: record?.model ?? entry, status: record?.status ?? own)
+            return ShownDownload(target: record?.model ?? entry, status: record?.status ?? own)
         }
+        let groups = offers.groupedByBase(leading: { Self.showsControls(shownDownload($0).status) },
+                                          running: { Self.cardState(shownDownload($0).status)?.isTransferring == true })
+        return groups.map { group in
+            let cards = group.versions.map { entry in
+                let download = shownDownload(entry)
+                let content = ModelCardContent.catalogue(entry, in: group, length: length, profile: profile)
+                return CatalogueCard(entry: entry, content: content, downloadTarget: download.target,
+                                     status: download.status)
+            }
+            return CatalogueGroup(suggestion: group, versions: cards)
+        }
+    }
+
+    /// The version the card shows: the search and the chip choose it unless a download or a later pick does.
+    private func shownVersion(of group: CatalogueGroup) -> CatalogueCard? {
+        let matching = matchingIDs(in: group)
+        let shown = group.suggestion.shownVersion(picked: versionPicks[group.id]) { matching.contains($0.id) }
+        return group.versions.first { $0.entry == shown }
     }
 
     private static func showsControls(_ status: ModelDownloadStatus) -> Bool {
@@ -233,15 +303,17 @@ struct ModelBrowserView: View {
         }
     }
 
-    private func catalogueSection(_ cards: [CatalogueCard]) -> some View {
+    private func catalogueSection(_ groups: [CatalogueGroup]) -> some View {
         Section {
-            if cards.isEmpty {
+            if groups.isEmpty {
                 Text(verbatim: filter == .all ? ModelBrowserText.noRecommendations(includesTight: includeTight)
                      : filter.emptyText)
                     .foregroundStyle(.secondary)
             }
-            ForEach(cards) { card in
-                catalogueCard(card)
+            ForEach(groups) { group in
+                if let shown = shownVersion(of: group) {
+                    catalogueCard(shown, in: group)
+                }
             }
             Toggle(ModelBrowserText.includeTightToggle, isOn: $includeTight)
                 .accessibilityIdentifier("model.includeTight")
@@ -257,10 +329,10 @@ struct ModelBrowserView: View {
         }
     }
 
-    private func catalogueCard(_ entry: CatalogueCard) -> some View {
-        let card = entry.content
+    private func catalogueCard(_ shown: CatalogueCard, in group: CatalogueGroup) -> some View {
+        let card = shown.content
         let open = { openedRepoID = card.repoID }
-        let title = downloadControls(entry) == nil ? ModelBrowserText.seeAndDownload : ModelBrowserText.seeDownload
+        let title = downloadControls(shown) == nil ? ModelBrowserText.seeAndDownload : ModelBrowserText.seeDownload
         let action = ModelCardAction(
             title: title,
             accessibilityLabel: AppLanguage.current.labelled(title, card.name),
@@ -268,8 +340,46 @@ struct ModelBrowserView: View {
             isDisabled: chat.isRunningCapabilityTests,
             perform: open
         )
-        return ModelCard(content: card, fitNote: card.fit?.cardNote, download: downloadControls(entry), action: action,
-                         onDetails: { detailsCard = card }, versionMenu: { catalogueVersion(card, open: open) })
+        return ModelCard(content: card, fitNote: card.fit?.title, download: downloadControls(shown), action: action,
+                         onDetails: { detailsCard = card }, versionMenu: {
+                             if group.versions.count > 1 {
+                                 versionMenu(of: group, shown: shown)
+                             } else {
+                                 catalogueVersion(card, open: open)
+                             }
+                         })
+    }
+
+    private func versionMenu(of group: CatalogueGroup, shown: CatalogueCard) -> some View {
+        let label = ModelCardText.versionMenuLabel(name: shown.content.name)
+        return Menu {
+            Picker(selection: pickedVersion(of: group, shown: shown)) {
+                ForEach(group.versions) { version in
+                    Text(verbatim: Self.menuItem(version)).tag(version.entry.id)
+                }
+            } label: {
+                Text(verbatim: label)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            VersionLabel(text: shown.content.weights.versionText)
+        }
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityValue(Text(verbatim: Self.menuItem(shown)))
+        .accessibilityHint(Text(verbatim: ModelBrowserText.versionMenuHint))
+        .accessibilityIdentifier("model.card.version." + group.id)
+    }
+
+    private static func menuItem(_ version: CatalogueCard) -> String {
+        ModelCardText.versionMenuItem(version.content.weights, fit: version.content.fit,
+                                      download: cardState(version.status))
+    }
+
+    private func pickedVersion(of group: CatalogueGroup, shown: CatalogueCard) -> Binding<String> {
+        Binding(get: { shown.entry.id }, set: { id in
+            guard let version = group.versions.first(where: { $0.entry.id == id }) else { return }
+            versionPicks[group.id] = group.suggestion.pick(version.entry)
+        })
     }
 
     private func catalogueVersion(_ card: ModelCardContent, open: @escaping () -> Void) -> some View {
@@ -289,6 +399,7 @@ struct ModelBrowserView: View {
             NavigationLink {
                 ChatModelFinder(initialQuery: query)
                     .environment(\.hfRepoCaution, SafetyFiltersMark.repoCaution)
+                    .environment(\.hfSuggestsUncensored, includeUncensored)
             } label: {
                 Label(ModelBrowserText.searchHuggingFace(query: query), systemImage: "magnifyingglass")
             }

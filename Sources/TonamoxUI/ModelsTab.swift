@@ -233,11 +233,11 @@ struct ModelRow: View {
     // MARK: - Helpers
 
     private var formattedSize: String {
-        let mb = model.approximateSizeMB
-        if mb >= 1000 {
-            return String(format: "%.1f GB", Double(mb) / 1024.0)
+        let megabytes = Double(model.approximateSizeMB) * 1.048576
+        if megabytes >= 1000 {
+            return String(format: "%.1f GB", megabytes / 1000)
         }
-        return "\(mb) MB"
+        return String(format: "%.0f MB", megabytes)
     }
 }
 

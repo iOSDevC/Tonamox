@@ -59,7 +59,7 @@ public struct CoreMLDiffusionInspector: Sendable {
     /// Core ML text-to-image repos for `query` (empty is allowed; a pasted repo URL searches its id), most downloaded
     /// first. Sends `query` to huggingface.co; never a token. Three searches run, by the `coreml` tag, by the
     /// `core-ml` tag and by name together with "coreml", so repos with either tag or none show up; a failing search is
-    /// ignored unless all fail.
+    /// ignored unless all fail, or it met HTTP 429 (``CoreMLDiffusionModelError/rateLimited(retryAfter:)``).
     public func search(_ query: String, limit: Int = 50) async throws -> [CoreMLDiffusionSearchHit] {
         let urls = Self.searchURLs(query: query, limit: limit)
         async let tagged = hitsOutcome(urls.first)
@@ -67,13 +67,17 @@ public struct CoreMLDiffusionInspector: Sendable {
         async let named = hitsOutcome(urls.dropFirst(2).first)
         let outcomes = await [tagged, otherTag, named]
         try Task.checkCancellation()
+        for case .failure(let error as CoreMLDiffusionModelError) in outcomes {
+            if case .rateLimited = error { throw error }
+        }
         let lists = outcomes.compactMap { try? $0.get() }
         if lists.isEmpty, case .failure(let error)? = outcomes.first { throw error }
         return Self.merged(lists)
     }
 
     /// The repo's listing at its current commit, then up to ``maxProbedFolders`` Unet probes pinned to that commit
-    /// (non-root folders first). A failed probe leaves that variant unknown (rule R1); it does not throw.
+    /// (non-root folders first). A failed probe leaves that variant unknown (rule R1); it does not throw, except on
+    /// HTTP 429.
     public func inspect(_ repo: String, on target: DevicePreset = .thisDevice()) async throws
         -> CoreMLDiffusionRepoReport {
         guard let requested = ModelCompatibilityChecker.repoID(from: repo), let url = Self.listingURL(requested) else {
@@ -184,7 +188,7 @@ public struct CoreMLDiffusionInspector: Sendable {
         }
     }
 
-    /// Throws only on cancellation.
+    /// Throws only on cancellation and HTTP 429.
     private func probeUnet(_ folder: CoreMLDiffusionFolder, repoID: String,
                            revision: String) async throws -> ProbeOutcome {
         let parts = repoID.split(separator: "/").map(String.init)
@@ -198,17 +202,19 @@ public struct CoreMLDiffusionInspector: Sendable {
             guard let facts = CoreMLUnetFacts.parse(body) else { return (nil, "metadata.json could not be parsed.") }
             return (facts, nil)
         } catch let error as CoreMLDiffusionModelError {
-            if case .repositoryUnavailable(_, let status?) = error {
-                return (nil, "metadata.json answered HTTP \(status).")
+            switch error {
+            case .rateLimited: throw error
+            case .repositoryUnavailable(_, let status?): return (nil, "metadata.json answered HTTP \(status).")
+            default: return (nil, error.errorDescription)
             }
-            return (nil, error.errorDescription)
         }
     }
 
     // MARK: HTTP
 
-    /// GET without credentials or cookies. Non-2xx throws `failure(status)`; cancellation throws
-    /// `CancellationError`; any other transport error throws ``CoreMLDiffusionModelError/network(detail:)``.
+    /// GET without credentials or cookies. HTTP 429 throws ``CoreMLDiffusionModelError/rateLimited(retryAfter:)``, any
+    /// other non-2xx `failure(status)`; cancellation throws `CancellationError`; any other transport error throws
+    /// ``CoreMLDiffusionModelError/network(detail:)``.
     private func data(from url: URL, failure: (Int) -> CoreMLDiffusionModelError) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: requestTimeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -225,7 +231,11 @@ public struct CoreMLDiffusionInspector: Sendable {
             if Task.isCancelled { throw CancellationError() }
             throw CoreMLDiffusionModelError.network(detail: error.localizedDescription)
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        if let http, http.statusCode == HuggingFaceRateLimit.statusCode {
+            throw CoreMLDiffusionModelError.rateLimited(retryAfter: HuggingFaceRateLimit.retryAfter(in: http))
+        }
+        let status = http?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw failure(status) }
         return body
     }

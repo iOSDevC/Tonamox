@@ -14,13 +14,14 @@ public struct HFModelSearchList: View {
         self._selection = selection
     }
 
-    static func title(for status: CompatibilityVerdict?, count: Int) -> String {
+    static func title(for status: CompatibilityVerdict?, count: Int, isPaused: Bool) -> String {
         switch status {
         case .runnable: String(localized: "Works here (\(count))", bundle: .module)
         case .runnableWithCaveats: String(localized: "Works with caveats (\(count))", bundle: .module)
         case .notRunnable: String(localized: "Won't run here (\(count))", bundle: .module)
         case .unknown: String(localized: "Could not check (\(count))", bundle: .module)
-        case nil: String(localized: "Checking (\(count))", bundle: .module)
+        case nil: isPaused ? String(localized: "Not checked yet (\(count))", bundle: .module)
+            : String(localized: "Checking (\(count))", bundle: .module)
         }
     }
 
@@ -33,6 +34,9 @@ public struct HFModelSearchList: View {
                 Label(error, systemImage: "wifi.exclamationmark")
                     .foregroundStyle(.red)
             }
+            if isPaused {
+                HFRateLimitNotice(phase: search.pause.phase) { search.tryAgain() }
+            }
             if !search.matches.isEmpty {
                 Text("\(search.visibleMatches.count) results", bundle: .module)
                     .font(.headline)
@@ -42,12 +46,14 @@ public struct HFModelSearchList: View {
             ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
                 Section {
                     ForEach(section.matches) { match in
-                        HFResultRow(match: match, outcome: search.reports[match.id])
+                        HFResultRow(match: match, outcome: search.reports[match.id], isPaused: isPaused)
                             .tag(match.id)
-                            .task(id: match.id) { await search.loadReport(for: match.id) }
+                            .task(id: ReportRequest(repoID: match.id, round: search.pause.round)) {
+                                await search.loadReport(for: match.id)
+                            }
                     }
                 } header: {
-                    Text(Self.title(for: section.status, count: section.matches.count))
+                    Text(Self.title(for: section.status, count: section.matches.count, isPaused: isPaused))
                 } footer: {
                     if index == sections.count - 1 { HiddenResultsFooter(search: search) }
                 }
@@ -62,13 +68,57 @@ public struct HFModelSearchList: View {
         .onSubmit(of: .search) { search.search() }
         .onChange(of: search.formatChoice) { search.search() }
         .onChange(of: search.ordering) { search.search() }
+        .task(id: search.pause) { await search.retryAfterPause() }
         .overlay {
             if search.isSearching && search.matches.isEmpty {
                 ProgressView(String(localized: "Searching…", bundle: .module))
-            } else if !search.isSearching && search.matches.isEmpty && search.searchError == nil {
+            } else if !search.isSearching && search.matches.isEmpty && search.searchError == nil && !isPaused {
                 ContentUnavailableView.search(text: search.query)
             }
         }
+    }
+
+    private var isPaused: Bool { !search.pause.allowsRequests }
+}
+
+/// Says that Hugging Face limits requests and when the search asks again, or offers "Try again" once it no longer does
+/// so by itself.
+struct HFRateLimitNotice: View {
+    let phase: HuggingFaceRequestPause.State
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch phase {
+            case .open:
+                EmptyView()
+            case .waiting(let date, let isExact):
+                explanation(Text("Hugging Face limits how many requests it answers, and this network reached the limit.",
+                                 bundle: .module))
+                if isExact {
+                    HStack(spacing: 4) {
+                        Text("Trying again in", bundle: .module)
+                        Text(timerInterval: min(.now, date)...date, countsDown: true).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("Trying again at \(date.formatted(date: .omitted, time: .shortened))",
+                                             bundle: .module))
+                } else {
+                    Text("Trying again in a few minutes.", bundle: .module)
+                }
+            case .stopped:
+                explanation(Text("Hugging Face is still limiting requests. Wait a few minutes before trying again.",
+                                 bundle: .module))
+                Button(String(localized: "Try again", bundle: .module), action: retry)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .font(.callout)
+    }
+
+    private func explanation(_ text: Text) -> some View {
+        Label { text } icon: { Image(systemName: "hourglass").foregroundStyle(.orange) }
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -165,16 +215,44 @@ struct HiddenResultsFooter: View {
         if hidden > 0 {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(hidden) hidden: they would not run here", bundle: .module)
+                ForEach(Self.lines(for: search.hiddenReasons, on: search.currentTarget), id: \.self) { Text($0) }
                 Button(String(localized: "Show all", bundle: .module)) { search.compatibleOnly = false }
                     .accessibilityHint(Text("Turns off Compatible only", bundle: .module))
             }
         }
+    }
+
+    /// One line per reason that hides something.
+    static func lines(for reasons: HiddenResultReasons, on target: DevicePreset) -> [String] {
+        var lines: [String] = []
+        if reasons.tooLarge > 0 {
+            let count = String(localized: "\(reasons.tooLarge) need too much memory", bundle: .module)
+            let glue = SentenceGlue.current
+            lines.append(reasons.shortfall.map { glue.sentences([glue.closed(count), smallestNeed($0, on: target)]) }
+                ?? count)
+        }
+        if reasons.unsupported > 0 {
+            lines.append(String(localized: "\(reasons.unsupported) come in a format or type Tonamox cannot load", bundle: .module))
+        }
+        if reasons.notChatModels > 0 {
+            lines.append(String(localized: "\(reasons.notChatModels) are not chat models", bundle: .module))
+        }
+        return lines
+    }
+
+    private static func smallestNeed(_ shortfall: MemoryShortfall, on target: DevicePreset) -> String {
+        let shown = shortfall.rounded
+        let needed = CheckerNumbers.decimal(shown.requiredGB, digits: shown.decimals)
+        let budget = CheckerNumbers.decimal(shown.budgetGB, digits: shown.decimals)
+        let device = HFFitText.deviceName(target)
+        return String(localized: "The smallest version needs \(needed) GB and \(device) gives \(budget) GB.", bundle: .module)
     }
 }
 
 struct HFResultRow: View {
     let match: HFModelHit
     let outcome: CompatibilityReport?
+    let isPaused: Bool
     @Environment(\.hfRepoCaution) private var repoCaution
 
     var body: some View {
@@ -187,11 +265,17 @@ struct HFResultRow: View {
                 HFRepoCautionLabel(text: caution)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VerdictBadge(status: outcome?.status)
-                Text(outcome?.localizedHeadline ?? String(localized: "Checking…", bundle: .module))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if outcome == nil && isPaused {
+                    Label(String(localized: "Not checked yet", bundle: .module), systemImage: "clock")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VerdictBadge(status: outcome?.status)
+                    Text(outcome?.localizedHeadline ?? String(localized: "Checking…", bundle: .module))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             HStack(spacing: 12) {
                 if let outcome { Text(outcome.weightFormat.localizedLabel) }
@@ -214,7 +298,10 @@ struct HFResultRow: View {
     }
 
     private var accessibilityText: String {
-        guard let outcome else { return String(localized: "\(match.id). Checking compatibility.", bundle: .module) }
+        guard let outcome else {
+            return isPaused ? String(localized: "\(match.id). Not checked yet.", bundle: .module)
+                : String(localized: "\(match.id). Checking compatibility.", bundle: .module)
+        }
         let glue = SentenceGlue.current
         let verdict = outcome.status.localizedLabel
         return match.gated
@@ -249,6 +336,10 @@ public struct HFRepoCaution: Sendable, Equatable {
 extension EnvironmentValues {
     /// See ``HFRepoCaution``; ``HFRepoCaution/none`` by default.
     @Entry public var hfRepoCaution: HFRepoCaution = .none
+
+    /// Whether a repo page may suggest a catalogue model without safety filters in place of one that does not fit;
+    /// `false` by default. An app with a switch for those models passes its value.
+    @Entry public var hfSuggestsUncensored = false
 }
 
 struct HFRepoCautionLabel: View {

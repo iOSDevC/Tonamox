@@ -166,6 +166,10 @@ public struct ModelConfigFacts: Sendable, Equatable {
         self.expertsPerToken = expertsPerToken
     }
 
+    /// The `architectures` entry of a speculative-decoding draft model (`DFlash2DraftModel`). `model_type` still names
+    /// the target's family, so nothing else in the file tells it apart.
+    var draftArchitecture: String? { architectures.first { $0.hasSuffix("DraftModel") } }
+
     /// Attention widths the pinned runtime assumes when `config.json` omits them (mlx-swift-lm 3.31.3:
     /// MLXVLM Gemma3.swift `_kvHeads ?? 4`, `_headDim ?? 256`; MLXLLM Gemma3Text.swift `?? 1`, `?? 256`).
     static let runtimeAttentionDefaults: [String: (kvHeads: Int, headDim: Int)] = [
@@ -235,6 +239,8 @@ public struct FetchProblem: Sendable, Equatable {
         case unexpectedListing
         case notSafetensorsHeader(path: String)
         case unreadableSafetensorsHeader(path: String)
+        /// HTTP 429; `retryAfter` is the wait in seconds, when the server gave one.
+        case rateLimited(retryAfter: TimeInterval?)
     }
 
     public let subject: FetchedResource
@@ -251,6 +257,18 @@ public struct FetchProblem: Sendable, Equatable {
     }
 
     public var needsToken: Bool { statusCode == 401 || statusCode == 403 }
+
+    /// Hugging Face refused to answer for now: it says nothing about the repository.
+    public var isRateLimited: Bool {
+        if case .rateLimited = reason { return true }
+        return false
+    }
+
+    /// Seconds to wait before asking again; `nil` when not limited or the server gave no time.
+    public var retryAfter: TimeInterval? {
+        if case .rateLimited(let wait) = reason { return wait }
+        return nil
+    }
 }
 
 // MARK: - RepoSnapshot
@@ -305,6 +323,10 @@ public struct RepoSnapshot: Sendable {
     public func problem(for subject: FetchedResource) -> FetchProblem? {
         problems.first { $0.subject == subject }
     }
+
+    /// Set when any read met HTTP 429: the rest is incomplete, so do not cache it. ``CompatibilityEvaluator`` rates
+    /// such a snapshot ``CompatibilityVerdict/unknown``.
+    public var rateLimitProblem: FetchProblem? { problems.first(where: \.isRateLimited) }
 
     /// True when the weight map references none of the files the repo ships, while it does ship top-level
     /// safetensors: the index was left over from an earlier upload. mlx-swift-lm never reads the index (it loads

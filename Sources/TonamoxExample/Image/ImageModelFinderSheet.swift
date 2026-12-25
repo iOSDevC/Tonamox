@@ -12,6 +12,7 @@ import TonamoxImageGen
 struct ImageModelFinderSheet: View {
     let state: ImageGenState
     @State private var browser = ImageModelFinderVM()
+    @State private var hasSearched = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,6 +33,9 @@ struct ImageModelFinderSheet: View {
                     if let error = browser.error {
                         Label(error, systemImage: "xmark.octagon").foregroundStyle(.red).font(.callout)
                     }
+                    if browser.isPaused {
+                        RateLimitNotice(phase: browser.pause.phase) { browser.tryAgain() }
+                    }
                 } footer: {
                     Text("Searching sends your text to huggingface.co. Verdicts are for \(browser.target.displayName), "
                          + "budget \(browser.target.budgetText).")
@@ -51,16 +55,22 @@ struct ImageModelFinderSheet: View {
             #endif
             .navigationDestination(for: String.self) { id in
                 ImageModelVariantsView(report: browser.reports[id], failure: browser.failures[id],
+                                       pause: browser.pause, onRetry: browser.tryAgain,
                                        downloadNote: downloadNote, onUse: adopt)
-                .task { await browser.loadReport(for: id) }
+                .task(id: browser.pause.round) { await browser.loadReport(for: id) }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .task { if browser.hits.isEmpty { browser.search() } }
         }
-        // On the stack: a row's or the list's own disappearance also means a pushed repo page.
+        // On the stack: the list also disappears for a pushed repo page, and coming back must not search again.
+        .task {
+            guard !hasSearched else { return }
+            hasSearched = true
+            browser.search()
+        }
         .onDisappear { browser.stop() }
+        .task(id: browser.pause) { await browser.retryAfterPause() }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 600)
         #endif
@@ -74,19 +84,19 @@ struct ImageModelFinderSheet: View {
                 ForEach(section.matches) { hit in
                     NavigationLink(value: hit.id) {
                         ImageModelSearchRow(hit: hit, report: browser.reports[hit.id],
-                                            failure: browser.failures[hit.id])
+                                            failure: browser.failures[hit.id], isPaused: browser.isPaused)
                     }
                     .disabled(hit.candidateFolders.isEmpty)
                 }
             } header: {
-                Text(Self.title(for: section.status, count: section.matches.count))
+                Text(title(for: section.status, count: section.matches.count))
             } footer: {
                 if section.status == sections.last?.status { hiddenResults }
             }
         }
         if sections.isEmpty {
             Section {
-                if browser.hits.isEmpty && !browser.isSearching && browser.error == nil {
+                if browser.hits.isEmpty && !browser.isSearching && browser.error == nil && !browser.isPaused {
                     Text("No Core ML Stable Diffusion repos found.").foregroundStyle(.secondary)
                 }
             } footer: {
@@ -106,13 +116,13 @@ struct ImageModelFinderSheet: View {
         }
     }
 
-    private static func title(for status: CompatibilityVerdict?, count: Int) -> String {
+    private func title(for status: CompatibilityVerdict?, count: Int) -> String {
         switch status {
         case .runnable: "Works here (\(count))"
         case .runnableWithCaveats: "Works with caveats (\(count))"
         case .notRunnable: "Won't run here (\(count))"
         case .unknown: "Could not check (\(count))"
-        case nil: "Checking (\(count))"
+        case nil: browser.isPaused ? "Not checked yet (\(count))" : "Checking (\(count))"
         }
     }
 
@@ -141,10 +151,44 @@ struct ImageModelFinderSheet: View {
 
 // MARK: - Rows and detail
 
+/// Says that Hugging Face limits requests and when the search asks again, or offers "Try again".
+private struct RateLimitNotice: View {
+    let phase: HuggingFaceRequestPause.State
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text("Hugging Face limits how many requests it answers, and this network reached the limit.")
+            } icon: {
+                Image(systemName: "hourglass").foregroundStyle(.orange)
+            }
+            switch phase {
+            case .open:
+                EmptyView()
+            case .waiting(let date, true):
+                HStack(spacing: 4) {
+                    Text("Trying again in")
+                    Text(timerInterval: min(.now, date)...date, countsDown: true).monospacedDigit()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Trying again at \(date.formatted(date: .omitted, time: .shortened))")
+            case .waiting:
+                Text("Trying again in a few minutes.")
+            case .stopped:
+                Text("Wait a few minutes before trying again.")
+                Button("Try again", action: retry).buttonStyle(.borderless)
+            }
+        }
+        .font(.callout)
+    }
+}
+
 private struct ImageModelSearchRow: View {
     let hit: CoreMLDiffusionSearchHit
     let report: CoreMLDiffusionRepoReport?
     let failure: String?
+    let isPaused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -177,6 +221,8 @@ private struct ImageModelSearchRow: View {
             .foregroundStyle(Self.color(best.verdict))
         } else if let reason = report?.unsupportedReason {
             Label(reason, systemImage: "xmark.octagon").foregroundStyle(.secondary)
+        } else if isPaused {
+            Label("Not checked yet", systemImage: "clock").foregroundStyle(.secondary)
         } else {
             Label("Checking…", systemImage: "hourglass").foregroundStyle(.secondary)
         }
@@ -195,6 +241,8 @@ private struct ImageModelSearchRow: View {
 private struct ImageModelVariantsView: View {
     let report: CoreMLDiffusionRepoReport?
     let failure: String?
+    let pause: HuggingFaceRequestPause
+    let onRetry: () -> Void
     let downloadNote: (CoreMLDiffusionVariant) -> String
     let onUse: (CoreMLDiffusionVariant) -> Void
     @State private var pending: CoreMLDiffusionVariant?
@@ -214,6 +262,8 @@ private struct ImageModelVariantsView: View {
                 }
             } else if let failure {
                 Label(failure, systemImage: "xmark.octagon").foregroundStyle(.red)
+            } else if !pause.allowsRequests {
+                RateLimitNotice(phase: pause.phase, retry: onRetry)
             } else {
                 ProgressView("Inspecting…")
             }
@@ -286,6 +336,8 @@ final class ImageModelFinderVM {
     /// repo id → report, once inspected.
     private(set) var reports: [String: CoreMLDiffusionRepoReport] = [:]
     private(set) var failures: [String: String] = [:]
+    /// Closed while Hugging Face limits requests; the repos not inspected yet wait for its next round.
+    private(set) var pause = HuggingFaceRequestPause()
     /// Measured once; in the Simulator this is the Mac's memory, so fit verdicts there mean little.
     let target = DevicePreset.thisDevice()
     private static let parallelInspections = 4
@@ -293,6 +345,10 @@ final class ImageModelFinderVM {
     private var searchTask: Task<Void, Never>?
     private var inspections: [String: Task<Void, Never>] = [:]
     private var waiting: [String] = []
+    /// The last search itself was limited, so resuming repeats it.
+    private var needsSearch = false
+
+    var isPaused: Bool { !pause.allowsRequests }
 
     /// The query as a repo id, when it is `owner/repo` or a Hugging Face repository URL.
     var pastedRepoID: String? {
@@ -314,11 +370,46 @@ final class ImageModelFinderVM {
         hit.verdict(report: reports[hit.id], inspectionFailed: failures[hit.id] != nil)
     }
 
-    /// Cancels the search in flight, so an older query never overwrites a newer one.
     func search() {
+        // The repos a pause left pending belong to the old results.
+        if isPaused { hits = [] }
+        pause.restart()
+        runSearch()
+    }
+
+    /// Asks again after the automatic retry was limited too.
+    func tryAgain() {
+        pause.restart()
+        resumeWork()
+    }
+
+    /// Waits for the reset, then retries once by itself. The sheet's task runs it, so closing the sheet cancels it.
+    func retryAfterPause() async {
+        while let date = pause.retryDate {
+            do {
+                try await Task.sleep(for: .seconds(max(date.timeIntervalSinceNow, 0)))
+            } catch {
+                return
+            }
+            if pause.resume(now: .now) { resumeWork() }
+        }
+    }
+
+    private func resumeWork() {
+        guard !needsSearch else { return runSearch() }
+        // A search in flight inspects its own results.
+        guard !isSearching else { return }
+        let found = hits
+        searchTask?.cancel()
+        searchTask = Task { await inspectAll(found) }
+    }
+
+    /// Cancels the search in flight, so an older query never overwrites a newer one.
+    private func runSearch() {
         searchTask?.cancel()
         error = nil
         failures = [:]
+        needsSearch = false
         isSearching = true
         let text = query
         searchTask = Task {
@@ -328,6 +419,13 @@ final class ImageModelFinderVM {
                 hits = found
                 isSearching = false
                 await inspectAll(found)
+            } catch CoreMLDiffusionModelError.rateLimited(let wait) {
+                guard !Task.isCancelled else { return }
+                hits = []
+                isSearching = false
+                needsSearch = true
+                // Nothing else repeats the latest search, so its 429 counts whatever round it started in.
+                stopAsking(startedIn: pause.round, retryAfter: wait)
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -335,6 +433,13 @@ final class ImageModelFinderVM {
                 isSearching = false
             }
         }
+    }
+
+    private func stopAsking(startedIn round: Int, retryAfter wait: TimeInterval?) {
+        pause.recordRateLimit(startedIn: round, retryAfter: wait, now: .now)
+        guard isPaused else { return }
+        inspections.values.forEach { $0.cancel() }
+        inspections = [:]
     }
 
     func stop() {
@@ -354,25 +459,28 @@ final class ImageModelFinderVM {
     }
 
     private func inspectWaiting() async {
-        while !Task.isCancelled, !waiting.isEmpty {
+        while !Task.isCancelled, !isPaused, !waiting.isEmpty {
             await loadReport(for: waiting.removeFirst())
         }
     }
 
     /// The list and a repo's page share one inspection, which outlives the page.
     func loadReport(for repoID: String) async {
-        guard reports[repoID] == nil, failures[repoID] == nil else { return }
+        guard reports[repoID] == nil, failures[repoID] == nil, !isPaused else { return }
         let inspection = inspections[repoID] ?? Task { await inspect(repoID) }
         inspections[repoID] = inspection
         await inspection.value
     }
 
     private func inspect(_ repoID: String) async {
-        defer { inspections[repoID] = nil }
+        let round = pause.round
+        defer { if round == pause.round { inspections[repoID] = nil } }
         do {
             reports[repoID] = try await inspector.inspect(repoID, on: target)
         } catch is CancellationError {
             return
+        } catch CoreMLDiffusionModelError.rateLimited(let wait) {
+            stopAsking(startedIn: round, retryAfter: wait)
         } catch {
             let localized = error as? LocalizedError
             failures[repoID] = [localized?.errorDescription, localized?.recoverySuggestion]

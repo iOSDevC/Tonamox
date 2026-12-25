@@ -21,7 +21,7 @@ struct DraftHeadTests {
         #expect(report.quantFits.first?.option.firstPath == "Inkling-2-Mini-AD-IQ1_S.gguf")
         let note = try #require(report.findings.first { $0.title == "Draft head ignored" })
         #expect(note.level == .info)
-        #expect(note.detail.contains("`dspark-Inkling-2-Mini-Q8_0.gguf` (0.47 GB)"))
+        #expect(note.detail.contains("`dspark-Inkling-2-Mini-Q8_0.gguf` (0.50 GB)"))
         #expect(!report.findings.contains { $0.title == "Files not offered as versions" })
         #expect(report.artifact.excludedFiles.first { $0.path.hasPrefix("dspark") }?.kind == .auxiliary(.draftHead))
     }
@@ -37,6 +37,86 @@ struct DraftHeadTests {
         let note = try #require(report.findings.first { $0.title == "3 draft heads ignored" })
         #expect(note.detail.contains("dspark-Inkling-2-Mini-Q8_0_Old.gguf"))
         #expect(note.detail.contains("dspark/dspark-Inkling-2-Mini-BF16.gguf"))
+    }
+
+    // MARK: MLX draft models
+
+    /// The shape of the DFlash 2 conversions: a Qwen 3 `model_type`, few layers, no tokenizer.
+    private static func mlxDraft(architecture: String = "DFlash2DraftModel", tags: [String] = [],
+                                 baseModels: [String] = [], ggufs: [(String, Int64)] = []) -> RepoSnapshot {
+        let files = [("config.json", 900), ("model.safetensors", 900_000_000)] + ggufs
+        let listing = HFRepoInfo(repoID: "o/muse-draft-mlx", files: files.map { RepoFile(path: $0.0, sizeBytes: $0.1) },
+                                 tags: ["mlx", "safetensors"] + tags, pipelineTag: "text-generation", libraryName: "mlx",
+                                 licenseID: "apache-2.0", baseModels: baseModels)
+        let config = Fixture.facts(#"""
+            {"model_type": "qwen3", "architectures": ["\#(architecture)"], "quantization": {"bits": 4},
+             "num_hidden_layers": 5, "num_key_value_heads": 8, "head_dim": 128, "max_position_embeddings": 40960}
+            """#)
+        return RepoSnapshot(repoID: "o/muse-draft-mlx", listing: listing, configuration: config,
+                            singleFileHeader: Fixture.singleTensor)
+    }
+
+    @Test func anMLXDraftModelCannotRun() throws {
+        let report = CompatibilityEvaluator.evaluate(Self.mlxDraft(baseModels: ["o/Muse-Glimmer"]), on: .mac32GB)
+
+        #expect(report.status == .notRunnable)
+        #expect(report.artifact.kind == .auxiliary(.draftHead))
+        #expect(report.suggestedEntry == nil)
+        let blocker = try #require(report.blockers.first)
+        #expect(blocker.fact == .draftModel(architecture: "DFlash2DraftModel", target: "o/Muse-Glimmer"))
+        #expect(blocker.detail.contains("speeds up its target model (`o/Muse-Glimmer`) and cannot answer on its own"))
+    }
+
+    @Test func aConvertedDraftDoesNotNameTheOriginalDraftAsItsTarget() throws {
+        let report = CompatibilityEvaluator.evaluate(Self.mlxDraft(baseModels: ["z/Muse-Glimmer-DFlash2"]), on: .mac32GB)
+        #expect(report.blockers.first?.fact == .draftModel(architecture: "DFlash2DraftModel", target: nil))
+    }
+
+    @Test func draftTagsDoNotMakeAModelADraft() {
+        let snapshot = Self.mlxDraft(architecture: "Qwen3ForCausalLM",
+                                     tags: ["dflash", "speculative-decoding", "draft-model"])
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+        #expect(report.status.isRunnable)
+        #expect(report.artifact.kind == .standaloneModel)
+    }
+
+    @Test func aWholeGGUFModelNextToTheDraftIsTheOneJudged() throws {
+        let header = try GGUFHeaderParser.parse(GGUFBytes.qwen35(nextn: 0).encoded)
+        var snapshot = Self.mlxDraft(ggufs: [("m-Q4_K_M.gguf", 5_000_000_000)])
+        snapshot.ggufMetadata = header
+        snapshot.ggufSamplePath = "m-Q4_K_M.gguf"
+
+        let report = CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB)
+
+        #expect(report.status.isRunnable)
+        #expect(report.weightFormat == .gguf)
+        #expect(report.weightsFit == nil)
+        #expect(report.suggestedEntry?.weightFormat == .gguf)
+        #expect(report.suggestedEntry?.ggufFilename == "m-Q4_K_M.gguf")
+    }
+
+    @Test func aGGUFThatIsNoWholeModelDoesNotRescueTheDraft() throws {
+        let halfASplit = Self.mlxDraft(ggufs: [("m-Q4_K_M-00001-of-00002.gguf", 3_000_000_000)])
+        let blocker = try #require(CompatibilityEvaluator.evaluate(halfASplit, on: .mac32GB).blockers.first)
+        #expect(blocker.fact == .draftModel(architecture: "DFlash2DraftModel", target: nil))
+
+        let onlyADraft = Self.mlxDraft(ggufs: [("m-DFlash-Q8_0.gguf", 500_000_000)])
+        #expect(CompatibilityEvaluator.evaluate(onlyADraft, on: .mac32GB).status == .notRunnable)
+    }
+
+    @Test func anUnconvertedDraftIsNamedAsADraftFirst() throws {
+        let files = [RepoFile(path: "config.json", sizeBytes: 900),
+                     RepoFile(path: "model.safetensors", sizeBytes: 900_000_000)]
+        let listing = HFRepoInfo(repoID: "z/Muse-Glimmer-DFlash2", files: files, tags: ["safetensors"],
+                                 pipelineTag: "text-generation", licenseID: "apache-2.0")
+        let config = Fixture.facts(#"{"model_type": "qwen3", "architectures": ["DFlash2DraftModel"]}"#)
+        let report = CompatibilityEvaluator.evaluate(
+            RepoSnapshot(repoID: listing.repoID, listing: listing, configuration: config,
+                         singleFileHeader: Fixture.singleTensor), on: .mac32GB)
+
+        try #require(report.weightFormat == .unconvertedSafetensors)
+        #expect(report.blockers.first?.fact == .draftModel(architecture: "DFlash2DraftModel", target: nil))
+        #expect(HiddenResultReasons([report]).notChatModels == 1)
     }
 
     // MARK: Names
@@ -126,7 +206,7 @@ struct DraftHeadTests {
     @Test(arguments: [
         [("m.gguf", Int64(900_000_000))],
         [("m.gguf", Int64(900_000_000)), ("m-F16.gguf", Int64(1_800_000_000))],
-        [("m-MXFP4.gguf", Int64(12_100_000_000)), ("m-Q8_0.gguf", Int64(12_400_000_000))],
+        [("m-ternary.gguf", Int64(12_100_000_000)), ("m-Q8_0.gguf", Int64(12_400_000_000))],
         [("ggml-model-i2_s.gguf", Int64(1_190_000_000)), ("ggml-model-TQ2_0.gguf", Int64(1_200_000_000))],
         [("m-Q4_K_M.gguf", Int64(400_000_000)), ("m.gguf", Int64(1_600_000_000))],
     ])

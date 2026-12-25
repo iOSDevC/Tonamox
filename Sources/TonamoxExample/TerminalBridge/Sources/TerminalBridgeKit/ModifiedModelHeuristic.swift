@@ -15,10 +15,11 @@ public enum ModifiedModelHeuristic {
     }
     public static let symbol = "exclamationmark.shield"
 
-    /// What is looked for, as written in the pattern.
+    /// What is looked for, as written in the pattern. TonamoxCore's `UncensoredNames` keeps the same list; both are
+    /// tested against `Tests/SharedFixtures/modified-model-names.json`.
     public static let terms = [
-        "uncensored", "decensored", "abliterated", "abliteration", "heretic", "unfiltered", "unaligned", "nsfw",
-        "jailbreak", "jailbroken", "no-refusal", "norefusal", "refusal-removed"
+        "uncensored", "decensored", "abliterated", "abliteration", "gabliterated", "gabliteration", "heretic", "heresy",
+        "unfiltered", "unaligned", "nsfw", "jailbreak", "jailbroken", "no-refusal", "norefusal", "refusal-removed"
     ]
 
     /// Hugging Face's tag for repos with adult content; counted in tags only, since no name spells it.
@@ -30,7 +31,7 @@ public enum ModifiedModelHeuristic {
     /// on the original case; only the term itself is case-insensitive. "no refusal" and "refusal removed" take one
     /// optional separator and a plural.
     static let pattern = "(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))"
-        + "(?i:uncensored|decensored|abliterat(?:ed|ion)|heretic|unfiltered|unaligned|nsfw"
+        + "(?i:uncensored|decensored|g?abliterat(?:ed|ion)|heretic|heresy|unfiltered|unaligned|nsfw"
         + "|jailbreak|jailbroken|no[^a-z0-9]?refusals?|refusals?[^a-z0-9]?removed)"
         + "(?:(?![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?=[vV][0-9]))"
 

@@ -27,7 +27,12 @@ final class FindingFactTests: XCTestCase {
             }
         }
         // The corpus must keep reaching most cases, or the loop above proves little.
+        XCTAssertTrue(seen.contains("draftModel"))
         XCTAssertGreaterThanOrEqual(seen.count, 45, seen.sorted().joined(separator: ", "))
+    }
+
+    func testFileSizesAreInDecimalGigabytes() {
+        XCTAssertEqual(CompatibilityReport.gigabytesText(12_970_000_000), "12.97 GB")
     }
 
     func testOnlyFitFindingsCarryAVerdict() {
@@ -134,6 +139,8 @@ final class FindingFactTests: XCTestCase {
                         weightMap: Fixture.weightMap(["vision_tower": 2, "language_model": 2])),
             Fixture.mlx("o/towers", config: Fixture.config(type: "llama"),
                         weightMap: Fixture.weightMap(["model": 2, "vision_tower": 1, "audio_tower": 1])),
+            Fixture.mlx("o/draft", config: Fixture.config(type: "qwen3", extra: #", "architectures": ["DFlash2DraftModel"]"#),
+                        weightMap: nil),
             Fixture.mlx("o/unknown-type", config: Fixture.config(type: "not_a_type"), weightMap: nil),
             Fixture.mlx("o/foreign", config: Fixture.config(
                 type: "llama", quantized: false, extra: #", "quantization_config": {"quant_method": "awq"}"#),

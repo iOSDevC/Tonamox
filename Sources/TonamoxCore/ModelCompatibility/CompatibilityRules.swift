@@ -21,11 +21,15 @@ struct RuleInput: Sendable {
     init(snapshot: RepoSnapshot, target: DevicePreset) {
         source = snapshot
         self.target = target
-        weightFormat = DetectedFormat.detect(snapshot)
         tensorNames = snapshot.liveWeightMap.map { Array($0.keys) } ?? snapshot.singleFileHeader?.tensorNames
         let classified = ModelArtifactClassifier.classify(snapshot)
         let excluded = Set(classified.excludedFiles.map(\.path))
         artifact = classified
+        let detected = DetectedFormat.detect(snapshot)
+        // The GGUF model next to an MLX draft is what chats, so the repo is judged by it.
+        let isModelNextToDraft = detected == .mlx && classified.kind.isStandaloneModel
+            && snapshot.configuration?.draftArchitecture != nil
+        weightFormat = isModelNextToDraft ? .gguf : detected
         let groups = GGUFQuantGroup.groups(in: (snapshot.listing?.files ?? []).filter { !excluded.contains($0.path) })
             .map { $0.withLookupTable(Self.lookupTableBytes(of: $0, in: snapshot)) }
         quantGroups = groups

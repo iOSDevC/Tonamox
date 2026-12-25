@@ -662,7 +662,7 @@ extension ModelCompatibilityTests {
     }
 
     func testEveryRuleFindingCarriesItsRuleID() {
-        let ids = Set(CompatibilityRules.all.map(\.id)).union(["fit", "entry", "repository", "kv", "moe"])
+        let ids = Set(CompatibilityRules.all.map(\.id)).union(["fit", "entry", "quality", "repository", "kv", "moe"])
         let snapshots = [
             Fixture.mlx("o/a", config: Fixture.qwen35Config, weightMap: Fixture.weightMap(["visual": 1, "language_model": 1])),
             Fixture.gguf(architecture: "not-an-arch"),
@@ -893,6 +893,91 @@ final class ModelCompatibilityCheckerTests: XCTestCase {
         configuration.protocolClasses = [StubURLProtocol.self]
         return ModelCompatibilityChecker(transport: URLSession(configuration: configuration),
                                          authorizer: NoDownloadAuth(), ggufHeaderBytes: 16_384)
+    }
+
+    // MARK: HTTP 429
+
+    private static let limitHeaders = ["RateLimit": #""api";r=0;t=249"#]
+
+    private func serveRepo(_ repo: String, configStatus: Int = 200, extraStatus: Int = 200) {
+        stubs.serve("api/models/\(repo)?blobs=true", StubHub.listing(repo, files: [
+            ("config.json", 900), ("tokenizer.json", 9_000_000), ("model.safetensors.index.json", 4000),
+            ("model-00001-of-00001.safetensors", 1_000_000_000), ("extra.safetensors", 40_000_000),
+        ], tags: ["mlx"]))
+        stubs.serve("\(repo)/resolve/main/config.json",
+                    Data(#"{"model_type": "qwen3", "quantization": {"bits": 4}, "num_hidden_layers": 28}"#.utf8),
+                    status: configStatus, headers: Self.limitHeaders)
+        stubs.serve("\(repo)/resolve/main/model.safetensors.index.json", Data(
+            #"{"weight_map": {"model.embed_tokens.weight": "model-00001-of-00001.safetensors"}}"#.utf8))
+        stubs.serve("\(repo)/resolve/main/extra.safetensors", SafetensorsBytes.make(["a", "b"]) + Data(count: 300_000),
+                    status: extraStatus, headers: Self.limitHeaders)
+    }
+
+    func testALimitedListingCarriesTheWaitAndSaysHTTP429() async throws {
+        let repo = "stub/limited-listing"
+        stubs.serve("api/models/\(repo)?blobs=true", Data(), status: 429, headers: ["Retry-After": "120"])
+
+        let report = await stubbedChecker.check(repo, on: .mac32GB)
+
+        XCTAssertEqual(report.status, .unknown)
+        XCTAssertEqual(report.rateLimitProblem?.reason, .rateLimited(retryAfter: 120))
+        XCTAssertEqual(report.findings.first?.title, "Hugging Face is limiting requests")
+        // scripts/verify_catalog.py waits and retries on this text.
+        XCTAssertTrue(try XCTUnwrap(report.findings.first).detail.contains("HTTP 429"))
+    }
+
+    func testALimitedConfigIsNoVerdictAndStopsTheOtherReads() async {
+        let repo = "stub/limited-config"
+        serveRepo(repo, configStatus: 429)
+
+        let report = await stubbedChecker.check(repo, on: .mac32GB)
+
+        XCTAssertEqual(report.status, .unknown)
+        XCTAssertEqual(report.rateLimitProblem?.retryAfter, 249)
+        XCTAssertEqual(stubs.requests(for: "extra.safetensors").count, 0)
+    }
+
+    func testALimitedReadThatOnlyCountsTensorsIsNoVerdictEither() async {
+        let repo = "stub/limited-extra"
+        serveRepo(repo, extraStatus: 429)
+
+        let snapshot = await stubbedChecker.snapshot(of: repo)
+
+        XCTAssertEqual(snapshot.rateLimitProblem?.retryAfter, 249)
+        XCTAssertEqual(CompatibilityEvaluator.evaluate(snapshot, on: .mac32GB).status, .unknown)
+    }
+
+    func testALimitDoesNotOutliveItsSnapshot() async {
+        let checker = stubbedChecker
+        serveRepo("stub/limited-first", configStatus: 429)
+        serveRepo("stub/answered-next")
+
+        let limited = await checker.snapshot(of: "stub/limited-first")
+        let answered = await checker.snapshot(of: "stub/answered-next")
+
+        XCTAssertNotNil(limited.rateLimitProblem)
+        XCTAssertNil(answered.rateLimitProblem)
+        XCTAssertEqual(answered.configuration?.modelType, "qwen3")
+    }
+
+    func testALimitedSearchThrowsItsOwnErrorAndOtherStatusesKeepTheirs() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let url = try XCTUnwrap(HuggingFaceSearch.searchURL(query: "qwen", limit: 30, sort: .downloads))
+        let path = String(url.absoluteString.dropFirst("https://huggingface.co/".count))
+        let expectations: [(Int, HuggingFaceRepo.RepoError)] = [(429, .rateLimited(retryAfter: 249)), (503, .http(503))]
+        let emptyBody = Data()
+
+        for (status, expected) in expectations {
+            stubs.serve(path, emptyBody, status: status, headers: Self.limitHeaders)
+            do {
+                _ = try await HuggingFaceSearch.search("qwen", session: session)
+                XCTFail("HTTP \(status) must throw")
+            } catch {
+                XCTAssertEqual(error as? HuggingFaceRepo.RepoError, expected)
+            }
+        }
     }
 
     func testReadsListingConfigIndexAndCountsExtraTensors() async throws {
@@ -1261,17 +1346,17 @@ final class StubHub: @unchecked Sendable {
     static let shared = StubHub()
 
     private let lock = NSLock()
-    private var routes: [String: (status: Int, body: Data)] = [:]
+    private var routes: [String: (status: Int, body: Data, headers: [String: String])] = [:]
     private var received: [URLRequest] = []
 
-    func serve(_ path: String, _ body: Data, status: Int = 200) {
-        lock.withLock { routes["https://huggingface.co/" + path] = (status, body) }
+    func serve(_ path: String, _ body: Data, status: Int = 200, headers: [String: String] = [:]) {
+        lock.withLock { routes["https://huggingface.co/" + path] = (status, body, headers) }
     }
 
-    func respond(to request: URLRequest) -> (status: Int, body: Data) {
+    func respond(to request: URLRequest) -> (status: Int, body: Data, headers: [String: String]) {
         lock.withLock {
             received.append(request)
-            return routes[request.url?.absoluteString ?? ""] ?? (404, Data())
+            return routes[request.url?.absoluteString ?? ""] ?? (404, Data(), [:])
         }
     }
 
@@ -1310,7 +1395,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             body = body.prefix(end + 1)
             status = 206
         }
-        let headers = ["Content-Length": "\(body.count)"]
+        let headers = reply.headers.merging(["Content-Length": "\(body.count)"]) { _, length in length }
         if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }

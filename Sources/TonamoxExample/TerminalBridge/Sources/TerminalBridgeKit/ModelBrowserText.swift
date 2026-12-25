@@ -160,6 +160,12 @@ public enum ModelBrowserText {
                                  en: "Opens the model's card, where you choose the version to download.",
                                  ko: "다운로드할 버전을 선택할 수 있는 모델 카드를 엽니다.", zh: "打开模型卡片，你可以在其中选择要下载的版本。")
     }
+    public static var versionMenuHint: String {
+        AppLanguage.current.pick(es: "Cambia la versión que muestra la tarjeta y que abre su botón.",
+                                 en: "Changes the version that the card shows and its button opens.",
+                                 ko: "카드에 표시되고 카드의 버튼으로 열리는 버전을 변경합니다.",
+                                 zh: "更改卡片显示并由其按钮打开的版本。")
+    }
     public static var detailsHint: String {
         AppLanguage.current.pick(es: "Abre los detalles del modelo.", en: "Opens the model's details.",
                                  ko: "모델의 세부사항을 엽니다.", zh: "打开模型的详细信息。")

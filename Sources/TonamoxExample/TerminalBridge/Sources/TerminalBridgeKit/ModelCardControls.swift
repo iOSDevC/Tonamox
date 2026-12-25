@@ -152,10 +152,14 @@ public enum ModelCardDownloadText {
 
     /// The status without the percentage, so VoiceOver does not read it twice next to the progress value.
     public static func statusWord(_ state: CardDownloadState) -> String {
-        if case .paused = state {
-            return AppLanguage.current.pick(es: "En pausa", en: "Paused", ko: "일시 정지됨", zh: "已暂停")
+        switch state {
+        case .downloading:
+            AppLanguage.current.pick(es: "Descargando", en: "Downloading", ko: "다운로드 중", zh: "正在下载")
+        case .paused:
+            AppLanguage.current.pick(es: "En pausa", en: "Paused", ko: "일시 정지됨", zh: "已暂停")
+        case .failed:
+            AppLanguage.current.pick(es: "La descarga falló", en: "Download failed", ko: "다운로드 실패", zh: "下载失败")
         }
-        return AppLanguage.current.pick(es: "Descargando", en: "Downloading", ko: "다운로드 중", zh: "正在下载")
     }
 
     public static var cancelConfirmTitle: String {

@@ -4,10 +4,13 @@ import TonamoxCore
 
 // What the model cards need from the catalogue beyond the picker's rows.
 extension LocalModelCatalog {
-    /// The catalogue figure is an estimate in MiB, as MLXBackend reads it.
+    /// The catalogue figure is an estimate in MiB, as MLXBackend reads it. Few MLX ids name the quantization; the
+    /// repo usually does.
     static func mlxWeights(_ catalogModel: Model) -> LocalWeightsSummary {
-        LocalWeightsSummary(format: .mlx, quantization: ModelPickerText.quantization(in: catalogModel.id),
-                            byteCount: Int64(catalogModel.approximateSizeMB) * 1_048_576, sizeIsApproximate: true)
+        let quantization = ModelPickerText.quantization(inFirstOf: [catalogModel.id, catalogModel.repoID])
+        return LocalWeightsSummary(format: .mlx, quantization: quantization,
+                                   byteCount: Int64(catalogModel.approximateSizeMB) * 1_048_576,
+                                   sizeIsApproximate: true)
     }
 
     /// What a catalogue entry will be once downloaded; a GGUF's size is the catalogue estimate until then.
@@ -27,7 +30,8 @@ extension LocalModelCatalog {
     /// `ModelParameterEstimate.recommendedDespiteSize`) that `Array.suggestions` offers here, general ones first.
     /// Those without safety filters only with `includeUncensored`. `keeping` keeps an entry whose download is in
     /// flight or paused whatever its fit or that switch, so its controls stay reachable. Smaller ones stay
-    /// reachable through the Hugging Face search. Reads no network.
+    /// reachable through the Hugging Face search. Reads no network. An entry already downloaded leaves the list and
+    /// the other versions of its model stay in it.
     static func catalogueOffers(profile: HardwareProfile = .current(), includeTight: Bool,
                                 includeUncensored: Bool,
                                 keeping: (Model) -> Bool = { _ in false }) -> [Model] {

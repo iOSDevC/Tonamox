@@ -441,6 +441,162 @@
         }
       }
     },
+    "%lld are not chat models" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld is not a chat model"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld are not chat models"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no es un modelo de chat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld no son modelos de chat"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개는 대화 모델이 아님"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld个不是对话模型"
+          }
+        }
+      }
+    },
+    "%lld come in a format or type Tonamox cannot load" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld comes in a format or type Tonamox cannot load"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld come in a format or type Tonamox cannot load"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld viene en un formato o tipo que Tonamox no puede cargar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld vienen en un formato o tipo que Tonamox no puede cargar"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개는 Tonamox가 로드할 수 없는 형식 또는 유형임"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld个属于Tonamox无法加载的格式或类型"
+          }
+        }
+      }
+    },
+    "%lld need too much memory" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld needs too much memory"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld need too much memory"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld necesita demasiada memoria"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld necesitan demasiada memoria"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개는 메모리가 너무 많이 필요함"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld个需要过多内存"
+          }
+        }
+      }
+    },
     "%lld parts" : {
       "localizations" : {
         "es" : {
@@ -991,6 +1147,28 @@
         }
       }
     },
+    "%@. Not checked yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Aún sin comprobar."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. 아직 확인하지 않음."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。尚未检查。"
+          }
+        }
+      }
+    },
     "%@. Save a Hugging Face token (Keychain `download.huggingface`) and retry." : {
       "localizations" : {
         "es" : {
@@ -1097,6 +1275,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@：HTTP %2$@（访问受限或私有，需要Hugging Face令牌）"
+          }
+        }
+      }
+    },
+    "%@: Hugging Face limits how many requests it answers. Try again in a few minutes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: Hugging Face limita cuántas peticiones responde. Vuelve a intentarlo en unos minutos."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: Hugging Face는 응답하는 요청 수를 제한합니다. 몇 분 후 다시 시도하십시오."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：Hugging Face限制其响应的请求数量。请几分钟后重试。"
           }
         }
       }
@@ -1257,6 +1457,40 @@
     },
     "%lld" : {
       "shouldTranslate" : false
+    },
+    "%lld-bit version: much lower quality" : {
+      "localizations" : {
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Versión de %lld bit: calidad mucho menor"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Versión de %lld bits: calidad mucho menor"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld비트 버전: 품질이 크게 떨어짐"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld位版本：质量明显更低"
+          }
+        }
+      }
     },
     "%lld hidden: they would not run here" : {
       "localizations" : {
@@ -1663,6 +1897,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "`clip`是mmproj投影器，不是语言模型。"
+          }
+        }
+      }
+    },
+    "`config.json` says `%@`, a draft model: it speeds up its target model (`%@`) and cannot answer on its own. Tonamox does not run speculative decoding." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json` indica `%1$@`, un modelo borrador: acelera a su modelo principal (`%2$@`) y no puede responder por sí solo. Tonamox no ejecuta decodificación especulativa."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json`에 `%1$@`(초안 모델)로 표시되어 있습니다. 대상 모델(`%2$@`)의 속도를 높일 뿐 혼자서는 답변할 수 없습니다. Tonamox는 추측 디코딩을 실행하지 않습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json`标明为`%1$@`，即草稿模型：它为目标模型（`%2$@`）加速，无法独立回答。Tonamox不运行推测解码。"
+          }
+        }
+      }
+    },
+    "`config.json` says `%@`, a draft model: it speeds up its target model and cannot answer on its own. Tonamox does not run speculative decoding." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json` indica `%@`, un modelo borrador: acelera a su modelo principal y no puede responder por sí solo. Tonamox no ejecuta decodificación especulativa."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json`에 `%@`(초안 모델)로 표시되어 있습니다. 대상 모델의 속도를 높일 뿐 혼자서는 답변할 수 없습니다. Tonamox는 추측 디코딩을 실행하지 않습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`config.json`标明为`%@`，即草稿模型：它为目标模型加速，无法独立回答。Tonamox不运行推测解码。"
           }
         }
       }
@@ -2657,6 +2935,28 @@
         }
       }
     },
+    "Back to %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 돌아가기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回%@"
+          }
+        }
+      }
+    },
     "Blocker" : {
       "localizations" : {
         "es" : {
@@ -2785,6 +3085,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "社区或RAIL类条款；分发前请先阅读。"
+          }
+        }
+      }
+    },
+    "config.json architectures" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "architectures en config.json"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "config.json의 architectures"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "config.json中的architectures"
           }
         }
       }
@@ -3027,6 +3349,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "放弃下载"
+          }
+        }
+      }
+    },
+    "Download of about %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarga de unos %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드 크기 약 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载大小约%@"
           }
         }
       }
@@ -3649,6 +3993,72 @@
     },
     "hf_…" : {
       "shouldTranslate" : false
+    },
+    "Hugging Face is limiting requests" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face está limitando las peticiones"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face가 요청을 제한하는 중"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face正在限制请求"
+          }
+        }
+      }
+    },
+    "Hugging Face is still limiting requests. Wait a few minutes before trying again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face sigue limitando las peticiones. Espera unos minutos antes de volver a intentarlo."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face가 아직 요청을 제한하고 있습니다. 몇 분 기다린 후 다시 시도하십시오."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face仍在限制请求。请等待几分钟后再重试。"
+          }
+        }
+      }
+    },
+    "Hugging Face limits how many requests it answers, and this network reached the limit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face limita cuántas peticiones responde y esta red llegó al límite."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face는 응답하는 요청 수를 제한하며, 이 네트워크가 한도에 도달했습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hugging Face限制其响应的请求数量，此网络已达到上限。"
+          }
+        }
+      }
     },
     "Hugging Face tags" : {
       "localizations" : {
@@ -5058,6 +5468,50 @@
         }
       }
     },
+    "Not checked yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún sin comprobar"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 확인하지 않음"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未检查"
+          }
+        }
+      }
+    },
+    "Not checked yet (%lld)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún sin comprobar (%lld)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 확인하지 않음(%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未检查（%lld）"
+          }
+        }
+      }
+    },
     "Not for commercial apps." : {
       "localizations" : {
         "es" : {
@@ -5652,6 +6106,28 @@
         }
       }
     },
+    "So few bits per weight usually make answers much worse, unless the model was trained that way. No downloadable version marked as 3 bits or more loads fully on %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con tan pocos bits por peso, las respuestas suelen ser mucho peores, salvo que el modelo se haya entrenado así. Ninguna versión descargable marcada como de 3 bits o más se carga completa en %@."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가중치당 비트 수가 이렇게 적으면, 그렇게 학습된 모델이 아닌 한 답변 품질이 대개 크게 떨어집니다. 3비트 이상으로 표시된 다운로드 가능 버전 중 %@에서 전체를 로드할 수 있는 버전은 없습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个权重的位数这么少，回答质量通常会明显下降，除非模型本来就是这样训练的。标为3位及以上的可下载版本都无法在%@上完整加载。"
+          }
+        }
+      }
+    },
     "Stale weight index" : {
       "localizations" : {
         "es" : {
@@ -5960,6 +6436,28 @@
         }
       }
     },
+    "The smallest version needs %@ GB and %@ gives %@ GB." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión más pequeña necesita %1$@ GB y %2$@ ofrece %3$@ GB."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 작은 버전에 %1$@ GB가 필요하며, %2$@에서 쓸 수 있는 메모리는 %3$@ GB입니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最小的版本需要%1$@ GB，而%2$@可提供%3$@ GB。"
+          }
+        }
+      }
+    },
     "the text decoder of a speech-to-text model (Cohere Transcribe 2): it needs `llama_encode` of mtmd audio embeddings, which LocalLLMClient never calls" : {
       "localizations" : {
         "es" : {
@@ -6202,6 +6700,50 @@
         }
       }
     },
+    "This one fits" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este cabe"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 모델은 메모리에 맞습니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个模型内存放得下"
+          }
+        }
+      }
+    },
+    "This one fits and is similar" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este cabe y es parecido"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 모델은 메모리에 맞고 비슷한 모델입니다"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个模型内存放得下，而且相似"
+          }
+        }
+      }
+    },
     "This repo is an adapter (LoRA) that modifies a base model (`%@`). It cannot be loaded on its own, and Tonamox does not apply adapters." : {
       "localizations" : {
         "es" : {
@@ -6352,6 +6894,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仓库文件列表的格式与预期不符"
+          }
+        }
+      }
+    },
+    "View %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看%@"
           }
         }
       }
@@ -7584,6 +8148,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "草稿头（推测解码）"
+          }
+        }
+      }
+    },
+    "Draft model, not a chat model" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo borrador, no un modelo de chat"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 모델이 아닌 초안 모델"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草稿模型，不是对话模型"
           }
         }
       }
@@ -10638,6 +11224,28 @@
         }
       }
     },
+    "Try again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a intentar"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
+          }
+        }
+      }
+    },
     "Try it" : {
       "localizations" : {
         "es" : {
@@ -10678,6 +11286,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“试运行”需要搜索结果中的大小信息；请从搜索中下载。"
+          }
+        }
+      }
+    },
+    "Trying again at %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hora del próximo intento: %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 다시 시도"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将在%@重试"
+          }
+        }
+      }
+    },
+    "Trying again in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo intento en"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도까지 남은 시간:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距离下次重试："
+          }
+        }
+      }
+    },
+    "Trying again in a few minutes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo intento en unos minutos."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "몇 분 후 다시 시도합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "几分钟后重试。"
           }
         }
       }

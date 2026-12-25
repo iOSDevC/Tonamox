@@ -32,6 +32,7 @@ struct ContentView: View {
 struct SearchView: View {
     @State private var search = HFModelSearch()
     @State private var selection: String?
+    @State private var hasSearched = false
 
     var body: some View {
         NavigationSplitView {
@@ -49,6 +50,11 @@ struct SearchView: View {
                     description: Text("Search Hugging Face, then select a result to see whether it runs here and why."))
             }
         }
-        .task { search.search() }
+        .task {
+            // Coming back to this tab must not repeat the search.
+            guard !hasSearched else { return }
+            hasSearched = true
+            search.search()
+        }
     }
 }

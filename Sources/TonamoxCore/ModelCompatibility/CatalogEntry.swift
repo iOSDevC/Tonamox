@@ -10,6 +10,8 @@ public struct CatalogEntry: Sendable, Equatable {
     public let id: String
     public let repoID: String
     public let displayName: String
+    /// See ``Model/baseName``. The checker leaves it `nil`: whoever adds the entry to the catalog sets it.
+    public let baseName: String?
     public let modelCategory: Model.Category
     public let docTags: Bool
     public let weightFormat: ModelFormat
@@ -32,10 +34,11 @@ public struct CatalogEntry: Sendable, Equatable {
                 weightFormat: ModelFormat, approximateSizeMB: Int, isUncensored: Bool, ggufFilename: String?,
                 numLayers: Int, kvHeads: Int, headDim: Int, maxContextLength: Int?,
                 kvLayers: KVCacheLayout? = nil, experts: ExpertRouting? = nil, license: String? = nil,
-                lookupTableSizeMB: Int? = nil) {
+                lookupTableSizeMB: Int? = nil, baseName: String? = nil) {
         self.id = id
         self.repoID = repoID
         self.displayName = displayName
+        self.baseName = baseName
         self.modelCategory = modelCategory
         self.docTags = false
         self.weightFormat = weightFormat
@@ -64,6 +67,9 @@ public struct CatalogEntry: Sendable, Equatable {
             ("id", Self.quoted(id)),
             ("repoID", Self.quoted(repoID)),
             ("displayName", Self.quoted(displayName)),
+        ]
+        if let baseName { fields.append(("baseName", Self.quoted(baseName))) }
+        fields += [
             ("category", Self.quoted(modelCategory.rawValue)),
             ("docTags", docTags ? "true" : "false"),
             ("format", Self.quoted(weightFormat.rawValue)),
@@ -146,8 +152,7 @@ public struct CatalogEntry: Sendable, Equatable {
     }
 
     static func looksUncensored(repoID: String, tags: [String]) -> Bool {
-        let haystack = ([repoID] + tags).joined(separator: " ").lowercased()
-        return haystack.contains("uncensored") || haystack.contains("abliterated")
+        ([repoID] + tags).contains(where: UncensoredNames.matches)
     }
 
     private static func snakeCase(_ text: String) -> String {
@@ -186,7 +191,7 @@ public extension CatalogEntry {
             approximateSizeMB: CompatibilityEvaluator.megabytes(quant.totalBytes), isUncensored: isUncensored,
             ggufFilename: quant.firstPath, numLayers: numLayers, kvHeads: kvHeads, headDim: headDim,
             maxContextLength: maxContextLength, kvLayers: kvLayers, experts: experts(for: quant), license: license,
-            lookupTableSizeMB: quant.lookupTableBytes.map(CompatibilityEvaluator.megabytes))
+            lookupTableSizeMB: quant.lookupTableBytes.map(CompatibilityEvaluator.megabytes), baseName: baseName)
     }
 
     /// The entry's expert sizes are its own quant's; the checker's rule for the others is the same share of the bytes.

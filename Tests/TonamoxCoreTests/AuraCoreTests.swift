@@ -139,12 +139,11 @@ final class HardwareAnalyzerTests: XCTestCase {
     }
 
     func testGQAAwareKVCache() {
-        // Qwen3.5 4B GGUF with GQA (4 KV heads): should be much less than non-GQA
-        let kvCache = Model.qwen35_4b_gguf.estimatedKVCacheGB(contextLength: 2048)
-        // 2 * 33 layers * 4 kv_heads * 256 head_dim * 2048 seq * 2 bytes / 1 GB
-        let expected = Double(2 * 33 * 4 * 256 * 2048 * 2) / 1_073_741_824
+        // Granite 4.2 3B GGUF with GQA (8 KV heads): should be much less than non-GQA
+        let kvCache = Model.granite4_2_3b_gguf.estimatedKVCacheGB(contextLength: 2048)
+        // 2 * 40 layers * 8 kv_heads * 64 head_dim * 2048 seq * 2 bytes / 1 GB
+        let expected = Double(2 * 40 * 8 * 64 * 2048 * 2) / 1_073_741_824
         XCTAssertEqual(kvCache, expected, accuracy: 0.001)
-        // Should be ~0.25 GB, NOT ~1 GB like full-attention
         XCTAssertLessThan(kvCache, 0.5)
     }
 

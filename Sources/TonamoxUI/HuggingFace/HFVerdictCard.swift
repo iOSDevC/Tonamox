@@ -63,10 +63,14 @@ struct HFVerdictAnswer {
             if let quant {
                 let name = quant.option.variant ?? quant.option.filename
                 let size = quant.option.sizeText
-                let recommended = quant.option.label.flatMap(CoreText.quantHint(for:)).map {
+                // The low-bit caveat says what the short hint would, so the hint gives way to it.
+                let lowBit = result.caveats.first { $0.rule == CompatibilityEvaluator.lowBitRuleID }
+                let hint = lowBit == nil ? quant.option.label.flatMap(CoreText.quantHint(for:)) : nil
+                let recommended = hint.map {
                     String(localized: "Recommended version: \(name) (\($0))", bundle: .module)
                 } ?? String(localized: "Recommended version: \(name)", bundle: .module)
                 lines = [recommended, String(localized: "Download \(size)", bundle: .module)]
+                if let lowBit { lines.append(detail(lowBit)) }
                 memory = quant.memory
             } else if let fit = result.weightsFit {
                 lines = result.weightsBytes.map {
@@ -76,7 +80,8 @@ struct HFVerdictAnswer {
             }
             // The caveat that qualifies "works" comes first; licence or layout notes only when there is none.
             let qualifying = result.caveats.first { ["entry", "fit", "artifact"].contains($0.rule) }
-            note = qualifying.map(detail) ?? result.caveats.first.map {
+            let other = result.caveats.first { $0.rule != CompatibilityEvaluator.lowBitRuleID }
+            note = qualifying.map(detail) ?? other.map {
                 String(localized: "Caveat: \($0.localizedTitle(on: result.target)).", bundle: .module)
             }
         } else if result.status == .unknown {

@@ -128,6 +128,16 @@ final class DownloadRecordsTests: XCTestCase {
         XCTAssertFalse(registered(missing))
     }
 
+    func testADownloadedSearchResultIsNotACatalogModel() throws {
+        let model = try makeModel("search")
+        records.remember(model)
+        XCTAssertTrue(records.registerIfDownloaded(model, isOnDisk: { _ in true }))
+
+        XCTAssertTrue(ModelRegistry.shared.models.contains(model))
+        XCTAssertFalse(ModelRegistry.shared.catalogModels.contains(model))
+        XCTAssertTrue(ModelRegistry.shared.catalogModels.contains(.qwen35_4b_gguf))
+    }
+
     func testRegisterDownloadedPrunesRecordsWithNothingOnDisk() throws {
         let purged = try makeModel("purged")
         let partial = try makeModel("partial")

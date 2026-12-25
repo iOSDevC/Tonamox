@@ -10,7 +10,7 @@ import Foundation
 /// print(report.status.label, report.headline)
 /// ```
 ///
-/// Network failures, 401/403 and 404 become findings (verdict ``CompatibilityVerdict/unknown``), never throws.
+/// Network failures, 401/403, 404 and 429 become findings (verdict ``CompatibilityVerdict/unknown``), never throws.
 public struct ModelCompatibilityChecker: Sendable {
     public let transport: URLSession
     public let authorizer: any DownloadAuthorizing
@@ -22,6 +22,8 @@ public struct ModelCompatibilityChecker: Sendable {
     /// this cap; 0 never reads past ``ggufHeaderBytes``.
     public let expertTableBytes: Int
     public let requestTimeout: TimeInterval
+    /// Fresh for every snapshot (``snapshot(of:ggufFile:)``).
+    private var latch = RateLimitLatch()
 
     /// Unreferenced safetensors files whose headers are read to count their tensors.
     static let maxExtraHeaders = 4
@@ -57,7 +59,19 @@ public struct ModelCompatibilityChecker: Sendable {
     /// Fetch everything the rules need. Cache this and re-run ``CompatibilityEvaluator/evaluate(_:on:)`` to
     /// judge another device. `ggufFile`, when listed, is the GGUF whose header is read; otherwise the smallest
     /// whole top-level quant.
+    ///
+    /// After an HTTP 429 the remaining reads are skipped and the snapshot carries ``RepoSnapshot/rateLimitProblem``:
+    /// do not cache it.
     public func snapshot(of repo: String, ggufFile: String? = nil) async -> RepoSnapshot {
+        var reader = self
+        reader.latch = RateLimitLatch()
+        var snapshot = await reader.readSnapshot(of: repo, ggufFile: ggufFile)
+        // Several reads treat a failure as "not known"; a 429 must not pass for that.
+        if let limited = reader.latch.problem, snapshot.rateLimitProblem == nil { snapshot.problems.append(limited) }
+        return snapshot
+    }
+
+    private func readSnapshot(of repo: String, ggufFile: String?) async -> RepoSnapshot {
         guard let repoID = Self.repoID(from: repo), let listingURL = Self.listingURL(repoID) else {
             return RepoSnapshot(repoID: repo, problems: [
                 FetchProblem(subject: .repository, statusCode: nil, message: "Not a Hugging Face repository id: \(repo)",
@@ -351,12 +365,13 @@ public struct ModelCompatibilityChecker: Sendable {
     }
 
     private func get(_ url: URL, subject: FetchedResource) async -> Result<Data, FetchProblem> {
+        if let limited = latch.problem { return .failure(limited) }
         var request = URLRequest(url: url, timeoutInterval: requestTimeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         authorizer.authorize(&request)
         do {
             let (data, response) = try await transport.data(for: request)
-            if let problem = Self.problem(for: response, subject: subject) { return .failure(problem) }
+            if let problem = problem(in: response, subject: subject) { return .failure(problem) }
             return .success(data)
         } catch {
             return .failure(FetchProblem(subject: subject, statusCode: nil, message: error.localizedDescription))
@@ -366,12 +381,13 @@ public struct ModelCompatibilityChecker: Sendable {
     /// The first `byteCount` bytes of a file. Streams and stops at the limit, so a server that ignores `Range`
     /// still costs only `byteCount` bytes.
     private func readPrefix(_ url: URL, byteCount: Int, subject: FetchedResource) async -> Result<Data, FetchProblem> {
+        if let limited = latch.problem { return .failure(limited) }
         var request = URLRequest(url: url, timeoutInterval: requestTimeout)
         request.setValue("bytes=0-\(max(byteCount, 1) - 1)", forHTTPHeaderField: "Range")
         authorizer.authorize(&request)
         do {
             let (stream, response) = try await transport.bytes(for: request)
-            if let problem = Self.problem(for: response, subject: subject) { return .failure(problem) }
+            if let problem = problem(in: response, subject: subject) { return .failure(problem) }
             return .success(try await Self.collect(stream, limit: byteCount))
         } catch {
             return .failure(FetchProblem(subject: subject, statusCode: nil, message: error.localizedDescription))
@@ -388,14 +404,21 @@ public struct ModelCompatibilityChecker: Sendable {
         return buffer
     }
 
+    private func problem(in response: URLResponse, subject: FetchedResource) -> FetchProblem? {
+        let found = Self.problem(for: response, subject: subject)
+        if let found { latch.record(found) }
+        return found
+    }
+
     static func problem(for response: URLResponse, subject: FetchedResource) -> FetchProblem? {
         guard let http = response as? HTTPURLResponse else {
             return FetchProblem(subject: subject, statusCode: nil, message: "\(subject.rawValue): no HTTP response",
                                 reason: .noResponse)
         }
+        if let limited = HuggingFaceRateLimit.problem(for: http, subject: subject) { return limited }
         let code = http.statusCode
         let text: String
-        switch HuggingFaceRepo.RepoError(status: code) {
+        switch HuggingFaceRepo.RepoError(http) {
         case nil: return nil
         case .authRequired?: text = "HTTP \(code) — gated or private, a Hugging Face token is required"
         case .notFound?: text = "not found (HTTP 404)"

@@ -435,6 +435,11 @@ public enum ModelPickerText {
         return token.uppercased()
     }
 
+    /// The quantization in the first name that states one.
+    public static func quantization(inFirstOf names: [String]) -> String? {
+        names.lazy.compactMap(quantization(in:)).first
+    }
+
     /// The last quantization token of a file name or model id, as written there.
     static func quantizationToken(in name: String) -> String? {
         let words = name.split { "-. /".contains($0) }

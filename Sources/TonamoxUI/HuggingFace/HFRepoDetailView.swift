@@ -8,12 +8,17 @@ import UIKit
 
 /// One verdict card (can it run here, and which file), the Download section when it runs, the versions
 /// (quantizations) against the device's limit, then the checker's technical findings. Fetches the repo the first time it appears. Brings no navigation container.
+///
+/// When only memory rules the repo out, it suggests a catalogue model that fits and opens it in place.
 public struct HFRepoDetailView: View {
     let repoID: String
     let search: HFModelSearch
     @State private var showsToken = false
     @State private var trial: Model?
+    /// A suggested repo shown in place of `repoID`: a host may give this view no stack to push onto.
+    @State private var alternativeID: String?
     @Environment(\.hfRepoCaution) private var repoCaution
+    @Environment(\.hfSuggestsUncensored) private var suggestsUncensored
 
     public init(repoID: String, search: HFModelSearch) {
         self.repoID = repoID
@@ -22,16 +27,27 @@ public struct HFRepoDetailView: View {
 
     public var body: some View {
         Group {
-            if let report = search.reports[repoID] {
-                let tags = search.matches.first { $0.id == repoID }?.tags ?? []
-                HFReportForm(result: report, caution: repoCaution(repoID, tags), showsToken: $showsToken,
-                             trial: $trial)
+            if let report = search.reports[shownID] {
+                HFReportForm(result: report, caution: caution(for: shownID), showsToken: $showsToken, trial: $trial,
+                             backLink: backLink, alternativeSection: alternativeSection(to: report))
+                    // A new form for each repo, so that it opens at the top.
+                    .id(shownID)
             } else {
-                ProgressView(String(localized: "Checking \(repoID)…", bundle: .module))
+                VStack(spacing: 24) {
+                    if !search.pause.allowsRequests {
+                        HFRateLimitNotice(phase: search.pause.phase) { search.tryAgain() }
+                    } else {
+                        ProgressView(String(localized: "Checking \(shownID)…", bundle: .module))
+                    }
+                    backLink
+                }
+                .padding()
             }
         }
-        .task(id: repoID) { await search.loadReport(for: repoID) }
-        .navigationTitle(repoID.split(separator: "/").last.map(String.init) ?? repoID)
+        .onChange(of: repoID) { alternativeID = nil }
+        .task(id: ReportRequest(repoID: shownID, round: search.pause.round)) { await search.loadReport(for: shownID) }
+        .task(id: search.pause) { await search.retryAfterPause() }
+        .navigationTitle(Self.shortName(shownID))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -44,6 +60,35 @@ public struct HFRepoDetailView: View {
         .sheet(isPresented: $showsToken) { HFTokenSheet() }
         .sheet(item: $trial) { ModelTrialView(candidate: $0) }
     }
+
+    private var shownID: String { alternativeID ?? repoID }
+
+    private static func shortName(_ repoID: String) -> String {
+        repoID.split(separator: "/").last.map(String.init) ?? repoID
+    }
+
+    private func caution(for repoID: String) -> String? {
+        repoCaution(repoID, search.matches.first { $0.id == repoID }?.tags ?? [])
+    }
+
+    private var backLink: HFBackLink? {
+        alternativeID == nil ? nil : HFBackLink(name: Self.shortName(repoID)) { alternativeID = nil }
+    }
+
+    private func alternativeSection(to report: CompatibilityReport) -> HFAlternativeSection? {
+        #if targetEnvironment(simulator)
+        let allowsMLX = false
+        #else
+        let allowsMLX = true
+        #endif
+        let found = ModelRegistry.shared.catalogModels
+            .alternative(to: report, includeUncensored: suggestsUncensored, allowsMLX: allowsMLX)
+        return found.map { alternative in
+            HFAlternativeSection(alternative: alternative, caution: caution(for: alternative.entry.repoID)) {
+                alternativeID = alternative.entry.repoID
+            }
+        }
+    }
 }
 
 /// The checker's report as a form: the answer first, the evidence below.
@@ -52,6 +97,8 @@ struct HFReportForm: View {
     var caution: String?
     @Binding var showsToken: Bool
     @Binding var trial: Model?
+    var backLink: HFBackLink?
+    var alternativeSection: HFAlternativeSection?
     @State private var copied = false
     @State private var showsFindings = false
 
@@ -59,6 +106,7 @@ struct HFReportForm: View {
         Form {
             // The inline navigation title truncates long repository ids.
             Section {
+                backLink
                 Text(result.repoID)
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -69,6 +117,7 @@ struct HFReportForm: View {
                 }
             }
             HFVerdictCard(result: result)
+            alternativeSection
             if let suggestion = result.suggestedEntry, result.status.isRunnable, !result.artifact.kind.isAdapter {
                 HFDownloadSection(result: result, suggestion: suggestion, showsToken: $showsToken, trial: $trial)
                     .id(result.repoID)

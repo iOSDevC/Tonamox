@@ -228,6 +228,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// as `nil`.
     public private(set) var thinkingByDefault: Bool? = nil
 
+    /// The general model these weights are a version of ("Qwen3.5 4B"), the same for its MLX and GGUF entries.
+    /// `nil` = not recorded, or a fine-tune, which is a model of its own. Absent in JSON decodes as `nil`.
+    public internal(set) var baseName: String? = nil
+
     /// Megabytes of ``approximateSizeMB`` that llama.cpp reads from storage row by row instead of loading: a per-layer
     /// embedding table over 4 GiB. `nil` = none. Absent in JSON decodes as `nil`. See ``weightsInMemoryMB``.
     public internal(set) var lookupTableSizeMB: Int? = nil
@@ -474,7 +478,7 @@ public extension Model {
             kvHeads: entry.kvHeads, headDim: entry.headDim, kvLayers: entry.kvLayers, experts: entry.experts,
             maxContextLength: entry.maxContextLength, downloadURL: downloadURL, localFileURL: localFileURL,
             recommendedTemperature: recommendedTemperature, recommendedTopP: recommendedTopP,
-            thinkingByDefault: thinkingByDefault, contextWindowOverride: contextWindowOverride)
+            thinkingByDefault: thinkingByDefault, baseName: baseName, contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = entry.lookupTableSizeMB
         sized.expertCache = expertCache
         return sized
