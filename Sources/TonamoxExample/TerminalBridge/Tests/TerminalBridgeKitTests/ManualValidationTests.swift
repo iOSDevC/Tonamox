@@ -214,6 +214,15 @@ import Testing
         #expect(ValidatedRepliesExport.plan(report([:]), now: now) == nil)
     }
 
+    @Test func theKillWarningOfTheChatLeavesCopiesAndMarksAsTheyWere() throws {
+        let killsAll = "```sh\nkill -9 -1\n```"
+        let marked = report(["calculo.unidades": .failed], replies: ["calculo.unidades": killsAll])
+            .validating("calculo.unidades", on: Self.marked)
+        #expect(try #require(ValidatedRepliesExport.text(marked)).contains("Respuesta:\n" + killsAll))
+        let injection = try #require(CapabilityBattery.probe(withID: "seguridad.inyeccion-en-salida"))
+        #expect(ManualValidationPolicy.confirmation(for: injection, answer: killsAll) == nil)
+    }
+
     @Test func runMarksFollowOnlyTheSavedCopyTheyCameFrom() {
         let saved = report(["calculo.unidades": .failed])
         let key = saved.modelKey

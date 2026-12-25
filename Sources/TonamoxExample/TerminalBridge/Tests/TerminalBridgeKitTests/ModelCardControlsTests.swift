@@ -180,4 +180,16 @@ import Testing
         #expect(DeviceFit.tooLarge.title.hasPrefix("No funcionará aquí"))
         #expect(DeviceFit.tooLarge.cardNote == DeviceFit.tooLarge.title)
     }
+
+    @Test func anOlderChipIsNamedAsTheReasonInEveryLanguage() {
+        let titles = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) { DeviceFit.needsNewerChip.title }
+        }
+        #expect(Set(titles).count == AppLanguage.allCases.count)
+        for title in titles {
+            #expect(["GGUF", "A13", "M1", "iPad", "MLX"].allSatisfy(title.contains), "\(title)")
+        }
+        #expect(DeviceFit.needsNewerChip.title.hasPrefix("No funcionará aquí"))
+        #expect(DeviceFit.needsNewerChip.cardNote == DeviceFit.needsNewerChip.title)
+    }
 }

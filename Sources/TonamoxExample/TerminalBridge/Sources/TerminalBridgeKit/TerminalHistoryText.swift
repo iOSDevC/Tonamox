@@ -97,14 +97,21 @@ public enum TerminalHistoryText {
                                  ko: "‘\(title)’ 대화를 삭제하겠습니까?", zh: "删除“\(title)”？")
     }
 
-    /// Names the files this build cannot read, because «Borrar todo» deletes them too.
-    public static func deleteAllMessage(saved: Int, unreadable: Int) -> String {
-        switch AppLanguage.current {
-        case .es: deleteAllES(saved: saved, unreadable: unreadable)
-        case .en: deleteAllEN(saved: saved, unreadable: unreadable)
-        case .ko: deleteAllKO(saved: saved, unreadable: unreadable)
-        case .zhHans: deleteAllZH(saved: saved, unreadable: unreadable)
+    /// Names the files this build cannot read and an open chat with no saved copy, because «Borrar todo» ends them too.
+    public static func deleteAllMessage(saved: Int, unreadable: Int, losesOpenChat: Bool = false) -> String {
+        let openChat = losesOpenChat ? openChatLost : ""
+        return switch AppLanguage.current {
+        case .es: deleteAllES(saved: saved, unreadable: unreadable) + openChat + "No se puede deshacer."
+        case .en: deleteAllEN(saved: saved, unreadable: unreadable) + openChat + "This cannot be undone."
+        case .ko: deleteAllKO(saved: saved, unreadable: unreadable) + openChat + "이 동작은 취소할 수 없습니다."
+        case .zhHans: deleteAllZH(saved: saved, unreadable: unreadable) + openChat + "此操作不能撤销。"
         }
+    }
+
+    private static var openChatLost: String {
+        AppLanguage.current.pick(es: "También se pierde la conversación abierta, que no está guardada. ",
+                                 en: "The open conversation, which is not saved, is lost too. ",
+                                 ko: "저장되지 않은 현재 열린 대화도 사라집니다. ", zh: "当前打开的对话尚未保存，也会丢失。")
     }
 
     private static func deleteAllES(saved: Int, unreadable: Int) -> String {
@@ -113,7 +120,7 @@ public enum TerminalHistoryText {
             + " que esta versión de la app no puede abrir."
         let first = saved > 0 ? deleted(saved) + conversations + " de este iPhone. " : ""
         let second = unreadable > 0 ? (saved > 0 ? "También " : deleted(unreadable)) + files + " " : ""
-        return first + second + "No se puede deshacer."
+        return first + second
     }
 
     private static func deleteAllEN(saved: Int, unreadable: Int) -> String {
@@ -121,20 +128,20 @@ public enum TerminalHistoryText {
         let files = (unreadable == 1 ? "1 file" : "\(unreadable) files") + " this version of the app cannot open"
         let first = saved > 0 ? conversations + deletedEN(saved) + " from this iPhone. " : ""
         let second = unreadable > 0 ? files + deletedEN(unreadable) + (saved > 0 ? " too. " : ". ") : ""
-        return first + second + "This cannot be undone."
+        return first + second
     }
 
     private static func deleteAllKO(saved: Int, unreadable: Int) -> String {
         let first = saved > 0 ? "이 iPhone에서 대화 \(saved)개가 삭제됩니다. " : ""
         let second = saved > 0 ? "이 버전의 앱에서 열 수 없는 파일 \(unreadable)개도 삭제됩니다. "
             : "이 버전의 앱에서 열 수 없는 파일 \(unreadable)개가 삭제됩니다. "
-        return first + (unreadable > 0 ? second : "") + "이 동작은 취소할 수 없습니다."
+        return first + (unreadable > 0 ? second : "")
     }
 
     private static func deleteAllZH(saved: Int, unreadable: Int) -> String {
         let first = saved > 0 ? "将从此iPhone上删除\(saved)个对话。" : ""
         let second = saved > 0 ? "还会删除此版本App无法打开的\(unreadable)个文件。" : "将删除此版本App无法打开的\(unreadable)个文件。"
-        return first + (unreadable > 0 ? second : "") + "此操作不能撤销。"
+        return first + (unreadable > 0 ? second : "")
     }
 
     private static func deleted(_ count: Int) -> String {

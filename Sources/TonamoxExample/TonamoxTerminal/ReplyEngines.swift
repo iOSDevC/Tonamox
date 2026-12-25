@@ -218,8 +218,18 @@ struct SharedModelCache: ResidentModelCache {
                                                       onProgress: onProgress)
         } catch {
             marks.clear()
-            throw error
+            guard let fit = Self.refusedFit(of: weights, for: error) else { throw error }
+            throw ModelLoadFailure(message: fit.title)
         }
+    }
+
+    /// The card's verdict when the load was refused for it. A refused context window throws the same case, but the
+    /// model fits and that text says to choose a smaller window.
+    private static func refusedFit(of weights: Model, for error: any Error) -> DeviceFit? {
+        if error is UnsupportedGGUFChipError { return .needsNewerChip }
+        guard case TonamoxError.modelTooLarge = error else { return nil }
+        let sized = (weights.withLocalHeaderMetadata() ?? weights).withContextWindow(nil)
+        return HardwareAnalyzer.assess(sized).fitLevel.on(.current) == .tooLarge ? .tooLarge : nil
     }
 }
 

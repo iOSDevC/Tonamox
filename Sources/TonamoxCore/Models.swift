@@ -701,10 +701,15 @@ public extension Model {
 
     /// Models runnable on the current device, filtered by hardware compatibility.
     static var runnableModels: [Model] {
-        let profile = HardwareProfile.current()
-        return listedModels.filter { model in
-            let assessment = HardwareAnalyzer.assess(model, profile: profile)
-            return assessment.fitLevel.isRunnable
+        runnable(among: listedModels, profile: .current())
+    }
+
+    /// The ones of `models` a load would not refuse for their size; `platform` decides about layer streaming.
+    internal static func runnable(among models: [Model], profile: HardwareProfile,
+                                  platform: TargetOS = .current) -> [Model] {
+        models.filter {
+            HardwareAnalyzer.assess($0, profile: profile).fitLevel.isRunnable
+                && BackendRouter.layerStreamingRefusal(for: $0, profile: profile, platform: platform) == nil
         }
     }
 

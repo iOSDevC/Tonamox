@@ -78,10 +78,10 @@ import Testing
 
 @Suite struct TerminalHistoryPersistenceTests {
     @Test func kindFollowsTemporaryThenTestMode() {
-        #expect(ChatPersistence(isTemporary: false, isTestModeOn: false) == .persistent)
-        #expect(ChatPersistence(isTemporary: false, isTestModeOn: true) == .testMode)
-        #expect(ChatPersistence(isTemporary: true, isTestModeOn: true) == .temporary)
-        #expect(ChatPersistence(isTemporary: true, isTestModeOn: false) == .temporary)
+        #expect(ChatPersistence(isTemporary: false, hasOnlyTestTurns: false) == .persistent)
+        #expect(ChatPersistence(isTemporary: false, hasOnlyTestTurns: true) == .testMode)
+        #expect(ChatPersistence(isTemporary: true, hasOnlyTestTurns: true) == .temporary)
+        #expect(ChatPersistence(isTemporary: true, hasOnlyTestTurns: false) == .temporary)
     }
 
     @Test func onlyPersistentChatsSave() {
@@ -224,6 +224,34 @@ import Testing
             == "Se borra 1 archivo que esta versión de la app no puede abrir. No se puede deshacer.")
         #expect(TerminalHistoryText.deleteAllMessage(saved: 0, unreadable: 2)
             == "Se borran 2 archivos que esta versión de la app no puede abrir. No se puede deshacer.")
+    }
+
+    @Test func deleteAllSaysThatAnUnsavedOpenChatIsLostToo() {
+        let messages = AppLanguage.allCases.map { language in
+            AppLanguage.$override.withValue(language) {
+                TerminalHistoryText.deleteAllMessage(saved: 200, unreadable: 0, losesOpenChat: true)
+            }
+        }
+        #expect(messages == [
+            "Se borran 200 conversaciones de este iPhone. También se pierde la conversación abierta, que no está "
+                + "guardada. No se puede deshacer.",
+            "200 conversations are deleted from this iPhone. The open conversation, which is not saved, is lost too. "
+                + "This cannot be undone.",
+            "이 iPhone에서 대화 200개가 삭제됩니다. 저장되지 않은 현재 열린 대화도 사라집니다. 이 동작은 취소할 수 없습니다.",
+            "将从此iPhone上删除200个对话。当前打开的对话尚未保存，也会丢失。此操作不能撤销。",
+        ])
+    }
+
+    @Test func deleteAllLosesOnlyAnOpenChatWithoutASavedCopy() {
+        let saved = HistoryRow(id: UUID(), title: "t", modelName: nil, updatedAt: .distantPast)
+        let listing = HistoryListing(rows: [saved], unreadable: [])
+        func loses(_ id: UUID, _ persistence: ChatPersistence = .persistent, hasPrompt: Bool = true) -> Bool {
+            ConversationDrawerRules.deletingAllLosesOpenChat(listing: listing, openID: id, persistence: persistence,
+                                                             hasPrompt: hasPrompt)
+        }
+        #expect(loses(UUID()))
+        #expect(!loses(saved.id) && !loses(UUID(), hasPrompt: false))
+        #expect(!loses(UUID(), .temporary) && !loses(UUID(), .testMode))
     }
 
     @Test func capMessagesSayHowToFreeSpaceAndKeepTheChat() {

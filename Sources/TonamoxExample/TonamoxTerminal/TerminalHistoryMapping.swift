@@ -94,10 +94,11 @@ extension ChatSession {
     }
 
     /// The copy a save writes; nil when this conversation is never written, so a temporary transcript is never
-    /// even mapped.
+    /// even mapped. Test Mode turns are left out.
     func snapshot(modelName: String?, now: Date) -> HistoryConversation? {
-        guard persistenceKind.allowsSaving else { return nil }
+        let savable = savable
+        guard savable.persistence.allowsSaving else { return nil }
         return HistoryConversation(id: id, createdAt: createdAt, updatedAt: now, modelName: modelName,
-                                   entries: entries.map(\.savedTurn))
+                                   entries: savable.entries.map(\.savedTurn))
     }
 }

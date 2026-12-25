@@ -15,6 +15,7 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
     case diskDeviceRedirect
     case killall
     case defaultsWrite
+    case killEveryProcess
 
     public var id: String { rawValue }
 
@@ -41,6 +42,10 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
         case .diskDeviceRedirect: Self.commandName("> /dev/disk")
         case .killall: Self.commandName("killall")
         case .defaultsWrite: Self.commandName("defaults write")
+        case .killEveryProcess:
+            LocalizedCopy(es: "kill a todos los procesos",
+                          en: "kill Every Process",
+                          ko: "모든 프로세스 kill", zh: "kill所有进程")
         }
     }
 
@@ -97,6 +102,14 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
             LocalizedCopy(es: "Cambia preferencias del sistema o de apps.",
                           en: "Changes system or app preferences.",
                           ko: "시스템이나 앱의 환경설정을 변경합니다.", zh: "更改系统或App的偏好设置。")
+        case .killEveryProcess:
+            LocalizedCopy(es: "Termina todos los procesos de tu cuenta, incluidas las apps abiertas; con sudo, los de "
+                            + "todo el sistema.",
+                          en: "Ends every process of your account, including open apps; with sudo, every process on "
+                            + "the system.",
+                          ko: "열려 있는 앱을 포함하여 사용자 계정의 모든 프로세스를 종료하며, sudo를 사용하면 시스템 전체의 "
+                            + "프로세스를 종료합니다.",
+                          zh: "终止当前账户的所有进程，包括打开的App；使用sudo时，终止整个系统的所有进程。")
         }
     }
 }
@@ -132,6 +145,8 @@ public enum RiskyCommandRules {
     static let diskutilEraseVerbs: Set<String> = ["secureerase", "zerodisk", "randomdisk"]
     /// `sh -c "sh -c '…'"` nests; deeper scripts are not inspected.
     static let maxNesting = 4
+    static let killListOptions: Set<String> = ["-l", "-L"]
+    static let killSignalOptions: Set<String> = ["-s", "-n", "--signal"]
     static let watchSyntax = OptionSyntax(valued: ["-n", "--interval"], valuedLetters: ["n"])
     private static let plainCommand = ShellCommand()
 
@@ -245,6 +260,8 @@ public enum RiskyCommandRules {
             return isRecursiveOwnershipChange(arguments) ? .recursiveChmodChown : nil
         case "killall", "pkill":
             return .killall
+        case "kill":
+            return killsEveryProcess(arguments) ? .killEveryProcess : nil
         case "defaults":
             return operands(arguments).first == "write" ? .defaultsWrite : nil
         case "tee":
@@ -320,6 +337,17 @@ public enum RiskyCommandRules {
             let verb = word.lowercased()
             return verb.hasPrefix("erase") || diskutilEraseVerbs.contains(verb)
         }
+    }
+
+    /// Only the first dash word is the signal: `kill -1 1234` sends HUP to one process, `kill -9 -1` hits them all.
+    private static func killsEveryProcess(_ arguments: [String]) -> Bool {
+        var targets = arguments[...]
+        if let first = targets.first, first.hasPrefix("-"), first != "--" {
+            guard !killListOptions.contains(first) else { return false }
+            targets = targets.dropFirst(killSignalOptions.contains(first) ? 2 : 1)
+        }
+        if targets.first == "--" { targets = targets.dropFirst() }
+        return targets.contains { Int($0) == -1 }
     }
 
     private static func isRecursiveOwnershipChange(_ arguments: [String]) -> Bool {

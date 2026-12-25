@@ -90,6 +90,8 @@ public enum FindingFact: Sendable, Equatable {
 
     // MARK: GGUF
 
+    /// The target's chip cannot run the bundled llama.cpp (``DevicePreset/runsGGUF``).
+    case ggufNeedsNewerChip
     case architectureNeedsLaterBuild(architecture: String, build: String, date: String, change: String, pinned: String)
     case visionProjectorOnly
     case architectureUnknown(architecture: String, build: String)
@@ -322,6 +324,7 @@ extension FindingFact {
         case .noTokenizer: return "No tokenizer files"
         case .architectureNeedsLaterBuild(let arch, let build, _, _, _): return "Architecture `\(arch)` needs llama.cpp \(build)"
         case .visionProjectorOnly: return "Only a vision projector"
+        case .ggufNeedsNewerChip: return "Won't run on \(device): GGUF models need a newer chip"
         case .architectureUnknown(let arch, let build): return "Architecture `\(arch)` is unknown to llama.cpp \(build)"
         case .notChatArchitecture(let arch, _): return "`\(arch)` is not a chat model"
         case .architectureKnown(let arch, _): return "Architecture `\(arch)`"
@@ -479,6 +482,7 @@ extension FindingFact {
             return "llama.cpp \(build) (\(date)) \(change); Tonamox pins \(pinned) via LocalLLMClient, "
                 + "whose loader rejects an unknown architecture."
         case .visionProjectorOnly: return "`clip` is an mmproj projector, not a language model."
+        case .ggufNeedsNewerChip: return Self.ggufNeedsNewerChipDetail
         case .architectureUnknown(_, let build):
             return "It is not in `LLM_ARCH_NAMES` of llama.cpp \(build) (src/llama-arch.cpp), so loading fails."
         case .notChatArchitecture(_, let reason): return "It is \(reason)."
@@ -518,6 +522,12 @@ extension FindingFact {
     /// The note appended when only layer streaming would run a model and the target does not offer it.
     static let layerStreamingOffNote = "A Mac could run it by layer streaming, much slower; Tonamox keeps that tier "
         + "off on iPhone and iPad until a device run shows iOS tolerates a model larger than the app's memory limit."
+
+    /// Also the text of ``UnsupportedGGUFChipError``. No device with such a chip offers Apple
+    /// Intelligence, hence the qualifier.
+    static let ggufNeedsNewerChipDetail = "GGUF models need the ARM dot-product instruction, which this device's chip "
+        + "lacks: they run on an A13 chip or later and, on iPad, also on an M1 or later. MLX models, remote models "
+        + "and, where the system offers it, Apple Intelligence do not need the instruction."
 
     private static func englishMergedHint(_ base: String?) -> String {
         "Look for a merged GGUF of \(base.map { "`\($0)`" } ?? "the base model") instead."

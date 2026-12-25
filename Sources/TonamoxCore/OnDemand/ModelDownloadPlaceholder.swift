@@ -121,6 +121,8 @@ public struct ModelDownloadPlaceholder: View {
                                  isDownloaded: disk.downloaded.contains(need.id),
                                  partialBytes: disk.bytesOnDisk[need.id] ?? 0,
                                  isTooLarge: disk.tooLarge.contains(need.id),
+                                 isRefusedHere: disk.refusedHere.contains(need.id),
+                                 needsNewerChip: disk.needNewerChip.contains(need.id),
                                  status: downloads.phase(of: need.entry))
                 if need.id != needed.last?.id {
                     Divider()
@@ -173,6 +175,15 @@ public struct ModelDownloadPlaceholder: View {
                 // The feature can't run here, so the download would only cost time and disk.
                 Label("Run this on an iPhone, iPad or Mac: MLX models can't run in the Simulator.",
                       systemImage: "iphone")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if missing.contains(where: { disk.needNewerChip.contains($0.id) }) {
+                Label("This can't run on this device's chip.", systemImage: "cpu")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if missing.contains(where: { disk.refusedHere.contains($0.id) }) {
+                Label("This can't run on this device: it needs more memory than an app gets here.",
+                      systemImage: "memorychip")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else if !missing.isEmpty {
@@ -252,24 +263,32 @@ public struct ModelDownloadPlaceholder: View {
 
 // MARK: - DiskState
 
-private struct DiskState: Equatable {
+struct DiskState: Equatable {
     var downloaded: Set<String> = []
     var bytesOnDisk: [String: Int64] = [:]
     var tooLarge: Set<String> = []
+    /// Only layer streaming would run them and it is off here: no load works, whatever memory is free.
+    var refusedHere: Set<String> = []
+    var needNewerChip: Set<String> = []
     var freeBytes: Int64?
 
     init() {}
 
-    init(models: [RequiredModel]) {
-        let profile = HardwareProfile.current()
+    init(models: [RequiredModel], profile: HardwareProfile = .current(), platform: TargetOS = .current) {
         for need in models {
             if need.entry.isDownloaded {
                 downloaded.insert(need.id)
             } else {
                 bytesOnDisk[need.id] = ModelDownloads.bytesOnDisk(for: need.entry)
             }
-            if HardwareAnalyzer.assess(need.entry, profile: profile).fitLevel == .tooLarge {
+            let assessment = HardwareAnalyzer.assess(need.entry, profile: profile)
+            if assessment.needsNewerChip {
+                needNewerChip.insert(need.id)
+            } else if assessment.fitLevel == .tooLarge {
                 tooLarge.insert(need.id)
+            } else if BackendRouter.layerStreamingRefusal(for: need.entry, profile: profile,
+                                                          platform: platform) != nil {
+                refusedHere.insert(need.id)
             }
         }
         freeBytes = ModelDownloads.availableDiskBytes()
@@ -283,6 +302,8 @@ private struct RequiredModelRow: View {
     let isDownloaded: Bool
     let partialBytes: Int64
     let isTooLarge: Bool
+    let isRefusedHere: Bool
+    let needsNewerChip: Bool
     let status: OnDemandDownloads.Phase
 
     var body: some View {
@@ -304,6 +325,18 @@ private struct RequiredModelRow: View {
             if isTooLarge && !isDownloaded {
                 Label("Too large for this device's free memory right now.",
                       systemImage: "memorychip")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if isRefusedHere && !isDownloaded {
+                Label("Too large for the memory an app gets on this device.", systemImage: "memorychip")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if needsNewerChip {
+                Label(FindingFact.ggufNeedsNewerChipDetail, systemImage: "cpu")
                     .font(.footnote)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)

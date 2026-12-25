@@ -234,8 +234,8 @@ public enum CompatibilityRules {
 
     public static let all: [CompatibilityRule] = [
         formatRule, generativeRule, mlxConfigRule, mlxModelTypeRule, weightPrefixRule, textOnlyTowerRule,
-        extraSafetensorsRule, visionWeightsRule, ropeRule, tokenizerRule, ggufArchitectureRule, ggufShardRule,
-        ggufHeaderRule, ggufProjectorRule, imageGenerationRule, licenseRule, contextRule,
+        extraSafetensorsRule, visionWeightsRule, ropeRule, tokenizerRule, ggufChipRule, ggufArchitectureRule,
+        ggufShardRule, ggufHeaderRule, ggufProjectorRule, imageGenerationRule, licenseRule, contextRule,
     ]
 
     // MARK: Tables
@@ -534,6 +534,13 @@ extension CompatibilityRules {
 // MARK: - CompatibilityRules: GGUF
 
 extension CompatibilityRules {
+
+    static let ggufChipRule = CompatibilityRule(
+        id: "gguf.chip", summary: "the device's chip must run the pinned llama.cpp"
+    ) { input in
+        guard input.weightFormat == .gguf, !input.target.runsGGUF else { return [] }
+        return [.blocker(.ggufNeedsNewerChip, on: input.target)]
+    }
 
     static let ggufArchitectureRule = CompatibilityRule(
         id: "gguf.architecture", summary: "general.architecture must be known to the pinned llama.cpp"

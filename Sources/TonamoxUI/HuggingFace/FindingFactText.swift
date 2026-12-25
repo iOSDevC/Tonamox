@@ -101,6 +101,8 @@ extension FindingFact {
         case .architectureNeedsLaterBuild(let arch, let build, _, _, _):
             return String(localized: "Architecture `\(arch)` needs llama.cpp \(build)", bundle: .module)
         case .visionProjectorOnly: return String(localized: "Only a vision projector", bundle: .module)
+        case .ggufNeedsNewerChip:
+            return String(localized: "Won't run on \(device): GGUF models need a newer chip", bundle: .module)
         case .architectureUnknown(let arch, let build):
             return String(localized: "Architecture `\(arch)` is unknown to llama.cpp \(build)", bundle: .module)
         case .notChatArchitecture(let arch, _): return String(localized: "`\(arch)` is not a chat model", bundle: .module)
@@ -300,6 +302,7 @@ extension FindingFact {
             return String(localized: "llama.cpp \(build) (\(date)) \(change); Tonamox pins \(pinned) via LocalLLMClient, whose loader rejects an unknown architecture.", bundle: .module)
         case .visionProjectorOnly:
             return String(localized: "`clip` is an mmproj projector, not a language model.", bundle: .module)
+        case .ggufNeedsNewerChip: return Self.ggufNeedsNewerChip
         case .architectureUnknown(_, let build):
             return String(localized: "It is not in `LLM_ARCH_NAMES` of llama.cpp \(build) (src/llama-arch.cpp), so loading fails.", bundle: .module)
         case .notChatArchitecture(_, let reason):
@@ -350,6 +353,11 @@ extension FindingFact {
         case .trainedContext(let tokens):
             return String(localized: "A catalog entry caps it with `maxContextLength` \(String(tokens)).", bundle: .module)
         }
+    }
+
+    /// The refusal of every GGUF on a chip without the instruction, in the checker, the pickers and the downloads.
+    static var ggufNeedsNewerChip: String {
+        String(localized: "GGUF models need the ARM dot-product instruction, which this device's chip lacks: they run on an A13 chip or later and, on iPad, also on an M1 or later. MLX models, remote models and, where the system offers it, Apple Intelligence do not need the instruction.", bundle: .module)
     }
 
     private static func fitTitle(_ verdict: FitVerdict, target: DevicePreset) -> String {

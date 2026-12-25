@@ -14,7 +14,7 @@ public struct HistoryLimits: Hashable, Sendable {
 }
 
 public enum HistorySkipReason: Hashable, Sendable {
-    /// Temporary or Test Mode: nothing of it reaches the disk.
+    /// Temporary, or only Test Mode turns: nothing of it reaches the disk.
     case notPersistent
     /// No prompt yet; an empty chat is never saved.
     case noPrompt

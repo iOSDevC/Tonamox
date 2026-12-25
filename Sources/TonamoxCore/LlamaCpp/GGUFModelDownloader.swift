@@ -70,6 +70,7 @@ public final class GGUFModelDownloader: ObservableObject {
         model: Model,
         onProgress: @escaping @MainActor (String) -> Void
     ) async throws -> URL {
+        try GGUFChipSupport.require(for: model)
         // A user-supplied local file is used in place — nothing to download.
         if let local = model.localFileURL {
             guard FileManager.default.fileExists(atPath: local.path) else {

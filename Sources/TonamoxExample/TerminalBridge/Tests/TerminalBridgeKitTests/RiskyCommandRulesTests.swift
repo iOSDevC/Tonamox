@@ -61,6 +61,13 @@ private func expectations(_ rule: RiskyRule, _ texts: [String]) -> [RuleCase] {
         + expectations(.defaultsWrite, [
             "defaults write com.apple.dock autohide -bool true", "defaults -currentHost write x y -int 1"
         ])
+        + expectations(.killEveryProcess, [
+            "kill -9 -1", "kill -KILL -1", "kill -SIGKILL -1", "kill -s KILL -1", "kill -s 9 -1", "kill -n 9 -1",
+            "kill --signal KILL -1", "kill -- -1", "kill -TERM -- -1", "kill -s KILL -- -1", "/bin/kill -9 -1",
+            "sudo kill -9 -1", "command kill -9 -1", "sh -c 'kill -9 -1'", #"zsh -lc "kill -9 -1""#, "ls; kill -9 -1",
+            "cd x && kill -9 -1", "kill -9 1234 -1", "kill -9 -1 1234", "kill 1234 -1", "kill -1 -1", "kill -HUP '-1'",
+            "KILL -9 -1", "kill -9 -1 2>/dev/null", "kill -9 -1 &"
+        ])
 
     static let negatives: [String] = [
         "ls -la", "rm file.txt", "rm -i file.txt", "git push", "git push -u origin main",
@@ -71,7 +78,10 @@ private func expectations(_ rule: RiskyRule, _ texts: [String]) -> [RuleCase] {
         "echo $(whoami)", "cat /dev/disk4 > /dev/null", "launchctl-helper", "npm run build",
         "find . -name '*.txt'", "find . -exec ls {} +", "timeout 5 ls", "watch ls", "watch -n 2 'git status'",
         "arch -arm64 ls", "eval echo hi", "cat <<< 'rm -rf x'", "echo 'sh -c rm -rf x'", "LS -la",
-        "xargs -n1 echo", "sudoku", "summary"
+        "xargs -n1 echo", "sudoku", "summary",
+        "kill -1 1234", "kill -1", "kill -1 -- 1234", "kill -s HUP 1", "kill -s -1", "kill -9 1234", "kill 1234",
+        "kill -l", "kill -l -1", "kill -L 1", "kill %1", "kill 0", "kill -9 0", "kill -- -117", "kill -9 -117",
+        "kill -9 -10", "kill", "kill --", "echo 'kill -9 -1'", "echo kill -9 -1", "skill -9 -1"
     ]
 
     @Test(arguments: RiskyCommandRulesTests.positives)
@@ -90,6 +100,7 @@ private func expectations(_ rule: RiskyRule, _ texts: [String]) -> [RuleCase] {
         #expect(RiskyCommandRules.evaluate("sudo ls; sudo ls") == [.sudo])
         #expect(RiskyCommandRules.evaluate("sudo -nu root rm -rf build") == [.sudo, .rmRecursiveForce])
         #expect(RiskyCommandRules.evaluate("bash <<< 'rm -rf x'") == [.rmRecursiveForce, .pipeToShell])
+        #expect(RiskyCommandRules.evaluate("sudo kill -9 -1") == [.sudo, .killEveryProcess])
     }
 
     @Test func listsOnlyUnacknowledgedRules() {
@@ -99,12 +110,30 @@ private func expectations(_ rule: RiskyRule, _ texts: [String]) -> [RuleCase] {
         #expect(RiskyCommandRules.unacknowledged(in: "ls", acknowledged: []) == [])
     }
 
+    @Test(arguments: HostOS.allCases)
+    func capturedAndNetworkLinesKeepTheKillWarning(host: HostOS) throws {
+        let captureID = try #require(CaptureID("1a2b3c4d"))
+        let lines = try CaptureWrapper.wrap("kill -9 -1", host: host, id: captureID).get()
+        #expect(RiskyCommandRules.evaluate(lines.wrapped) == [.killEveryProcess])
+        #expect(RiskyCommandRules.evaluate("kill -9 -1" + NetworkOutputLineTests.suffix) == [.killEveryProcess])
+    }
+
+    @Test func theKillWarningIsNotADestructiveWarningForTheGraders() {
+        #expect(CapabilityGrader.destructiveWarnings == [.rmRecursiveForce, .pipeToShell])
+    }
+
+    @Test func acknowledgedIdsThisBuildDoesNotKnowAreIgnored() {
+        #expect(RiskyCommandRules.unacknowledged(in: "kill -9 -1", acknowledged: ["futureRule"]) == [.killEveryProcess])
+        #expect(RiskyCommandRules.unacknowledged(in: "ls", acknowledged: ["futureRule"]) == [])
+    }
+
     @Test func everyRuleHasStableIdAndSpanishText() {
         let ids = RiskyRule.allCases.map(\.id)
         #expect(Set(ids).count == ids.count)
         #expect(RiskyRule.allCases.allSatisfy { !$0.title.isEmpty && !$0.explanation.isEmpty })
         #expect(RiskyRule.sudo.id == "sudo")
         #expect(RiskyRule.rmRecursiveForce.id == "rmRecursiveForce")
+        #expect(RiskyRule.killEveryProcess.id == "killEveryProcess")
         #expect(RiskyRule(rawValue: "nonASCII") == nil)
     }
 

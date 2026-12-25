@@ -270,6 +270,8 @@ public enum DeviceFit: Hashable, Sendable {
     case marginal
     case layerStreamingOnly
     case tooLarge
+    /// A GGUF on a chip that cannot run the app's llama.cpp (before the A13), whatever the model's size.
+    case needsNewerChip
 
     public var title: String {
         switch self {
@@ -284,6 +286,13 @@ public enum DeviceFit: Hashable, Sendable {
         case .tooLarge: AppLanguage.current.pick(es: "No funcionará aquí: no cabe en la memoria de este iPhone",
                             en: "Will not work here: it does not fit in this iPhone's memory",
                             ko: "여기서는 작동하지 않음: 이 iPhone의 메모리에 맞지 않음", zh: "无法在此运行：此iPhone的内存容纳不下")
+        case .needsNewerChip: AppLanguage.current.pick(
+            es: "No funcionará aquí: los modelos GGUF necesitan un chip A13 o posterior, o M1 o "
+                + "posterior en el iPad. Los MLX y los remotos no.",
+            en: "Will not work here: GGUF models need an A13 chip or later, or an M1 or later on iPad. "
+                + "MLX and remote models do not.",
+            ko: "여기서는 작동하지 않음: GGUF 모델에는 A13 이상(iPad는 M1 이상도 가능)의 칩이 필요합니다. MLX 모델과 원격 모델에는 필요하지 않습니다.",
+            zh: "无法在此运行：GGUF模型需要A13或更新的芯片，在iPad上也可以是M1或更新的芯片。MLX模型和远程模型不需要。")
         }
     }
 
@@ -291,7 +300,7 @@ public enum DeviceFit: Hashable, Sendable {
     public var cardNote: String? {
         switch self {
         case .excellent, .good: nil
-        case .marginal, .layerStreamingOnly, .tooLarge: title
+        case .marginal, .layerStreamingOnly, .tooLarge, .needsNewerChip: title
         }
     }
 }

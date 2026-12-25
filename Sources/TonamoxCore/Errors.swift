@@ -19,7 +19,8 @@ public enum TonamoxError: LocalizedError {
     case escalationDeclined
     /// Context compression failed before a remote call.
     case compressionFailed(String)
-    /// The model needs more memory than this device has, even with layer-streaming.
+    /// The model needs more memory than this device has, even with layer-streaming; or only layer streaming would run
+    /// it, on a system where that is off (``TargetOS/allowsLayerStreaming``).
     case modelTooLarge(String)
 
     public var errorDescription: String? {

@@ -102,6 +102,27 @@ import Testing
         #expect(await injector.typedTexts == ["sudo rm -rf /tmp/x"])
     }
 
+    @Test func aKillOfEveryProcessFromAnAppWithoutTheRuleIsRefusedUntilAcknowledged() async {
+        let injector = FakeInjector()
+        let clock = ManualClock()
+        let session = makeSession(injector: injector, clock: clock)
+        let id = UUID()
+        guard case .error(let report) = await session.process(WriteRequest(id: id, text: "kill -9 -1")) else {
+            Issue.record("expected an error")
+            return
+        }
+        #expect(report.code == .unacknowledgedWarnings)
+        #expect(report.warnings == ["killEveryProcess"])
+        #expect(await injector.typedTexts.isEmpty)
+        clock.advance(by: .seconds(1))
+        let retry = WriteRequest(id: id, text: "kill -9 -1", acknowledgedWarnings: ["killEveryProcess"])
+        guard case .ack = await session.process(retry) else {
+            Issue.record("expected an ack")
+            return
+        }
+        #expect(await injector.typedTexts == ["kill -9 -1"])
+    }
+
     @Test func idsSeededFromTheJournalAreNotTypedAgain() async {
         let injector = FakeInjector()
         let id = UUID()

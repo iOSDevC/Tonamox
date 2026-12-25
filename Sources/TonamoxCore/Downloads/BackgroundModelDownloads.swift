@@ -222,6 +222,7 @@ package final class BackgroundModelDownloads: BackgroundTransferEvents, Sendable
     /// `keptFiles` names the parts of a split a cancel leaves in place; `nil` is those finished now.
     package func start(_ model: Model, allowsCellular: Bool,
                        keptFiles: [String]? = nil) async throws -> BackgroundStartOutcome {
+        try GGUFChipSupport.require(for: model)
         let key = DownloadRecords.key(for: model)
         if let existing = summary(key) {
             guard existing.stage == .paused else { return .alreadyRunning }

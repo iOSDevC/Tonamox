@@ -33,7 +33,8 @@ enum ChatModels {
             #if targetEnvironment(simulator)
             guard model.format == .gguf else { return false }
             #endif
-            return !recorded.contains(model.id) && HardwareAnalyzer.assess(model, profile: profile).fitLevel.isRunnable
+            guard !recorded.contains(model.id) else { return false }
+            return HardwareAnalyzer.assess(model, profile: profile).fitLevel.on(.current).isRunnable
         }
     }
 }
@@ -44,11 +45,13 @@ enum ChatModels {
 enum ModelBlocker {
     case simulatorMLX
     case tooLarge
+    case olderChip
 
     var label: String {
         switch self {
         case .simulatorMLX: "device only"
         case .tooLarge: "too large now"
+        case .olderChip: "needs a newer chip"
         }
     }
 
@@ -56,6 +59,8 @@ enum ModelBlocker {
         switch self {
         case .simulatorMLX: "MLX can't run on the Simulator; use a GGUF model or a device."
         case .tooLarge: "Too large for this device's free memory right now."
+        case .olderChip:
+            "GGUF models need an A13 chip or later, or an M1 or later on iPad; use an MLX or a remote model."
         }
     }
 
@@ -63,9 +68,18 @@ enum ModelBlocker {
         #if targetEnvironment(simulator)
         if model.format == .mlx { return .simulatorMLX }
         #endif
-        let fit = HardwareAnalyzer.assess(model).fitLevel
+        let assessment = HardwareAnalyzer.assess(model)
+        if assessment.needsNewerChip { return .olderChip }
+        let fit = assessment.fitLevel
         if fit == .tooLarge || (model.format == .mlx && fit == .streamingRequired) { return .tooLarge }
-        return nil
+        return fit.on(.current) == .tooLarge && !runsWithExpertOffload(model) ? .tooLarge : nil
+    }
+
+    /// A mixture of experts whose entry has no expert sizes looks as if only layer streaming would run it; its file
+    /// says otherwise.
+    private static func runsWithExpertOffload(_ model: Model) -> Bool {
+        guard model.experts != nil, let sized = model.withLocalHeaderMetadata() else { return false }
+        return HardwareAnalyzer.assess(sized).expertOffload != nil
     }
 }
 

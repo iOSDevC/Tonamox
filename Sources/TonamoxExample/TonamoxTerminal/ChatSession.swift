@@ -37,7 +37,11 @@ struct ChatSession {
         self.createdAt = createdAt
     }
 
-    var persistenceKind: ChatPersistence {
-        ChatPersistence(isTemporary: isTemporary, isTestModeOn: entries.contains { $0.testQuestionID != nil })
+    /// What the history takes of this chat.
+    var savable: SavableTranscript<TerminalEntry> {
+        SavableTranscript(entries, isTemporary: isTemporary, isPrompt: { $0.role == .user },
+                          isTestQuestion: { $0.testQuestionID != nil })
     }
+
+    var persistenceKind: ChatPersistence { savable.persistence }
 }

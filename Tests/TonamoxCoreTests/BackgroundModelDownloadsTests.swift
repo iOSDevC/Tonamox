@@ -105,6 +105,17 @@ final class BackgroundModelDownloadsTests {
 
     // MARK: Start
 
+    @Test func aChipThatRunsNoGGUFStartsNoTransfer() async throws {
+        let engine = engine()
+        let model = try Self.model()
+        await GGUFChipSupport.$isAvailableOverride.withValue(false) {
+            await #expect(throws: UnsupportedGGUFChipError()) {
+                try await engine.start(model, allowsCellular: false)
+            }
+        }
+        #expect(engine.summary(key) == nil)
+    }
+
     @Test func startResolvesTheCDNInTheForegroundAndSendsNoToken() async throws {
         let engine = engine()
         let outcome = try await engine.start(try Self.model(), allowsCellular: false)

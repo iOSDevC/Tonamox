@@ -25,7 +25,7 @@ struct ModelEvalView: View {
         HardwareAnalyzer.assess(model, profile: profile)
     }
 
-    private var fit: ModelFitLevel { compatibility.fitLevel }
+    private var fit: ModelFitLevel { compatibility.fitLevel.on(.current) }
 
     var body: some View {
         Form {

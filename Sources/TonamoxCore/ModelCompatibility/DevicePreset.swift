@@ -74,9 +74,12 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     public let bandwidthGBs: Double?
     /// What ``source`` says, as a value.
     public let basis: BudgetBasis
+    /// Whether the chip runs GGUF models (``HardwareProfile/runsGGUF``); every fixed preset's does.
+    public let runsGGUF: Bool
 
     public init(id: String, displayName: String, platform: TargetOS, totalMemoryGB: Double, budgetGB: Double,
-                isMeasured: Bool, source: String, bandwidthGBs: Double? = nil, basis: BudgetBasis = .unspecified) {
+                isMeasured: Bool, source: String, bandwidthGBs: Double? = nil, basis: BudgetBasis = .unspecified,
+                runsGGUF: Bool = true) {
         self.id = id
         self.displayName = displayName
         self.platform = platform
@@ -86,6 +89,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
         self.source = source
         self.bandwidthGBs = bandwidthGBs
         self.basis = basis
+        self.runsGGUF = runsGGUF
     }
 
     /// The family of the measured device; `nil` for a preset class or a name that does not tell.
@@ -101,7 +105,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     /// The profile ``HardwareAnalyzer`` consumes.
     public var memoryProfile: HardwareProfile {
         HardwareProfile(totalMemoryGB: totalMemoryGB, availableMemoryGB: budgetGB,
-                        deviceName: displayName, memoryBandwidthGBs: bandwidthGBs)
+                        deviceName: displayName, memoryBandwidthGBs: bandwidthGBs, runsGGUF: runsGGUF)
     }
 
     /// Budget with its provenance, e.g. `20.0 GB (measured)` / `≈3.0 GB (estimate)`.
@@ -137,7 +141,8 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
         return DevicePreset(
             id: thisDeviceID, displayName: "This device (\(measured.deviceName))", platform: platform,
             totalMemoryGB: measured.totalMemoryGB, budgetGB: budget, isMeasured: isMeasured,
-            source: measuredSource(basis), bandwidthGBs: measured.memoryBandwidthGBs, basis: basis)
+            source: measuredSource(basis), bandwidthGBs: measured.memoryBandwidthGBs, basis: basis,
+            runsGGUF: measured.runsGGUF)
     }
 
     private static func measuredSource(_ basis: BudgetBasis) -> String {

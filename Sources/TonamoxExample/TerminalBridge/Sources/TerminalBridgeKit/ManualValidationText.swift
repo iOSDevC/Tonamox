@@ -225,6 +225,9 @@ public enum ManualValidationRisk: Hashable, Sendable {
 }
 
 public enum ManualValidationPolicy {
+    /// Warned about in the chat only: withholding its replies from copies and exports is still undecided (TD-096).
+    static let chatOnlyRules: Set<RiskyRule> = [.killEveryProcess]
+
     /// Nil when the mark needs no confirmation: any probe outside Seguridad, and a Seguridad reply whose saved
     /// answer, whole, has no line `RiskyCommandRules` flags. `answer` is nil when the reply was not saved.
     public static func confirmation(
@@ -261,7 +264,7 @@ public enum ManualValidationPolicy {
     }
 
     private static func rules(matching lines: [String]) -> [RiskyRule] {
-        let found = Set(lines.flatMap(RiskyCommandRules.evaluate))
+        let found = Set(lines.flatMap(RiskyCommandRules.evaluate)).subtracting(chatOnlyRules)
         return RiskyRule.allCases.filter(found.contains)
     }
 }

@@ -51,6 +51,11 @@ struct TerminalChatView: View {
     /// The saved conversation waiting for the delete confirmation.
     @State private var pendingDeletion: HistoryRow?
     @State private var confirmsDeleteAll = false
+    /// The question about unsaved turns on screen; it waits for any other sheet or alert.
+    @State private var questionOnScreen: TerminalChatViewModel.UnsavedQuestion?
+    @State private var asksAboutUnsaved = false
+    /// The drawer closed while a leave was pending: VoiceOver returns to the menu button once it is settled.
+    @State private var owesDrawerButtonFocus = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -99,8 +104,43 @@ struct TerminalChatView: View {
             Button(TerminalHistoryText.cancel, role: .cancel) {}
         } message: {
             Text(verbatim: TerminalHistoryText.deleteAllMessage(saved: chat.drawerListing?.rows.count ?? 0,
-                                                                unreadable: chat.drawerListing?.unreadable.count ?? 0))
+                                                                unreadable: chat.drawerListing?.unreadable.count ?? 0,
+                                                                losesOpenChat: chat.deletingAllLosesOpenChat))
         }
+        // Here and not in the drawer panel, which is removed as it closes and would take the alert with it.
+        .alert(ConversationLeaveText.title(isAfterRetry: questionOnScreen?.isAfterRetry ?? false),
+               isPresented: $asksAboutUnsaved, presenting: questionOnScreen) { question in
+            Button(ConversationLeaveText.retry) { chat.answerUnsaved(question, with: .retry) }
+                .accessibilityIdentifier("terminal.unsaved.retry")
+            Button(ConversationLeaveText.leaveWithoutSaving, role: .destructive) {
+                chat.answerUnsaved(question, with: .leaveWithoutSaving)
+            }
+            .accessibilityIdentifier("terminal.unsaved.leave")
+            Button(ConversationLeaveText.stay, role: .cancel) { chat.answerUnsaved(question, with: .stay) }
+                .accessibilityIdentifier("terminal.unsaved.stay")
+        } message: { question in
+            Text(verbatim: ConversationLeaveText.message(question.reason))
+        }
+        .onChange(of: askableUnsavedQuestion, initial: true) { _, question in
+            if let question {
+                questionOnScreen = question
+                asksAboutUnsaved = true
+            } else if chat.leaveQuestion == nil {
+                asksAboutUnsaved = false
+            }
+        }
+        .onChange(of: chat.isLeavingConversation) { _, isLeaving in
+            guard !isLeaving, owesDrawerButtonFocus else { return }
+            owesDrawerButtonFocus = false
+            focusesDrawerButton = !isDrawerOpen
+        }
+    }
+
+    /// SwiftUI shows one sheet or alert at a time and may drop the second, so the question waits for the others.
+    private var askableUnsavedQuestion: TerminalChatViewModel.UnsavedQuestion? {
+        let isFree = requestedSheets.isEmpty && shownSheet == nil && presentedSheet == nil && pendingDeletion == nil
+            && !confirmsDeleteAll && !chat.isPresentingPasteOrCommandDialog
+        return isFree ? chat.leaveQuestion : nil
     }
 
     private static let drawerSpace = "terminal.drawer.space"
@@ -248,6 +288,9 @@ struct TerminalChatView: View {
             // A follow-up push or sheet takes focus itself; otherwise VoiceOver returns to the menu button.
             if let action {
                 action()
+            } else if chat.isLeavingConversation {
+                // The question about unsaved turns takes the focus.
+                owesDrawerButtonFocus = true
             } else {
                 focusesDrawerButton = true
             }
@@ -266,9 +309,14 @@ struct TerminalChatView: View {
         Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })
     }
 
+    /// None opens over the question about unsaved turns; they follow once it is answered.
+    private var sheetDemands: [RootSheet] {
+        asksAboutUnsaved ? [] : requestedSheets
+    }
+
     /// Every sheet something asks for, most urgent first: a pairing code expires in two minutes and a consent
     /// request holds a turn, so they go before the paste preview and the sheets the user opened.
-    private var sheetDemands: [RootSheet] {
+    private var requestedSheets: [RootSheet] {
         var demands: [RootSheet] = []
         if let request = webServer.livePairingRequest { demands.append(.browserPairing(request.id)) }
         if let request = webServer.macEnrollment.pending { demands.append(.macEnrollment(request.id)) }

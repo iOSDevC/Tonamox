@@ -122,11 +122,11 @@ public struct VisionTab: View {
         }
     }
 
-    /// Downloaded models that fit now first; downloaded ones too large for free memory are left out. Downloaded
+    /// Downloaded models that can load now first; the ones ``RunBlocker`` refuses are left out. Downloaded
     /// uncensored models are listed too: `visionModels` leaves them out, but the user downloaded them.
     private var modelPicker: some View {
         let downloaded = Model.allModels.filter {
-            $0.category == .vision && $0.isDownloaded && HardwareAnalyzer.assess($0).fitLevel != .tooLarge
+            $0.category == .vision && $0.isDownloaded && RunBlocker.check($0) == nil
         }
         let available = Model.visionModels.filter { !$0.isDownloaded }
         return HStack {
@@ -154,7 +154,7 @@ public struct VisionTab: View {
     }
 
     private var preferredModel: Model? {
-        Model.visionModels.first { $0.isDownloaded && HardwareAnalyzer.assess($0).fitLevel != .tooLarge }
+        Model.visionModels.first { $0.isDownloaded && RunBlocker.check($0) == nil }
     }
 
     @ViewBuilder private var runButtonSection: some View {

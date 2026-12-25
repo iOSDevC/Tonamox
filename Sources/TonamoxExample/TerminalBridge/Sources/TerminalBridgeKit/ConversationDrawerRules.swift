@@ -52,6 +52,12 @@ public enum ConversationDrawerRules {
         return canSwitch || isTemporary
     }
 
+    /// Whether «Historial: borrar todo» also ends an open chat that has no saved copy, which its count leaves out.
+    public static func deletingAllLosesOpenChat(listing: HistoryListing?, openID: UUID, persistence: ChatPersistence,
+                                                hasPrompt: Bool) -> Bool {
+        persistence.allowsSaving && hasPrompt && listing?.rows.contains { $0.id == openID } != true
+    }
+
     /// The app-switcher snapshot is taken while the scene is not active, so a temporary chat is covered then.
     public static func showsPrivacyCover(isTemporary: Bool, isSceneActive: Bool) -> Bool {
         isTemporary && !isSceneActive

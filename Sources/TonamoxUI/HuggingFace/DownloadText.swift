@@ -37,6 +37,7 @@ enum DownloadMessages {
             return String(localized: "The download did not match its published checksum and was deleted. Download it again.",
                           bundle: .module)
         }
+        if error is UnsupportedGGUFChipError { return FindingFact.ggufNeedsNewerChip }
         if let busy = error as? ModelFilesInUseError {
             return String(localized: "\(busy.name) is being downloaded right now, here or in another Tonamox app. Try again when that download ends.",
                           bundle: .module)

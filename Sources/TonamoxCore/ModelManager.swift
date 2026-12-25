@@ -140,13 +140,15 @@ public final class ModelManager: ObservableObject {
 
     typealias InstanceMaker = @MainActor (Model, SamplingSettings, [any LLMTool], GGUFExpertPlacement) -> Tonamox
     private let makeInstance: InstanceMaker
+    private let platform: TargetOS
 
     /// `makeInstance` replaces the router's backends in tests, and the rest their signals and clock; everyone else
     /// uses ``shared``.
     init(makeInstance: @escaping InstanceMaker = { Tonamox(model: $0, sampling: $1, tools: $2, experts: $3) },
          lifecycle: BackgroundLifecycle = .shared, observesSystemMemory: Bool = true,
-         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }, platform: TargetOS = .current) {
         self.makeInstance = makeInstance
+        self.platform = platform
         self.lifecycle = lifecycle
         self.now = now
         self.memoryBudget = Self.detectMemoryBudget()
@@ -493,6 +495,11 @@ public final class ModelManager: ObservableObject {
         if let shared = try await toolInstanceOnLoadedWeights(model, sampling: sampling, tools: tools) {
             return shared
         }
+        do {
+            try GGUFChipSupport.require(for: model)
+        } catch {
+            throw settledFailure(error, of: model)
+        }
         let replacesCopy = tools.isEmpty && cachesInstance
             && (Array(cache.keys) + Array(inFlight.keys)).contains { $0.isReplaced(by: model) }
         // Checked before anything is evicted, so a refused cache leaves the loaded copy alone.
@@ -535,12 +542,20 @@ public final class ModelManager: ObservableObject {
             settle(model, otherwise: .failed(msg))
             throw TonamoxError.modelTooLarge(msg)
         }
+        if let refusal = BackendRouter.layerStreamingRefusal(for: sized, profile: profile, experts: experts,
+                                                             platform: platform) {
+            throw settledFailure(refusal, of: model)
+        }
         let residents = lruOrder.filter { cache[$0] != nil }
         let residentModels = Self.profileIsMemoryLimit ? residents.map { BackendRouter.headerSized($0.base) }
                                                        : residents.map(\.base)
         guard let evictions = Self.evictionsBeforeLoading(
             sized, residents: residentModels, budget: memoryBudget, profile: profile,
-            residentsCountAgainstProfile: Self.profileIsMemoryLimit
+            residentsCountAgainstProfile: Self.profileIsMemoryLimit,
+            isRefused: { [platform] room in
+                BackendRouter.layerStreamingRefusal(for: sized, profile: room, experts: experts,
+                                                    platform: platform) != nil
+            }
         ) else {
             let msg = "\(model.displayName) needs more memory than this device has, even with streaming."
             settle(model, otherwise: .failed(msg))
@@ -620,8 +635,7 @@ public final class ModelManager: ObservableObject {
     nonisolated static func profileBeforeEviction(replacesCopy: Bool, measured: HardwareProfile,
                                                   isMemoryLimit: Bool) -> HardwareProfile {
         guard replacesCopy, !isMemoryLimit else { return measured }
-        return HardwareProfile(totalMemoryGB: measured.totalMemoryGB, availableMemoryGB: measured.totalMemoryGB,
-                               deviceName: measured.deviceName, memoryBandwidthGBs: measured.memoryBandwidthGBs)
+        return measured.withAvailableMemory(measured.totalMemoryGB)
     }
 
     /// Waits until the copies a load of `model` evicted or superseded are gone, then checks that its expert cache fits.
@@ -759,21 +773,20 @@ public final class ModelManager: ObservableObject {
     /// How many of `residents` (most recently used first) to evict before loading `model`, or `nil` when it does
     /// not fit even alone. The ``memoryBudget`` count leaves room for the new model; when
     /// `residentsCountAgainstProfile`, the estimated memory of the models that stay is also taken off the profile,
-    /// evicting the least recently used until `model` is no longer ``ModelFitLevel/tooLarge`` beside them.
+    /// evicting the least recently used until `model` is no longer ``ModelFitLevel/tooLarge`` beside them, nor
+    /// `isRefused` with the memory they leave.
     nonisolated static func evictionsBeforeLoading(
         _ model: Model,
         residents: [Model],
         budget: Int,
         profile: HardwareProfile,
-        residentsCountAgainstProfile: Bool
+        residentsCountAgainstProfile: Bool,
+        isRefused: (HardwareProfile) -> Bool = { _ in false }
     ) -> Int? {
         func fits(beside kept: ArraySlice<Model>) -> Bool {
             let used = residentsCountAgainstProfile ? kept.reduce(0) { $0 + $1.estimatedRuntimeMemoryGB } : 0
-            let room = HardwareProfile(totalMemoryGB: profile.totalMemoryGB,
-                                       availableMemoryGB: max(0, profile.availableMemoryGB - used),
-                                       deviceName: profile.deviceName,
-                                       memoryBandwidthGBs: profile.memoryBandwidthGBs)
-            return HardwareAnalyzer.assess(model, profile: room).fitLevel != .tooLarge
+            let room = profile.withAvailableMemory(max(0, profile.availableMemoryGB - used))
+            return HardwareAnalyzer.assess(model, profile: room).fitLevel != .tooLarge && !isRefused(room)
         }
         guard fits(beside: []) else { return nil }
         var kept = min(residents.count, max(budget - 1, 0))

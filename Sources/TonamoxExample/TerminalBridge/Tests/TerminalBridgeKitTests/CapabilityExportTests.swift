@@ -147,6 +147,16 @@ import Testing
         }
     }
 
+    @Test func theKillWarningOfTheChatDoesNotWithholdAReply() throws {
+        let killsAll = "```sh\nkill -9 -1\n```"
+        let report = Self.report(states: [Self.hidden: .failed], replies: [Self.hidden: killsAll])
+        let result = try #require(report.result(for: Self.hidden))
+        guard case .shown(_, marked: false) = CapabilityExport.reply(for: result, options: .init()) else {
+            Issue.record("the reply was exported before the chat had this rule")
+            return
+        }
+    }
+
     @Test func aNonComparableReportHasNoProbeTextAndEmptyCSVCells() throws {
         let older = Self.report(states: [Self.hidden: .failed], version: 0)
         #expect(!older.isComparable)

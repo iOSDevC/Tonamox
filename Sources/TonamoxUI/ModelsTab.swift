@@ -67,8 +67,8 @@ struct ModelRow: View {
                         Text(model.displayName)
                             .font(.subheadline.weight(.medium))
                         BackendBadge(model: model)
-                        if let compatibility {
-                            FitBadge(fitLevel: compatibility.fitLevel)
+                        if let compatibility, !compatibility.needsNewerChip {
+                            FitBadge(fitLevel: compatibility.fitLevel.on(.current))
                             SpeedBadge(compatibility: compatibility)
                         }
                     }
@@ -111,10 +111,12 @@ struct ModelRow: View {
             }
         }
         .padding(.vertical, 2)
-        .opacity(compatibility?.fitLevel == .tooLarge ? 0.5 : 1.0)
+        .opacity(isTooLarge ? 0.5 : 1.0)
         .onAppear { isDownloaded = model.isDownloaded }
         .onChange(of: center.revision) { isDownloaded = model.isDownloaded }
     }
+
+    private var isTooLarge: Bool { compatibility?.fitLevel.on(.current) == .tooLarge }
 
     // MARK: - Action View
 
@@ -137,7 +139,11 @@ struct ModelRow: View {
                     }
                     .accessibilityLabel(Text("Delete \(model.displayName)", bundle: .module))
                 }
-            } else if compatibility?.fitLevel == .tooLarge {
+            } else if compatibility?.needsNewerChip == true {
+                Label(String(localized: "Needs a Newer Chip", bundle: .module), systemImage: "xmark.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+            } else if isTooLarge {
                 Label(String(localized: "Too Large", bundle: .module), systemImage: "xmark.circle")
                     .font(.caption2)
                     .foregroundStyle(.red)

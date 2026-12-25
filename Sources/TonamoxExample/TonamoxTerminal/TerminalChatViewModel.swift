@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 /// `remoteUsage`, `sentInClear`, `possiblyTruncated` (as a flag), `captureLines`, `image` and `hadUnsavedImage`
 /// (together as the `hadImage` flag only);
 /// re-derived on load: `id`, `segments`, `replyOrdinal`, `candidateIndex`;
-/// never saved: `testQuestionID`, `testGrade`, `testGeneration` (a Test Mode conversation is not saved), image bytes,
+/// never saved: `testQuestionID`, `testGrade`, `testGeneration` (Test Mode turns are not saved), image bytes,
 /// `resumeSource` (a restored reply offers no «Continuar»), `taskID` (a restored task has no steps to show).
 struct TerminalEntry: Identifiable {
     enum Author {
@@ -115,13 +115,18 @@ final class TerminalChatViewModel: ObservableObject {
     /// Store calls run one after another, so an older snapshot never lands after a newer one.
     private var historyWork: Task<Void, Never>?
     private var openGate = ConversationOpenGate()
+    /// Published for its question, asked before a conversation whose save was refused is left.
+    @Published private var leaveGate = ConversationLeaveGate<ChatSession>()
     /// Tickets of a conversation that was left; the web server cancels them and drops their outputs.
     var ticketsAbandoned: ((Set<UUID>) -> Void)?
     /// The answer part of the reply being streamed; the reasoning goes to `streamingReasoning`.
     @Published private(set) var streamingText = ""
     @Published private(set) var streamingReasoning: ReplyReasoning?
     @Published private(set) var progress = ""
-    @Published private(set) var isBusy = false
+    @Published private(set) var isBusy = false {
+        // A turn that started keeps its conversation on screen.
+        didSet { if isBusy { leaveGate.cancel() } }
+    }
     /// The capability battery holds the model: the chat sends nothing until it ends.
     @Published private(set) var isRunningCapabilityTests = false
     private(set) var commandStates: [UUID: CommandSendState] {
@@ -248,6 +253,12 @@ final class TerminalChatViewModel: ObservableObject {
         var isByApp: Bool { self != .user }
     }
 
+    /// A conversation as it was when its save was asked for; another may be open when the save runs.
+    private struct UnsavedCopy {
+        let contents: HistoryConversation
+        let persistence: ChatPersistence
+    }
+
     private struct PreviewKey: Hashable {
         let line: UUID
         /// The outgoing text, so a plan built for the unwrapped line is never reused for the wrapped one.
@@ -359,17 +370,19 @@ final class TerminalChatViewModel: ObservableObject {
 
     func startNewConversation(temporary: Bool = false) {
         guard canSwitchConversation else { return }
-        replaceConversation(with: ChatSession(isTemporary: temporary))
+        openGate.cancel()
+        leaveConversation(for: ChatSession(isTemporary: temporary))
     }
 
     func openConversation(_ id: UUID) {
         guard canSwitchConversation, id != conversation.id else { return }
+        leaveGate.cancel()
         let token = openGate.begin(id)
         withHistoryStore { store in
             let outcome = await store.load(id)
             let isLatest = self.openGate.claim(token)
             if case .loaded(let saved) = outcome, isLatest, self.canSwitchConversation {
-                self.replaceConversation(with: ChatSession(restoring: saved))
+                self.leaveConversation(for: ChatSession(restoring: saved))
             } else if case .unreadable(let reason) = outcome, isLatest {
                 self.historyStatus = TerminalHistoryText.openFailed(reason)
             }
@@ -381,22 +394,32 @@ final class TerminalChatViewModel: ObservableObject {
     func deleteConversation(_ id: UUID) {
         if id == conversation.id {
             guard canSwitchConversation else { return }
-            replaceConversation(with: ChatSession(), savingCurrent: false)
+            replaceConversation(with: ChatSession())
         }
         openGate.cancel(ifOpening: id)
+        if leaveGate.pendingDestination?.id == id { leaveGate.cancel() }
         withHistoryStore { store in
             try? await store.delete(id)
             self.drawerListing = try? await store.listing()
         }
     }
 
+    /// The open chat has no saved copy, so «Borrar todo» loses it without counting it.
+    var deletingAllLosesOpenChat: Bool {
+        let savable = conversation.savable
+        return ConversationDrawerRules.deletingAllLosesOpenChat(
+            listing: drawerListing, openID: conversation.id, persistence: savable.persistence,
+            hasPrompt: savable.hasPrompt)
+    }
+
     /// Unreadable and newer files go too. A temporary chat is not in the history and stays open.
     func deleteAllHistory() {
         if !conversation.isTemporary {
             guard canSwitchConversation else { return }
-            replaceConversation(with: ChatSession(), savingCurrent: false)
+            replaceConversation(with: ChatSession())
         }
         openGate.cancel()
+        leaveGate.cancel()
         withHistoryStore { store in
             try? await store.deleteAll()
             self.drawerListing = try? await store.listing()
@@ -409,29 +432,81 @@ final class TerminalChatViewModel: ObservableObject {
         }
     }
 
-    /// Called when a turn starts and when it ends, on `.inactive` and before the conversation is left. A refused save
-    /// keeps the in-memory copy and is retried by the next call.
-    func saveConversation() {
-        guard conversation.needsSave else { return }
-        conversation.needsSave = false
-        // Nil for temporary and Test Mode chats: their transcript is not even mapped.
-        guard let snapshot = conversation.snapshot(modelName: selectedChoice?.title, now: .now) else { return }
-        let kind = conversation.persistenceKind
-        let sessionID = conversation.id
-        withHistoryStore { store in
-            let outcome = await store.save(snapshot, persistence: kind)
-            if case .saved = outcome { self.drawerListing = try? await store.listing() }
-            guard self.conversation.id == sessionID else { return }
-            switch outcome {
-            case .saved:
-                self.historyStatus = nil
-            case .skipped:
-                break
-            case .blocked(let reason):
-                self.conversation.needsSave = true
-                self.historyStatus = TerminalHistoryText.blocked(reason)
-            }
+    // MARK: Leaving a conversation
+
+    typealias UnsavedQuestion = ConversationLeaveGate<ChatSession>.UnsavedQuestion
+
+    /// Asked before the turns of a refused save are dropped; nil while nothing is asked.
+    var leaveQuestion: UnsavedQuestion? { leaveGate.openQuestion }
+
+    /// A leave is saving or asking.
+    var isLeavingConversation: Bool { leaveGate.pendingDestination != nil }
+
+    func answerUnsaved(_ question: UnsavedQuestion, with choice: ConversationLeaveGate<ChatSession>.Choice) {
+        runLeaveStep(leaveGate.answer(question, with: choice))
+    }
+
+    /// The only way to another conversation except deleting the open one.
+    private func leaveConversation(for next: ChatSession) {
+        let savable = conversation.savable
+        runLeaveStep(leaveGate.begin(next, persistence: savable.persistence, hasPrompt: savable.hasPrompt))
+    }
+
+    private func runLeaveStep(_ step: ConversationLeaveGate<ChatSession>.Step) {
+        switch step {
+        case .switchTo(let next): replaceConversation(with: next)
+        case .save(let token): saveBeforeLeaving(token)
+        case .none: break
         }
+    }
+
+    /// Looks for unsaved turns only after the saves already queued, whose refusal is not known before.
+    private func saveBeforeLeaving(_ token: Int) {
+        guard historyStore != nil else {
+            runLeaveStep(leaveGate.saveEnded(token, outcome: .blocked(.writeFailed), hasNewTurns: false))
+            return
+        }
+        withHistoryStore { store in
+            var outcome: HistorySaveOutcome?
+            if let copy = self.takeUnsavedCopy() { outcome = await self.write(copy, to: store) }
+            guard self.canSwitchConversation else { return self.leaveGate.cancel() }
+            self.runLeaveStep(self.leaveGate.saveEnded(token, outcome: outcome,
+                                                       hasNewTurns: self.conversation.needsSave))
+        }
+    }
+
+    // MARK: Saving
+
+    /// Called when a turn starts and when it ends, and on `.inactive`. A refused save keeps the in-memory copy and is
+    /// retried by the next call. While a leave is saving, it takes the turns itself.
+    func saveConversation() {
+        guard !leaveGate.isSaving, let copy = takeUnsavedCopy() else { return }
+        withHistoryStore { store in _ = await self.write(copy, to: store) }
+    }
+
+    /// Nil when nothing changed, and for temporary and test-only chats: their transcript is not even mapped.
+    private func takeUnsavedCopy() -> UnsavedCopy? {
+        guard conversation.needsSave else { return nil }
+        conversation.needsSave = false
+        return conversation.snapshot(modelName: selectedChoice?.title, now: .now).map {
+            UnsavedCopy(contents: $0, persistence: conversation.persistenceKind)
+        }
+    }
+
+    private func write(_ copy: UnsavedCopy, to store: TerminalHistoryStore) async -> HistorySaveOutcome {
+        let outcome = await store.save(copy.contents, persistence: copy.persistence)
+        if case .saved = outcome { drawerListing = try? await store.listing() }
+        guard conversation.id == copy.contents.id else { return outcome }
+        switch outcome {
+        case .saved:
+            historyStatus = nil
+        case .skipped:
+            break
+        case .blocked(let reason):
+            conversation.needsSave = true
+            historyStatus = TerminalHistoryText.blocked(reason)
+        }
+        return outcome
     }
 
     private func withHistoryStore(_ operation: @escaping @MainActor (TerminalHistoryStore) async -> Void) {
@@ -445,11 +520,11 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// The whole per-conversation state goes at once: entries, stores, pending image and paste. The image
     /// still being prepared is cancelled, line caches are dropped, and the left conversation's tickets are cancelled
-    /// so a late output is never pasted here.
-    private func replaceConversation(with next: ChatSession, savingCurrent: Bool = true) {
-        if savingCurrent { saveConversation() }
+    /// so a late output is never pasted here. It saves nothing: ``leaveConversation(for:)`` settles that first.
+    private func replaceConversation(with next: ChatSession) {
         let left = conversation
         openGate.cancel()
+        leaveGate.cancel()
         attachmentTask?.cancel()
         attachmentTask = nil
         previewCache = [:]
@@ -1570,6 +1645,11 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// A sheet or an alert of this screen is up, or the paste sheet is still closing: no other sheet opens now.
     var isPresentingPasteOrDialog: Bool {
+        isLeavingConversation || isPresentingPasteOrCommandDialog
+    }
+
+    /// What the question about unsaved turns waits for.
+    var isPresentingPasteOrCommandDialog: Bool {
         if pendingPaste != nil || queuedPasteTurn != nil { return true }
         let helper = commandStates.values.contains { if case .confirming = $0 { true } else { false } }
         let keys = keyboardStates.values.contains { if case .confirming = $0 { true } else { false } }

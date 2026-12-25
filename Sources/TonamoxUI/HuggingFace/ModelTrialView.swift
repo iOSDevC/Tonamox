@@ -8,6 +8,7 @@ import UIKit
 enum RunBlocker {
     case simulatorMLX
     case tooLarge
+    case olderChip
     case unsized
 
     /// Short label for a picker row.
@@ -15,6 +16,7 @@ enum RunBlocker {
         switch self {
         case .simulatorMLX: String(localized: "device only", bundle: .module)
         case .tooLarge: String(localized: "too large now", bundle: .module)
+        case .olderChip: String(localized: "needs a newer chip", bundle: .module)
         case .unsized: String(localized: "size unknown", bundle: .module)
         }
     }
@@ -24,6 +26,7 @@ enum RunBlocker {
         switch self {
         case .simulatorMLX: String(localized: "MLX can't run on the Simulator; Try it needs a device.", bundle: .module)
         case .tooLarge: String(localized: "Too large for this device's free memory right now.", bundle: .module)
+        case .olderChip: FindingFact.ggufNeedsNewerChip
         case .unsized:
             String(localized: "Try it needs the size from a search result; download it from Search.", bundle: .module)
         }
@@ -32,13 +35,15 @@ enum RunBlocker {
     /// `nil` when `model` may load now. Size 0 is only rejected when `requiresSize`: the load-time memory guard
     /// can't judge an unsized model.
     static func check(_ model: Model, requiresSize: Bool = false) -> RunBlocker? {
+        let assessment = HardwareAnalyzer.assess(model)
+        if assessment.needsNewerChip { return .olderChip }
         if requiresSize && model.approximateSizeMB <= 0 { return .unsized }
         #if targetEnvironment(simulator)
         if model.format == .mlx { return .simulatorMLX }
         #endif
-        let fit = HardwareAnalyzer.assess(model).fitLevel
+        let fit = assessment.fitLevel
         if fit == .tooLarge || (model.format == .mlx && fit == .streamingRequired) { return .tooLarge }
-        return nil
+        return BackendRouter.layerStreamingRefusal(for: model) == nil ? nil : .tooLarge
     }
 }
 

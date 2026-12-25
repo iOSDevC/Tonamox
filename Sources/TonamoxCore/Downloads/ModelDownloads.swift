@@ -519,6 +519,7 @@ public enum ModelDownloads {
     static func download(_ model: Model, transfer: HubFileTransfer, root: URL, fallbackRoots: [URL] = [],
                          appFolder: URL? = nil,
                          progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> URL {
+        try GGUFChipSupport.require(for: model)
         switch model.format {
         case .gguf:
             return try await downloadGGUF(model, transfer: transfer, root: root, fallbackRoots: fallbackRoots,

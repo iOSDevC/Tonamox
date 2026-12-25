@@ -23,7 +23,10 @@ public enum ModelFormat: String, Sendable, Codable {
 /// - **GGUF mixture of experts + too large, but its non-expert part fits** → ``LlamaCppBackend`` with the routed
 ///   experts mapped from the file (``ModelCompatibility/expertOffload``)
 /// - **GGUF format + too large** → ``LayerStreamingBackend`` (layer-by-layer); with ``Model/expertCache`` set, a
-///   mixture of experts gets a backend whose load throws ``ExpertCacheError/tooLarge(requestedBytes:)``
+///   mixture of experts gets a backend whose load throws ``ExpertCacheError/tooLarge(requestedBytes:)``. Where layer
+///   streaming is off (``TargetOS/allowsLayerStreaming``) the load throws ``TonamoxError/modelTooLarge(_:)``
+/// - **GGUF format on a chip that cannot run it** (``HardwareProfile/runsGGUF``) → a backend whose load throws
+///   ``UnsupportedGGUFChipError``
 ///
 /// On macOS, the router is more aggressive with standard mode since Macs
 /// typically have 16-96 GB of unified memory.
@@ -37,7 +40,8 @@ public enum BackendRouter {
         sampling: SamplingSettings? = nil,
         profile: HardwareProfile = .current(),
         tools: [any LLMTool] = [],
-        experts: GGUFExpertPlacement = .automatic
+        experts: GGUFExpertPlacement = .automatic,
+        platform: TargetOS = .current
     ) -> any InferenceBackend {
         switch model.format {
         case .mlx:
@@ -63,42 +67,83 @@ public enum BackendRouter {
         case .gguf:
             // Runs on the simulator too: llama.xcframework ships an ios-arm64_x86_64-simulator
             // slice and upstream sets n_gpu_layers = 0 there, so it falls back to CPU inference.
-            // Routing reads the entry as given; only the window of the llama.cpp backend uses the file's header
-            // (`withLocalHeaderMetadata`), so a user-supplied file is no longer sized by the fallback tier.
-            switch experts {
-            case .cpu, .cpuFirstLayers:
-                return LlamaCppBackend(model: headerSized(model.withLocalExpertFootprint() ?? model),
-                                       sampling: sampling, tools: tools, experts: experts)
-            case .automatic:
-                if let sized = expertOffloadModel(model, profile: profile) {
-                    return LlamaCppBackend(model: headerSized(sized), sampling: sampling, tools: tools, experts: .cpu)
-                }
-            case .gpu:
-                break
-            }
-            let assessment = HardwareAnalyzer.assess(model, profile: profile, allowsExpertOffload: false)
-            if experts == .automatic, [.streamingRequired, .tooLarge].contains(assessment.fitLevel),
-               let refusal = unusableExpertCache(of: model) {
+            if let refusal = layerStreamingRefusal(for: model, profile: profile, experts: experts, platform: platform) {
                 return UnavailableBackend(failure: refusal)
             }
-
-            switch assessment.fitLevel {
-            case .excellent, .good, .marginal:
-                // Model fits in RAM — use standard llama.cpp load
-                return LlamaCppBackend(model: headerSized(model), sampling: sampling, tools: tools)
-
-            case .streamingRequired:
-                // Model too large for monolithic load — use layer streaming
+            switch ggufRoute(for: model, profile: profile, experts: experts) {
+            case .llamaCpp(let routed, let placement):
+                return LlamaCppBackend(model: headerSized(routed), sampling: sampling, tools: tools, experts: placement)
+            case .layerStreaming where platform.allowsLayerStreaming:
                 return LayerStreamingBackend(model: model, sampling: sampling, tools: tools)
-
+            case .layerStreaming:
+                return UnavailableBackend(failure: layerStreamingOff(for: model))
             case .tooLarge:
                 // Even streaming can't help (e.g. 70B on iPhone). ModelManager.load refuses this
                 // case up front (throws .modelTooLarge before downloading), so this is only reached
                 // if a caller drives the router directly — return llama.cpp as a defensive fallback
                 // that fails at load rather than silently doing nothing.
                 return LlamaCppBackend(model: model, sampling: sampling, tools: tools)
+            case .refused(let failure):
+                return UnavailableBackend(failure: failure)
             }
         }
+    }
+
+    // MARK: GGUF routes
+
+    /// What a GGUF load does with a model, before the platform has its say on layer streaming.
+    enum GGUFRoute {
+        case llamaCpp(Model, experts: GGUFExpertPlacement)
+        case layerStreaming
+        case tooLarge
+        case refused(any Error)
+    }
+
+    /// Reads the entry as given; only the window of the llama.cpp backend uses the file's header
+    /// (``headerSized(_:)``), so a user-supplied file is no longer sized by the fallback tier.
+    nonisolated static func ggufRoute(for model: Model, profile: HardwareProfile,
+                                      experts: GGUFExpertPlacement) -> GGUFRoute {
+        guard profile.runsGGUF else { return .refused(UnsupportedGGUFChipError()) }
+        switch experts {
+        case .cpu, .cpuFirstLayers:
+            return .llamaCpp(model.withLocalExpertFootprint() ?? model, experts: experts)
+        case .automatic:
+            if let sized = expertOffloadModel(model, profile: profile) { return .llamaCpp(sized, experts: .cpu) }
+        case .gpu:
+            break
+        }
+        let fit = HardwareAnalyzer.assess(model, profile: profile, allowsExpertOffload: false).fitLevel
+        if experts == .automatic, [.streamingRequired, .tooLarge].contains(fit),
+           let refusal = unusableExpertCache(of: model) {
+            return .refused(refusal)
+        }
+        switch fit {
+        case .excellent, .good, .marginal: return .llamaCpp(model, experts: .gpu)
+        case .streamingRequired: return .layerStreaming
+        case .tooLarge: return .tooLarge
+        }
+    }
+
+    /// Why `platform` does not load `model`: only layer streaming would run it and that tier is off there. An entry
+    /// with no size is judged by its file; ``ggufRoute(for:profile:experts:)`` would take it for a small model and load
+    /// it whole. `nil` for every other route, and before the download of a mixture of experts whose footprint is still
+    /// unknown: its file may show that it runs with expert offload.
+    package nonisolated static func layerStreamingRefusal(
+        for model: Model, profile: HardwareProfile = .current(), experts: GGUFExpertPlacement = .automatic,
+        platform: TargetOS = .current
+    ) -> TonamoxError? {
+        guard model.format == .gguf, !platform.allowsLayerStreaming else { return nil }
+        let sized = model.approximateSizeMB == 0 ? headerSized(model) : model
+        guard case .layerStreaming = ggufRoute(for: sized, profile: profile, experts: experts) else { return nil }
+        if experts == .automatic, let routing = model.experts, routing.expertSizeMB == nil, !model.isDownloaded {
+            return nil
+        }
+        return layerStreamingOff(for: model)
+    }
+
+    private nonisolated static func layerStreamingOff(for model: Model) -> TonamoxError {
+        .modelTooLarge("\(model.displayName) would only run by layer streaming, which Tonamox uses only on Macs. "
+            + "Choose a smaller model or version.")
     }
 
     /// The refusal of a mixture of experts that asks for an expert cache and does not fit even with its experts
@@ -155,17 +200,19 @@ public enum BackendRouter {
     }
 
     /// Returns the ``BackendKind`` that would be selected for a model.
-    /// Useful for UI to display backend info before loading.
+    /// Useful for UI to display backend info before loading. Never ``BackendKind/layerStreaming`` where `platform`
+    /// keeps that tier off.
     public static func recommendedBackend(
         for model: Model,
-        profile: HardwareProfile = .current()
+        profile: HardwareProfile = .current(),
+        platform: TargetOS = .current
     ) -> BackendKind {
         switch model.format {
         case .mlx:
             return .mlx
         case .gguf:
             let assessment = HardwareAnalyzer.assess(model, profile: profile)
-            return assessment.fitLevel == .streamingRequired ? .layerStreaming : .llamaCpp
+            return assessment.fitLevel.on(platform) == .streamingRequired ? .layerStreaming : .llamaCpp
         }
     }
 }
@@ -173,9 +220,10 @@ public enum BackendRouter {
 // MARK: - UnavailableBackend
 
 /// A no-op ``InferenceBackend`` for a model this configuration cannot run: MLX on the simulator or without the
-/// mlx-swift products, an MLX vision or document model asked for tools, or an expert cache with no backend to hold
-/// it. It never loads and every call throws
-/// `failure`, so the model fails clearly instead of crashing the router or answering without its tools.
+/// mlx-swift products, an MLX vision or document model asked for tools, an expert cache with no backend to hold it, a
+/// GGUF that only layer streaming would run where that is off, or any GGUF on a chip that cannot run it. It never
+/// loads and every call throws `failure`, so the model fails clearly instead of crashing the router or answering
+/// without its tools.
 @MainActor
 final class UnavailableBackend: InferenceBackend {
     let failure: any Error

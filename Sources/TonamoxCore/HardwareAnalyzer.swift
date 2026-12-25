@@ -31,16 +31,28 @@ public struct HardwareProfile: Sendable {
     /// unrecognised chips — better no estimate than a guessed one.
     public let memoryBandwidthGBs: Double?
 
+    /// Whether the chip runs GGUF models. `false` only on an iPhone or iPad chip before the A13, which lacks the ARM
+    /// dot-product instruction the iOS build of llama.cpp uses; MLX models do not need it.
+    public let runsGGUF: Bool
+
     public init(
         totalMemoryGB: Double,
         availableMemoryGB: Double,
         deviceName: String,
-        memoryBandwidthGBs: Double? = nil
+        memoryBandwidthGBs: Double? = nil,
+        runsGGUF: Bool = true
     ) {
         self.totalMemoryGB = totalMemoryGB
         self.availableMemoryGB = availableMemoryGB
         self.deviceName = deviceName
         self.memoryBandwidthGBs = memoryBandwidthGBs
+        self.runsGGUF = runsGGUF
+    }
+
+    /// The same device with another memory reading.
+    func withAvailableMemory(_ gigabytes: Double) -> HardwareProfile {
+        HardwareProfile(totalMemoryGB: totalMemoryGB, availableMemoryGB: gigabytes, deviceName: deviceName,
+                        memoryBandwidthGBs: memoryBandwidthGBs, runsGGUF: runsGGUF)
     }
 
     /// Detects the current device's hardware profile.
@@ -75,7 +87,8 @@ public struct HardwareProfile: Sendable {
             totalMemoryGB: totalGB,
             availableMemoryGB: availableGB,
             deviceName: name,
-            memoryBandwidthGBs: detectMemoryBandwidthGBs()
+            memoryBandwidthGBs: detectMemoryBandwidthGBs(),
+            runsGGUF: GGUFChipSupport.isAvailable
         )
     }
 
@@ -231,6 +244,10 @@ public struct ModelCompatibility: Sendable {
     /// then ``ModelFitLevel/marginal`` and ``requiredMemoryGB`` is ``ExpertOffloadPlan/residentGB``. `nil` otherwise.
     public let expertOffload: ExpertOffloadPlan?
 
+    /// Set when the model is a GGUF and the device's chip cannot run any (``HardwareProfile/runsGGUF``):
+    /// ``fitLevel`` is then ``ModelFitLevel/tooLarge`` whatever its size, and memory is not the reason.
+    public internal(set) var needsNewerChip = false
+
     /// Percentage of available memory consumed (0–100+).
     public var utilizationPercent: Double {
         guard availableMemoryGB > 0 else { return 100 }
@@ -256,6 +273,7 @@ public struct ModelCompatibility: Sendable {
 
     /// The honest one-liner: RAM **and** wall-clock.
     public var verdict: String {
+        guard !needsNewerChip else { return "Needs a newer chip" }
         guard let tps = estimatedDecodeTokensPerSecond else { return fitLevel.label }
         if let range = estimatedDecodeTokensPerSecondRange {
             return String(format: "%@ · ~%.0f–%.0f tok/s (%@, uncalibrated MoE)",
@@ -721,6 +739,12 @@ public enum HardwareAnalyzer {
         profile: HardwareProfile,
         allowsExpertOffload: Bool
     ) -> ModelCompatibility {
+        guard model.format != .gguf || profile.runsGGUF else {
+            return ModelCompatibility(
+                model: model, fitLevel: .tooLarge, requiredMemoryGB: model.estimatedRuntimeMemoryGB,
+                availableMemoryGB: profile.availableMemoryGB, estimatedDecodeTokensPerSecond: nil,
+                estimatedDecodeTokensPerSecondRange: nil, expertOffload: nil, needsNewerChip: true)
+        }
         var required = model.estimatedRuntimeMemoryGB
         let available = profile.availableMemoryGB
         let ratio = available > 0 ? required / available : .infinity

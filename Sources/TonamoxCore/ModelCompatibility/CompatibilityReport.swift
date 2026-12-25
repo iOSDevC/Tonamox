@@ -347,7 +347,8 @@ public enum CompatibilityEvaluator {
             return [fitFinding(.fit(.weights, weightsFit, tally: nil), target: target)]
         }
         let fits = QuantFit.withoutSidecars(quantFits)
-        guard !fits.isEmpty else { return [] }
+        // `gguf.chip` already blocks every version, and memory would be a false reason.
+        guard !fits.isEmpty, target.runsGGUF else { return [] }
         let usable = fits.filter(\.isUsable)
         let pool = usable.isEmpty ? fits : usable
         let countsSingleFiles = !usable.isEmpty && !usable.contains { $0.option.isSplit }

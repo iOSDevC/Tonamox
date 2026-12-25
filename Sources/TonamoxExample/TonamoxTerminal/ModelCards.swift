@@ -74,7 +74,8 @@ struct ModelCardContent: Identifiable {
                                            thinks: measured?.thinks, profile: profile)),
             safetyFiltersRemoved: choice.safetyFiltersRemoved, summary: summary, limits: limits,
             // Layer streaming is off on iPhone and iPad.
-            fit: fit.map { DeviceFit($0.on(.current)) }, repoID: repoID,
+            fit: local.format == .gguf && !profile.runsGGUF ? .needsNewerChip : fit.map { DeviceFit($0.on(.current)) },
+            repoID: repoID,
             fileID: local.format == .gguf ? (local.ggufFilename ?? choice.title) : local.repoID,
             license: catalogueEntry?.license)
     }
@@ -97,7 +98,7 @@ struct ModelCardContent: Identifiable {
             tags: ModelCardTag.tags(cardTraits),
             safetyFiltersRemoved: entry.isUncensored
                 || ModifiedModelHeuristic.applies(repoID: entry.repoID, displayName: entry.displayName),
-            summary: nil, limits: limits, fit: DeviceFit(HardwareAnalyzer.assess(entry, profile: profile).fitLevel.on(.current)),
+            summary: nil, limits: limits, fit: DeviceFit(HardwareAnalyzer.assess(entry, profile: profile)),
             repoID: entry.repoID, fileID: entry.ggufFilename ?? entry.repoID, license: entry.license,
             otherNames: group.entries(sharingDownloadWith: entry).map(\.displayName))
     }
@@ -121,6 +122,10 @@ struct ModelCardContent: Identifiable {
 }
 
 extension DeviceFit {
+    init(_ assessment: ModelCompatibility) {
+        self = assessment.needsNewerChip ? .needsNewerChip : DeviceFit(assessment.fitLevel.on(.current))
+    }
+
     init(_ level: ModelFitLevel) {
         switch level {
         case .excellent: self = .excellent
@@ -138,6 +143,7 @@ extension DeviceFit {
         case .marginal: "exclamationmark.triangle"
         case .layerStreamingOnly: "tortoise"
         case .tooLarge: "xmark.octagon"
+        case .needsNewerChip: "cpu"
         }
     }
 }
