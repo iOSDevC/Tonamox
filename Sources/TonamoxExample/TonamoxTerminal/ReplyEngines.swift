@@ -52,7 +52,7 @@ enum MeasuredDecodeStore {
     }
 }
 
-/// Produces one reply for one prompt. v1 is single-turn: no engine receives history.
+/// Produces one reply for one prompt. A turn holds no history: only a ``RememberingReplyEngine`` can be given any.
 protocol ReplyEngine: AnyObject {
     /// Loads whatever the engine needs, then returns the reply stream of deltas. Cancel the consuming task to
     /// stop it.
@@ -106,6 +106,31 @@ extension ReplyEngine {
     func finishLastReply() async {}
 }
 
+/// The earlier turns a chat message may carry, and what the engine did with them.
+struct TurnMemory {
+    let request: ConversationMemoryRequest
+    /// Called before decoding, so a reply that is stopped is accounted for too.
+    let onSelection: @MainActor (MemorySelection) -> Void
+    /// How many of the newest selected exchanges the model's prompt really held; also after a stop, when the turn may
+    /// be over.
+    let onKept: @MainActor (Int) -> Void
+}
+
+/// An engine on this device that can send earlier turns with a message. Remote engines and Apple Intelligence do not
+/// adopt it, so they are never handed any.
+protocol RememberingReplyEngine: ReplyEngine {
+    /// Without `memory` it is ``ReplyEngine/reply(to:progress:)``.
+    func reply(to turn: ReplyTurn, remembering memory: TurnMemory?, progress: @escaping @MainActor (String) -> Void)
+        async throws -> AsyncThrowingStream<String, Error>
+}
+
+extension RememberingReplyEngine {
+    func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
+        -> AsyncThrowingStream<String, Error> {
+        try await reply(to: turn, remembering: nil, progress: progress)
+    }
+}
+
 enum ReplyEngines {
     static let defaultTemperature: Float = 0.2
 
@@ -144,7 +169,7 @@ enum ReplyEngines {
                                      reasoning: resolved)
         #if DEBUG
         case .echo:
-            return EchoReplyEngine()
+            return EchoReplyEngine(answerTokens: length.tokens, reasoning: ResolvedReasoning(budget: reasoning.budget))
         #endif
         }
     }
@@ -236,7 +261,7 @@ struct SharedModelCache: ResidentModelCache {
 /// A model from disk through ModelManager. GGUF is a `.localFile` model: a missing file fails, never downloads.
 /// The instance is ModelManager's cached one for its temperature; the web server's has the same GGUF context. Every
 /// turn waits in the shared turnstile.
-final class TonamoxReplyEngine: ReplyEngine {
+final class TonamoxReplyEngine: RememberingReplyEngine {
     private let choiceID: String
     private let turnstile: GenerationTurnstile
     private let reasoning: ResolvedReasoning
@@ -279,23 +304,25 @@ final class TonamoxReplyEngine: ReplyEngine {
 
     /// The resolved choice's budgets, bounded by the loaded model's window (``ReplyBudget/planned``).
     static func budget(
-        for llm: Tonamox, prompt: String, systemPrompt: String, reasoning: ResolvedReasoning,
-        engine: ReasoningEngineKind, answerTokens: Int
+        for llm: Tonamox, prompt: String, systemPrompt: String, history: [RememberedExchange],
+        reasoning: ResolvedReasoning, engine: ReasoningEngineKind, answerTokens: Int
     ) -> (budget: ReplyBudget, options: ReasoningOptions) {
         let plan = ReplyBudget.planned(
             answer: answerTokens, resolved: reasoning, engine: engine,
             enforcesBudget: llm.reasoningSupport.enforcesBudget, window: llm.contextWindow,
-            promptTokens: ReplyBudget.estimatedPromptTokens(systemPrompt: systemPrompt, prompt: prompt))
+            promptTokens: ReplyBudget.estimatedPromptTokens(systemPrompt: systemPrompt, prompt: prompt,
+                                                            history: history))
         return (plan.budget, ReasoningControls.options(plan.request))
     }
 
     /// The window a finished reply may have filled. Only llama.cpp's measured stream counts one piece per token and
     /// stops at a full window; MLX's rotating cache drops old context instead.
-    static func filledWindow(of llm: Tonamox, prompt: String, systemPrompt: String, answerLimit: Int) -> Int? {
+    static func filledWindow(of llm: Tonamox, prompt: String, systemPrompt: String, history: [RememberedExchange],
+                             answerLimit: Int) -> Int? {
         guard let window = llm.contextWindow, let stats = llm.lastGenerationStats, stats.source == .measured else {
             return nil
         }
-        let maximum = ReplyBudget.maximumPromptTokens(systemPrompt: systemPrompt, prompt: prompt)
+        let maximum = ReplyBudget.fullWindowPromptTokens(systemPrompt: systemPrompt, prompt: prompt, history: history)
         let answered = llm.lastReasoningTurn?.answerTokens ?? stats.generatedTokens
         let filled = ReplyBudget.mayHaveFilledWindow(window: window, maximumPromptTokens: maximum,
                                                      decoded: stats.generatedTokens, answered: answered,
@@ -315,8 +342,8 @@ final class TonamoxReplyEngine: ReplyEngine {
 
     static var waitingText: String { String(localized: "Esperando: el servidor web está usando el modelo…") }
 
-    func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
-        -> AsyncThrowingStream<String, Error> {
+    func reply(to turn: ReplyTurn, remembering memory: TurnMemory?,
+               progress: @escaping @MainActor (String) -> Void) async throws -> AsyncThrowingStream<String, Error> {
         let replyID = statsSlot.begin()
         let loadID = loadSlot.begin()
         let resourcesID = resourcesSlot.begin()
@@ -399,8 +426,13 @@ final class TonamoxReplyEngine: ReplyEngine {
                                 contextWindow: llm.contextWindow, thinks: false)
                             return
                         }
+                        let selection = memory?.request.selection(
+                            window: llm.contextWindow, answer: answerTokens, resolved: reasoning, engine: engine,
+                            enforcesBudget: llm.reasoningSupport.enforcesBudget, systemPrompt: systemPrompt,
+                            prompt: prompt)
+                        let history = selection?.exchanges ?? []
                         let (budget, options) = Self.budget(for: llm, prompt: prompt, systemPrompt: systemPrompt,
-                                                            reasoning: reasoning, engine: engine,
+                                                            history: history, reasoning: reasoning, engine: engine,
                                                             answerTokens: answerTokens)
                         self?.lastReplyLimit = budget.limit
                         if let refusal = budget.limit?.refusal { throw ReplyBudgetRefusal(message: refusal) }
@@ -408,19 +440,23 @@ final class TonamoxReplyEngine: ReplyEngine {
                            limit.leavesLess(than: minimumAnswerTokens) {
                             throw ReplyBudgetRefusal(message: limit.note ?? "")
                         }
+                        if let selection { memory?.onSelection(selection) }
                         // The template opened the block in the prompt: without the tag, reasoning cut off by the
                         // token limit would read as the answer and its fences as commands.
                         let opened = llm.promptOpenedReasoningTag(for: options) ?? ""
                         if !opened.isEmpty { continuation.yield(opened) }
                         do {
+                            defer { if let kept = llm.lastHistoryKept { memory?.onKept(kept) } }
                             let meter = recordsResources ? ReplyMeter() : nil
-                            try await llm.generate(prompt, systemPrompt: systemPrompt,
-                                                   maxTokens: budget.answerTokens,
-                                                   reasoning: options) { continuation.yield($0) }
+                            try await Self.generate(llm, prompt: prompt, history: history, systemPrompt: systemPrompt,
+                                                    maxTokens: budget.answerTokens,
+                                                    reasoning: options) { continuation.yield($0) }
                             recordResources(meter)
                             self?.lastReplyReasoningCut = llm.lastReasoningTurn?.wasCut ?? false
+                            let read = history.suffix(llm.lastHistoryKept ?? history.count)
                             self?.lastReplyFilledWindow = Self.filledWindow(of: llm, prompt: prompt,
                                                                             systemPrompt: systemPrompt,
+                                                                            history: Array(read),
                                                                             answerLimit: budget.answerTokens)
                             self?.lastReplyCutAt = Self.cutAt(of: llm, answerLimit: budget.answerTokens)
                             self?.statsSlot.publish(llm.lastGenerationStats, for: replyID)
@@ -449,6 +485,19 @@ final class TonamoxReplyEngine: ReplyEngine {
     func cancelLoad() {
         guard let loading else { return }
         ModelManager.shared.cancelLoad(loading)
+    }
+
+    /// Without earlier turns, the plain single-turn call.
+    private static func generate(_ llm: Tonamox, prompt: String, history: [RememberedExchange], systemPrompt: String,
+                                 maxTokens: Int, reasoning: ReasoningOptions,
+                                 onPiece: @escaping @MainActor (String) -> Void) async throws {
+        guard !history.isEmpty else {
+            return try await llm.generate(prompt, systemPrompt: systemPrompt, maxTokens: maxTokens,
+                                          reasoning: reasoning, onPiece: onPiece)
+        }
+        let earlier = history.map { ChatExchange(question: $0.question, answer: $0.answer) }
+        try await llm.generate(prompt, history: earlier, systemPrompt: systemPrompt, maxTokens: maxTokens,
+                               reasoning: reasoning, onPiece: onPiece)
     }
 
     /// The SDK's image path takes no system prompt and no reasoning options, so the system prompt goes in front of
@@ -747,14 +796,36 @@ enum RemoteReplyError: LocalizedError, Equatable {
 }
 
 #if DEBUG
-/// Deterministic engine for the end-to-end test: the prompt comes back as a one-line bash block.
-final class EchoReplyEngine: ReplyEngine {
+/// Deterministic engine for the end-to-end test: the prompt comes back as a one-line bash block. It picks earlier
+/// turns like a model with a window of 4,096 tokens, and a prompt that starts with «memoria?» lists their questions.
+final class EchoReplyEngine: RememberingReplyEngine {
+    private static let window = 4096
+    private static let memoryQuestion = "memoria?"
+
+    private let answerTokens: Int
+    private let reasoning: ResolvedReasoning
+
+    init(answerTokens: Int, reasoning: ResolvedReasoning) {
+        self.answerTokens = answerTokens
+        self.reasoning = reasoning
+    }
+
     static func echoReply(for prompt: String) -> String {
         "```bash\n" + prompt + "\n```"
     }
 
-    func reply(to turn: ReplyTurn, progress: @escaping @MainActor (String) -> Void) async throws
-        -> AsyncThrowingStream<String, Error> {
+    /// The questions received, numbered; the first line is their count.
+    private static func memoryReply(_ exchanges: [RememberedExchange]) -> String {
+        let questions = exchanges.enumerated().map { "\($0.offset + 1). \($0.element.question)" }
+        return (["\(memoryQuestion) \(exchanges.count)"] + questions).joined(separator: "\n\n")
+    }
+
+    func reply(to turn: ReplyTurn, remembering memory: TurnMemory?,
+               progress: @escaping @MainActor (String) -> Void) async throws -> AsyncThrowingStream<String, Error> {
+        let selection = memory?.request.selection(
+            window: Self.window, answer: answerTokens, resolved: reasoning, engine: .gguf, enforcesBudget: true,
+            systemPrompt: turn.resolvedSystemPrompt, prompt: turn.prompt)
+        if let selection { memory?.onSelection(selection) }
         if let chunks = Self.reasoningChunks(for: turn.prompt) {
             return AsyncThrowingStream { continuation in
                 let producer = Task {
@@ -767,7 +838,8 @@ final class EchoReplyEngine: ReplyEngine {
                 continuation.onTermination = { _ in producer.cancel() }
             }
         }
-        let text = Self.echoReply(for: turn.prompt)
+        let text = turn.prompt.lowercased().hasPrefix(Self.memoryQuestion)
+            ? Self.memoryReply(selection?.exchanges ?? []) : Self.echoReply(for: turn.prompt)
         return AsyncThrowingStream { continuation in
             continuation.yield(text)
             continuation.finish()

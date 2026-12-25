@@ -43,6 +43,11 @@ final class GGUFTurnCoreTests: XCTestCase {
         var refusesSampling = false
         /// As a chunk already running when its task is cancelled: the decode ends by itself, not with a stop.
         var ignoresCancellation = false
+        /// After this many pieces the reply waits for its task to be cancelled.
+        var holdsAfter = Int.max
+        /// ``isDead`` from this many pieces on.
+        var diesAfter = Int.max
+        private(set) var samples = 0
 
         init(reuse: GGUFPromptReuse, window: Int) {
             self.reuse = reuse
@@ -113,6 +118,8 @@ final class GGUFTurnCoreTests: XCTestCase {
             guard !script.isEmpty else { return nil }
             let piece = script.removeFirst()
             queued.append(piece)
+            samples += 1
+            isDead = isDead || samples >= diesAfter
             return piece
         }
 
@@ -140,6 +147,7 @@ final class GGUFTurnCoreTests: XCTestCase {
         let owner: ScriptedTurnCache
 
         mutating func next() async throws -> String? {
+            while owner.samples >= owner.holdsAfter, !Task.isCancelled { await Task.yield() }
             if Task.isCancelled { return nil }
             try owner.decode()
             return owner.sampleNext()

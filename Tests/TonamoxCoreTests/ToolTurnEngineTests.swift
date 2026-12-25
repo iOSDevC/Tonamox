@@ -125,6 +125,17 @@ final class ToolTurnEngineTests: XCTestCase {
         XCTAssertTrue(engine.modelResources === client)
     }
 
+    func testATurnThatReadNoPromptForgetsTheHistoryOfTheOneBefore() async throws {
+        let stops = Mutex(false)
+        let client = ScriptedClient(whileReading: { if stops.withLock({ $0 }) { Self.cancelCurrentTask() } })
+        let engine = Self.makeEngine(client, Remakes())
+        _ = try await Self.turn("Hi", on: engine)
+        XCTAssertEqual(engine.lastHistory, [.user("Hi")])
+        stops.withLock { $0 = true }
+        _ = try? await Self.turn("Again", on: engine)
+        XCTAssertEqual(engine.lastHistory, [])
+    }
+
     func testAClientThatDiedDuringAStopIsReplacedByTheNextTurn() async throws {
         let remakes = Remakes()
         let stops = Mutex(true)

@@ -42,6 +42,8 @@ final class TonamoxEngine {
     var reasoning = ReasoningOptions.automatic
     /// Kept the same way as ``lastGenerationStats``.
     private(set) var lastReasoningTurn: ReasoningTurn?
+    /// Copied from the backend also when a multi-turn call throws: a stopped reply had its prompt read too.
+    private(set) var lastHistoryKept: Int?
     /// The backend was built with tools, so a prompt can make it call them.
     let toolsEnabled: Bool
 
@@ -132,6 +134,10 @@ final class TonamoxEngine {
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         let reasoning = explicit ?? self.reasoning
+        let hasHistory = messages.count { $0["role"] == "user" } > 1
+        let historyHost = hasHistory ? backend as? any HistoryReporting : nil
+        historyHost?.lastHistoryKept = nil
+        defer { lastHistoryKept = historyHost?.lastHistoryKept }
         return try await recordingStats(onToken: onToken) { [self] onToken in
             if let host = backend as? any ReasoningControlHost {
                 return try await host.generate(messages: messages, maxTokens: maxTokens, reasoning: reasoning,
@@ -153,6 +159,7 @@ final class TonamoxEngine {
         lastContextOverflow = nil
         lastToolTurn = nil
         lastReasoningTurn = nil
+        lastHistoryKept = nil
         let reply = try await supervised(onToken: onToken, body)
         lastGenerationStats = backend.lastGenerationStats
         lastContextOverflow = backend.lastContextOverflow

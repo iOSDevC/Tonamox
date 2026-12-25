@@ -1,8 +1,8 @@
 import Foundation
 
 /// «Continuar» on a chat reply that the app cut off, on going to the background or on a critical memory event. Nothing
-/// is resent by itself: the owner taps it, and the chat is single-turn, so the continuation prompt carries the
-/// question and the partial answer.
+/// is resent by itself: the owner taps it, and the continuation prompt carries the question and the partial answer,
+/// which ``ConversationMemory`` then leaves out.
 public enum ChatContinuation {
     /// Offered on a local reply cut by the app. Test Mode is graded per question, an image would not be sent
     /// again and a paste turn's budget counts its pasted output apart, so none of them offers it.
@@ -56,8 +56,17 @@ public enum ChatContinuationText {
     }
     /// The user bubble of the continuation turn; persisted with the conversation, so English keeps the Spanish text.
     public static var userLine: String {
+        userLine(in: .current)
+    }
+
+    /// Whether a saved bubble is that line, in any language: a restored turn has no other sign of being a continuation.
+    public static func isUserLine(_ text: String) -> Bool {
+        AppLanguage.allCases.contains { userLine(in: $0) == text }
+    }
+
+    private static func userLine(in language: AppLanguage) -> String {
         let spanish = "Continuar la respuesta interrumpida"
-        return AppLanguage.current.pick(es: spanish, en: spanish, ko: "중단된 답변 이어서 작성", zh: "继续中断的回答")
+        return language.pick(es: spanish, en: spanish, ko: "중단된 답변 이어서 작성", zh: "继续中断的回答")
     }
 
     public static func identifier(replyOrdinal: Int) -> String {

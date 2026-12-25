@@ -7,6 +7,8 @@ struct ReplySettingsSection: View {
     @ObservedObject var chat: TerminalChatViewModel
     /// Off for the capability tests: each test fixes its own system prompt (TerminalContextGroup).
     var showsTerminalContext = true
+    /// Off for the capability tests: each test goes alone.
+    var showsConversationMemory = true
     /// Off for the capability tests: the battery has its own temperature.
     var showsChatTemperature = true
     /// On only in «Añadir al chat»; the toggle also needs a web search source, which release builds have only while a Brave key is saved.
@@ -35,6 +37,9 @@ struct ReplySettingsSection: View {
             if showsTerminalContext {
                 Toggle(TerminalSystemPrompt.toggleTitle, isOn: $terminalContext)
                     .accessibilityHint(Text(verbatim: TerminalSystemPrompt.toggleFooter))
+            }
+            if showsConversationMemory {
+                ConversationMemoryControls(chat: chat)
             }
             if offersWebSearch {
                 Toggle(isOn: $webSearch) {
@@ -96,6 +101,9 @@ struct ReplySettingsSection: View {
                 if let cost = costLine(thinkingOff: reasoningState?.resolved.isOn == false) {
                     Text(verbatim: cost)
                         .accessibilityIdentifier("model.replyCost")
+                }
+                if showsConversationMemory {
+                    Text(verbatim: ConversationMemoryText.toggleFooter)
                 }
                 if offersWebSearch {
                     Text(verbatim: WebSearchChatText.toggleFooter)

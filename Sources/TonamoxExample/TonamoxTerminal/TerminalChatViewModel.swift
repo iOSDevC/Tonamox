@@ -44,6 +44,7 @@ struct TerminalEntry: Identifiable {
     var candidateIndex: [UUID: Int] = [:]
     /// The last line of a reply that ends inside an unclosed block may be cut mid-command.
     var possiblyTruncated: Set<UUID> = []
+    /// An error notice, or a reply that failed part-way: its text stays, but no later message remembers it.
     var isError = false
     var pasteDetail: PastedTurn?
     /// The reply's leading reasoning; `text` and `segments` hold the answer only.
@@ -94,8 +95,8 @@ struct TerminalEntry: Identifiable {
     }
 }
 
-/// Single-turn chat: each prompt goes alone to the engine. Persistent conversations are saved on the device as text
-/// (``TerminalHistoryStore``); a temporary one never is.
+/// Each prompt goes alone to the engine unless «Recordar la conversación» applies (``ConversationMemory``). Persistent
+/// conversations are saved on the device as text (``TerminalHistoryStore``); a temporary one never is.
 final class TerminalChatViewModel: ObservableObject {
     /// The open conversation; replaced whole on new, open or temporary.
     @Published private(set) var conversation = ChatSession()
@@ -220,9 +221,22 @@ final class TerminalChatViewModel: ObservableObject {
     @Published var selectedChoiceID: String? {
         didSet {
             testSession.switchModel(to: selectedChoiceID)
+            conversation.memory.switchModel(to: selectedChoiceID)
             refreshReasoningCapability()
+            refreshMemorySupport()
         }
     }
+    /// «Recordar la conversación», for every conversation; kept in UserDefaults.
+    @Published var remembersConversation = ConversationMemory.isStoredOn(in: .standard) {
+        didSet {
+            UserDefaults.standard.set(remembersConversation, forKey: ConversationMemory.defaultsKey)
+            if !remembersConversation { conversation.memory.reset() }
+        }
+    }
+    /// Whether the selected model can take earlier turns; nil without one.
+    @Published private(set) var memorySupport: ConversationMemorySupport?
+    /// The selected model has a larger «Contexto» to choose.
+    private var canEnlargeContext = false
     /// The selected model's reasoning controls; `.unknown` (no chip, nothing sent) until its template is probed.
     @Published private(set) var reasoningCapability: ReasoningCapability = .unknown
     private var capabilityLookup: Task<Void, Never>?
@@ -292,7 +306,8 @@ final class TerminalChatViewModel: ObservableObject {
     }
     /// The Test Mode question of the running turn and the model it was sent to.
     private var activeTestQuestion: (id: Int, modelID: String)?
-    /// The running turn's web mark, copied onto its reply.
+    /// The running turn's web mark, copied onto its reply. With memory it is not the user entry's: it covers the
+    /// remembered turns, every candidate until the engine picks.
     private var activeWebOrigin: WebTurnMark?
     var streamingFromWebTurn: Bool { activeWebOrigin != nil }
     private var splitter = ReasoningSplitter()
@@ -327,6 +342,7 @@ final class TerminalChatViewModel: ObservableObject {
         }
         // A remote model change arrives here too, and changes the capability without changing the selection.
         refreshReasoningCapability()
+        refreshMemorySupport()
         LocalModelCatalog.checkAppleModelIfNeeded { [weak self] in self?.refreshCatalog() }
         // Deleting a model unloads it on its own.
         ExpertCacheMarkStore().clearIfNothingLoaded()
@@ -365,7 +381,27 @@ final class TerminalChatViewModel: ObservableObject {
 
     /// The composer note: a save refusal first, then the reminder that a restored chat is not context.
     var composerNote: String? {
-        historyStatus ?? (conversation.isRestored ? TerminalHistoryText.singleTurnNote : nil)
+        let isAlone = ConversationMemory.showsSingleTurnNote(isRestored: conversation.isRestored,
+                                                             nextMessageRemembers: nextMessageRemembers)
+        return historyStatus ?? (isAlone ? TerminalHistoryText.singleTurnNote : nil)
+    }
+
+    private var nextMessageRemembers: Bool {
+        ConversationMemory.applies(stored: remembersConversation, support: memorySupport,
+                                   hasImage: pendingImage != nil, isTestQuestion: false,
+                                   isTask: taskMode.isOn && taskChipBlock == nil)
+    }
+
+    private func refreshMemorySupport() {
+        let choice = selectedChoice
+        canEnlargeContext = choice?.contextOptions?.hasLargerOption == true
+        memorySupport = choice?.memorySupport
+    }
+
+    /// The line about what the last message carried, for a transcript shown from `firstShown`.
+    func memoryLine(firstShown: Int) -> ConversationMemoryLine? {
+        conversation.memory.line(for: selectedChoiceID, entryIDs: entries.map(\.id), firstShown: firstShown,
+                                 canEnlargeContext: canEnlargeContext)
     }
 
     func startNewConversation(temporary: Bool = false) {
@@ -604,6 +640,7 @@ final class TerminalChatViewModel: ObservableObject {
             return
         }
         activeWebOrigin = userEntry.webOrigin
+        _ = conversation.memory.begin(userEntry.id, modelID: choice.id, entries: nil)
         isBusy = true
         isUsingModelOnDisk = choice.holdsModelMemory
         pendingStop = nil
@@ -884,7 +921,8 @@ final class TerminalChatViewModel: ObservableObject {
             return false
         }
         activeTestQuestion = userEntry.testQuestionID.map { ($0, choice.id) }
-        activeWebOrigin = userEntry.webOrigin
+        let memory = beginMemory(for: userEntry, choice: choice)
+        activeWebOrigin = memory?.request.webOrigin(own: userEntry.webOrigin) ?? userEntry.webOrigin
         isBusy = true
         isUsingModelOnDisk = choice.holdsModelMemory
         pendingStop = nil
@@ -900,7 +938,7 @@ final class TerminalChatViewModel: ObservableObject {
         // iOS can close the app during a load or a long reply; the end of the turn saves again.
         saveConversation()
         work = Task {
-            await self.run(turn, engine: engine, isLocal: isLocal, choiceID: choice.id)
+            await self.run(turn, memory: memory, engine: engine, isLocal: isLocal, choiceID: choice.id)
             if isOnDisk { self.onDiskModelUsed?() }
             self.isBusy = false
             self.isUsingModelOnDisk = false
@@ -915,6 +953,25 @@ final class TerminalChatViewModel: ObservableObject {
             self.saveConversation()
         }
         return true
+    }
+
+    /// The earlier turns this message may carry; nil when it goes alone, exactly as with the setting off.
+    private func beginMemory(for userEntry: TerminalEntry, choice: ModelChoice) -> TurnMemory? {
+        let applies = ConversationMemory.applies(
+            stored: remembersConversation, support: memorySupport, hasImage: userEntry.image != nil,
+            isTestQuestion: userEntry.testQuestionID != nil)
+        let request = conversation.memory.begin(userEntry.id, modelID: choice.id,
+                                                entries: applies ? entries.map(\.remembered) : nil,
+                                                withoutWebTurns: choice.safetyFiltersRemoved)
+        guard let request else { return nil }
+        return TurnMemory(
+            request: request,
+            onSelection: { [weak self] selection in
+                guard let self, self.conversation.memory.record(selection, for: userEntry.id) else { return }
+                self.activeWebOrigin = selection.webOrigin(own: userEntry.webOrigin)
+            },
+            // The mark stays that of everything sent, so it never depends on the engine's count.
+            onKept: { [weak self] in self?.conversation.memory.keepNewest($0, for: userEntry.id) })
     }
 
     /// False while a chat turn runs or another run holds the gate.
@@ -994,13 +1051,14 @@ final class TerminalChatViewModel: ObservableObject {
         work?.cancel()
     }
 
-    private func run(_ turn: ReplyTurn, engine: any ReplyEngine, isLocal: Bool, choiceID: String) async {
+    private func run(_ turn: ReplyTurn, memory: TurnMemory?, engine: any ReplyEngine, isLocal: Bool,
+                     choiceID: String) async {
         var failure: String?
         // The device-conditions guard also throws GenerationInterrupted, but offers no «Continuar».
         var stoppedByDevice = false
         resetSplit()
         do {
-            let stream = try await engine.reply(to: turn) { [weak self] message in self?.progress = message }
+            let stream = try await reply(to: turn, memory: memory, engine: engine)
             progress = ""
             for try await chunk in stream {
                 take(chunk)
@@ -1041,7 +1099,8 @@ final class TerminalChatViewModel: ObservableObject {
         finishReply(splitter.answer, reasoning: reasoning, test: testGrade, usage: accounting?.caption,
                     sentInClear: engine.lastReplySentInClear,
                     resumeSource: offersContinue
-                        ? .init(question: turn.prompt, partialAnswer: splitter.answer, choiceID: choiceID) : nil)
+                        ? .init(question: turn.prompt, partialAnswer: splitter.answer, choiceID: choiceID) : nil,
+                    failed: failure != nil)
         let hasBubble = entries.count != bubbles
         // A failed turn that was still billed shows its cost even without a bubble.
         if !hasBubble, let caption = accounting?.caption, accounting?.isBilled == true {
@@ -1057,11 +1116,22 @@ final class TerminalChatViewModel: ObservableObject {
         if let lowBalance = accounting?.lowBalanceNotice { appendNotice(lowBalance, isError: false) }
         if let note = engine.lastReplyLimit?.note { appendNotice(note, isError: false) }
         if endedOnItsOwn, let window = engine.lastReplyFilledWindow {
-            appendNotice(ReplyBudget.windowFilledNote(window: window), isError: false)
+            let note = ReplyBudget.windowFilledNote(window: window,
+                                                    earlierTurns: conversation.memory.carriesEarlierTurns)
+            appendNotice(note, isError: false)
         }
         if let pendingStop { appendNotice(Self.notice(for: pendingStop), isError: false) }
         if let failure { appendNotice(failure, isError: true) }
         announce(ChatTurnEnding(answer: splitter.answer, stop: pendingStop?.ending, failure: failure))
+    }
+
+    private func reply(to turn: ReplyTurn, memory: TurnMemory?,
+                       engine: any ReplyEngine) async throws -> AsyncThrowingStream<String, Error> {
+        let onProgress: @MainActor (String) -> Void = { [weak self] message in self?.progress = message }
+        guard let memory, let engine = engine as? any RememberingReplyEngine else {
+            return try await engine.reply(to: turn, progress: onProgress)
+        }
+        return try await engine.reply(to: turn, remembering: memory, progress: onProgress)
     }
 
     /// Once per turn, where it ends; never from ``appendNotice``, which a turn calls several times.
@@ -1149,6 +1219,7 @@ final class TerminalChatViewModel: ObservableObject {
         usage: RemoteUsageCaption? = nil,
         sentInClear: Bool = false,
         resumeSource: TerminalEntry.CutTurn? = nil,
+        failed: Bool = false,
         taskID: UUID? = nil
     ) {
         let hasAnswer = !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1163,6 +1234,7 @@ final class TerminalChatViewModel: ObservableObject {
         entry.remoteUsage = usage
         entry.sentInClear = sentInClear
         entry.resumeSource = resumeSource
+        entry.isError = failed
         entry.taskID = taskID
         // Commands come from the answer only: a fence inside the reasoning must never become a sendable line.
         entry.segments = hasAnswer ? CodeBlockParser.parse(reply) : []
@@ -1416,7 +1488,7 @@ final class TerminalChatViewModel: ObservableObject {
             isPossiblyTruncated: isPossiblyTruncated(candidate),
             capture: capture,
             network: network,
-            webOrigin: webOrigin(forCandidateID: candidate.id)
+            webOrigin: citedWebOrigin(forCandidateID: candidate.id)
         )
         outgoingCache[key] = built
         return built
@@ -1431,7 +1503,7 @@ final class TerminalChatViewModel: ObservableObject {
     /// The web mark and network/install class every channel must get confirmed for this line.
     func caution(for candidate: CommandCandidate) -> LineCaution {
         guard case .success(let line) = outgoingLine(for: candidate) else {
-            return LineCaution(original: candidate.text, webOrigin: webOrigin(forCandidateID: candidate.id))
+            return LineCaution(original: candidate.text, webOrigin: citedWebOrigin(forCandidateID: candidate.id))
         }
         return line.caution
     }
@@ -1439,6 +1511,18 @@ final class TerminalChatViewModel: ObservableObject {
     /// The mark of the reply that holds the line; app-made capture lines have none.
     func webOrigin(forCandidateID id: UUID) -> WebTurnMark? {
         entries.first { $0.candidateIndex[id] != nil }?.webOrigin
+    }
+
+    private func citedWebOrigin(forCandidateID id: UUID) -> WebTurnMark? {
+        entries.first { $0.candidateIndex[id] != nil }.flatMap(citedWebOrigin)
+    }
+
+    /// The mark of a reply for its banner and its dialogs (``ConversationMemory/cited(_:after:)``).
+    func citedWebOrigin(of entry: TerminalEntry) -> WebTurnMark? {
+        guard let mark = entry.webOrigin, let index = entries.firstIndex(where: { $0.id == entry.id }) else {
+            return entry.webOrigin
+        }
+        return ConversationMemory.cited(mark, after: entries[..<index].lazy.map(\.remembered))
     }
 
     func canChangeCapture(for candidate: CommandCandidate) -> Bool {

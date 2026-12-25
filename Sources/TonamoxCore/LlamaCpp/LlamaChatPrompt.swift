@@ -86,6 +86,11 @@ enum LlamaChatNormalizer {
         return trimmed
     }
 
+    /// Exchanges before the newest user turn of a normalized history; `nil` for one that was never rendered.
+    static func exchangesBeforeLastTurn(in history: [LlamaChatMessage]) -> Int? {
+        history.isEmpty ? nil : max(0, history.count { $0.role == .user } - 1)
+    }
+
     static func isBlank(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -120,9 +125,12 @@ struct LlamaPromptRenderer: Sendable {
     private(set) var canDisableThinking = false
     /// As ``canDisableThinking``, for `enable_thinking = true` (Gemma 4, whose default is off).
     private(set) var canEnableThinking = false
-    /// Applied to `.user` and `.tool` content only: system text, assistant turns and tool-call JSON are the app's or
-    /// the model's own and may carry real special tokens.
+    /// Applied to `.user` and `.tool` content: system text, the running turn's replies and tool-call JSON are the app's
+    /// or the model's own and may carry real special tokens.
     let untrustedEscaper: GGUFControlTokenEscaper
+    /// Applied to the answers of earlier turns, which can quote a paste or come from another model. Without the
+    /// reasoning tags: templates remove an earlier answer's reasoning by them, and none of them opens a turn.
+    private let answerEscaper: GGUFControlTokenEscaper
     /// Extra context the probe renders with: a fixed clock, variables the app does not drive.
     private(set) var probeVariables: [String: Value] = [:]
     private var parsed: Result<ChatTemplateProgram, any Error>?
@@ -145,6 +153,8 @@ struct LlamaPromptRenderer: Sendable {
         self.specialTokens = specialTokens
         self.tools = tools
         untrustedEscaper = GGUFControlTokenEscaper(tokens: untrustedEscapes)
+        answerEscaper = GGUFControlTokenEscaper(
+            tokens: untrustedEscapes.filter { !ReasoningSplitter.blockTags.contains($0) })
         parsed = source.map { text in Result<ChatTemplateProgram, any Error> { try ChatTemplateProgram(text) } }
         let switches = withoutTools.thinkingSwitches
         canDisableThinking = switches.canDisable
@@ -289,14 +299,21 @@ struct LlamaPromptRenderer: Sendable {
                           keepsInstructions: toolRoundsRemain)
     }
 
-    /// User and tool content with the model's special-token texts broken (``untrustedEscaper``); a pasted terminal
-    /// output or a web result could otherwise open a fake system turn.
+    /// User and tool content, and the answers before the newest user turn, with the model's special-token texts broken
+    /// (``untrustedEscaper``); a pasted terminal output or a web result could otherwise open a fake system turn.
     func escapingUntrusted(_ messages: [LlamaChatMessage]) -> [LlamaChatMessage] {
         guard !untrustedEscaper.isEmpty else { return messages }
-        return messages.map { message in
-            guard message.role == .user || message.role == .tool else { return message }
+        let newestUserTurn = messages.lastIndex { $0.role == .user } ?? 0
+        return messages.enumerated().map { index, message in
             var escaped = message
-            escaped.content = untrustedEscaper.escape(message.content)
+            switch message.role {
+            case .user, .tool:
+                escaped.content = untrustedEscaper.escape(message.content)
+            case .assistant where index < newestUserTurn && message.toolCalls.isEmpty:
+                escaped.content = answerEscaper.escape(message.content)
+            case .assistant, .system:
+                break
+            }
             return escaped
         }
     }

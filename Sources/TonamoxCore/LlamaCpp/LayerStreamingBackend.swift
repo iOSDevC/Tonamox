@@ -33,6 +33,7 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     private(set) var lastToolTurn: ToolTurnSummary?
     private var reasoningProfile: GGUFReasoningProfile { loaded?.reasoningProfile ?? .none }
     private(set) var lastReasoningTurn: ReasoningTurn?
+    var lastHistoryKept: Int?
     /// Fixed at load, as in ``LlamaCppBackend``.
     var contextWindow: Int? { loaded?.parameter.context }
 
@@ -173,6 +174,8 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
     ) async throws -> String {
         guard isLoaded else { throw TonamoxError.modelNotLoaded }
         return try await shared.turns.run {
+            // Before anything throws, so a turn cancelled while queued does not keep the count of the one before.
+            lastHistoryKept = nil
             try Task.checkCancellation()
             guard let loaded else { throw TonamoxError.modelNotLoaded }
 
@@ -188,6 +191,7 @@ final class LayerStreamingBackend: InferenceBackend, PromptReasoningReporting {
             lastToolTurn = nil
             lastReasoningTurn = nil
             let loop = ToolLoopContext(options: toolLoop, onEvent: onToolEvent)
+            defer { lastHistoryKept = LlamaChatNormalizer.exchangesBeforeLastTurn(in: loaded.engine.lastHistory) }
             let reply = try await loaded.engine.measuredTurn(
                 conversation,
                 sampling: sampling,
@@ -278,3 +282,4 @@ extension LayerStreamingBackend: SamplingSiblingBackend {
 
 extension LayerStreamingBackend: ToolLoopHost {}
 extension LayerStreamingBackend: ReasoningControlHost {}
+extension LayerStreamingBackend: HistoryReporting {}

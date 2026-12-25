@@ -55,6 +55,11 @@ public struct ContextWindowSummary: Equatable, Sendable {
     /// Set when the chosen window is larger than Automático's.
     public let warning: String?
 
+    /// An option gives the next load more than ``effectiveTokens``.
+    public var hasLargerOption: Bool {
+        options.contains { ($0.chosenTokens ?? 0) > effectiveTokens }
+    }
+
     /// `kvMegabytes` estimates the KV cache at a window, `nil` without KV metadata. `automatic` is what the backend
     /// would pick now; `ceiling` the largest window the model and the platform accept.
     public init(stored: ContextWindowSetting?, automatic: Int, ceiling: Int, kvMegabytes: (Int) -> Int?) {

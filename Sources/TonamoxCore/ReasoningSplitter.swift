@@ -109,6 +109,10 @@ public struct ReasoningSplitter: Sendable {
     }
     private var sawLeadingWhitespace = false
 
+    /// The tags of a `<think>`, `<thought>` or Gemma block.
+    static let blockTags = Set((ReasoningTag.openings.flatMap { [$0.open, $0.close] }
+        + [ReasoningTag.Gemma.open, ReasoningTag.Gemma.close]).map { String(decoding: $0, as: UTF8.self) })
+
     /// Longest Harmony header, openers included, before it counts as answer text.
     package static let maxHarmonyHeaderLength = 128
 
@@ -157,6 +161,13 @@ public struct ReasoningSplitter: Sendable {
         _ = splitter.consume(text)
         _ = splitter.finish()
         return splitter
+    }
+
+    /// `text` without its leading reasoning, as a conversation sends an earlier answer back to a model: templates
+    /// expect past turns without it. Unchanged when it has none; empty when a block never closes.
+    package static func withoutReasoning(_ text: String) -> String {
+        let split = split(text)
+        return split.hasReasoning ? split.answer : text
     }
 
     /// Adds one chunk and returns what it made definite, in order.

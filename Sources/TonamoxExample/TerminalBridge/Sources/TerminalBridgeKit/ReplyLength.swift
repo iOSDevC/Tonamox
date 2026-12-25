@@ -115,20 +115,51 @@ public struct ReplyBudget: Equatable, Sendable {
     public static let closeAllowance = 48
     /// Below this an answer cannot hold a command and a sentence, so the turn is refused instead.
     public static let minimumAnswer = 32
+    /// Chat-template tokens around one remembered message; an empty reasoning block in front of an answer counts too.
+    static let messageAllowance = 16
 
     /// No tokenizer is exposed for GGUF, so the prompt is estimated at one token per two UTF-8 bytes (one per Korean or
     /// Chinese character) plus ``templateAllowance``. LFM3 measured ~3.9 bytes per token on Spanish prose and ~2.3 on
     /// `ls`/`ps` output; three bytes, the server's ratio, undercounts a full paste of the latter. Tokenizers that split
     /// digits one by one (Qwen, Gemma) can go under two on numeric output; `mayHaveFilledWindow` flags the replies that
-    /// may have cut.
-    public static func estimatedPromptTokens(systemPrompt: String, prompt: String) -> Int {
-        let cost = TextTokenEstimate.windowCost(of: systemPrompt) + TextTokenEstimate.windowCost(of: prompt)
-        return (cost + 1) / TextTokenEstimate.costPerToken + templateAllowance
+    /// may have cut. `history` holds the earlier turns sent with the prompt.
+    public static func estimatedPromptTokens(systemPrompt: String, prompt: String,
+                                             history: [RememberedExchange] = []) -> Int {
+        let texts = [systemPrompt, prompt] + history.flatMap { [$0.question, $0.answer] }
+        let cost = texts.reduce(0) { $0 + TextTokenEstimate.windowCost(of: $1) }
+        return (cost + 1) / TextTokenEstimate.costPerToken + templateAllowance + historyAllowance(history.count)
     }
 
     /// The prompt's tokens at most: a tokenizer never makes more than one token per UTF-8 byte.
-    public static func maximumPromptTokens(systemPrompt: String, prompt: String) -> Int {
-        systemPrompt.utf8.count + prompt.utf8.count + templateAllowance
+    public static func maximumPromptTokens(systemPrompt: String, prompt: String,
+                                           history: [RememberedExchange] = []) -> Int {
+        let remembered = history.reduce(historyAllowance(history.count)) {
+            $0 + $1.question.utf8.count + $1.answer.utf8.count
+        }
+        return systemPrompt.utf8.count + prompt.utf8.count + templateAllowance + remembered
+    }
+
+    /// The prompt for ``mayHaveFilledWindow(window:maximumPromptTokens:decoded:answered:answerLimit:)``: the message
+    /// at its largest and the earlier turns at their estimate. They are prose, which measures about half of it; at
+    /// their largest, a conversation that fills its room would flag nearly every reply.
+    public static func fullWindowPromptTokens(systemPrompt: String, prompt: String,
+                                              history: [RememberedExchange]) -> Int {
+        history.reduce(maximumPromptTokens(systemPrompt: systemPrompt, prompt: prompt)) {
+            $0 + estimatedTokens(of: $1)
+        }
+    }
+
+    /// Rounded up on its own, so a sum of these is never under what the same exchanges add to
+    /// ``estimatedPromptTokens(systemPrompt:prompt:history:)``.
+    static func estimatedTokens(of exchange: RememberedExchange) -> Int {
+        let cost = TextTokenEstimate.windowCost(of: exchange.question)
+            + TextTokenEstimate.windowCost(of: exchange.answer)
+        return (cost + 1) / TextTokenEstimate.costPerToken + historyAllowance(1)
+    }
+
+    /// Two messages per exchange.
+    private static func historyAllowance(_ exchanges: Int) -> Int {
+        exchanges * 2 * messageAllowance
     }
 
     /// llama.cpp ends a reply at a full window as if the model had stopped. A reply whose answer stopped short of
@@ -167,6 +198,27 @@ public struct ReplyBudget: Equatable, Sendable {
                 붙여넣으십시오.
                 """,
             zh: "回答可能不完整：消息和回答可能已占满模型的上下文（\(window)个token）。如果回答看起来不完整，请缩短消息或减少粘贴的输出。")
+    }
+
+    /// That line, naming the cause the user can act on: with `earlierTurns` in the prompt, shortening the message may
+    /// not help.
+    public static func windowFilledNote(window: Int, earlierTurns: Bool) -> String {
+        guard earlierTurns else { return windowFilledNote(window: window) }
+        return AppLanguage.current.pick(
+            es: "Puede que la respuesta esté incompleta: los mensajes recordados, este mensaje y la respuesta pueden "
+                + "haber llenado el contexto del modelo (\(window) tokens). Si lo parece, empieza una conversación "
+                + "nueva, elige un contexto mayor o desactiva «\(ConversationMemoryText.toggleTitle)».",
+            en: "The reply may be incomplete: the remembered messages, this message and the reply may have filled the "
+                + "model's context (\(window) tokens). If it looks that way, start a new conversation, choose a "
+                + "larger context or turn off “\(ConversationMemoryText.toggleTitle)”.",
+            ko: """
+                답변이 완전하지 않을 수 있습니다. 기억한 메시지, 이 메시지, 답변이 모델의 컨텍스트(\(window)토큰)를 가득 채웠을 수 있습니다. 그렇게 보이면 새 대화를 시작하거나, \
+                컨텍스트를 늘리거나, ‘\(ConversationMemoryText.toggleTitle)’를 끄십시오.
+                """,
+            zh: """
+                回答可能不完整：记住的消息、这条消息和回答可能已占满模型的上下文（\(window)个token）。如果回答看起来不完整，请开始新对话、选择更大的上下文，或关闭\
+                “\(ConversationMemoryText.toggleTitle)”。
+                """)
     }
 
     /// The budgets for one local turn and the reasoning budget to ask the backend for; `reasoningRequest` `nil` turns

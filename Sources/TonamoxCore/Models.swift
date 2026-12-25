@@ -236,6 +236,10 @@ public struct Model: Sendable, Identifiable, Codable, CustomStringConvertible {
     /// embedding table over 4 GiB. `nil` = none. Absent in JSON decodes as `nil`. See ``weightsInMemoryMB``.
     public internal(set) var lookupTableSizeMB: Int? = nil
 
+    /// Whether the GGUF's architecture keeps a recurrent state, from the file's header; `nil` = not read. See
+    /// ``historySupport(profile:)``.
+    var headerRecurrentState: Bool? = nil
+
     /// The context window a caller chose for this load, in tokens; `nil` lets the backend size it from memory
     /// (``HardwareAnalyzer/automaticContextWindow(for:profile:availableGB:)``). GGUF only; clamped at load by
     /// ``HardwareAnalyzer/chosenContextWindow(_:for:)``. Set it with ``withContextWindow(_:)``.
@@ -480,6 +484,7 @@ public extension Model {
             recommendedTemperature: recommendedTemperature, recommendedTopP: recommendedTopP,
             thinkingByDefault: thinkingByDefault, baseName: baseName, contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = entry.lookupTableSizeMB
+        sized.headerRecurrentState = entry.recurrentStateIsPresent
         sized.expertCache = expertCache
         return sized
     }

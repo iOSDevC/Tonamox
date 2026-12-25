@@ -514,7 +514,11 @@ struct TerminalChatView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier(TranscriptWindowText.earlierIdentifier)
         }
+        let memoryLine = chat.memoryLine(firstShown: start)
         ForEach(chat.entries[start...]) { entry in
+            if let memoryLine, memoryLine.entryID == entry.id {
+                ConversationMemoryLineRow(line: memoryLine)
+            }
             bubble(for: entry)
         }
         if chat.isBusy {
@@ -600,8 +604,8 @@ struct TerminalChatView: View {
             .accessibilityIdentifier("terminal.capture.\(entry.replyOrdinal)")
         case .assistant:
             VStack(alignment: .leading, spacing: 10) {
-                if entry.webOrigin != nil {
-                    webReplyBanner(ordinal: entry.replyOrdinal)
+                if let mark = chat.citedWebOrigin(of: entry) {
+                    webReplyBanner(mark, ordinal: entry.replyOrdinal)
                 }
                 if let reasoning = entry.reasoning {
                     ReasoningBlockView(reasoning: reasoning, isExpanded: reasoningExpansion(reasoning.id),
@@ -730,15 +734,15 @@ struct TerminalChatView: View {
         .accessibilityIdentifier("terminal.pastedPrompt")
     }
 
-    private func webReplyBanner(ordinal: Int) -> some View {
-        Label(LineCautionText.replyBanner, systemImage: "globe")
+    private func webReplyBanner(_ mark: WebTurnMark, ordinal: Int) -> some View {
+        Label(LineCautionText.banner(mark), systemImage: "globe")
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .foregroundStyle(.purple)
             .background(.purple.opacity(0.15), in: Capsule())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: LineCautionText.replyBannerAccessibility))
+            .accessibilityLabel(Text(verbatim: LineCautionText.bannerAccessibility(mark)))
             .accessibilityIdentifier("terminal.reply.webOrigin.\(ordinal)")
     }
 

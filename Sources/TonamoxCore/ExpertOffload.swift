@@ -128,6 +128,7 @@ extension Model {
             recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault, baseName: baseName,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = lookupTableSizeMB ?? local.lookupTableBytes.map { Int($0 / 1_048_576) }
+        sized.headerRecurrentState = headerRecurrentState ?? header.hasRecurrentState
         sized.expertCache = expertCache
         return sized
     }

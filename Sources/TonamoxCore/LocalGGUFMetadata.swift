@@ -8,7 +8,8 @@ extension Model {
     /// This GGUF with what its header on disk adds, so the context window is sized from the file instead of the
     /// fallback tier: the size of the file, or of every part of a split, when the entry has none; layer count and KV
     /// shape when it has no KV metadata; the trained context (`context_length`) when it declares no ceiling; the expert
-    /// footprint of a mixture of experts that lacks one; and the lookup table llama.cpp leaves in the file. Reads the
+    /// footprint of a mixture of experts that lacks one; the lookup table llama.cpp leaves in the file; and whether it
+    /// keeps a recurrent state (``historySupport(profile:)``). Reads the
     /// 8 MB header probe, plus the tensor table of a mixture of experts whose footprint is missing; never loads
     /// weights. `nil` when it is not a GGUF on disk, the header does not parse, or nothing changes.
     public func withLocalHeaderMetadata() -> Model? {
@@ -53,6 +54,7 @@ extension Model {
             recommendedTopP: recommendedTopP, thinkingByDefault: thinkingByDefault, baseName: baseName,
             contextWindowOverride: contextWindowOverride)
         sized.lookupTableSizeMB = table
+        sized.headerRecurrentState = headerRecurrentState ?? header.hasRecurrentState
         sized.expertCache = expertCache
         return sized
     }

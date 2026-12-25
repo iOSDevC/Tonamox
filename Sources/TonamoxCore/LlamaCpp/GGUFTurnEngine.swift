@@ -25,7 +25,7 @@ protocol GGUFTurnEngine: AnyObject {
     var modelResources: AnyObject? { get }
     /// Its owner dropped it. A turn may still be running, but it must not load the model again from here on.
     func retire()
-    /// Messages the last prefill rendered, after normalisation and trimming.
+    /// Messages the last turn's prefill rendered, after normalisation and trimming; empty when it read no prompt.
     var lastHistory: [LlamaChatMessage] { get }
     /// Contexts or clients rebuilt (a model reload) because the one before could not decode.
     var rebuildCount: Int { get }
@@ -316,6 +316,7 @@ final class ContextTurnEngine<Cache: GGUFTurnCache & Sendable>: GGUFTurnEngine {
         shouldStop: ((Int) -> Bool)?,
         onPiece: (String) -> Void
     ) async throws -> GGUFTurnReply {
+        lastHistory = []
         try await waitForDecoder()
         try Task.checkCancellation()
         pieceDecodedAt = nil
@@ -790,7 +791,7 @@ final class ToolTurnEngine<TurnClient: ToolTurnClient>: GGUFTurnEngine {
     /// Reads the current stream to its end, so finishing means the client's decode has stopped.
     private var drain: Task<Void, Never>?
     private let activity = DecodeActivity()
-    /// Messages the last stream rendered, after normalisation and trimming.
+    /// Messages the last turn's stream rendered, after normalisation and trimming; empty when it read no prompt.
     private(set) var lastHistory: [LlamaChatMessage] = []
     /// Clients replaced (a model reload) because the one before could not decode.
     private(set) var rebuildCount = 0
@@ -839,6 +840,7 @@ final class ToolTurnEngine<TurnClient: ToolTurnClient>: GGUFTurnEngine {
         shouldStop: ((Int) -> Bool)?,
         onPiece: (String) -> Void
     ) async throws -> GGUFTurnReply {
+        lastHistory = []
         guard sampling == loadedSampling else {
             throw LLMError.unsupportedOperation(reason: "this tool engine keeps the sampling it was loaded with")
         }

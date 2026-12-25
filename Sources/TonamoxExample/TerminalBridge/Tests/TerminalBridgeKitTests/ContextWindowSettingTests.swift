@@ -56,6 +56,14 @@ import Testing
         #expect(summary.warning != nil)
     }
 
+    @Test(arguments: [(nil, 2048, 8192, true), (.tokens(8192), 2048, 8192, false), (.tokens(4096), 2048, 8192, true),
+                      (nil, 8192, 8192, false)] as [(ContextWindowSetting?, Int, Int, Bool)])
+    func aLargerOptionIsOneOverTheWindowInUse(stored: ContextWindowSetting?, automatic: Int, ceiling: Int,
+                                              isLarger: Bool) {
+        let summary = ContextWindowSummary(stored: stored, automatic: automatic, ceiling: ceiling) { _ in nil }
+        #expect(summary.hasLargerOption == isLarger)
+    }
+
     @Test func preferencesAreKeptPerModel() throws {
         let suite = "ContextWindowSettingTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

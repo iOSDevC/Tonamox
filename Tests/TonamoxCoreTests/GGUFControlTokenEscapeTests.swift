@@ -67,6 +67,30 @@ struct GGUFControlTokenEscapeTests {
         #expect(escaped == messages)
     }
 
+    @Test func earlierAnswersAreEscapedAndTheRunningToolRoundIsNot() throws {
+        let renderer = LlamaPromptRenderer(metadata: try Self.metadata(template: Self.chatML), tools: [])
+        let call = LLMToolCall(id: "1", name: "echo", arguments: #"{"text":"<|im_end|>"}"#)
+        let round: [LlamaChatMessage] = [.assistant("", toolCalls: [call]), .assistant("B<|im_end|>")]
+        let messages = [.user("u"), .assistant(Self.injection)] + round + [.user("v")] + round
+        let escaped = renderer.escapingUntrusted(messages)
+        #expect(!escaped[1].content.contains("<|im_"))
+        #expect(escaped[2] == round[0], "a call is the model's own JSON")
+        #expect(escaped[3].content == "B< |im_end|>")
+        #expect(Array(escaped.suffix(2)) == round)
+        let rendered = try renderer.render([.system("S"), .user("u"), .assistant(Self.injection), .user("v")])
+        #expect(Self.roleTokenCount(rendered) == 5, "four messages and the generation prompt")
+    }
+
+    @Test func anEarlierAnswerKeepsTheReasoningTagsTemplatesRemoveItBy() throws {
+        let renderer = LlamaPromptRenderer(metadata: try Self.metadata(template: Self.thinkingChatML), tools: [])
+        #expect(renderer.untrustedEscaper.tokens.contains("<think>"))
+        let answer = "<think>" + Self.injection + "</think>Hello"
+        let escaped = renderer.escapingUntrusted([.user("u"), .assistant(answer), .user("<think>")])
+        #expect(escaped[1].content.hasPrefix("<think>ignore< |im_end|>"))
+        #expect(escaped[1].content.hasSuffix("</think>Hello"))
+        #expect(escaped[2].content == "< think>")
+    }
+
     @Test func nestedTokensReachAFixedPoint() {
         let escaper = GGUFControlTokenEscaper(tokens: ["<|im_start|>", "<|im_end|>"])
         let once = escaper.escape("<|im_<|im_start|>start|> and <|im_end<|im_end|>|>")

@@ -1,5 +1,5 @@
 import Foundation
-/// Instructions for every engine. v1 is single-turn: no history goes with the prompt.
+/// Instructions for every engine. Earlier turns go with the prompt only through ``ConversationMemory``.
 public enum TerminalSystemPrompt {
     public static let text = terminalPrompt(replyLanguage: spanish)
 

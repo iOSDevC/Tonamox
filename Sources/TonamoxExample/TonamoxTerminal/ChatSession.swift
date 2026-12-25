@@ -24,8 +24,10 @@ struct ChatSession {
     var queuedTaskPaste: TaskPaste?
     /// The steps of the tasks run here, by `TerminalEntry.taskID`; never saved.
     var taskReports: [UUID: TaskReport] = [:]
-    /// Opened from the history: the model never sees the earlier turns, so the composer says so.
+    /// Opened from the history: the composer says when the model does not see the earlier turns.
     var isRestored = false
+    /// The first turn the model remembers and what the last message carried; never saved.
+    var memory = ConversationMemoryState()
     /// Something changed since the last save attempt.
     var needsSave = false
     /// The last refusal shown for this conversation, so the same reason is not repeated on every turn.

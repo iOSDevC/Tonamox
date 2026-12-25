@@ -69,8 +69,7 @@ public final class LocalServedModel: ServedChatModel {
     /// A client that sent a reply back with its reasoning inline (a streamed template-opened reply arrives that way)
     /// must not feed that reasoning to the model again.
     nonisolated static func answer(of content: String) -> String {
-        let split = ReasoningSplitter.split(content)
-        return split.hasReasoning ? split.answer : content
+        ReasoningSplitter.withoutReasoning(content)
     }
 
     /// Reason and usage from the backend's counts; usage stays `nil` when the backend reported none. With a

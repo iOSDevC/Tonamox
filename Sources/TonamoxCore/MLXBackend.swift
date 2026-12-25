@@ -58,6 +58,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
         reasoningProfile?.profile(tools: !tools.isEmpty)
     }
     private(set) var lastReasoningTurn: ReasoningTurn?
+    var lastHistoryKept: Int?
     /// A vision model's prefill on a continued cache is unproven, so only text models get a forced close.
     private var enforcesReasoningBudget: Bool { model.category == .text }
 
@@ -257,7 +258,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
                                        reasoning: ReasoningPlan(rendersWithoutThinking: false, budget: nil,
                                                                 openedTag: opened))
         return try await reply(container: container, request: request, onToken: onToken) { context in
-            try await context.processor.prepare(input: unsafeInput)
+            (try await context.processor.prepare(input: unsafeInput), 0)
         }
     }
 
@@ -317,8 +318,11 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
         let request = MLXDecodeRequest(maxPieces: applied.tokenLimit, toolSpecs: nil, earlierText: "",
                                        reusesCache: reusesTextCache, reasoning: applied.plan,
                                        answerTokens: applied.answerTokens)
+        let parameters = self.parameters
         return try await reply(container: container, request: request, onToken: onToken) { context in
-            try await context.processor.prepare(input: UserInput(messages: messages, additionalContext: variables))
+            try await Self.fitted(messages, replyBudget: request.maxPieces, parameters: parameters, context: context) {
+                try await context.processor.prepare(input: UserInput(messages: $0, additionalContext: variables))
+            }
         }
     }
 
@@ -326,26 +330,46 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
         container: ModelContainer,
         request: MLXDecodeRequest,
         onToken: @escaping @MainActor (String) -> Void,
-        prepare: @escaping @Sendable (ModelContext) async throws -> LMInput
+        prepare: @escaping @Sendable (ModelContext) async throws -> (prompt: LMInput, historyKept: Int)
     ) async throws -> String {
+        lastHistoryKept = nil
         lastGenerationStats = nil
         lastContextOverflow = nil
         lastReasoningTurn = nil
         let parameters = self.parameters
         let promptCache = self.promptCache
-        let outcome = try await container.perform { (context: ModelContext) async throws -> MLXDecodeOutcome in
+        let (outcome, historyKept) = try await container.perform {
+            (context: ModelContext) async throws -> (MLXDecodeOutcome, Int) in
             // Cancelled before its turn, or while queued behind another generation: throw without prefilling, as GGUF
             // does, and leave the prompt cache as it was.
             try Task.checkCancellation()
             let started = ContinuousClock.now
-            let input = try await prepare(context)
-            return try await MLXDecodeLoop.run(input, request: request, context: context, parameters: parameters,
-                                               promptCache: promptCache, started: started, onToken: onToken)
+            let (input, historyKept) = try await prepare(context)
+            let outcome = try await MLXDecodeLoop.run(input, request: request, context: context,
+                                                      parameters: parameters, promptCache: promptCache,
+                                                      started: started, onToken: onToken)
+            return (outcome, historyKept)
         }
+        lastHistoryKept = historyKept
         lastGenerationStats = MLXDecodeOutcome.stats(of: [outcome])
         lastContextOverflow = outcome.overflow
         lastReasoningTurn = outcome.turn
         return outcome.text
+    }
+
+    /// The prompt for `messages` and the earlier exchanges it has. Only a conversation loses exchanges, and only where
+    /// the model's cache rotates: elsewhere every token stays in it.
+    nonisolated private static func fitted(
+        _ messages: [[String: any Sendable]],
+        replyBudget: Int,
+        parameters: GenerateParameters,
+        context: ModelContext,
+        render: ([[String: any Sendable]]) async throws -> LMInput
+    ) async throws -> (prompt: LMInput, historyKept: Int) {
+        let rotates = MLXHistoryFitter.hasHistory(messages)
+            && MLXDecodeLoop.cacheHonorsWindow(context.model, parameters)
+        let fitter = MLXHistoryFitter(windowSize: rotates ? parameters.maxKVSize : nil, replyBudget: replyBudget)
+        return try await fitter.fitted(messages, render: render) { $0.text.tokens.size }
     }
 
     // MARK: - Tool loop
@@ -360,6 +384,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
         variables: [String: any Sendable]?,
         onToken: @escaping @MainActor (String) -> Void
     ) async throws -> String {
+        lastHistoryKept = nil
         try Task.checkCancellation()
         lastGenerationStats = nil
         lastContextOverflow = nil
@@ -377,6 +402,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
                                                                                reusesCache: self.reusesTextCache),
                                                      variables: variables, onToken: onToken)
                 transcript.settle(on: reply.shape)
+                self.lastHistoryKept = reply.historyKept
                 replies.append(reply.outcome)
                 guard reply.outcome.finished, !Task.isCancelled else { return nil }
                 let converted = MLXToolMessages.calls(from: reply.outcome.calls)
@@ -424,11 +450,12 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
             try Task.checkCancellation()
             let started = ContinuousClock.now
             let rendered = try await Self.firstRendering(of: attempts, tools: specs, variables: variables,
+                                                         replyBudget: request.maxPieces, parameters: parameters,
                                                          context: context)
             let outcome = try await MLXDecodeLoop.run(rendered.input, request: request, context: context,
                                                       parameters: parameters, promptCache: promptCache,
                                                       started: started, onToken: onToken)
-            return MLXToolReply(shape: rendered.shape, outcome: outcome)
+            return MLXToolReply(shape: rendered.shape, outcome: outcome, historyKept: rendered.historyKept)
         }
     }
 
@@ -437,14 +464,18 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
         of attempts: [MLXRenderAttempt],
         tools: [[String: any Sendable]],
         variables: [String: any Sendable]?,
+        replyBudget: Int,
+        parameters: GenerateParameters,
         context: ModelContext
-    ) async throws -> (shape: MLXToolTranscript.RoundShape, input: LMInput) {
+    ) async throws -> (shape: MLXToolTranscript.RoundShape, input: LMInput, historyKept: Int) {
         var failure: (any Error)?
         for attempt in attempts {
             do {
-                let input = try await context.processor.prepare(input: userInput(attempt.messages, tools: tools,
-                                                                                 variables: variables))
-                return (attempt.shape, input)
+                let (input, historyKept) = try await fitted(attempt.messages, replyBudget: replyBudget,
+                                                            parameters: parameters, context: context) {
+                    try await context.processor.prepare(input: userInput($0, tools: tools, variables: variables))
+                }
+                return (attempt.shape, input, historyKept)
             } catch {
                 failure = error
             }
@@ -473,6 +504,7 @@ final class MLXBackend: InferenceBackend, WeightSharingBackend {
 }
 
 extension MLXBackend: ToolLoopHost {}
+extension MLXBackend: HistoryReporting {}
 
 // MARK: - Reasoning control
 

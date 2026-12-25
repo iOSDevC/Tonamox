@@ -180,13 +180,13 @@ struct CommandLineRow: View {
     @ViewBuilder
     private var cautionChips: some View {
         if lineCaution.fromWebTurn {
-            Label(LineCautionText.webChip, systemImage: "globe")
+            Label(LineCautionText.chip(lineCaution), systemImage: "globe")
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .foregroundStyle(.purple)
                 .background(.purple.opacity(0.15), in: Capsule())
-                .accessibilityLabel(Text(verbatim: LineCautionText.webChipAccessibility))
+                .accessibilityLabel(Text(verbatim: LineCautionText.chipAccessibility(lineCaution)))
                 .accessibilityIdentifier("command.webOrigin.\(position)")
         }
         ForEach(lineCaution.egress, id: \.self) { rule in

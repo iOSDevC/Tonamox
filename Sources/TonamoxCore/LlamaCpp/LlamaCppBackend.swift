@@ -35,6 +35,7 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     private(set) var lastToolTurn: ToolTurnSummary?
     private var reasoningProfile: GGUFReasoningProfile { loaded?.reasoningProfile ?? .none }
     private(set) var lastReasoningTurn: ReasoningTurn?
+    var lastHistoryKept: Int?
     /// Fixed at load: ``contextSize()`` follows free memory, so a later reading could differ from the real window.
     var contextWindow: Int? { loaded?.parameter.context }
 
@@ -224,12 +225,15 @@ final class LlamaCppBackend: InferenceBackend, PromptReasoningReporting {
     ) async throws -> String {
         guard isLoaded else { throw TonamoxError.modelNotLoaded }
         return try await shared.turns.run {
+            // Before anything throws, so a turn cancelled while queued does not keep the count of the one before.
+            lastHistoryKept = nil
             try Task.checkCancellation()
             guard let loaded else { throw TonamoxError.modelNotLoaded }
             lastGenerationStats = nil
             lastToolTurn = nil
             lastReasoningTurn = nil
             let loop = ToolLoopContext(options: toolLoop, onEvent: onToolEvent)
+            defer { lastHistoryKept = LlamaChatNormalizer.exchangesBeforeLastTurn(in: loaded.engine.lastHistory) }
             let reply = try await loaded.engine.measuredTurn(
                 conversation,
                 sampling: sampling,
@@ -536,6 +540,7 @@ extension LlamaCppBackend: SamplingSiblingBackend {
 
 extension LlamaCppBackend: ToolLoopHost {}
 extension LlamaCppBackend: ReasoningControlHost {}
+extension LlamaCppBackend: HistoryReporting {}
 
 // MARK: - GenerationConstraint → LocalLLMClient
 

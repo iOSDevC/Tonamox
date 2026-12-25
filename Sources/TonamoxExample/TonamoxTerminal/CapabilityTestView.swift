@@ -35,7 +35,8 @@ struct CapabilityTestView: View {
     var body: some View {
         List {
             headerSection
-            ReplySettingsSection(chat: chat, showsTerminalContext: false, showsChatTemperature: false)
+            ReplySettingsSection(chat: chat, showsTerminalContext: false, showsConversationMemory: false,
+                                 showsChatTemperature: false)
             if runner.generatedSetID != nil {
                 Section {
                     if runner.isRunning {

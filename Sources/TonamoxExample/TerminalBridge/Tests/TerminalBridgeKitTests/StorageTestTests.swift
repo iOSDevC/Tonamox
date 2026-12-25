@@ -84,9 +84,11 @@ import Testing
         let markdown = MeasurementExport.markdown(MeasurementResults(storage: result), appVersion: "2.0 (77)",
                                                   exportedAt: result.date)
         #expect(markdown.contains("iPhone18,2 · 27.3.0 · Tonamox Remote 1.0 (42) · seed 7"))
-        let text = String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
-            .replacingOccurrences(of: #""appVersion":"1.0","#, with: "")
-        let older = try JSONDecoder().decode(StorageTestResult.self, from: Data(text.utf8))
+        var fields = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(result)) as? [String: Any])
+        #expect(fields.removeValue(forKey: "appVersion") != nil)
+        let older = try JSONDecoder().decode(StorageTestResult.self,
+                                             from: JSONSerialization.data(withJSONObject: fields))
         #expect(older.appVersion == nil && older.passes == result.passes)
     }
 

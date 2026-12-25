@@ -28,6 +28,8 @@ struct MLXRenderAttempt: Sendable {
 struct MLXToolReply: Sendable {
     let shape: MLXToolTranscript.RoundShape
     let outcome: MLXDecodeOutcome
+    /// Earlier exchanges left in the reply's prompt.
+    let historyKept: Int
 }
 
 // MARK: - MLXToolTranscript
