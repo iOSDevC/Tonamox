@@ -41,6 +41,7 @@ struct OnDeviceImageGenView: View {
             if state.isDownloaded && state.unavailability == nil {
                 PromptSection(state: state)
                 StartPictureSection(state: state)
+                captionSection
                 advancedSection
                 generateSection
             }
@@ -167,6 +168,18 @@ struct OnDeviceImageGenView: View {
         return state.selectedModel.isBuiltIn
             ? "Frees the \(downloadSize) download. Generating images again needs the full download." + cache
             : "Frees the \(downloadSize) download and removes it from the list; the built-in model is selected." + cache
+    }
+
+    // MARK: Text on the picture
+
+    private var captionSection: some View {
+        Section("Text on the picture") {
+            CaptionField(text: $state.inputs.caption, width: state.selectedModel.imageSide,
+                         height: state.selectedModel.imageSide)
+            Text("The app writes it very small in the bottom right corner once the image is finished. The model never "
+                 + "gets it. You can change it later from the image.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: Advanced

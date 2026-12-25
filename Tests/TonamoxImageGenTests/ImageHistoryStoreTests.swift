@@ -145,6 +145,55 @@ final class ImageHistoryStoreTests: XCTestCase {
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
 
+    // MARK: Caption
+
+    func testTheCaptionChangesWithoutTouchingThePictures() async throws {
+        let start = try Data(contentsOf: image(side: 4))
+        // Two images of one run: their dates must stay equal or the list would change its order.
+        let first = try await store.save(Self.record(at: 780_000_000.123456), imageAt: image(), startImagePNG: start)
+        let second = try await store.save(Self.record(at: 780_000_000.123456, index: 1), imageAt: image(),
+                                          startImagePNG: nil)
+        let picture = try Data(contentsOf: store.imageURL(for: first))
+
+        let changed = try await store.setCaption(" Málaga 🎉\n", of: first.id)
+        var expected = first
+        expected.caption = "Málaga 🎉"
+        XCTAssertEqual(changed, expected)
+        var listed = await ImageHistoryStore(directory: directory).records()
+        XCTAssertEqual(listed, [expected, second])
+        XCTAssertEqual(try Data(contentsOf: store.imageURL(for: first)), picture)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(store.startImageURL(for: first))), start)
+        XCTAssertEqual(names(in: folder(first.id)), ["image.png", "start.png", "record.json"])
+
+        try await store.setCaption("  ", of: first.id)
+        listed = await store.records()
+        XCTAssertEqual(listed, [first, second])
+    }
+
+    func testChangingTheCaptionKeepsTheFieldsOfANewerVersion() async throws {
+        let saved = try await store.save(Self.record(), imageAt: image(), startImagePNG: nil)
+        let file = folder(saved.id).appending(path: "record.json", directoryHint: .notDirectory)
+        let json = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+        try Data("{\"addedLater\":[1],\(json.dropFirst())".utf8).write(to: file)
+
+        try await store.setCaption("Madrid", of: saved.id)
+        let fields = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        XCTAssertEqual(fields?["addedLater"] as? [Int], [1])
+        XCTAssertEqual(fields?["caption"] as? String, "Madrid")
+    }
+
+    func testTheCaptionOfADeletedRecordIsNotWritten() async throws {
+        let saved = try await store.save(Self.record(), imageAt: image(), startImagePNG: nil)
+        try await store.delete(id: saved.id)
+        do {
+            try await store.setCaption("Madrid", of: saved.id)
+            XCTFail("the record is gone")
+        } catch {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoSuchFile)
+        }
+        XCTAssertEqual(names(in: directory), [])
+    }
+
     // MARK: Listing
 
     func testNewestComesFirstAndOneRunKeepsItsOrder() async throws {

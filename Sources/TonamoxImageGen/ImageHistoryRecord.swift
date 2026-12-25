@@ -69,12 +69,16 @@ public struct ImageHistoryRecord: Codable, Sendable, Identifiable, Equatable {
     public var strength: Float?
     /// Set by ``ImageHistoryStore/save(_:imageAt:startImagePNG:)`` from the picture it receives.
     public internal(set) var hasStartImage: Bool
+    /// The text an app draws over the image with ``PictureCaption``; the stored image does not have it. Changed later
+    /// with ``ImageHistoryStore/setCaption(_:of:)``.
+    public var caption: String?
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), engine: Engine, modelID: String, modelName: String,
                 modelRevision: String? = nil, prompt: String, finalPrompt: String, styleID: String? = nil,
                 negativePrompt: String = "", steps: Int? = nil, guidance: Double? = nil, seed: UInt64? = nil,
                 imageIndex: Int = 0, imageCount: Int = 1, computeUnits: String? = nil, width: Int, height: Int,
-                elapsedSeconds: Double? = nil, strength: Float? = nil, hasStartImage: Bool = false) {
+                elapsedSeconds: Double? = nil, strength: Float? = nil, hasStartImage: Bool = false,
+                caption: String? = nil) {
         self.id = id
         self.createdAt = createdAt
         self.engine = engine
@@ -96,5 +100,6 @@ public struct ImageHistoryRecord: Codable, Sendable, Identifiable, Equatable {
         self.elapsedSeconds = elapsedSeconds
         self.strength = strength
         self.hasStartImage = hasStartImage
+        self.caption = PictureCaption(caption)?.text
     }
 }

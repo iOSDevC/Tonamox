@@ -26,10 +26,11 @@ nonisolated struct FluxInputs: Equatable, Sendable {
                         lowRAM: lowRAM, loras: loras)
     }
 
-    func record(seed: UInt64, createdAt: Date, elapsedSeconds: Double) -> ImageHistoryRecord {
+    func record(seed: UInt64, createdAt: Date, elapsedSeconds: Double,
+                caption: String? = nil) -> ImageHistoryRecord {
         ImageHistoryRecord(createdAt: createdAt, engine: .flux, modelID: model, modelName: modelLabel, prompt: prompt,
                            finalPrompt: prompt, steps: steps, seed: seed, width: width, height: height,
-                           elapsedSeconds: elapsedSeconds)
+                           elapsedSeconds: elapsedSeconds, caption: caption)
     }
 
     /// The history has no field for the architecture or the adapters, so its model name carries them.

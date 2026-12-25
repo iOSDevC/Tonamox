@@ -24,7 +24,7 @@ final class ImageHistoryRecordTests: XCTestCase {
             finalPrompt: "un faro, óleo", styleID: "oil", negativePrompt: "blurry", steps: 20, guidance: 7.5,
             seed: .max, imageIndex: 3, imageCount: 4, computeUnits: DiffusionComputeUnits.gpu.rawValue,
             width: 512, height: 768, elapsedSeconds: 12.34,
-            strength: 0.6, hasStartImage: true)
+            strength: 0.6, hasStartImage: true, caption: "Málaga 🎉")
         XCTAssertEqual(try roundTrip(record), record)
     }
 
@@ -48,6 +48,16 @@ final class ImageHistoryRecordTests: XCTestCase {
         XCTAssertNil(record.seed)
         XCTAssertNil(record.modelRevision)
         XCTAssertNil(record.strength)
+        XCTAssertNil(record.caption)
         XCTAssertEqual(record.imageIndex, 1)
+    }
+
+    func testABlankCaptionIsNone() {
+        func record(_ caption: String?) -> ImageHistoryRecord {
+            ImageHistoryRecord(engine: .flux, modelID: "m", modelName: "Model", prompt: "a cat", finalPrompt: "a cat",
+                               width: 8, height: 8, caption: caption)
+        }
+        XCTAssertNil(record(" \n").caption)
+        XCTAssertEqual(record(" one\nline ").caption, "one line")
     }
 }

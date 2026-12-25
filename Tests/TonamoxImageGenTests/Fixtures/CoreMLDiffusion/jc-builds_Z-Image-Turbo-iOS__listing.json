@@ -1,0 +1,61 @@
+{
+ "id": "jc-builds/Z-Image-Turbo-iOS",
+ "sha": "3ddc85f6d57289a3fabe352f96ae7d818a489d85",
+ "gated": false,
+ "tags": [
+  "gguf",
+  "text-to-image",
+  "diffusion",
+  "z-image",
+  "s3-dit",
+  "quantized",
+  "on-device",
+  "ios",
+  "mobile",
+  "apple-silicon",
+  "en",
+  "zh",
+  "arxiv:2511.22699",
+  "base_model:Tongyi-MAI/Z-Image-Turbo",
+  "base_model:quantized:Tongyi-MAI/Z-Image-Turbo",
+  "license:apache-2.0",
+  "endpoints_compatible",
+  "region:us",
+  "imatrix",
+  "conversational"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "apache-2.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1652
+  },
+  {
+   "rfilename": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+   "size": 2497281120
+  },
+  {
+   "rfilename": "README.md",
+   "size": 15852
+  },
+  {
+   "rfilename": "ae.safetensors",
+   "size": 335304388
+  },
+  {
+   "rfilename": "safety_negative_prompt.txt",
+   "size": 514
+  },
+  {
+   "rfilename": "taef1.safetensors",
+   "size": 9848636
+  },
+  {
+   "rfilename": "z-image-turbo-Q3_K_M.gguf",
+   "size": 4186161216
+  }
+ ]
+}

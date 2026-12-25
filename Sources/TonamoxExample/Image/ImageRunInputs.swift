@@ -13,6 +13,8 @@ nonisolated struct ImageRunInputs: Equatable, Sendable {
     var imageCount = 1
     /// How much a start picture changes.
     var strength: Float = 0.6
+    /// Drawn by the app over the finished image; the model never gets it.
+    var caption = ""
 
     /// The typed seed, when it is a valid one: every run then makes the same image.
     var fixedSeed: UInt32? {
@@ -45,6 +47,7 @@ extension ImageRunInputs {
         inputs.seedText = record.seed.map { String($0) } ?? ""
         inputs.imageCount = record.imageCount
         inputs.strength = record.strength ?? current.strength
+        inputs.caption = record.caption ?? ""
         return (inputs, text != nil)
     }
 }

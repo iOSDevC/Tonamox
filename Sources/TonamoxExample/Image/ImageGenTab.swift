@@ -78,8 +78,8 @@ struct ImageGenTab: View {
         return ImageDetailView.Reuse(
             canUse: isUsable, canRepeat: isUsable && canRepeat(item.record),
             note: note(for: item.record, isAvailable: target != nil, isFree: isFree),
-            use: { reopen(item, in: target, generates: false) },
-            generateAgain: { reopen(item, in: target, generates: true) })
+            use: { reopen($0, in: target, generates: false) },
+            generateAgain: { reopen($0, in: target, generates: true) })
     }
 
     /// No run or download is using the engine's settings.

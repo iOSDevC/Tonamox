@@ -38,6 +38,7 @@ struct ImageRun: Identifiable {
                            seed: UInt64(seed), imageIndex: imageIndex, imageCount: inputs.imageCount,
                            computeUnits: computeUnits.rawValue, width: model.imageSide, height: model.imageSide,
                            elapsedSeconds: elapsed / .seconds(1),
-                           strength: source == nil ? nil : inputs.strength, hasStartImage: source != nil)
+                           strength: source == nil ? nil : inputs.strength, hasStartImage: source != nil,
+                           caption: inputs.caption)
     }
 }

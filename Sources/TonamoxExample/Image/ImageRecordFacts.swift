@@ -37,6 +37,11 @@ extension ImageHistoryRecord {
         hasOnlyStartingInputs ? "Image from Apple's sheet, starting prompt: \(prompt)" : prompt
     }
 
+    /// ``spokenPrompt`` and the text drawn over the picture.
+    nonisolated func spokenPicture(caption: PictureCaption?) -> String {
+        caption.map { "\(spokenPrompt). Text on the picture: \($0.text)" } ?? spokenPrompt
+    }
+
     /// "Image 2 of 4"; `nil` for a run of one.
     nonisolated var positionInRun: String? {
         imageCount > 1 ? "Image \(imageIndex + 1) of \(imageCount)" : nil

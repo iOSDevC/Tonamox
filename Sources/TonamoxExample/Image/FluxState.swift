@@ -45,7 +45,8 @@ final class FluxState {
         }
     }
 
-    private func start(_ asked: FluxInputs, seed: UInt64) {
+    /// `caption` comes from a history image: the form has no field for it.
+    private func start(_ asked: FluxInputs, seed: UInt64, caption: String? = nil) {
         failure = nil
         notice = nil
         isGenerating = true
@@ -58,7 +59,8 @@ final class FluxState {
                                                            outputDirectory: ImageRunFiles.newFolder())
                 let seconds = (clock.now - began) / .seconds(1)
                 let used = result.seed ?? seed
-                let record = asked.record(seed: used, createdAt: Date(), elapsedSeconds: seconds)
+                let record = asked.record(seed: used, createdAt: Date(), elapsedSeconds: seconds,
+                                          caption: caption)
                 self.failure = await self.history.add([NewImage(record: record, fileURL: result.fileURL)])
                     .map { FailureNotice($0) }
                 self.phaseText = "1 image in \(ImageHistoryRecord.durationText(seconds)). Seed \(used)."
@@ -85,7 +87,8 @@ final class FluxState {
     // MARK: Repeat
 
     func use(_ record: ImageHistoryRecord) {
-        notice = .restored(restore(record) + StudioNotice.fixedSeed(record.seed))
+        notice = .restored(restore(record) + StudioNotice.fixedSeed(record.seed)
+                           + StudioNotice.captionNotKept(record.caption))
     }
 
     func generateAgain(_ record: ImageHistoryRecord) {
@@ -98,7 +101,7 @@ final class FluxState {
         if let seed = record.seed, canGenerate {
             // Left in the form, the seed would make every later run the same image.
             inputs.seedText = ""
-            start(inputs, seed: seed)
+            start(inputs, seed: seed, caption: record.caption)
         } else {
             generate()
         }

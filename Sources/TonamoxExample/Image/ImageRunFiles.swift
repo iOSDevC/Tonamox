@@ -13,6 +13,11 @@ nonisolated enum ImageRunFiles {
         thisLaunch.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     }
 
+    /// The copies of one image with its text drawn, for the screen and the share sheet.
+    static func captionedCopies(of id: UUID) -> URL {
+        thisLaunch.appending(path: "captioned-\(id.uuidString)", directoryHint: .isDirectory)
+    }
+
     /// Leaves the folder of this launch alone, so it can overlap with the first run.
     @concurrent static func removeEarlierLaunches() async {
         let folders = (try? FileManager.default.contentsOfDirectory(at: allLaunches, includingPropertiesForKeys: nil))

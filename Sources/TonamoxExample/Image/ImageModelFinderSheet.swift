@@ -47,6 +47,7 @@ struct ImageModelFinderSheet: View {
                         }
                     }
                 }
+                if browser.showsSuggestions { ImageModelSuggestionSections(browser: browser) }
                 resultSections
             }
             .navigationTitle("Hugging Face image models")
@@ -56,6 +57,7 @@ struct ImageModelFinderSheet: View {
             .navigationDestination(for: String.self) { id in
                 ImageModelVariantsView(report: browser.reports[id], failure: browser.failures[id],
                                        pause: browser.pause, onRetry: browser.tryAgain,
+                                       onInspectAgain: { Task { await browser.inspectAgain(id) } },
                                        downloadNote: downloadNote, onUse: adopt)
                 .task(id: browser.pause.round) { await browser.loadReport(for: id) }
             }
@@ -184,6 +186,35 @@ private struct RateLimitNotice: View {
     }
 }
 
+/// The verdict for this device, or `pending` while there is none.
+struct ImageModelVerdictLabel<Placeholder: View>: View {
+    let report: CoreMLDiffusionRepoReport?
+    let failure: String?
+    @ViewBuilder let pending: Placeholder
+
+    var body: some View {
+        if let failure {
+            Label(failure, systemImage: "questionmark.circle").foregroundStyle(.secondary)
+        } else if let best = report?.recommended {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(best.verdict.label) · \(best.folder.path.isEmpty ? "(root)" : best.folder.path)")
+                    if let reason = best.findings.first(where: { $0.level != .info }) {
+                        Text(reason.title).foregroundStyle(Color.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: best.verdict.systemImage)
+            }
+            .foregroundStyle(ImageModelSearchRow.color(best.verdict))
+        } else if let reason = report?.unsupportedReason {
+            Label("Won't run: \(reason)", systemImage: "xmark.octagon").foregroundStyle(.secondary)
+        } else {
+            pending.foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct ImageModelSearchRow: View {
     let hit: CoreMLDiffusionSearchHit
     let report: CoreMLDiffusionRepoReport?
@@ -205,26 +236,14 @@ private struct ImageModelSearchRow: View {
     @ViewBuilder private var verdict: some View {
         if let reason = hit.unsupportedReason {
             Label(reason, systemImage: "xmark.octagon").foregroundStyle(.secondary)
-        } else if let failure {
-            Label(failure, systemImage: "questionmark.circle").foregroundStyle(.secondary)
-        } else if let best = report?.recommended {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(best.verdict.label) · \(best.folder.path.isEmpty ? "(root)" : best.folder.path)")
-                    if let reason = best.findings.first(where: { $0.level != .info }) {
-                        Text(reason.title).foregroundStyle(Color.secondary)
-                    }
-                }
-            } icon: {
-                Image(systemName: best.verdict.systemImage)
-            }
-            .foregroundStyle(Self.color(best.verdict))
-        } else if let reason = report?.unsupportedReason {
-            Label(reason, systemImage: "xmark.octagon").foregroundStyle(.secondary)
-        } else if isPaused {
-            Label("Not checked yet", systemImage: "clock").foregroundStyle(.secondary)
         } else {
-            Label("Checking…", systemImage: "hourglass").foregroundStyle(.secondary)
+            ImageModelVerdictLabel(report: report, failure: failure) {
+                if isPaused {
+                    Label("Not checked yet", systemImage: "clock")
+                } else {
+                    Label("Checking…", systemImage: "hourglass")
+                }
+            }
         }
     }
 
@@ -243,6 +262,7 @@ private struct ImageModelVariantsView: View {
     let failure: String?
     let pause: HuggingFaceRequestPause
     let onRetry: () -> Void
+    let onInspectAgain: () -> Void
     let downloadNote: (CoreMLDiffusionVariant) -> String
     let onUse: (CoreMLDiffusionVariant) -> Void
     @State private var pending: CoreMLDiffusionVariant?
@@ -261,7 +281,10 @@ private struct ImageModelVariantsView: View {
                     variantSection(variant, isRecommended: variant.id == report.recommended?.id)
                 }
             } else if let failure {
-                Label(failure, systemImage: "xmark.octagon").foregroundStyle(.red)
+                Section {
+                    Label(failure, systemImage: "xmark.octagon").foregroundStyle(.red)
+                    Button("Try again", action: onInspectAgain)
+                }
             } else if !pause.allowsRequests {
                 RateLimitNotice(phase: pause.phase, retry: onRetry)
             } else {
@@ -329,7 +352,11 @@ private struct ImageModelVariantsView: View {
 @Observable
 final class ImageModelFinderVM {
     var query = ""
-    var onlyCompatible = true
+    var onlyCompatible = true {
+        didSet { showsUnsupported = !onlyCompatible }
+    }
+    /// The suggestions no engine here can run: folded under a count while the filter is on, one tap away.
+    var showsUnsupported = false
     private(set) var isSearching = false
     private(set) var error: String?
     private(set) var hits: [CoreMLDiffusionSearchHit] = []
@@ -359,11 +386,19 @@ final class ImageModelFinderVM {
         CompatibilityVerdict.sections(of: visibleHits, verdict: verdict)
     }
 
-    var hiddenCount: Int { hits.count - visibleHits.count }
+    /// Only before anything is typed. They ask Hugging Face nothing: a row's page does, once it is opened.
+    var showsSuggestions: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var hiddenCount: Int { listedHits.count - visibleHits.count }
+
+    /// The results without the suggested repos while those are on screen, so none is listed twice.
+    private var listedHits: [CoreMLDiffusionSearchHit] {
+        showsSuggestions ? ImageModelSuggestion.removingSuggested(from: hits) : hits
+    }
 
     /// "Compatible only" hides just the repos known not to run here.
     private var visibleHits: [CoreMLDiffusionSearchHit] {
-        onlyCompatible ? hits.filter { verdict($0) != .notRunnable } : hits
+        onlyCompatible ? listedHits.filter { verdict($0) != .notRunnable } : listedHits
     }
 
     private func verdict(_ hit: CoreMLDiffusionSearchHit) -> CompatibilityVerdict? {
@@ -470,6 +505,12 @@ final class ImageModelFinderVM {
         let inspection = inspections[repoID] ?? Task { await inspect(repoID) }
         inspections[repoID] = inspection
         await inspection.value
+    }
+
+    /// Only a new search clears the failures, so a repo's page clears its own to retry.
+    func inspectAgain(_ repoID: String) async {
+        failures[repoID] = nil
+        await loadReport(for: repoID)
     }
 
     private func inspect(_ repoID: String) async {

@@ -62,6 +62,11 @@ struct StudioNotice: Identifiable {
                     + "different one."] } ?? []
     }
 
+    /// The line for a form that has no field for the text on the picture.
+    static func captionNotKept(_ caption: String?) -> [String] {
+        caption == nil ? [] : ["The text on the picture is not kept here. Add it to the new image once it is finished."]
+    }
+
     /// "Generate again" could not start.
     static func notStarted(_ details: [String]) -> StudioNotice {
         StudioNotice(title: "Settings restored, but nothing was generated", details: details,

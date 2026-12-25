@@ -1,0 +1,101 @@
+{
+ "id": "kessenma/coreml-bk-sdm-tiny",
+ "sha": "39617ebd96a460a32c575a28d04952ac143f83be",
+ "gated": false,
+ "tags": [
+  "ml-stable-diffusion",
+  "core-ml",
+  "stable-diffusion",
+  "text-to-image",
+  "base_model:nota-ai/bk-sdm-tiny-2m",
+  "base_model:finetune:nota-ai/bk-sdm-tiny-2m",
+  "license:creativeml-openrail-m",
+  "region:us"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "creativeml-openrail-m"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1519
+  },
+  {
+   "rfilename": "LICENSE",
+   "size": 14385
+  },
+  {
+   "rfilename": "README.md",
+   "size": 1072
+  },
+  {
+   "rfilename": "original/compiled/TextEncoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "original/compiled/TextEncoder.mlmodelc/coremldata.bin",
+   "size": 879
+  },
+  {
+   "rfilename": "original/compiled/TextEncoder.mlmodelc/metadata.json",
+   "size": 2840
+  },
+  {
+   "rfilename": "original/compiled/TextEncoder.mlmodelc/model.mil",
+   "size": 169159
+  },
+  {
+   "rfilename": "original/compiled/TextEncoder.mlmodelc/weights/weight.bin",
+   "size": 246145536
+  },
+  {
+   "rfilename": "original/compiled/Unet.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "original/compiled/Unet.mlmodelc/coremldata.bin",
+   "size": 1312
+  },
+  {
+   "rfilename": "original/compiled/Unet.mlmodelc/metadata.json",
+   "size": 3794
+  },
+  {
+   "rfilename": "original/compiled/Unet.mlmodelc/model.mil",
+   "size": 443921
+  },
+  {
+   "rfilename": "original/compiled/Unet.mlmodelc/weights/weight.bin",
+   "size": 646824704
+  },
+  {
+   "rfilename": "original/compiled/VAEDecoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "original/compiled/VAEDecoder.mlmodelc/coremldata.bin",
+   "size": 806
+  },
+  {
+   "rfilename": "original/compiled/VAEDecoder.mlmodelc/metadata.json",
+   "size": 2606
+  },
+  {
+   "rfilename": "original/compiled/VAEDecoder.mlmodelc/model.mil",
+   "size": 186012
+  },
+  {
+   "rfilename": "original/compiled/VAEDecoder.mlmodelc/weights/weight.bin",
+   "size": 98993280
+  },
+  {
+   "rfilename": "original/compiled/merges.txt",
+   "size": 524657
+  },
+  {
+   "rfilename": "original/compiled/vocab.json",
+   "size": 862328
+  }
+ ]
+}

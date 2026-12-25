@@ -44,6 +44,7 @@ enum ImageStudioPreview {
         state.inputs.text = PromptText(typed: "a lighthouse on a cliff at sunset, dramatic sky, waves on the rocks",
                                        style: .photo, chips: [.lowSun, .wholeScene, .blurredBackground])
         state.inputs.negativePrompt = "people, text"
+        state.inputs.caption = "Málaga, verano de 2026"
         state.inputs.guidance = shown == .ready ? 1 : 7.5
         do {
             let picture = try await StartPicture.load(png(hue: 0.08))
@@ -102,7 +103,7 @@ enum ImageStudioPreview {
             prompt: text.typed, finalPrompt: text.final, styleID: text.style.rawValue, negativePrompt: "people, text",
             steps: 20, guidance: 7.5, seed: 3_141_592_653, imageIndex: index % 4, imageCount: 4,
             computeUnits: DiffusionComputeUnits.neuralEngine.rawValue, width: 512, height: 512, elapsedSeconds: 42.5,
-            strength: index < 4 ? 0.6 : nil)
+            strength: index < 4 ? 0.6 : nil, caption: index % 2 == 0 ? "Málaga, verano de 2026" : nil)
     }
 
     /// A drawn gradient: the preview ships no picture.

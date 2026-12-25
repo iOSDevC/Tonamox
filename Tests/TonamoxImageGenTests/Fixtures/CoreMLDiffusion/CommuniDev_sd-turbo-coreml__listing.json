@@ -1,0 +1,161 @@
+{
+ "id": "CommuniDev/sd-turbo-coreml",
+ "sha": "4f46d75d0339b4e40f68bbda726c95eaef2af33a",
+ "gated": false,
+ "tags": [
+  "core-ml",
+  "sd-turbo",
+  "text-to-image",
+  "image-to-image",
+  "ios",
+  "arxiv:2311.17042",
+  "base_model:stabilityai/sd-turbo",
+  "base_model:finetune:stabilityai/sd-turbo",
+  "license:other",
+  "region:us"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "other",
+  "license_name": "stability-ai-community",
+  "license_link": "https://huggingface.co/CommuniDev/sd-turbo-coreml/blob/main/LICENSE-stability-ai-community.md"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1519
+  },
+  {
+   "rfilename": "LICENSE-creativeml-openrail-m.txt",
+   "size": 14385
+  },
+  {
+   "rfilename": "LICENSE-stability-ai-community.md",
+   "size": 11852
+  },
+  {
+   "rfilename": "LICENSE.md",
+   "size": 1006
+  },
+  {
+   "rfilename": "NOTICE",
+   "size": 1348
+  },
+  {
+   "rfilename": "README.md",
+   "size": 3829
+  },
+  {
+   "rfilename": "SHA256SUMS",
+   "size": 2952
+  },
+  {
+   "rfilename": "compiled/SafetyChecker.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "compiled/SafetyChecker.mlmodelc/coremldata.bin",
+   "size": 1486
+  },
+  {
+   "rfilename": "compiled/SafetyChecker.mlmodelc/metadata.json",
+   "size": 4514
+  },
+  {
+   "rfilename": "compiled/SafetyChecker.mlmodelc/model.mil",
+   "size": 348177
+  },
+  {
+   "rfilename": "compiled/SafetyChecker.mlmodelc/weights/weight.bin",
+   "size": 607990114
+  },
+  {
+   "rfilename": "compiled/TextEncoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "compiled/TextEncoder.mlmodelc/coremldata.bin",
+   "size": 851
+  },
+  {
+   "rfilename": "compiled/TextEncoder.mlmodelc/metadata.json",
+   "size": 2869
+  },
+  {
+   "rfilename": "compiled/TextEncoder.mlmodelc/model.mil",
+   "size": 392311
+  },
+  {
+   "rfilename": "compiled/TextEncoder.mlmodelc/weights/weight.bin",
+   "size": 318867584
+  },
+  {
+   "rfilename": "compiled/Unet.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "compiled/Unet.mlmodelc/coremldata.bin",
+   "size": 1284
+  },
+  {
+   "rfilename": "compiled/Unet.mlmodelc/metadata.json",
+   "size": 3859
+  },
+  {
+   "rfilename": "compiled/Unet.mlmodelc/model.mil",
+   "size": 3142399
+  },
+  {
+   "rfilename": "compiled/Unet.mlmodelc/weights/weight.bin",
+   "size": 649959936
+  },
+  {
+   "rfilename": "compiled/VAEDecoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "compiled/VAEDecoder.mlmodelc/coremldata.bin",
+   "size": 778
+  },
+  {
+   "rfilename": "compiled/VAEDecoder.mlmodelc/metadata.json",
+   "size": 2562
+  },
+  {
+   "rfilename": "compiled/VAEDecoder.mlmodelc/model.mil",
+   "size": 186015
+  },
+  {
+   "rfilename": "compiled/VAEDecoder.mlmodelc/weights/weight.bin",
+   "size": 98993280
+  },
+  {
+   "rfilename": "compiled/VAEEncoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "compiled/VAEEncoder.mlmodelc/coremldata.bin",
+   "size": 782
+  },
+  {
+   "rfilename": "compiled/VAEEncoder.mlmodelc/metadata.json",
+   "size": 2546
+  },
+  {
+   "rfilename": "compiled/VAEEncoder.mlmodelc/model.mil",
+   "size": 142543
+  },
+  {
+   "rfilename": "compiled/VAEEncoder.mlmodelc/weights/weight.bin",
+   "size": 68338112
+  },
+  {
+   "rfilename": "compiled/merges.txt",
+   "size": 524657
+  },
+  {
+   "rfilename": "compiled/vocab.json",
+   "size": 862328
+  }
+ ]
+}

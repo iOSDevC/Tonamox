@@ -17,6 +17,8 @@ public actor ImageHistoryStore {
     private static let imageName = "image.png"
     private static let startImageName = "start.png"
     private static let recordName = "record.json"
+    /// `ImageHistoryRecord.caption` in the JSON.
+    private static let captionField = "caption"
     private static let incomingPrefix = ".incoming-"
     private static let discardedPrefix = ".discarded-"
     /// Tells a save still running in this process from one that a crash cut short.
@@ -82,6 +84,23 @@ public actor ImageHistoryStore {
             throw error
         }
         return saved
+    }
+
+    /// Changes the text drawn over a saved image, `nil` or blank for none, and returns the record as stored. Only
+    /// `record.json` is written. Throws when the record is gone.
+    @discardableResult
+    public func setCaption(_ caption: String?, of id: ImageHistoryRecord.ID) throws -> ImageHistoryRecord {
+        let url = file(Self.recordName, of: id)
+        // The fields as they are on disk, so one written by a newer version is not lost.
+        guard var fields = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+        }
+        fields[Self.captionField] = PictureCaption(caption)?.text
+        let json = try JSONSerialization.data(withJSONObject: fields)
+        var changed = try JSONDecoder().decode(ImageHistoryRecord.self, from: json)
+        changed.id = id
+        try json.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        return changed
     }
 
     /// Does nothing when the record is already gone.

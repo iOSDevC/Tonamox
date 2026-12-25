@@ -136,7 +136,8 @@ final class PlaygroundInputs {
     func use(_ record: ImageHistoryRecord) {
         prompt = record.prompt
         style = ImagePlaygroundPolicy.allowedStyles.first { $0.id == record.styleID } ?? style
-        notice = .restored(["Anything added inside Apple's sheet is not kept, so the image will differ."])
+        notice = .restored(["Anything added inside Apple's sheet is not kept, so the image will differ."]
+                           + StudioNotice.captionNotKept(record.caption))
     }
 }
 

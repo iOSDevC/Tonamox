@@ -1,0 +1,76 @@
+{
+ "id": "mflux-community/flux2-klein-4b-mflux-q4",
+ "sha": "794cd159538149ad9830848508c31f0ea7088e58",
+ "gated": false,
+ "tags": [
+  "mflux",
+  "safetensors",
+  "mlx",
+  "apple-silicon",
+  "quantized",
+  "image-to-image",
+  "flux2",
+  "base_model:black-forest-labs/FLUX.2-klein-4B",
+  "base_model:quantized:black-forest-labs/FLUX.2-klein-4B",
+  "license:apache-2.0",
+  "region:us"
+ ],
+ "pipeline_tag": "image-to-image",
+ "cardData": {
+  "license": "apache-2.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1580
+  },
+  {
+   "rfilename": "README.md",
+   "size": 2948
+  },
+  {
+   "rfilename": "text_encoder/0.safetensors",
+   "size": 2135435237
+  },
+  {
+   "rfilename": "text_encoder/1.safetensors",
+   "size": 127582075
+  },
+  {
+   "rfilename": "text_encoder/model.safetensors.index.json",
+   "size": 51332
+  },
+  {
+   "rfilename": "tokenizer/chat_template.jinja",
+   "size": 4168
+  },
+  {
+   "rfilename": "tokenizer/tokenizer.json",
+   "size": 11422650
+  },
+  {
+   "rfilename": "tokenizer/tokenizer_config.json",
+   "size": 376
+  },
+  {
+   "rfilename": "transformer/0.safetensors",
+   "size": 2145323769
+  },
+  {
+   "rfilename": "transformer/1.safetensors",
+   "size": 34727728
+  },
+  {
+   "rfilename": "transformer/model.safetensors.index.json",
+   "size": 26908
+  },
+  {
+   "rfilename": "vae/0.safetensors",
+   "size": 165107888
+  },
+  {
+   "rfilename": "vae/model.safetensors.index.json",
+   "size": 17547
+  }
+ ]
+}

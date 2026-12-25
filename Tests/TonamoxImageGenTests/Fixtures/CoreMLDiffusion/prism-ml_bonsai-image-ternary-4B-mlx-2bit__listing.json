@@ -1,0 +1,146 @@
+{
+ "id": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
+ "sha": "2c24c81b934a658ba5590cf39088ba929985b4a8",
+ "gated": false,
+ "tags": [
+  "diffusers",
+  "safetensors",
+  "ternary",
+  "1.58-bit",
+  "mlx",
+  "apple-silicon",
+  "on-device",
+  "text-to-image",
+  "diffusion",
+  "flux",
+  "prismml",
+  "bonsai",
+  "base_model:prism-ml/bonsai-image-ternary-4B-unpacked",
+  "base_model:finetune:prism-ml/bonsai-image-ternary-4B-unpacked",
+  "license:apache-2.0",
+  "diffusers:Flux2KleinPipeline",
+  "region:us"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "apache-2.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1653
+  },
+  {
+   "rfilename": "LICENSE",
+   "size": 10174
+  },
+  {
+   "rfilename": "NOTICE.md",
+   "size": 623
+  },
+  {
+   "rfilename": "README.md",
+   "size": 12424
+  },
+  {
+   "rfilename": "assets/bonsai-logo.svg",
+   "size": 510
+  },
+  {
+   "rfilename": "manifest.json",
+   "size": 4619
+  },
+  {
+   "rfilename": "model_index.json",
+   "size": 81
+  },
+  {
+   "rfilename": "scheduler/scheduler_config.json",
+   "size": 486
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/added_tokens.json",
+   "size": 707
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/config.json",
+   "size": 937
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/merges.txt",
+   "size": 1671853
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/model.safetensors",
+   "size": 2263022529
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/model.safetensors.index.json",
+   "size": 63924
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/special_tokens_map.json",
+   "size": 613
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/tokenizer.json",
+   "size": 11422654
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/tokenizer_config.json",
+   "size": 9706
+  },
+  {
+   "rfilename": "text_encoder-mlx-4bit/vocab.json",
+   "size": 2776833
+  },
+  {
+   "rfilename": "tokenizer/added_tokens.json",
+   "size": 707
+  },
+  {
+   "rfilename": "tokenizer/chat_template.jinja",
+   "size": 4168
+  },
+  {
+   "rfilename": "tokenizer/merges.txt",
+   "size": 1671853
+  },
+  {
+   "rfilename": "tokenizer/special_tokens_map.json",
+   "size": 613
+  },
+  {
+   "rfilename": "tokenizer/tokenizer.json",
+   "size": 11422654
+  },
+  {
+   "rfilename": "tokenizer/tokenizer_config.json",
+   "size": 5404
+  },
+  {
+   "rfilename": "tokenizer/vocab.json",
+   "size": 2776833
+  },
+  {
+   "rfilename": "transformer-packed-mflux/config.json",
+   "size": 619
+  },
+  {
+   "rfilename": "transformer-packed-mflux/diffusion_pytorch_model.safetensors",
+   "size": 1425271472
+  },
+  {
+   "rfilename": "transformer-packed-mflux/quantization_config.json",
+   "size": 5054
+  },
+  {
+   "rfilename": "vae/config.json",
+   "size": 821
+  },
+  {
+   "rfilename": "vae/diffusion_pytorch_model.safetensors",
+   "size": 168120878
+  }
+ ]
+}

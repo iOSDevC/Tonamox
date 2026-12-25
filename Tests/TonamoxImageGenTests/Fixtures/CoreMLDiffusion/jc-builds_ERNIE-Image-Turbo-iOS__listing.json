@@ -1,0 +1,54 @@
+{
+ "id": "jc-builds/ERNIE-Image-Turbo-iOS",
+ "sha": "b5e9753b0aafa2904f34a10c960d5b0eec319010",
+ "gated": false,
+ "tags": [
+  "gguf",
+  "text-to-image",
+  "diffusion",
+  "ernie",
+  "ernie-image",
+  "dit",
+  "turbo",
+  "quantized",
+  "on-device",
+  "ios",
+  "mobile",
+  "apple-silicon",
+  "en",
+  "base_model:baidu/ERNIE-Image-Turbo",
+  "base_model:quantized:baidu/ERNIE-Image-Turbo",
+  "license:apache-2.0",
+  "region:us"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "apache-2.0"
+ },
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "size": 1662
+  },
+  {
+   "rfilename": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+   "size": 2146497824
+  },
+  {
+   "rfilename": "README.md",
+   "size": 15389
+  },
+  {
+   "rfilename": "ae.safetensors",
+   "size": 168120878
+  },
+  {
+   "rfilename": "ernie-image-turbo-Q3_K_M.gguf",
+   "size": 3909632704
+  },
+  {
+   "rfilename": "safety_negative_prompt.txt",
+   "size": 514
+  }
+ ]
+}

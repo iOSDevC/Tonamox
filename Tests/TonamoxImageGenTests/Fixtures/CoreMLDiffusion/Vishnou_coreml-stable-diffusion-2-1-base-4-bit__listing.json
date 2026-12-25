@@ -1,0 +1,152 @@
+{
+ "id": "Vishnou/coreml-stable-diffusion-2-1-base-4-bit",
+ "sha": "c958ee5e664cd3290eb7840d69df55e6ae3ed1bb",
+ "gated": false,
+ "tags": [
+  "coreml",
+  "stable-diffusion",
+  "text-to-image",
+  "core-ml",
+  "arxiv:2112.10752",
+  "license:openrail++",
+  "region:us"
+ ],
+ "pipeline_tag": "text-to-image",
+ "cardData": {
+  "license": "openrail++"
+ },
+ "siblings": [
+  {
+   "rfilename": ".DS_Store",
+   "size": 8196
+  },
+  {
+   "rfilename": ".gitattributes",
+   "size": 1519
+  },
+  {
+   "rfilename": "README.md",
+   "size": 3933
+  },
+  {
+   "rfilename": "coreml-stable-diffusion-2-1-4-bit_split_einsum_compiled.zip",
+   "size": 687388887
+  },
+  {
+   "rfilename": "split_einsum_v2/.DS_Store",
+   "size": 6148
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/.DS_Store",
+   "size": 6148
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/TextEncoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/TextEncoder.mlmodelc/coremldata.bin",
+   "size": 848
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/TextEncoder.mlmodelc/metadata.json",
+   "size": 2860
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/TextEncoder.mlmodelc/model.mil",
+   "size": 389942
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/TextEncoder.mlmodelc/weights/weight.bin",
+   "size": 246453440
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/Unet.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/Unet.mlmodelc/coremldata.bin",
+   "size": 1281
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/Unet.mlmodelc/metadata.json",
+   "size": 3847
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/Unet.mlmodelc/model.mil",
+   "size": 3101625
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/Unet.mlmodelc/weights/weight.bin",
+   "size": 433540704
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/VAEDecoder.mlmodelc/analytics/coremldata.bin",
+   "size": 243
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/VAEDecoder.mlmodelc/coremldata.bin",
+   "size": 775
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/VAEDecoder.mlmodelc/metadata.json",
+   "size": 2552
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/VAEDecoder.mlmodelc/model.mil",
+   "size": 180097
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/VAEDecoder.mlmodelc/weights/weight.bin",
+   "size": 98993280
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/merges.txt",
+   "size": 524657
+  },
+  {
+   "rfilename": "split_einsum_v2/compiled/vocab.json",
+   "size": 862328
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/.DS_Store",
+   "size": 10244
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_text_encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+   "size": 324158
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_text_encoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+   "size": 246453440
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_text_encoder.mlpackage/Manifest.json",
+   "size": 617
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_unet.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+   "size": 2695641
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_unet.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+   "size": 433540704
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_unet.mlpackage/Manifest.json",
+   "size": 617
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_vae_decoder.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+   "size": 155810
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_vae_decoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+   "size": 98993280
+  },
+  {
+   "rfilename": "split_einsum_v2/packages/Stable_Diffusion_version_stabilityai_stable-diffusion-2-1-base_vae_decoder.mlpackage/Manifest.json",
+   "size": 617
+  }
+ ]
+}

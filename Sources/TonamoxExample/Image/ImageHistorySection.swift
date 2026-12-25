@@ -132,7 +132,7 @@ struct ImageGrid: View {
     }
 
     private func label(for item: ImageItem) -> String {
-        [item.record.spokenPrompt, item.record.positionInRun, item.record.modelName].compactMap(\.self)
-            .joined(separator: ", ")
+        [item.record.spokenPicture(caption: PictureCaption(item.record.caption)), item.record.positionInRun,
+         item.record.modelName].compactMap(\.self).joined(separator: ", ")
     }
 }

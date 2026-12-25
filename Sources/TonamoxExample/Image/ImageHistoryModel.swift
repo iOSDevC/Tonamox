@@ -11,6 +11,26 @@ nonisolated struct ImageItem: Identifiable, Equatable, Sendable {
     let isSaved: Bool
 
     var id: UUID { record.id }
+
+    /// The same image with another text over it.
+    func captioned(_ caption: PictureCaption?) -> ImageItem {
+        var changed = record
+        changed.caption = caption?.text
+        return ImageItem(record: changed, fileURL: fileURL, startImageURL: startImageURL, isSaved: isSaved)
+    }
+
+    /// The file to show and share: the image itself, or a new temporary copy with its text drawn. The image itself
+    /// stays clean, so the text can change and a model never gets it.
+    @concurrent func presentedFile() async throws -> URL {
+        guard let caption = PictureCaption(record.caption) else { return fileURL }
+        let folder = ImageRunFiles.captionedCopies(of: id)
+            .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let copy = folder.appending(path: fileURL.deletingPathExtension().lastPathComponent + ".png")
+        let png = try caption.pngData(over: fileURL)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: copy)
+        return copy
+    }
 }
 
 /// A picture an engine just wrote into its run's folder of ``ImageRunFiles``.
@@ -111,24 +131,39 @@ final class ImageHistoryModel {
         return (try? png.write(to: file)) == nil ? nil : file
     }
 
+    // MARK: Caption
+
+    /// Changes the text over a finished image without touching its file.
+    func setCaption(_ caption: PictureCaption?, of item: ImageItem) async throws {
+        if item.isSaved {
+            try await store.setCaption(caption?.text, of: item.id)
+            await reload()
+        } else if let index = sessionItems.firstIndex(where: { $0.id == item.id }) {
+            sessionItems[index] = sessionItems[index].captioned(caption)
+        }
+    }
+
     // MARK: Removing
 
     func delete(_ item: ImageItem) async throws {
         if item.isSaved {
             try await store.delete(id: item.id)
+            await Self.remove([ImageRunFiles.captionedCopies(of: item.id)])
             await reload()
         } else {
             sessionItems.removeAll { $0.id == item.id }
             let folder = item.fileURL.deletingLastPathComponent()
             let isShared = sessionItems.contains { $0.fileURL.deletingLastPathComponent() == folder }
-            await Self.remove([isShared ? item.fileURL : folder])
+            await Self.remove([isShared ? item.fileURL : folder, ImageRunFiles.captionedCopies(of: item.id)])
         }
     }
 
     /// Every saved record, damaged ones included. This session's unsaved images stay.
     func deleteAllSaved() async throws {
+        let copies = Set(savedItems.map { ImageRunFiles.captionedCopies(of: $0.id) })
         do {
             try await store.deleteAll()
+            await Self.remove(copies)
         } catch {
             await reload()
             throw error
@@ -138,7 +173,9 @@ final class ImageHistoryModel {
 
     /// Each run wrote into its own temporary folder.
     func clearUnsaved() async {
-        let folders = Set(sessionItems.map { $0.fileURL.deletingLastPathComponent() })
+        let folders = Set(sessionItems.flatMap {
+            [$0.fileURL.deletingLastPathComponent(), ImageRunFiles.captionedCopies(of: $0.id)]
+        })
         sessionItems = []
         await Self.remove(folders)
     }

@@ -407,12 +407,12 @@ public final class CoreMLDiffusionEngine: Sendable {
         }
     }
 
-    static func pngData(of image: CGImage) throws -> Data {
+    static func pngData(of image: CGImage, metadata: CGImageMetadata? = nil) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw OnDeviceImageGenError.generationFailed("Could not create a PNG.")
         }
-        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationAddImageAndMetadata(destination, image, metadata, nil)
         guard CGImageDestinationFinalize(destination) else {
             throw OnDeviceImageGenError.generationFailed("Could not encode a PNG.")
         }
