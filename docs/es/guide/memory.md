@@ -3,8 +3,8 @@ layout: docs
 title: Gestión de la memoria
 description: "Cómo gestiona Tonamox la RAM en iOS y macOS: caché LRU, presión de memoria y prevención de cierres por falta de memoria."
 lang: es
-source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
-source_hash: 5f4078ea0ee27d10
+source_rev: 1699133ff6f64cc45d4ee68eeb62b9ac90353b53
+source_hash: 416758d39509eac9
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -25,7 +25,7 @@ search_exclude: true
 
 Los LLM en el dispositivo pueden consumir mucha RAM. Tonamox tiene varias capas de protección contra los cierres por falta de memoria (jetsam en iOS):
 
-1. **`HardwareAnalyzer`**: señala los modelos que no caben (solo análisis). Quien lo hace cumplir es `ModelManager.load`, que rechaza de entrada un modelo `.tooLarge` lanzando `TonamoxError.modelTooLarge` **antes** de descargarlo o de arriesgarse a que jetsam cierre la app a mitad de la carga.
+1. **`HardwareAnalyzer`**: señala los modelos que no caben (solo análisis). Quien lo hace cumplir es `ModelManager.load`, que rechaza de entrada un modelo `.tooLarge` lanzando `TonamoxError.modelTooLarge` **antes** de descargarlo o de arriesgarse a que jetsam cierre la app a mitad de la carga. En iPhone y iPad rechaza de la misma forma un GGUF que solo funcionaría cargando por capas y, con `UnsupportedGGUFChipError`, cualquier GGUF en un chip anterior al A13 (consulta [Requisitos]({{ '/guide/installation' | relative_url }}#requirements)).
 2. **Caché LRU de `ModelManager`**: expulsa el modelo que lleva más tiempo sin usarse cuando hace falta RAM.
 3. **`MemoryBudgetManager`** (solo en el backend de carga por capas): comprueba la memoria disponible cada 32 tokens durante la generación y se detiene antes si la RAM llega a un nivel crítico. Cuando el sistema operativo responde que el dato es *desconocido*, que en iOS es exactamente lo que ocurre cuando el proceso está en su límite de jetsam o lo supera, se trata como **presión**, nunca como «hay de sobra». llama.cpp con carga completa y MLX no comprueban la memoria durante la generación.
 4. **`BackgroundLifecycle`**: cuando una app de iOS pasa a segundo plano, cancela todas las generaciones locales en curso (texto e imágenes con Core ML) y rechaza las nuevas hasta que la app regresa. Se instala cuando se carga un modelo. Consulta [Ciclo de vida en segundo plano](#background-lifecycle-ios).
@@ -130,21 +130,21 @@ Si la memoria llega a un nivel crítico durante la generación (se comprueba cad
 En el iPhone o iPad en el que se ejecuta la app, el presupuesto es el límite de memoria de la app, que lee `HardwareProfile.memoryLimitBytes()`: `os_proc_available_memory()` más el `phys_footprint` de la app (`task_vm_info`), con un tope del 74 % de la RAM física. `<os/proc.h>` define `os_proc_available_memory()` como el límite menos `phys_footprint`, así que la suma es el propio límite. El tope existe porque un iPad de 8 GB informó de 8142 MiB disponibles.
 
 - `HardwareProfile.current().availableMemoryGB` contiene esta cifra en iOS, así que `DevicePreset.thisDevice()` (Model Finder, `tonamox models check`), `HardwareAnalyzer.assess` y el rechazo de `ModelManager.load` coinciden, y un veredicto no empeora mientras hay un modelo cargado.
-- Como el límite no se reduce, `ModelManager.load` le resta la memoria estimada de los modelos que mantiene en caché: cuando el modelo nuevo sería «Demasiado grande» (Too Large) junto a ellos, primero se expulsan los que llevan más tiempo sin usarse, y la carga solo se rechaza cuando el modelo es «Demasiado grande» por sí solo.
+- Como el límite no se reduce, `ModelManager.load` le resta la memoria estimada de los modelos que mantiene en caché: cuando el modelo nuevo sería «Demasiado grande» (Too Large) junto a ellos, o solo funcionaría cargando por capas, primero se expulsan los que llevan más tiempo sin usarse, y la carga solo se rechaza cuando el modelo no cabe por sí solo.
 - Lo que queda en este momento, `HardwareProfile.availableMemoryBytes()`, sigue siendo la base de las comprobaciones de seguridad: la comprobación de presión de la carga por capas, el tamaño de la caché de `ModelManager`, el control de memoria de las imágenes con Core ML y la ventana de contexto (la caché KV se reserva además de lo que la app ya ocupa).
 - Cuando iOS responde que el dato es desconocido (en el límite de jetsam, o si no es una app), `memoryLimitBytes()` devuelve `nil`, `current()` muestra el 60 % de la RAM a título informativo y `thisDevice()` lo etiqueta como estimación. Las comprobaciones de seguridad siguen tratando el dato desconocido como presión.
 - El límite incluye lo que la app ya usa para todo lo demás, así que un modelo calificado como «Justo» (Marginal) respecto al límite puede superarlo en esa cantidad.
 - Memoria de Metal y del Neural Engine: `<mach/task_info.h>` separa la memoria etiquetada como gráfica y neuronal en registros que cuentan para el footprint y registros que no, así que las reservas etiquetadas de la GPU y del ANE cuentan para `phys_footprint` salvo que quien las reserva las marque como excluidas (no-footprint). Qué reservas de Metal y del ANE van a cada registro no está documentado y no se midió en un dispositivo.
 
-Lo que cabe en la práctica depende mucho más de los **entitlements** que del dispositivo, porque son los que fijan el presupuesto de la app. La carga por capas solo se ofrece mientras en la RAM todavía quepa en caché un tercio de los pesos; por debajo de eso, llama.cpp los vuelve a leer del almacenamiento en cada token y la velocidad de decodificación se desploma.
+Lo que cabe en la práctica depende mucho más de los **entitlements** que del dispositivo, porque son los que fijan el presupuesto de la app. Las dos columnas centrales se rechazan en iPhone y iPad: la carga por capas es solo para Mac. Un GGUF solo se califica como «Por capas» (Streaming) mientras en la RAM todavía quepa en caché un tercio de los pesos; por debajo de eso, llama.cpp los vuelve a leer del almacenamiento en cada token y la velocidad de decodificación se desploma.
 
-| Presupuesto de la app | Se cargan por capas | Rechazados | Notas |
+| Presupuesto de la app | Calificados «Por capas» | Calificados «Demasiado grande» | Notas |
 |-----------|---------|---------|-------|
-| ~1.5 GB (sin entitlement) | hasta ~4.5 GB de pesos (Qwen3.5 9B en Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B y mayores** | el argumento más fuerte para añadir ambos entitlements |
+| ~1.5 GB (sin entitlement) | hasta ~4.5 GB de pesos (Qwen3.5 9B en Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B y mayores** | los GGUF de hasta ~1 GB de pesos se cargan completos; el argumento más fuerte para añadir ambos entitlements |
 | ~3 GB (dispositivo de 6 GB, con entitlements) | hasta ~9 GB de pesos (8B, 9B, E4B, Muse Glimmer 1.5 30B en IQ2_XXS) | ningún GGUF del catálogo; 32B Q4+ | los GGUF de hasta ~2.5 GB de pesos se cargan completos; Inkling 2 Mini se carga con sus expertos en la CPU |
 | ~4.5 GB (dispositivo de 8 GB, con entitlements) | hasta ~13.5 GB (el mismo grupo) | ningún GGUF del catálogo; 32B Q4+ | Qwen3.5 4B y Gemma 4 E2B también se cargan completos |
 
-Calculado a partir del catálogo que se distribuye, con las reglas de encaje actuales (la carga por capas necesita RAM para un tercio de los pesos); su GGUF más grande tiene 7.4 GB de pesos. Un 32B Q4 (18 GB de pesos, no está en el catálogo) se rechaza hasta un presupuesto de ~6 GB; con la estimación de ~6.4 GB de `iphone-17-pro` se califica como «Por capas» (Streaming).
+Calculado a partir del catálogo que se distribuye, con las reglas de encaje actuales (la carga por capas necesita RAM para un tercio de los pesos); su GGUF más grande tiene 7.4 GB de pesos. Un 32B Q4 (18 GB de pesos, no está en el catálogo) se califica como «Demasiado grande» hasta un presupuesto de ~6 GB y como «Por capas» con la estimación de ~6.4 GB de `iphone-17-pro`, con la que los GGUF del catálogo de hasta ~5.3 GB de pesos se cargan completos.
 
 ### macOS
 {: id="macos" }

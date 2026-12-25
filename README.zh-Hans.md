@@ -1,4 +1,4 @@
-<!-- source_rev: 7e9ff333272f58749081c353ead5b00612585326 source_hash: 116a61a13f67356d source_date: 2026-12-23 -->
+<!-- source_rev: f77285e970f1cf77078ad85d3b4ea6ef338bcf47 source_hash: d2e7a7c73b96fe45 source_date: 2026-12-25 -->
 
 [English](README.md) · [Español](README.es.md) · [한국어](README.ko.md) · [简体中文](README.zh-Hans.md)
 
@@ -13,7 +13,7 @@
 
 > 在2026年10月之前，TONAMOX以AuraLocal的名称发布。磁盘上的文件夹保留`AuraLocal`名称（`<Application Support>/AuraLocal/…`、`Caches/AuraLocal/…`），以便继续读取早期构建版本下载的模型、对话和缓存。
 
-适用于iOS/macOS/visionOS的轻量级设备端LLM和VLM Swift软件包。可运行Qwen3.5、Gemma 4、LFM3、Granite 4.2、MiniCPM5等模型，默认在本地私密运行（除非你主动启用向云端的转交（escalation），否则不需要API密钥）。同时支持MLX（Apple芯片的GPU）和llama.cpp/GGUF，后者最大支持70B，包括面向内存受限设备的逐层运行（layer streaming）。
+适用于iOS/macOS/visionOS的轻量级设备端LLM和VLM Swift软件包。可运行Qwen3.5、Gemma 4、LFM3、Granite 4.2、MiniCPM5等模型，默认在本地私密运行（除非你主动启用向云端的转交（escalation），否则不需要API密钥）。同时支持MLX（Apple芯片的GPU）和llama.cpp/GGUF，后者最大支持70B，包括在Mac上逐层运行（layer streaming）内存放不下的模型。
 
 > **此分支目前还无法从全新克隆构建**：它需要一个尚未发布的LocalLLMClient复刻（fork）。请参阅[安装](#installation)。
 
@@ -27,7 +27,8 @@
 - **iOS 18+** / **macOS 15+** / **visionOS 2+**
 - **Xcode 16.3+**（Swift 6.1：LocalLLMClient 0.5.0和mlx-swift-lm 3.31.3声明的tools-version为6.1）；构建`TonamoxAppleIntelligence`和`TonamoxAgents`需要**Xcode 27**（iOS 27 / macOS 27 SDK），这两个模块导入FoundationModels，运行时需要iOS 27 / macOS 27 / visionOS 27；构建`TonamoxImageGen`和`tonamox` CLI需要**Xcode 26.4+**（26.4 SDK），两者都使用`ImagePlaygroundOptions`
 - **Swift 6.1+**（启用C++互操作模式，llama.cpp需要它）
-- `Increased Memory Limit`**和**`Extended Virtual Addressing`权限（entitlement）（大于500 MB的模型两者都需要；有了第二项，mmap/逐层运行才能在iOS上真正起作用）
+- **iPhone和iPad上的GGUF模型：需要A13或更新的芯片，在iPad上也可以是M1或更新的芯片**。iPhone XS、XS Max和XR（A12），以及配备A10、A12、A12X或A12Z的iPad，没有此分支的llama.cpp iOS构建所使用的ARM点积（dot product）指令，因此GGUF会在下载之前被拒绝（尚未在这类设备上试过）。MLX模型、远程模型，以及系统提供时的Apple Intelligence都不需要该指令
+- `Increased Memory Limit`**和**`Extended Virtual Addressing`权限（entitlement）（大于500 MB的模型两者都需要；有了第二项，iOS才能将大型模型文件映射到内存）
 
 > **注意**：C++互操作性要求意味着，所有导入`TonamoxCore`或任何基于它构建的模块的target都必须在其`Package.swift`的`swiftSettings`中启用`.interoperabilityMode(.Cxx)`。在Xcode的App target中，请将构建设置设为`SWIFT_OBJC_INTEROP_MODE = objcxx`（`Examples/ModelFinder/project.yml`就是这样做的）。
 

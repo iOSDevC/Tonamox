@@ -3,9 +3,9 @@ layout: docs
 title: 图像生成
 description: "在iPhone和Mac上使用Core ML Stable Diffusion从文本或图片生成图像，经同意后使用Apple的图乐园（Image Playground），并在macOS上通过mflux使用FLUX + lora.safetensors。"
 lang: zh-Hans
-source_rev: edf25bfc2944d47be876866d8067fa38eef51191
-source_hash: cb61a760ce5f2a38
-source_date: "2026-12-24"
+source_rev: 742c58c181b681fdabe5e8b6bceea04b47ce8b3e
+source_hash: 2aee6998c9a79f4e
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -44,6 +44,8 @@ await engine.unload()                            // free the pipeline; the next 
 ```
 
 示例App（TonamoxExample和TonamoxImage）的“**Image**”标签页运行此引擎。在iOS上，它的分段为“**On device**”和“**Apple**”（图乐园）；在macOS上为“**FLUX (mflux)**”和“**Stable Diffusion (Core ML)**”。“**Model**”选择器列出内置模型和从Hugging Face采用的每个模型，每行显示Ready或Not downloaded；“**Find on Hugging Face…**”会打开搜索，并针对每个仓库和每个文件夹给出结论（请参阅[Hugging Face上的其他模型](#other-models-from-hugging-face)）。它会检查所有结果，先列出可以正常运行的仓库，再列出运行时有注意事项的仓库；“**Compatible only**”默认开启，会隐藏无法运行的仓库并显示其数量。选择一个模型会应用其步数、引导系数（guidance）和计算单元。该标签页会在下载前询问，并显示大小和许可证；在“**Advanced**”下提供负面提示词、步数、引导系数、种子、每次运行的图像数量、计算单元和内存模式（步数为1–50，因此也适合步数较少的模型：turbo类名称为4，LCM为8）。轻点图像可查看其设置，并可使用“**Share**”。只有当App声明了`NSPhotoLibraryAddUsageDescription`时，共享面板中的“**存储图像**”（Save Image）才会将图像添加到“照片”，示例App已声明。“**Delete**”（如果Hugging Face模型未完整下载，则为“**Remove**”）会移除所采用的模型及其文件，并选择内置模型。在引擎能够运行的设备上，“**Use this model**”（随后在显示大小和许可证的提示中选择“**Use**”）会添加并选择该模型，如果设备上还没有该版本，则会下载它；在模拟器中，它只添加并选择模型，不会下载任何内容，而且那里的内存适配结论使用的是Mac的内存。起始图像、提示词辅助选项和历史记录请参阅[示例App的Image标签页](#the-image-tab-in-the-example-apps)。
+
+搜索栏为空时，最先显示“**Suggested**”部分（`ImageModelSuggestion.runnable`）：五个Core ML仓库，分别适合一般用途、照片、较少步数、较小的下载和故事插图。它们是在2026-12-25根据文件列表、元数据和模型卡片挑选的；按照检查器的规则，它们可在内存预算为6.0 GB的iPhone 17 Pro Max上运行，其中两个有注意事项。这些模型都没有实际运行过，也都无法在图像中写出可读的文字。建议列表本身不会向Hugging Face请求任何内容；打开界面时开始的搜索则会，而且在显示该部分期间，搜索结果会略去建议的仓库。打开某一行会像检查其他仓库一样检查该仓库，并由得出的结论决定“**Use this model**”是否可用。“**Can't run here yet**”（`ImageModelSuggestion.awaitingEngine`）列出四个较新的图像模型，它们需要另一种引擎，因此目前还无法使用。根据模型卡片，ERNIE-Image-Turbo可写出可读的文字，FLUX.2 klein可编辑图像；另外两个没有声明这两种能力。它们在此处没有下载选项，只有原因和指向模型卡片的链接；“**Compatible only**”打开时，它们一开始是折叠的，只显示数量。
 
 <img src="{{ '/media/screenshots/image-start.png' | relative_url }}" alt="TonamoxImage界面，包含On device和Apple两个分段，以及一个未下载的Stable Diffusion模型；一条提示说明它在模拟器中无法生成图像" width="280">
 
@@ -108,6 +110,7 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
 ```
 
 - **搜索**。`search(_:limit:)`运行三个查询：按`coreml`标签、按`core-ml`标签，以及按名称（附加“coreml”）查询，因此带有任一标签或没有标签的仓库都会出现。只用普通词语是行不通的：排在最前面的结果全是diffusers仓库。粘贴仓库URL时，会搜索其id。它只保留文件名表明存在可加载文件夹的仓库，或文件名表明因某个Core ML特有的原因而不受支持的仓库。空查询会列出下载次数最多的仓库。`hit.verdict(report:inspectionFailed:)`返回最佳文件夹的结论，在检查仓库之前返回`nil`；`CompatibilityVerdict.sections(of:verdict:)`按该结论对结果分组，最好的排在最前。`inspect(_:on:)`接受任何`owner/repo`或仓库URL，无论搜索是否列出；对于粘贴的仓库，示例App的查找界面会提供“**Inspect**”。
+- **建议的模型**。`ImageModelSuggestion`是静态数据，在`checkedOn`所示的日期读取：仓库的`id`、`displayName`、`purpose`、`licenseSummary`（`licenseName`和`licenseNote`）以及`cardURL`。它的`availability`类型为`ImageModelSuggestion.EngineSupport`，值为`.coreML(downloadBytes:acceptsPicture:)`或`.missing(reason:filesBytes:statedMemoryGB:)`。建议并不是结论：请将其`inspectableRepoID`传给`inspect(_:on:)`；没有引擎能运行该模型时，它为`nil`。`memoryProblem(budgetGB:)`说明模型卡片所述的内存何时超出预算，`removingSuggested(from:)`从搜索结果中去掉`runnable`中的仓库。
 - **布局（仅根据文件名）**。文件夹需要包含`TextEncoder.mlmodelc`、`Unet.mlmodelc`或两个`UnetChunk1/2.mlmodelc`、`VAEDecoder.mlmodelc`、`vocab.json`和`merges.txt`，并且每个模型目录都包含`coremldata.bin`、`model.mil`和`weights/weight.bin`。如果文件夹同时包含完整的Unet及其分块，则只下载分块，因为流水线使用的是分块。`SafetyChecker`和ControlNet模型从不下载，完整的`VAEEncoder.mlmodelc`则只在你要求时下载（其大小见`imageEncoderBytes`）。这项工作由`CoreMLDiffusionLayout`完成。
 - **规则（根据`metadata.json`）**。`CoreMLDiffusionRules`会阻止以下情况：转换时未包含无分类器引导（classifier-free guidance）的Unet（batch为1）、图像修补（inpainting）和instruct-pix2pix的Unet、SDXL、有状态的Unet、ControlNet残差等额外输入、要求的OS版本高于设备所运行的版本、非正方形输出、在iPhone的神经网络引擎（Neural Engine）上使用1 GiB或更大的未分块fp16 Unet、v-prediction模型、位于仓库根目录的文件夹，以及访问受限的仓库。ORIGINAL注意力属于注意事项：它在GPU上运行。LCM名称属于注意事项（运行时没有LCM调度器）；turbo、lightning、Hyper-SD、DMD和TCD名称会将步数设为4，引导系数设为1.0，LCM则为8和1.0（估算值）。许可证缺失或为`other`，或者标为非商业（`nc`）或`community`，属于注意事项。如果探测被跳过或失败，结论为“**未知**”（Unknown），绝不会是“**可运行**”；访问受限的仓库不会被探测，结论为“**无法运行**”（Won't run）。每项检查结果都是一个`CompatibilityFinding`，其`rule`为它的id（`R1`…`R19`、`FIT`）。
 - **内存**。结论使用引擎的估算值，即文件夹所列确切字节数的2.2倍，但会将其与设备预算比较（`HardwareAnalyzer.fitLevel(forWeightsBytes:kind: .diffusion, profile:)`）：在iPhone上为App的全部内存上限，在Mac上为Metal工作集上限。引擎则将其与加载时的可用内存比较（`HardwareProfile.availableMemoryBytes()`，不包括App已占用的内存），因此评为“**Fits**”或“**Tight**”的文件夹仍可能被拒绝，并抛出`.insufficientMemory`。2.2这一系数是在FLUX上实测的，而不是在Core ML上，因此在这里只是估算值。相对于`DevicePreset.iPhone17Pro`的预算（6.4 GB，第三方数据），fp16 SD 2.x文件夹（约2.5 GB）的结果为“**Tight**”；只有在设备上运行才能得出真实的峰值。
@@ -289,6 +292,7 @@ try await store.deleteAll()
 - **内容**。每张图像一个文件夹：PNG、起始图像（如果有），以及`record.json`，其中包含输入的提示词和实际发送的提示词、模型、修订版本、种子和设置。PNG按原样拷贝，包括元数据；其他格式会转换为PNG。对于没有起始图像的运行，请将`nil`作为`startImagePNG`传入，并省略`strength`。
 - **不会自动移除**。图像数量没有上限。请显示`totalBytes()`，并提供删除选项。
 - **锁定的设备**。这些文件向iOS请求“未打开文件的保护”（complete unless open）保护类别，因此设备锁定时无法读取它们。`records()`会略去它无法读取的内容：请在App变为活跃状态时再次调用它。尚未在iPhone上检查。
+- **图像上的文字**。Stable Diffusion 1.x和2.x无法写出可读的字母，因此请将文字绘制在完成的图像上：`try PictureCaption("Madrid, 2026")?.pngData(over: file)`返回一份副本，其右下角有一行很小的文字，并带有轮廓线，在深色和浅色部分上都能看清。该副本是方向已校正的PNG，并保留文件的元数据。它会解码整张图像，因此请在主actor之外调用；`drawn(on:)`对`CGImage`执行同样的操作。空白文字得到`nil`，`PictureCaption.text`中的换行会变为空格。宽度超过图像一半的文字最多会缩小15 %；如果仍然放不下，末尾会变为“…”；`isTruncated(width:height:)`可在绘制之前告知这一点。存储的PNG不含文字，文字保存在`ImageHistoryRecord.caption`中；之后可用`setCaption(_:of:)`更改，或传入`nil`将其移除。没有此字段的App版本仍会列出该图像，只是不显示文字。
 - **引擎**。`ImageHistoryRecord.Engine`为`.coreML`、`.flux`、`.imagePlayground`或`.unknown(String)`，最后一项用于由更新版本写入的记录。
 
 ## 示例App的Image标签页
@@ -296,6 +300,7 @@ try await store.deleteAll()
 
 - **起始图像（仅限Core ML）**。可从“照片”（iOS）或文件中选择；只使用其中央的正方形区域。“**How much to change**”的范围为5%到95%，并显示将运行多少步。该部分提供图像编码器的下载并显示其大小，下载之前会先询问。选择图片后，如果缺少编码器、模型无法从图片开始生成，或按当前设置一步也不会运行，“**Generate**”将不可用，其下方会显示原因。使用较早版本添加的模型会提示它无法从图片开始生成；请通过“**Find on Hugging Face…**”重新添加它。
 - **提示词辅助选项（仅限Core ML）**。风格预设和“**Light, framing, lens, mood**”下的选项只会向提示词添加词语，“**Text sent to the model**”会显示结果。如果结果超出模型读取的长度，会出现警告。添加的词语位于末尾，因此会最先被忽略。
+- **图像上的文字（Text on the picture）**。可选，是一行简短的文字，由App而不是模型以很小的字号写在右下角。可在使用Core ML生成之前输入，也可之后在列表中任何图像的详细信息中添加、更改和移除。大图和你共享的内容带有文字；缩略图和存储的文件没有，Mac上的“**Reveal in Finder**”显示的也是该存储文件。对于Core ML图像，“**Use these settings**”会恢复这行文字；FLUX界面和Apple界面会说明它们不保留文字。请勿将共享的副本用作起始图像：模型会将其中的字母变成符号。
 - **历史记录**。所有引擎的图像共用一个列表。“**Save to history**”默认打开。关闭后，新图像会标为“**Not saved**”：App关闭时，它们会从列表中消失，其文件最迟在App再次打开时删除。“**Use these settings**”会填写表单，并说明哪些内容无法恢复。“**Generate again**”会使用同一种子重复该次运行，包括其中的所有图像。“**Delete all saved images…**”不会影响未保存的图像。
 - **图乐园**。历史记录只保留发送到Apple面板的提示词和风格；该面板不报告种子，因此对于这些图像，“**Generate again**”不可用。
 - **离开App**。在iPhone和iPad上，离开App或锁定屏幕会停止设备端的运行。随后会出现提示“**The image was not finished**”，并提供“**Generate again**”，它会使用相同的设置和种子从第一步重新开始。如果iOS关闭了App，该选项就会消失。运行期间屏幕会保持常亮。在Mac上，进入后台或关闭窗口后，运行仍会继续。

@@ -3,8 +3,8 @@ layout: docs
 title: 后端
 description: "Tonamox的双后端架构如何针对每个模型和每台设备，在MLX与llama.cpp/GGUF之间作出选择。"
 lang: zh-Hans
-source_rev: df53ae49cbb4333cb8e6f61a6fffc0169366dbd4
-source_hash: 95c8f5f2de0f9874
+source_rev: 3f5f9cee78578e9f5aff1c717ea565ff9c7c6bb7
+source_hash: ae4f82043477dc5e
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -29,7 +29,7 @@ Tonamox在内部使用两个运行引擎，由`BackendRouter`自动选择：
 |---------|--------|---------|-----------|---------|
 | `MLXBackend` | mlx-swift | `.mlx` | iOS设备 + macOS（不包括模拟器） | 约1 – 20 GB |
 | `LlamaCppBackend` | llama.cpp | `.gguf` | iOS + macOS，模型能放入内存时 | 约1 – 40 GB |
-| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS，模型放不进内存时；面向Mac（在iPhone和iPad上，仅当你直接加载该模型时） | 7B–8B模型约1 GB |
+| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | macOS，模型放不进内存时；iPhone、iPad和Vision Pro会拒绝该模型 | 7B–8B模型约1 GB |
 
 三者都实现同一个`InferenceBackend`协议，因此无论运行的是哪个后端，你的代码都完全相同。每次生成之后，`Tonamox.lastGenerationStats`会报告token数和计时：MLX直接提供其运行引擎的计数；llama.cpp后端自行对流式输出计时，并根据渲染后的文本估算提示词的token数，带有工具时，输出的token数也是估算的（请参阅[生成统计]({{ '/api/core' | relative_url }}#generation-stats)）。
 
@@ -62,17 +62,23 @@ model.format == .mlx
       (load throws "MLX models can't run on the iOS Simulator")
 
 model.format == .gguf
+    iPhone or iPad with a chip before the A13
+        → UnavailableBackend  (load throws UnsupportedGGUFChipError; ModelManager.load throws it before the download)
     mixture of experts that fits only with its experts on the CPU
         → LlamaCppBackend  (fitLevel is .marginal; the rest of the weights go to Metal)
     an expert cache is set and the model does not fit even with its experts on the CPU
         → UnavailableBackend  (load throws ExpertCacheError.tooLarge)
     fitLevel == .excellent / .good / .marginal
         → LlamaCppBackend  (full model loaded; Metal on device, CPU in the Simulator)
-    fitLevel == .streamingRequired
-        → LayerStreamingBackend  (mmap; Metal on device, CPU in the Simulator)
+    fitLevel == .streamingRequired, on macOS
+        → LayerStreamingBackend  (mmap; Metal)
+    fitLevel == .streamingRequired, on iOS, iPadOS or visionOS
+        → UnavailableBackend  (load throws TonamoxError.modelTooLarge; ModelManager.load throws it before the download)
     fitLevel == .tooLarge
         → LlamaCppBackend  (ModelManager.load refuses it first with TonamoxError.modelTooLarge)
 ```
+
+关于因逐层运行而拒绝，有两点细节。专家放在CPU上就能放下的混合专家模型绝不会因此被拒绝；使用`experts: .cpu`或`.cpuFirstLayers(n)`的加载也不会，因为它们从不逐层运行。此外，在iPhone和iPad上，如果GGUF的条目没有大小（例如`.localFile`），则根据从其文件头读取的大小来判断。
 
 如需查看某个模型在当前设备上会使用哪个后端：
 
@@ -81,10 +87,10 @@ import TonamoxCore
 
 let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp        when the whole file fits the device budget
-// → .layerStreaming  when only streaming fits
+// → .layerStreaming  when only streaming fits (macOS only)
 ```
 
-`recommendedBackend`只回答*使用哪个引擎*，不回答*内存是否足够*：对于`.tooLarge`的GGUF，它仍会报告`.llamaCpp`。请先检查`HardwareAnalyzer.assess(model).fitLevel.isRunnable`。
+`recommendedBackend`只回答*使用哪个引擎*，不回答*内存是否足够*：对于`.tooLarge`的GGUF，它仍会报告`.llamaCpp`；对于在iPhone或iPad上只能逐层运行的GGUF也是如此。请先检查`HardwareAnalyzer.assess(model).fitLevel.on(.current).isRunnable`。
 
 ---
 
@@ -278,7 +284,7 @@ llama.cpp在创建上下文时就固定了语法，因此已加载模型的上�
 ## 逐层运行后端
 {: id="layer-streaming-backend" }
 
-用于过大而无法整体加载、但通过逐层运行条件检查（`.streamingRequired`）的`.gguf`模型。它面向Mac：在iPhone和iPad上，兼容性检查器和模型建议会将这类模型报告为无法运行，只有当你直接加载它时，才会逐层运行（请参阅[内存适配级别]({{ '/guide/models' | relative_url }}#fit-levels)）。
+用于过大而无法整体加载、但通过逐层运行条件检查（`.streamingRequired`）的`.gguf`模型。只有Mac使用它：在iPhone、iPad和Vision Pro上，兼容性检查器和模型建议会将这类模型报告为无法运行，`ModelManager.load`会在下载之前拒绝它（请参阅[内存适配级别]({{ '/guide/models' | relative_url }}#fit-levels)）。下文的iPhone数值描述的是该后端本身；Tonamox在iPhone上不使用它。
 
 **工作原理**：
 
@@ -304,7 +310,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 - 在[性能测试]({{ '/guide/benchmarks' | relative_url }})中的iPhone和iPad上，约为每秒2–6个token（仅供参考；未在Mac上测量）
 - `MemoryBudgetManager`每32个token检查一次可用内存（在iOS上使用`os_proc_available_memory()`，在macOS上使用内核的VM统计数据），如果内存达到临界状态，则提前停止
 
-**使用时机**：对`HardwareAnalyzer`评为`.streamingRequired`的GGUF模型调用`ModelManager.load`时。
+**使用时机**：在Mac上，对`HardwareAnalyzer`评为`.streamingRequired`的GGUF模型调用`ModelManager.load`时。
 
 ### 内存预算（6 GB iPhone上的7B Q4_K_M）
 {: id="memory-budget-7b-q4_k_m-on-6-gb-iphone" }
@@ -342,11 +348,11 @@ Total peak footprint: small and roughly constant, whatever the model's size
 
 | | macOS | iOS |
 |---|---|---|
-| GGUF后端 | 取决于内存适配：放得下时使用`LlamaCppBackend`，否则使用`LayerStreamingBackend` | 规则相同。预算约为3 GB时（6 GB iPhone，具备权限），目录中权重不超过约2.5 GB的GGUF会完整加载，更大的则逐层运行（Inkling 2 Mini在加载时将其专家放在CPU上） |
+| GGUF后端 | 取决于内存适配：放得下时使用`LlamaCppBackend`，否则使用`LayerStreamingBackend` | 放得下时使用`LlamaCppBackend`，否则拒绝加载。预算约为3 GB时（6 GB iPhone，具备权限），目录中权重不超过约2.5 GB的GGUF会完整加载，更大的则被拒绝（Inkling 2 Mini在加载时将其专家放在CPU上） |
 | GPU层数 | 所有层（llama.cpp的默认设置） | 在设备上为所有层；在模拟器中为0 |
-| 上下文窗口 | 完整加载：根据内存得出，1024–32768；逐层运行：4096，内存紧张时减少到1024/512 | 完整加载：根据内存得出，1024–8192；逐层运行：2048，减少到1024/512 |
-| 线程数 | ≤8（完整加载）/ ≤6（逐层运行） | ≤4（完整加载）/ ≤3（逐层运行） |
-| 可行的最大模型 | 70B（在64 GB Mac约48 GB的预算估算值下完整加载） | 32B（在`iphone-17-pro`约6.4 GB的估算值下逐层运行）；约3 GB时为14B |
+| 上下文窗口 | 完整加载：根据内存得出，1024–32768；逐层运行：4096，内存紧张时减少到1024/512 | 根据内存得出，1024–8192 |
+| 线程数 | ≤8（完整加载）/ ≤6（逐层运行） | ≤4 |
+| 可行的最大模型 | 70B（在64 GB Mac约48 GB的预算估算值下完整加载） | 目录中权重不超过约5.3 GB的GGUF（在`iphone-17-pro`约6.4 GB的估算值下完整加载）；约3 GB时不超过约2.5 GB。混合专家模型可以更大，其专家放在CPU上 |
 | 后台推理 | 继续运行 | 进入后台时取消；调用会抛出`GenerationInterrupted`，其中包含到目前为止的文本 |
 
 ---

@@ -37,6 +37,14 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   ignores the end of it.
 - **Image history.** `ImageHistoryStore` keeps images on the device with their prompt, model, seed, settings and start
   picture (`ImageHistoryRecord`), outside backups. Nothing is removed automatically.
+- **Text on the picture.** `PictureCaption` draws one very small line in the bottom right corner of a finished image,
+  in a copy: Stable Diffusion 1.x and 2.x can't write legible letters. `ImageHistoryRecord.caption` keeps the text and
+  `ImageHistoryStore.setCaption(_:of:)` changes it; the stored PNG stays without it. The Image tab has the field
+  before a Core ML run and in the details of every image, and what you share has the text. Not tried on an iPhone.
+- **Suggested models.** The Hugging Face search of the Image tab opens with five Core ML models and, apart, four newer
+  ones (`ImageModelSuggestion.runnable` and `.awaitingEngine`). None of the suggested models was run: they were chosen
+  from their file listings, metadata and model cards. The four newer ones need another engine and cannot be used yet;
+  they show the reason and a link to the model card, with no download.
 - **mflux.** Cancelling the task that runs `MFluxEngine.generate` now stops mflux and throws `CancellationError`.
   `ImageGenResult.seed` is new, and the engine picks a seed when the request has none. `removesMetadata` (off by
   default) removes the prompt, seed and LoRA paths that mflux writes inside each PNG.
@@ -71,6 +79,23 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### TonamoxTerminal: chat, models and downloads
 
+- **A chat that cannot be saved asks before you leave it.** Starting a new or a temporary chat, or opening one from the
+  history, saves the current one first. If that save is refused, Tonamox Remote asks “Leave without saving this
+  conversation?”, says why and offers **Retry**, **Leave Without Saving** and **Cancel**; before, the unsaved turns were
+  lost without a word. **History: Delete All** also says when the open conversation has no saved copy. In the four
+  languages; the Korean and Chinese texts were not reviewed by a native speaker, and the dialog was not seen on screen.
+- **Changed: a Test Mode question no longer stops the chat from being saved.** Only the turns of a question sent from a
+  chip, up to the next prompt, are left out of the saved copy.
+- **`kill` to every process asks first.** `kill -9 -1`, with the signal written in any way, gets the same warning as the
+  other dangerous commands before it is typed over USB or Bluetooth or copied, and the Mac helper checks it too
+  (`RiskyRule.killEveryProcess`). `kill -1 1234` does not ask. A target from a substitution (`kill $(…) -1`) is missed,
+  and copying or exporting such a reply from a capability report is unchanged. Update the helper and the app together:
+  an older app shows the bare id of the new warning.
+- **GGUF models that cannot run on this iPhone say so.** On a chip before the A13 the model cards of Tonamox Remote,
+  TonamoxUI's list and downloads, and `ModelDownloadPlaceholder` say that GGUF needs a newer chip, and no new download
+  starts; a download paused by an older version still shows **Resume** and is refused on the tap. See Breaking changes. On iPhone and iPad a GGUF that would only run by layer streaming now
+  reads “Too Large” in TonamoxUI's `ModelSection`, not “Streaming”, and the placeholder shows the reason instead of
+  **Download**. TonamoxUI's Vision tab leaves out downloaded models that cannot load now.
 - **Hugging Face search past the request limit.** Hugging Face allows 500 API requests every 5 minutes from one
   network address, and a search with its checks spends about 40. After an HTTP 429 the search in Tonamox Remote, the Core
   ML model finder of Tonamox Image and TonamoxUI's `HFModelSearchList` stop asking, say when they will try again and retry
@@ -641,6 +666,25 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Breaking changes
 
+- **GGUF models on iPhone and iPad need a chip with ARM's dot-product instruction: A13 or later, or M1 or later on
+  iPad.** The iOS build of llama.cpp in the LocalLLMClient fork is rebuilt with it. On an older chip, such as the A12
+  of iPhone XS, XS Max and XR and those of some iPads, `ModelManager.load`, `ModelDownloads.download`, background
+  downloads and `BackendRouter` refuse a GGUF with the new `UnsupportedGGUFChipError` before it is downloaded or
+  loaded. MLX and remote models do not need the instruction. That refusal has not been tried on such a device; the
+  tests fake the reading. On an M1 Pro, the IQ2_XXS matrix products alone ran 1.23-1.27 times faster with the
+  instruction and gave the same results; that is not the speed of a whole reply, and nothing has been measured on an
+  iPhone. New in Core: `HardwareProfile.runsGGUF`, `DevicePreset.runsGGUF`, `ModelCompatibility.needsNewerChip` and
+  the checker rule `gguf.chip`.
+- **A GGUF that only layer streaming would run is refused on iOS, iPadOS and visionOS.** `ModelManager.load` throws
+  `TonamoxError.modelTooLarge` before the download, and `BackendRouter` returns a backend whose load throws it; both
+  used to load it with `LayerStreamingBackend`. A file with no size in its entry is judged by its header, a mixture of
+  experts that fits with its experts on the CPU keeps its route, and on iOS the least recently used models are evicted
+  first when that lets the new one load whole. There, `Model.runnableModels` leaves such models out and
+  `recommendedBackend` never returns `.layerStreaming` (`BackendRouter.recommendedBackend(for:profile:platform:)`
+  takes the system to judge for). Check `fitLevel.on(.current).isRunnable`. A Mac is unchanged.
+- **New enum cases**: `FindingFact.ggufNeedsNewerChip` in Core, `RiskyRule.killEveryProcess` and
+  `DeviceFit.needsNewerChip` in `TerminalBridgeKit`. An exhaustive `switch` over one of them needs the case. In the same
+  package `ChatPersistence.init(isTemporary:isTestModeOn:)` is now `init(isTemporary:hasOnlyTestTurns:)`.
 - **`LLMError` of the LocalLLMClient fork gains `.cancelled`**: an exhaustive `switch` over it needs the case. TONAMOX
   turns it into `CancellationError` or a quiet end of the reply.
 - **`HuggingFaceRepo.RepoError`, `FetchProblem.Reason` and `CoreMLDiffusionModelError` gain `.rateLimited(retryAfter:)`,

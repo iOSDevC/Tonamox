@@ -3,8 +3,8 @@ layout: docs
 title: 内存管理
 description: "Tonamox如何在iOS和macOS上管理RAM：LRU缓存、内存压力，以及防止内存不足（OOM）。"
 lang: zh-Hans
-source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
-source_hash: 5f4078ea0ee27d10
+source_rev: 1699133ff6f64cc45d4ee68eeb62b9ac90353b53
+source_hash: 416758d39509eac9
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -25,7 +25,7 @@ search_exclude: true
 
 设备端LLM可能占用大量RAM。Tonamox有多层保护，防止因内存不足而崩溃（在iOS上即jetsam）：
 
-1. **`HardwareAnalyzer`**：标记内存放不下的模型（纯分析）。实际的拦截由`ModelManager.load`执行，它会预先拒绝`.tooLarge`模型：在下载模型**之前**就抛出`TonamoxError.modelTooLarge`，也就不会冒加载途中被jetsam终止的风险。
+1. **`HardwareAnalyzer`**：标记内存放不下的模型（纯分析）。实际的拦截由`ModelManager.load`执行，它会预先拒绝`.tooLarge`模型：在下载模型**之前**就抛出`TonamoxError.modelTooLarge`，也就不会冒加载途中被jetsam终止的风险。在iPhone和iPad上，它会以同样的方式拒绝只能逐层运行的GGUF；在A13之前的芯片上，则会以`UnsupportedGGUFChipError`拒绝任何GGUF（请参阅[要求]({{ '/guide/installation' | relative_url }}#requirements)）。
 2. **`ModelManager`的LRU缓存**：需要RAM时，逐出最久未使用的模型
 3. **`MemoryBudgetManager`**（仅限逐层运行后端）：生成期间每32个token检查一次可用内存，如果RAM达到临界状态，则提前停止。当操作系统报告为*未知*时（在iOS上，这恰恰发生在进程达到或超过其jetsam上限时），会视为**内存紧张**，绝不会视为“内存充足”。完整加载的llama.cpp和MLX在生成过程中不检查内存。
 4. **`BackgroundLifecycle`**：iOS App进入后台时，取消所有正在运行的本地生成（文本和Core ML图像），并在App返回之前拒绝新的生成。在模型加载时安装。请参阅[后台生命周期](#background-lifecycle-ios)。
@@ -130,21 +130,21 @@ let budgetGB = HardwareProfile.current().availableMemoryGB
 在当前运行的iPhone或iPad上，预算就是App的内存上限，由`HardwareProfile.memoryLimitBytes()`读取：`os_proc_available_memory()`加上App的`phys_footprint`（`task_vm_info`），且不超过物理RAM的74%。`<os/proc.h>`将`os_proc_available_memory()`定义为上限减去`phys_footprint`，因此两者之和就是上限本身。之所以设置这一限制，是因为有一台8 GB的iPad报告可用内存为8142 MiB。
 
 - 在iOS上，`HardwareProfile.current().availableMemoryGB`给出的就是这个数值，因此`DevicePreset.thisDevice()`（Model Finder、`tonamox models check`）、`HardwareAnalyzer.assess`和`ModelManager.load`中的拒绝判断彼此一致，并且结论不会因为已加载某个模型而变差。
-- 由于该上限不会减小，`ModelManager.load`会从中减去它保留在缓存中的模型的估算内存：如果新模型与它们同时存在时会评为“过大”，则先逐出最久未使用的模型；只有当新模型单独存在时也评为“过大”，才会拒绝加载。
+- 由于该上限不会减小，`ModelManager.load`会从中减去它保留在缓存中的模型的估算内存：如果新模型与它们同时存在时会评为“过大”，或只能逐层运行，则先逐出最久未使用的模型；只有当新模型单独存在时也放不下，才会拒绝加载。
 - 当前实际剩余的内存，即`HardwareProfile.availableMemoryBytes()`，仍然用于各项安全检查：逐层运行的内存压力检查、`ModelManager`的缓存大小、Core ML图像的内存检查，以及上下文窗口（KV缓存是在App已占用的内存之外另行分配的）。
 - 当iOS报告为未知时（达到jetsam上限，或者不是App），`memoryLimitBytes()`返回`nil`，`current()`显示RAM的60%以供展示，`thisDevice()`则将其标为估算值。安全检查仍将未知视为内存紧张。
 - 该上限包含App已用于其他所有用途的内存，因此按该上限评为“勉强够用”的模型，可能会超出上限，超出的量就是这部分内存。
 - Metal和神经网络引擎（Neural Engine）的内存：`<mach/task_info.h>`将标记为图形（graphics）和神经网络（neural）的内存分为两类账目，即计入内存占用的（footprint）和不计入的（no-footprint），因此带标记的GPU和ANE分配会计入`phys_footprint`，除非分配方将其标记为no-footprint。哪些Metal和ANE分配会记入哪个账目，没有文档说明，也未在设备上实测。
 
-实际能放下什么模型，主要取决于**权限（entitlement）**，设备本身的影响要小得多，因为App的预算由权限决定。只有当RAM仍能缓存三分之一的权重时，才会提供逐层运行；低于这一比例时，llama.cpp每处理一个token都要从储存空间重新读取权重，生成速度会急剧下降。
+实际能放下什么模型，主要取决于**权限（entitlement）**，设备本身的影响要小得多，因为App的预算由权限决定。中间两列的模型在iPhone和iPad上都会被拒绝：逐层运行仅用于Mac。只有当RAM仍能缓存三分之一的权重时，GGUF才会评为“逐层运行”（Streaming）；低于这一比例时，llama.cpp每处理一个token都要从储存空间重新读取权重，生成速度会急剧下降。
 
-| App预算 | 逐层运行 | 会拒绝的模型 | 说明 |
+| App预算 | 评为“逐层运行” | 评为“过大” | 说明 |
 |-----------|---------|---------|-------|
-| 约1.5 GB（无权限） | 权重最多约4.5 GB（Q3_K_M的Qwen3.5 9B） | **Granite 4.2 8B、Gemma 4 E4B及更大的模型** | 添加这两项权限的最有力理由 |
-| 约3 GB（6 GB设备，具备权限） | 权重最多约9 GB（8B、9B、E4B、IQ2_XXS的Muse Glimmer 1.5 30B） | 目录中的GGUF都不会被拒绝；会拒绝32B Q4及以上 | 权重不超过约2.5 GB的GGUF会完整加载；Inkling 2 Mini加载时将其专家放在CPU上 |
-| 约4.5 GB（8 GB设备，具备权限） | 最多约13.5 GB（模型相同） | 目录中的GGUF都不会被拒绝；会拒绝32B Q4及以上 | Qwen3.5 4B和Gemma 4 E2B也会完整加载 |
+| 约1.5 GB（无权限） | 权重最多约4.5 GB（Q3_K_M的Qwen3.5 9B） | **Granite 4.2 8B、Gemma 4 E4B及更大的模型** | 权重不超过约1 GB的GGUF会完整加载；添加这两项权限的最有力理由 |
+| 约3 GB（6 GB设备，具备权限） | 权重最多约9 GB（8B、9B、E4B、IQ2_XXS的Muse Glimmer 1.5 30B） | 目录中没有这样的GGUF；32B Q4及以上 | 权重不超过约2.5 GB的GGUF会完整加载；Inkling 2 Mini加载时将其专家放在CPU上 |
+| 约4.5 GB（8 GB设备，具备权限） | 最多约13.5 GB（模型相同） | 目录中没有这样的GGUF；32B Q4及以上 | Qwen3.5 4B和Gemma 4 E2B也会完整加载 |
 
-以上数值根据随附的目录和当前的内存适配规则计算得出（逐层运行需要能容纳三分之一权重的RAM）；目录中最大的GGUF有7.4 GB的权重。32B Q4（18 GB的权重，不在目录中）在预算不超过约6 GB时会被拒绝；在`iphone-17-pro`约6.4 GB的估算值下，它会评为“逐层运行”。
+以上数值根据随附的目录和当前的内存适配规则计算得出（逐层运行需要能容纳三分之一权重的RAM）；目录中最大的GGUF有7.4 GB的权重。32B Q4（18 GB的权重，不在目录中）在预算不超过约6 GB时评为“过大”，在`iphone-17-pro`约6.4 GB的估算值下评为“逐层运行”；在该估算值下，目录中权重不超过约5.3 GB的GGUF会完整加载。
 
 ### macOS
 {: id="macos" }

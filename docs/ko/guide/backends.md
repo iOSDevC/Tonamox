@@ -3,8 +3,8 @@ layout: docs
 title: 백엔드
 description: "Tonamox의 이중 백엔드 아키텍처가 모델과 기기마다 MLX와 llama.cpp/GGUF 중 하나를 선택하는 방식입니다."
 lang: ko
-source_rev: df53ae49cbb4333cb8e6f61a6fffc0169366dbd4
-source_hash: 95c8f5f2de0f9874
+source_rev: 3f5f9cee78578e9f5aff1c717ea565ff9c7c6bb7
+source_hash: ae4f82043477dc5e
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -29,7 +29,7 @@ Tonamox는 내부적으로 실행 엔진 두 개를 사용하며, `BackendRouter
 |---------|--------|---------|-----------|---------|
 | `MLXBackend` | mlx-swift | `.mlx` | iOS 기기 + macOS(시뮬레이터 제외) | ~1 – 20 GB |
 | `LlamaCppBackend` | llama.cpp | `.gguf` | iOS + macOS, 모델이 메모리에 맞을 때 | ~1 – 40 GB |
-| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS, 모델이 메모리에 맞지 않을 때. Mac용(iPhone과 iPad에서는 모델을 직접 로드할 때만) | 7B–8B에 ~1 GB |
+| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | macOS, 모델이 메모리에 맞지 않을 때. iPhone, iPad, Vision Pro에서는 모델을 거부함 | 7B–8B에 ~1 GB |
 
 세 백엔드 모두 동일한 `InferenceBackend` 프로토콜을 구현하므로, 어떤 백엔드가 실행 중이든 코드는 똑같습니다. 생성이 끝날 때마다 `Tonamox.lastGenerationStats` 속성이 토큰 수와 소요 시간을 알려 줍니다. MLX는 런타임의 카운터를 그대로 전달합니다. llama.cpp 백엔드는 스트림의 시간을 측정하고 프롬프트의 토큰 수를 렌더링된 텍스트로 추정하며, 도구를 사용할 때는 출력의 토큰 수도 추정합니다([생성 통계]({{ '/api/core' | relative_url }}#generation-stats) 참고).
 
@@ -62,17 +62,23 @@ model.format == .mlx
       (load throws "MLX models can't run on the iOS Simulator")
 
 model.format == .gguf
+    iPhone or iPad with a chip before the A13
+        → UnavailableBackend  (load throws UnsupportedGGUFChipError; ModelManager.load throws it before the download)
     mixture of experts that fits only with its experts on the CPU
         → LlamaCppBackend  (fitLevel is .marginal; the rest of the weights go to Metal)
     an expert cache is set and the model does not fit even with its experts on the CPU
         → UnavailableBackend  (load throws ExpertCacheError.tooLarge)
     fitLevel == .excellent / .good / .marginal
         → LlamaCppBackend  (full model loaded; Metal on device, CPU in the Simulator)
-    fitLevel == .streamingRequired
-        → LayerStreamingBackend  (mmap; Metal on device, CPU in the Simulator)
+    fitLevel == .streamingRequired, on macOS
+        → LayerStreamingBackend  (mmap; Metal)
+    fitLevel == .streamingRequired, on iOS, iPadOS or visionOS
+        → UnavailableBackend  (load throws TonamoxError.modelTooLarge; ModelManager.load throws it before the download)
     fitLevel == .tooLarge
         → LlamaCppBackend  (ModelManager.load refuses it first with TonamoxError.modelTooLarge)
 ```
+
+레이어 단위 실행에 따른 거부에는 두 가지 세부 사항이 있습니다. 전문가를 CPU에 두면 메모리에 맞는 전문가 혼합 모델은 이 이유로 거부되지 않으며, 레이어 단위로 실행되지 않는 `experts: .cpu` 또는 `.cpuFirstLayers(n)` 로드도 마찬가지입니다. 또한 iPhone과 iPad에서 `.localFile`처럼 항목에 크기가 없는 GGUF는 헤더에서 읽은 크기로 판단합니다.
 
 현재 기기에서 모델이 사용할 백엔드를 확인하려면 다음과 같이 하십시오.
 
@@ -81,10 +87,10 @@ import TonamoxCore
 
 let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp        when the whole file fits the device budget
-// → .layerStreaming  when only streaming fits
+// → .layerStreaming  when only streaming fits (macOS only)
 ```
 
-`recommendedBackend` 메서드는 *어떤 실행 엔진인지*만 알려 주고 *메모리에 맞는지*는 알려 주지 않습니다. `.tooLarge` 등급인 GGUF에도 여전히 `.llamaCpp` 값을 반환합니다. 먼저 `HardwareAnalyzer.assess(model).fitLevel.isRunnable` 값을 확인하십시오.
+`recommendedBackend` 메서드는 *어떤 실행 엔진인지*만 알려 주고 *메모리에 맞는지*는 알려 주지 않습니다. `.tooLarge` 등급인 GGUF에도 여전히 `.llamaCpp` 값을 반환하며, iPhone이나 iPad에서 레이어 단위로만 실행할 수 있는 GGUF에도 마찬가지입니다. 먼저 `HardwareAnalyzer.assess(model).fitLevel.on(.current).isRunnable` 값을 확인하십시오.
 
 ---
 
@@ -278,7 +284,7 @@ M1 Pro(32 GB, macOS 26.7.1)에서 Qwen2.5-0.5B-Instruct Q4_K_M(491 MB), ~150바�
 ## 레이어 단위 실행 백엔드
 {: id="layer-streaming-backend" }
 
-전체를 한 번에 로드하기에는 너무 크지만 레이어 단위 실행 조건(`.streamingRequired`)을 통과하는 `.gguf` 모델에 사용됩니다. Mac용입니다. iPhone과 iPad에서는 호환성 검사와 모델 추천이 이러한 모델을 실행할 수 없는 것으로 표시하며, 모델을 직접 로드할 때만 레이어 단위로 실행됩니다([적합도 등급]({{ '/guide/models' | relative_url }}#fit-levels) 참고).
+전체를 한 번에 로드하기에는 너무 크지만 레이어 단위 실행 조건(`.streamingRequired`)을 통과하는 `.gguf` 모델에 사용됩니다. Mac에서만 사용합니다. iPhone, iPad, Vision Pro에서는 호환성 검사와 모델 추천이 이러한 모델을 실행할 수 없는 것으로 표시하며, `ModelManager.load` 메서드가 다운로드 전에 거부합니다([적합도 등급]({{ '/guide/models' | relative_url }}#fit-levels) 참고). 아래의 iPhone 수치는 백엔드 자체를 설명하는 것이며, Tonamox는 iPhone에서 이 백엔드를 사용하지 않습니다.
 
 **작동 방식:**
 
@@ -304,7 +310,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 - [성능 측정]({{ '/guide/benchmarks' | relative_url }}) 페이지의 iPhone과 iPad에서 초당 약 2–6토큰(예시 수치이며, Mac에서는 측정하지 않음)
 - `MemoryBudgetManager` 타입은 32토큰마다 사용 가능한 메모리(iOS에서는 `os_proc_available_memory()`, macOS에서는 커널 VM 통계)를 확인하고, 메모리가 위험한 수준이 되면 일찍 중단합니다.
 
-**사용되는 경우:** `HardwareAnalyzer` 타입이 `.streamingRequired` 등급으로 평가한 GGUF 모델에 `ModelManager.load` 메서드를 호출할 때입니다.
+**사용되는 경우:** Mac에서 `HardwareAnalyzer` 타입이 `.streamingRequired` 등급으로 평가한 GGUF 모델에 `ModelManager.load` 메서드를 호출할 때입니다.
 
 ### 메모리 예산(6 GB iPhone에서 7B Q4_K_M)
 {: id="memory-budget-7b-q4_k_m-on-6-gb-iphone" }
@@ -342,11 +348,11 @@ Total peak footprint: small and roughly constant, whatever the model's size
 
 | | macOS | iOS |
 |---|---|---|
-| GGUF 백엔드 | 적합도에 따라 결정: 메모리에 맞으면 `LlamaCppBackend`, 아니면 `LayerStreamingBackend` | 같은 규칙. ~3 GB(권한이 있는 6 GB iPhone)에서 카탈로그의 GGUF 중 가중치가 ~2.5 GB 이하인 모델은 전체를 로드하고 더 큰 모델은 레이어 단위로 실행함(Inkling 2 Mini는 전문가를 CPU에 두고 로드함) |
+| GGUF 백엔드 | 적합도에 따라 결정: 메모리에 맞으면 `LlamaCppBackend`, 아니면 `LayerStreamingBackend` | 메모리에 맞으면 `LlamaCppBackend`, 아니면 로드를 거부함. ~3 GB(권한이 있는 6 GB iPhone)에서 카탈로그의 GGUF 중 가중치가 ~2.5 GB 이하인 모델은 전체를 로드하고 더 큰 모델은 거부함(Inkling 2 Mini는 전문가를 CPU에 두고 로드함) |
 | GPU 레이어 | 모두(llama.cpp의 기본값) | 기기에서는 모두, 시뮬레이터에서는 0 |
-| 컨텍스트 창 | 전체 로드: 메모리로 계산, 1024–32768. 레이어 단위 실행: 4096, 메모리가 부족하면 1024/512로 줄임 | 전체 로드: 메모리로 계산, 1024–8192. 레이어 단위 실행: 2048, 1024/512로 줄임 |
-| 스레드 | ≤8(전체 로드) / ≤6(레이어 단위 실행) | ≤4(전체 로드) / ≤3(레이어 단위 실행) |
-| 실행 가능한 최대 모델 | 70B(64 GB Mac의 예산 추정값 ~48 GB에서 전체 로드) | 32B(`iphone-17-pro` 추정값 ~6.4 GB에서 레이어 단위 실행). ~3 GB에서 14B |
+| 컨텍스트 창 | 전체 로드: 메모리로 계산, 1024–32768. 레이어 단위 실행: 4096, 메모리가 부족하면 1024/512로 줄임 | 메모리로 계산, 1024–8192 |
+| 스레드 | ≤8(전체 로드) / ≤6(레이어 단위 실행) | ≤4 |
+| 실행 가능한 최대 모델 | 70B(64 GB Mac의 예산 추정값 ~48 GB에서 전체 로드) | 가중치가 ~5.3 GB 이하인 카탈로그의 GGUF(`iphone-17-pro` 추정값 ~6.4 GB에서 전체 로드). ~3 GB에서는 ~2.5 GB 이하. 전문가 혼합 모델은 전문가를 CPU에 두면 더 클 수 있음 |
 | 백그라운드 추론 | 계속됨 | 백그라운드로 전환되면 취소됨. 호출은 그때까지의 텍스트를 담은 `GenerationInterrupted` 오류를 발생시킴 |
 
 ---

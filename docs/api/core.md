@@ -598,6 +598,12 @@ public struct IncompatibleGGUFError: LocalizedError, Equatable, Sendable {
     let blockers: [CompatibilityFinding]  // gguf.architecture, read from the file's header
     let underlyingMessage: String         // LocalLLMClient's "Failed to load model from file"
 }
+
+// A GGUF on an iPhone or iPad whose chip is older than the A13 (no ARM dot-product instruction).
+// Thrown before a download or a load; a type of its own for the same reason.
+public struct UnsupportedGGUFChipError: LocalizedError, Equatable, Sendable {
+    init()
+}
 ```
 
 `load` checks `tools` and the sampling values first and throws `ModelConfigurationError` before
@@ -607,11 +613,13 @@ instance. The GGUF instances of a model share one load with its context and KV c
 model is loaded once per setting. See
 [Sampling]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p).
 
-Before downloading, `load` throws `TonamoxError.modelTooLarge` when `HardwareAnalyzer` rates the model
-`.tooLarge` on its own. It keeps at most `memoryBudget` models loaded (a GGUF counts once at any number of settings,
-an MLX model once per setting) and evicts the least recently used to make room. On iOS, where
-`HardwareProfile.current()` reports the app's memory limit, it also evicts least-recently-used models until the new
-one is no longer `.tooLarge` beside the ones that stay ([Memory Management]({{ '/guide/memory' | relative_url }})).
+Before downloading, `load` throws `UnsupportedGGUFChipError` for a GGUF when `HardwareProfile.runsGGUF` is `false`, and
+`TonamoxError.modelTooLarge` when `HardwareAnalyzer` rates the model `.tooLarge` on its own or, on iOS, iPadOS and
+visionOS, when only layer streaming would run it ([Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)). It
+keeps at most `memoryBudget` models loaded (a GGUF counts once at any number of settings, an MLX model once per setting)
+and evicts the least recently used to make room. On iOS, where `HardwareProfile.current()` reports the app's memory
+limit, it also evicts least-recently-used models until the new one is neither `.tooLarge` nor limited to layer streaming
+beside the ones that stay ([Memory Management]({{ '/guide/memory' | relative_url }})).
 
 When llama.cpp fails to load a GGUF whose header the `gguf.architecture` rule blocks (other
 than "not a chat model"), `load` throws `IncompatibleGGUFError` instead of LocalLLMClient's `LLMError.failedToLoad`,
@@ -662,8 +670,13 @@ public enum BackendKind: String, Sendable {
     case remote   // cloud, or the user's own llama-server / Ollama / Magnitude
     case hybrid   // local backend that can escalate single requests
 }
-// recommendedBackend(for:) returns only .mlx, .llamaCpp or .layerStreaming.
+// recommendedBackend(for:) returns only .mlx, .llamaCpp or, on a Mac, .layerStreaming.
 ```
+
+`BackendRouter.recommendedBackend(for:profile:platform:)` answers the same for another profile or system;
+`platform` is a `TargetOS`, `.current` by default. Where layer streaming is off (iOS, iPadOS, visionOS) it returns
+`.llamaCpp` for a GGUF that only that tier would run. It never reports a refusal: check
+`HardwareAnalyzer.assess(model).fitLevel.on(.current).isRunnable`.
 
 ### Eviction
 
@@ -1346,6 +1359,7 @@ public struct HardwareProfile: Sendable {
                                          // macOS = reclaimable memory; 60% of RAM when the OS cannot tell
     let deviceName: String
     let memoryBandwidthGBs: Double?      // nil on iOS and for unrecognised chips
+    let runsGGUF: Bool                   // false on an iPhone or iPad chip before the A13; the init's default is true
 
     static func current() -> HardwareProfile
 
@@ -1399,6 +1413,8 @@ public struct ModelCompatibility: Sendable {
                                                  // For a mixture of experts, the low end of the range below
     let estimatedDecodeTokensPerSecondRange: ClosedRange<Double>?  // mixture of experts only; nil for dense
     let expertOffload: ExpertOffloadPlan?        // GGUF MoE that fits only with expert offload; fitLevel is .marginal
+    var needsNewerChip: Bool                     // read-only; a GGUF and runsGGUF is false: fitLevel is .tooLarge
+                                                 // whatever its size, and verdict says "Needs a newer chip"
     var utilizationPercent: Double               // % of available memory consumed
     var speedLevel: SpeedLevel
 }
@@ -1508,7 +1524,7 @@ public enum ModelFitLevel: Comparable, Sendable {
     case excellent          // >40% RAM headroom
     case good               // 20–40% headroom
     case marginal           // <20% headroom
-    case streamingRequired  // GGUF only — layer-streaming viable
+    case streamingRequired  // GGUF only — layer-streaming viable; on(_:) turns it into .tooLarge off macOS
     case tooLarge           // not runnable on this device
 
     var isRunnable: Bool    // false only for .tooLarge
@@ -1644,6 +1660,7 @@ public enum FitVerdict: Sendable, Equatable {
 public enum FindingFact: Sendable, Equatable {
     case repositoryUnreadable(FetchProblem?)
     case fit(FitSubject, FitEstimate, tally: VersionTally?)
+    case ggufNeedsNewerChip                  // rule gguf.chip: the target's runsGGUF is false
     case lowBitVersion(bits: Int)            // the recommended GGUF version has 1 or 2 bits per weight
     case noVersionFits(SmallestVersion)
     case unmappedWeightPrefixes([TensorPrefixCount], modelType: String, evidence: String)
@@ -1800,6 +1817,7 @@ public struct DevicePreset: Sendable, Hashable, Identifiable {
     let basis: BudgetBasis                   // source as a value: .availableMemory, .metalWorkingSet,
                                              // .appMemoryLimit, .assumedShareOfRAM, .fixedClass(DeviceClass),
                                              // .unspecified (the init's default, for your own presets)
+    let runsGGUF: Bool                       // HardwareProfile.runsGGUF; true in every fixed preset and by default
     var memoryProfile: HardwareProfile       // what HardwareAnalyzer consumes
     var budgetText: String                   // "20.0 GB (measured)" / "≈3.0 GB (estimate)"
     var measuredFamily: AppleDeviceFamily?   // .iPhone / .iPad / .mac for thisDevice(); nil for the fixed presets
@@ -1841,7 +1859,7 @@ static var visionModels: [Model]
 static var specializedModels: [Model]
 static var mlxModels: [Model]
 static var ggufModels: [Model]
-static var runnableModels: [Model]     // filtered by HardwareAnalyzer
+static var runnableModels: [Model]     // those a load would not refuse for size or chip: on iOS, none that only streams
 static var uncensoredModels: [Model]
 static func models(in domain: Domain) -> [Model]   // .code .security .finance .medicine .agents .ocr .networking .sql
 
@@ -1954,7 +1972,7 @@ size matches and, for an LFS file, when its SHA-256 matches the one Hugging Face
 earlier version left in Caches is used from there; a GGUF `.partial` left there moves into the storage root and is
 resumed. Downloads of the same file or snapshot run one at a time, also with `GGUFModelDownloader`, the MLX load
 path, `ChunkedDownloader` and other processes sharing the storage root; a later call returns the finished model
-without a transfer. Guides:
+without a transfer. A GGUF on a chip that cannot run it throws `UnsupportedGGUFChipError` first. Guides:
 [Downloading without loading]({{ '/guide/models' | relative_url }}#downloading-without-loading),
 [Concurrent downloads]({{ '/guide/models' | relative_url }}#concurrent-downloads).
 
@@ -2127,8 +2145,9 @@ atomically. With the shared file, `registerDownloaded()` drops no records. A wri
 
 `ModelManager.load`, `Tonamox.text`/`vision`/`specialized` and the one-liners download a missing model before
 they load it. A screen that should ask first shows `ModelDownloadPlaceholder` while a model it needs is not on
-disk, and loads once the placeholder reports it ready. The SDK's own tabs (`DocsTab`, `TextChatTab`, `VisionTab`,
-`OCRTab`) do this by default.
+disk, and loads once the placeholder reports it ready. When a missing model could not load here, because of the chip or
+because only layer streaming would run it on an iPhone or iPad, the placeholder says why and shows no **Download**. The
+SDK's own tabs (`DocsTab`, `TextChatTab`, `VisionTab`, `OCRTab`) do this by default.
 
 ```swift
 public struct RequiredModel: Identifiable, Hashable, Sendable {

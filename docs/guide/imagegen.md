@@ -58,6 +58,18 @@ yet; in the Simulator it only adds and selects it, nothing is downloaded, and th
 memory. The start picture, prompt helpers and history are described in
 [The Image tab in the example apps](#the-image-tab-in-the-example-apps).
 
+While the search field is empty, a **Suggested** section comes first (`ImageModelSuggestion.runnable`): five Core ML
+repos for general use, photographs, few steps, a smaller download and story illustrations. They were chosen on
+2026-12-25 from their file listings, metadata and model cards; by the inspector's rules they run on an iPhone 17 Pro
+Max with a 6.0 GB budget, two of them with caveats. None has been run, and none can write readable text in a picture.
+The suggestions themselves ask Hugging Face nothing; the search that starts when the screen opens does, and its
+results leave out the suggested repos while the section is shown. Opening a row inspects that repo as any other, and
+that verdict decides whether **Use this model** is available. **Can't run here yet**
+(`ImageModelSuggestion.awaitingEngine`) lists four newer image models that need another engine, so they can't be used
+yet. By their cards, ERNIE-Image-Turbo writes readable text and FLUX.2 klein edits pictures; the other two claim
+neither. They have no download here, only the reason and a link to the model card, and they start folded under their
+count while **Compatible only** is on.
+
 <img src="{{ '/media/screenshots/image-start.png' | relative_url }}" alt="TonamoxImage screen with the On device and Apple segments and a Stable Diffusion model that is not downloaded; a notice says it can't produce images in the Simulator" width="280">
 
 The Image tab in TonamoxImage, in the Simulator, where this engine cannot produce images.
@@ -159,6 +171,12 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
   downloaded ones. `hit.verdict(report:inspectionFailed:)` is the best folder's verdict, or `nil` before the repo is
   inspected; `CompatibilityVerdict.sections(of:verdict:)` groups the hits by it, best first. `inspect(_:on:)` takes any
   `owner/repo` or repository URL, listed by the search or not; the Example's finder offers **Inspect** for a pasted one.
+- **Suggestions.** `ImageModelSuggestion` is static data, read on the date in `checkedOn`: the repo `id`,
+  `displayName`, `purpose`, `licenseSummary` (`licenseName` and `licenseNote`) and `cardURL`. Its `availability`, an
+  `ImageModelSuggestion.EngineSupport`, is `.coreML(downloadBytes:acceptsPicture:)` or
+  `.missing(reason:filesBytes:statedMemoryGB:)`. A suggestion is not a verdict: pass its `inspectableRepoID`, `nil`
+  when no engine can run the model, to `inspect(_:on:)`. `memoryProblem(budgetGB:)` says when the memory stated on the
+  card is over a budget, and `removingSuggested(from:)` takes the `runnable` repos out of the search hits.
 - **Layout (file names only).** A folder needs `TextEncoder.mlmodelc`, `Unet.mlmodelc` or both
   `UnetChunk1/2.mlmodelc`, `VAEDecoder.mlmodelc`, `vocab.json` and `merges.txt`, each model directory holding
   `coremldata.bin`, `model.mil` and `weights/weight.bin`. When a folder has both the whole Unet and its chunks,
@@ -453,6 +471,15 @@ try await store.deleteAll()
 - **Locked device.** The files ask iOS for the "complete unless open" protection class, so they can't be read while
   the device is locked. `records()` leaves out what it can't read: call it again when the app becomes active. Not
   checked on an iPhone.
+- **Text on the picture.** Stable Diffusion 1.x and 2.x can't write legible letters, so draw them over the finished
+  image: `try PictureCaption("Madrid, 2026")?.pngData(over: file)` returns a copy with one very small line in the
+  bottom right corner, outlined so it reads over dark and bright parts. The copy is an upright PNG with the file's
+  metadata. It decodes the whole picture, so call it off the main actor; `drawn(on:)` does the same with a `CGImage`.
+  Blank text gives a `nil` caption, and in `PictureCaption.text` line breaks are spaces. A line wider than half the
+  picture is drawn up to 15 % smaller, and if it still doesn't fit, its end becomes "…"; `isTruncated(width:height:)`
+  tells before drawing. The stored PNG stays clean and `ImageHistoryRecord.caption` keeps the text;
+  `setCaption(_:of:)` changes it later, or removes it with `nil`. App versions without this field still list the image
+  and leave the text out.
 - **Engine.** `ImageHistoryRecord.Engine` is `.coreML`, `.flux`, `.imagePlayground` or `.unknown(String)`, for
   records a newer version wrote.
 
@@ -466,6 +493,12 @@ try await store.deleteAll()
 - **Prompt helpers (Core ML only).** The style preset and the choices under **Light, framing, lens, mood** only
   add words to the prompt, and **Text sent to the model** shows the result. A warning appears when it is longer than
   the model reads. The added words go last, so they are the first to be ignored.
+- **Text on the picture.** Optional, one short line that the app, not the model, writes very small in the bottom right
+  corner. Type it before generating with Core ML, or add, change and remove it later in the details of any image in
+  the list. The large picture and what you share have the text; thumbnails and the stored file don't, which is also
+  the file that **Reveal in Finder** shows on the Mac. **Use these settings** brings it back for Core ML images; the
+  FLUX and Apple panes say that they don't keep it. Don't use a shared copy as a start picture: the model would turn
+  its letters into symbols.
 - **History.** The images of every engine share one list. **Save to history** is on by default. With it off, new
   images are marked **Not saved**: they leave the list when the app closes, and their files are deleted at the latest
   when it opens again. **Use these settings** fills the form and says what it could not restore. **Generate again**

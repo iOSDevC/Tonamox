@@ -1,4 +1,4 @@
-<!-- source_rev: 7e9ff333272f58749081c353ead5b00612585326 source_hash: 116a61a13f67356d source_date: 2026-12-23 -->
+<!-- source_rev: f77285e970f1cf77078ad85d3b4ea6ef338bcf47 source_hash: d2e7a7c73b96fe45 source_date: 2026-12-25 -->
 
 [English](README.md) · [Español](README.es.md) · [한국어](README.ko.md) · [简体中文](README.zh-Hans.md)
 
@@ -11,7 +11,7 @@
 
 > TONAMOX se publicó con el nombre AuraLocal hasta octubre de 2026. Las carpetas en disco conservan el nombre `AuraLocal` (`<Application Support>/AuraLocal/…`, `Caches/AuraLocal/…`) para que los modelos, las conversaciones y las cachés que descargaron las compilaciones anteriores se puedan seguir leyendo.
 
-Paquete de Swift ligero para LLM y VLM en el dispositivo, para iOS/macOS/visionOS. Ejecuta Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 y más, de forma local y privada por defecto (sin claves API, salvo que actives la escalada a la nube, es decir, el envío a un modelo mayor). Admite MLX (GPU de Apple Silicon) y llama.cpp/GGUF (hasta 70B, incluida la carga por capas (layer streaming) para dispositivos con poca memoria).
+Paquete de Swift ligero para LLM y VLM en el dispositivo, para iOS/macOS/visionOS. Ejecuta Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 y más, de forma local y privada por defecto (sin claves API, salvo que actives la escalada a la nube, es decir, el envío a un modelo mayor). Admite MLX (GPU de Apple Silicon) y llama.cpp/GGUF (hasta 70B, incluida la carga por capas (layer streaming) en un Mac para los modelos que no caben en la memoria).
 
 > **Esta rama todavía no compila desde un clon nuevo**: necesita un fork de LocalLLMClient que no está publicado. Consulta [Instalación](#installation).
 
@@ -25,7 +25,8 @@ Paquete de Swift ligero para LLM y VLM en el dispositivo, para iOS/macOS/visionO
 - **iOS 18+** / **macOS 15+** / **visionOS 2+**
 - **Xcode 16.3+** (Swift 6.1: LocalLLMClient 0.5.0 y mlx-swift-lm 3.31.3 declaran tools-version 6.1); **Xcode 27** (SDK de iOS 27 / macOS 27) para compilar `TonamoxAppleIntelligence` y `TonamoxAgents`, que importan FoundationModels y requieren iOS 27 / macOS 27 / visionOS 27 durante la ejecución; **Xcode 26.4+** (SDK 26.4) para compilar `TonamoxImageGen` y la CLI `tonamox`, que usan `ImagePlaygroundOptions`
 - **Swift 6.1+** (con el modo de interoperabilidad con C++ activado, que llama.cpp requiere)
-- Los entitlements `Increased Memory Limit` **y** `Extended Virtual Addressing` (ambos son obligatorios para modelos > 500 MB; el segundo es el que hace que mmap y la carga por capas funcionen de verdad en iOS)
+- **Modelos GGUF en iPhone y iPad: chip A13 o posterior, o M1 o posterior en el iPad.** El iPhone XS, el XS Max y el XR (A12) y los iPad con un A10, A12, A12X o A12Z no tienen la instrucción de producto escalar (dot product) de ARM que usa la compilación de llama.cpp para iOS de esta rama, así que ahí un GGUF se rechaza antes de descargarlo (no se ha probado en un dispositivo así). Los modelos MLX, los modelos remotos y, donde el sistema la ofrezca, Apple Intelligence no necesitan la instrucción
+- Los entitlements `Increased Memory Limit` **y** `Extended Virtual Addressing` (ambos son obligatorios para modelos > 500 MB; el segundo es el que permite a iOS mapear en memoria un archivo de modelo grande)
 
 > **Nota**: el requisito de interoperabilidad con C++ significa que todos los targets que importan `TonamoxCore`, o un módulo basado en él, deben activar `.interoperabilityMode(.Cxx)` en los `swiftSettings` de su `Package.swift`. En el target de una app de Xcode, establece el ajuste de compilación `SWIFT_OBJC_INTEROP_MODE = objcxx` (como hace `Examples/ModelFinder/project.yml`).
 

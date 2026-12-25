@@ -94,7 +94,7 @@ The gate sizes every point without `experts`, so it covers the dense path only. 
 | Qwen 2.5 7B | ~2–3 tok/s | ~3–4 tok/s | ~4–5 tok/s |
 
 {: .note }
-> Layer-streaming pages weights from disk on demand (mmap) and still offloads layers to Metal on a device. Speed is lower than full-load inference but enables models that would otherwise not fit on the device at all.
+> Layer-streaming pages weights from disk on demand (mmap) and still offloads layers to Metal on a device. Speed is lower than full-load inference but enables models that would otherwise not fit on the device at all. Tonamox now uses it on Macs only: on iPhone and iPad these models are refused, so the iOS layer-streaming figures of this page are only illustrative.
 
 ---
 

@@ -35,9 +35,16 @@ description: "Add Tonamox to your iOS, macOS, or visionOS project via Swift Pack
 | visionOS | 2.0+ |
 | Xcode | 16.3+ (Swift 6.1); Xcode 27 for `TonamoxAppleIntelligence` and `TonamoxAgents`; Xcode 26.4 for `TonamoxImageGen` and the `tonamox` CLI |
 | Swift | 6.1 toolchain (your manifest can stay at tools-version 6.0) |
+| Chip, for GGUF models on iPhone and iPad | A13 or later; on iPad also M1 or later |
 
 {: .important }
 > Tonamox requires a **Swift 6.1** toolchain, because LocalLLMClient 0.5.0 and mlx-swift-lm declare tools-version 6.1, and **C++ interoperability mode**, because the llama.cpp backend (`LocalLLMClient`) contains C++ headers. Every target that imports `TonamoxCore`, or a module built on it, must enable C++ interop. `TonamoxAppleIntelligence` and `TonamoxAgents` import FoundationModels, so they build only with the iOS 27 / macOS 27 SDK (Xcode 27), and their APIs require iOS 27, macOS 27 or visionOS 27 at run time. `TonamoxImageGen`, and the `tonamox` CLI built on it, use `ImagePlaygroundOptions`, which first appears in the 26.4 SDKs (Xcode 26.4).
+
+**GGUF and older chips.** On this branch the iOS build of llama.cpp uses ARM's dot-product instruction, which chips
+before the A13 lack, such as the A12 of iPhone XS, XS Max and XR and the A10, A12, A12X or A12Z of some iPads. There a
+GGUF model is refused before it is downloaded or loaded, with `UnsupportedGGUFChipError`. MLX models and remote models
+do not need the instruction. The refusal has not been tried on a device with one of those chips. Macs and the
+Simulator are not affected.
 
 ---
 

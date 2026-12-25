@@ -3,8 +3,8 @@ layout: docs
 title: Backends
 description: "Cómo la arquitectura de dos backends de Tonamox elige entre MLX y llama.cpp/GGUF para cada modelo y dispositivo."
 lang: es
-source_rev: df53ae49cbb4333cb8e6f61a6fffc0169366dbd4
-source_hash: 95c8f5f2de0f9874
+source_rev: 3f5f9cee78578e9f5aff1c717ea565ff9c7c6bb7
+source_hash: ae4f82043477dc5e
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -29,7 +29,7 @@ Tonamox usa internamente dos motores de inferencia, que `BackendRouter` seleccio
 |---------|--------|---------|-----------|---------|
 | `MLXBackend` | mlx-swift | `.mlx` | Dispositivos iOS + macOS (no el simulador) | ~1 – 20 GB |
 | `LlamaCppBackend` | llama.cpp | `.gguf` | iOS + macOS, cuando el modelo cabe en la memoria | ~1 – 40 GB |
-| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS, cuando no cabe; pensado para Mac (en iPhone y iPad, solo si cargas el modelo directamente) | ~1 GB para un 7B–8B |
+| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | macOS, cuando no cabe; iPhone, iPad y Vision Pro rechazan el modelo | ~1 GB para un 7B–8B |
 
 Los tres implementan el mismo protocolo `InferenceBackend`: tu código es idéntico sea cual sea el backend que se ejecuta. Después de cada generación, `Tonamox.lastGenerationStats` informa de los recuentos de tokens y los tiempos: MLX transmite los contadores de su runtime; los backends de llama.cpp cronometran el stream y estiman el prompt a partir de su texto renderizado y, con herramientas, también la salida (consulta [Estadísticas de generación]({{ '/api/core' | relative_url }}#generation-stats)).
 
@@ -62,17 +62,23 @@ model.format == .mlx
       (load throws "MLX models can't run on the iOS Simulator")
 
 model.format == .gguf
+    iPhone or iPad with a chip before the A13
+        → UnavailableBackend  (load throws UnsupportedGGUFChipError; ModelManager.load throws it before the download)
     mixture of experts that fits only with its experts on the CPU
         → LlamaCppBackend  (fitLevel is .marginal; the rest of the weights go to Metal)
     an expert cache is set and the model does not fit even with its experts on the CPU
         → UnavailableBackend  (load throws ExpertCacheError.tooLarge)
     fitLevel == .excellent / .good / .marginal
         → LlamaCppBackend  (full model loaded; Metal on device, CPU in the Simulator)
-    fitLevel == .streamingRequired
-        → LayerStreamingBackend  (mmap; Metal on device, CPU in the Simulator)
+    fitLevel == .streamingRequired, on macOS
+        → LayerStreamingBackend  (mmap; Metal)
+    fitLevel == .streamingRequired, on iOS, iPadOS or visionOS
+        → UnavailableBackend  (load throws TonamoxError.modelTooLarge; ModelManager.load throws it before the download)
     fitLevel == .tooLarge
         → LlamaCppBackend  (ModelManager.load refuses it first with TonamoxError.modelTooLarge)
 ```
+
+Dos detalles del rechazo por carga por capas. Una mezcla de expertos que cabe con sus expertos en la CPU nunca se rechaza por ese motivo, ni tampoco una carga con `experts: .cpu` o `.cpuFirstLayers(n)`, que nunca carga por capas. Y en iPhone y iPad, un GGUF cuya entrada no tiene tamaño, como un `.localFile`, se juzga por el tamaño que se lee de su cabecera.
 
 Para comprobar qué backend usará un modelo en el dispositivo actual:
 
@@ -81,10 +87,10 @@ import TonamoxCore
 
 let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp        when the whole file fits the device budget
-// → .layerStreaming  when only streaming fits
+// → .layerStreaming  when only streaming fits (macOS only)
 ```
 
-`recommendedBackend` solo responde *qué motor*, no *si cabe*: un GGUF `.tooLarge` sigue dando `.llamaCpp`. Comprueba antes `HardwareAnalyzer.assess(model).fitLevel.isRunnable`.
+`recommendedBackend` solo responde *qué motor*, no *si cabe*: un GGUF `.tooLarge` sigue dando `.llamaCpp`, y también uno que en un iPhone o iPad solo funcionaría cargando por capas. Comprueba antes `HardwareAnalyzer.assess(model).fitLevel.on(.current).isRunnable`.
 
 ---
 
@@ -278,7 +284,7 @@ No se midió la memoria con las gramáticas de esquema; el máximo por llamada i
 ## Backend de carga por capas
 {: id="layer-streaming-backend" }
 
-Se usa para los modelos `.gguf` que son demasiado grandes para cargarse de una sola vez pero pasan el control de la carga por capas (`.streamingRequired`). Está pensado para Mac: en iPhone y iPad, el comprobador de compatibilidad y las sugerencias de modelos indican que un modelo así no funciona, y solo se ejecuta por capas cuando lo cargas directamente (consulta [Niveles de encaje]({{ '/guide/models' | relative_url }}#fit-levels)).
+Se usa para los modelos `.gguf` que son demasiado grandes para cargarse de una sola vez pero pasan el control de la carga por capas (`.streamingRequired`). Solo se usa en un Mac: en iPhone, iPad y Vision Pro, el comprobador de compatibilidad y las sugerencias de modelos indican que un modelo así no funciona, y `ModelManager.load` lo rechaza antes de la descarga (consulta [Niveles de encaje]({{ '/guide/models' | relative_url }}#fit-levels)). Las cifras de iPhone que siguen describen el backend en sí; Tonamox no lo usa ahí.
 
 **Cómo funciona:**
 
@@ -304,7 +310,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 - Unos 2–6 tokens/segundo en los iPhone y el iPad de [Rendimiento]({{ '/guide/benchmarks' | relative_url }}) (cifra ilustrativa; no se ha medido en un Mac)
 - `MemoryBudgetManager` comprueba la memoria disponible (`os_proc_available_memory()` en iOS, estadísticas de memoria virtual del kernel en macOS) cada 32 tokens y se detiene antes de tiempo si la memoria llega a un nivel crítico
 
-**Cuándo se usa:** con los modelos GGUF que `HardwareAnalyzer` califica como `.streamingRequired`, cuando se llama a `ModelManager.load` con ellos.
+**Cuándo se usa:** en un Mac, con los modelos GGUF que `HardwareAnalyzer` califica como `.streamingRequired`, cuando se llama a `ModelManager.load` con ellos.
 
 ### Presupuesto de memoria (7B Q4_K_M en un iPhone de 6 GB)
 {: id="memory-budget-7b-q4_k_m-on-6-gb-iphone" }
@@ -342,11 +348,11 @@ Los modelos modernos usan Grouped-Query Attention (GQA, atención con consultas 
 
 | | macOS | iOS |
 |---|---|---|
-| Backend GGUF | Según el encaje: `LlamaCppBackend` si cabe; si no, `LayerStreamingBackend` | La misma regla. Con ~3 GB (iPhone de 6 GB, con el entitlement), los GGUF del catálogo de hasta ~2.5 GB de pesos se cargan completos y los más grandes se cargan por capas (Inkling 2 Mini se carga con sus expertos en la CPU) |
+| Backend GGUF | Según el encaje: `LlamaCppBackend` si cabe; si no, `LayerStreamingBackend` | `LlamaCppBackend` si cabe; si no, la carga se rechaza. Con ~3 GB (iPhone de 6 GB, con el entitlement), los GGUF del catálogo de hasta ~2.5 GB de pesos se cargan completos y los más grandes se rechazan (Inkling 2 Mini se carga con sus expertos en la CPU) |
 | Capas en la GPU | Todas (valor por defecto de llama.cpp) | Todas en un dispositivo; 0 en el simulador |
-| Ventana de contexto | Carga completa: según la memoria, 1024–32768; por capas: 4096, reducida a 1024/512 con presión de memoria | Carga completa: según la memoria, 1024–8192; por capas: 2048, reducida a 1024/512 |
-| Hilos | ≤8 (completa) / ≤6 (por capas) | ≤4 (completa) / ≤3 (por capas) |
-| Modelo máximo viable | 70B (carga completa con el presupuesto estimado de ~48 GB de un Mac de 64 GB) | 32B (por capas, con la estimación de ~6.4 GB de `iphone-17-pro`); 14B con ~3 GB |
+| Ventana de contexto | Carga completa: según la memoria, 1024–32768; por capas: 4096, reducida a 1024/512 con presión de memoria | Según la memoria, 1024–8192 |
+| Hilos | ≤8 (completa) / ≤6 (por capas) | ≤4 |
+| Modelo máximo viable | 70B (carga completa con el presupuesto estimado de ~48 GB de un Mac de 64 GB) | Los GGUF del catálogo de hasta ~5.3 GB de pesos (carga completa, con la estimación de ~6.4 GB de `iphone-17-pro`); con ~3 GB, hasta ~2.5 GB. Una mezcla de expertos puede ser más grande, con sus expertos en la CPU |
 | Inferencia en segundo plano | Continúa | Se cancela al pasar a segundo plano; la llamada lanza `GenerationInterrupted` con el texto generado hasta ese momento |
 
 ---

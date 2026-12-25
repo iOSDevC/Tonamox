@@ -3,9 +3,9 @@ layout: docs
 title: 성능 측정
 description: "Tonamox의 성능 측정 결과입니다. iPhone, iPad, Mac에서의 초당 토큰 수, RAM 사용량, 첫 토큰 지연 시간을 다룹니다."
 lang: ko
-source_rev: 65d1afbc6e48f418ca28f066a147c6d56c558e8a
-source_hash: 096aa186cf0d49f8
-source_date: "2026-12-23"
+source_rev: 16960993134a473cdde737f64f8f679b6b4186c6
+source_hash: 70aad23b1f5c66b1
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -91,7 +91,7 @@ MacBook Pro M1 Pro 한 대(32 GB, 사양상 대역폭 200 GB/s)에서 측정했�
 | Qwen 2.5 7B | ~2–3 tok/s | ~3–4 tok/s | ~4–5 tok/s |
 
 {: .note }
-> 레이어 단위 실행은 가중치를 디스크에서 필요할 때마다 페이지 단위로 읽어 오며(mmap), 기기에서는 레이어를 여전히 Metal로 실행합니다. 속도는 전체를 로드한 추론보다 느리지만, 그러지 않으면 기기에 전혀 들어가지 않을 모델을 실행할 수 있습니다.
+> 레이어 단위 실행은 가중치를 디스크에서 필요할 때마다 페이지 단위로 읽어 오며(mmap), 기기에서는 레이어를 여전히 Metal로 실행합니다. 속도는 전체를 로드한 추론보다 느리지만, 그러지 않으면 기기에 전혀 들어가지 않을 모델을 실행할 수 있습니다. 이제 Tonamox는 이 방식을 Mac에서만 사용합니다. iPhone과 iPad에서는 이러한 모델을 거부하므로, 이 페이지의 iOS 레이어 단위 실행 수치는 예시일 뿐입니다.
 
 ---
 

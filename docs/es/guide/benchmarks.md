@@ -3,9 +3,9 @@ layout: docs
 title: Rendimiento
 description: "Pruebas de rendimiento de Tonamox: tokens por segundo, uso de RAM y latencia del primer token en iPhone, iPad y Mac."
 lang: es
-source_rev: 65d1afbc6e48f418ca28f066a147c6d56c558e8a
-source_hash: 096aa186cf0d49f8
-source_date: "2026-12-23"
+source_rev: 16960993134a473cdde737f64f8f679b6b4186c6
+source_hash: 70aad23b1f5c66b1
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -91,7 +91,7 @@ La comprobación calcula el tamaño de cada punto sin `experts`, así que solo c
 | Qwen 2.5 7B | ~2–3 tok/s | ~3–4 tok/s | ~4–5 tok/s |
 
 {: .note }
-> La carga por capas (layer streaming) lee del disco las páginas de los pesos bajo demanda (mmap) y aun así pasa capas a Metal en un dispositivo. La velocidad es menor que la de la inferencia con carga completa, pero permite usar modelos que de otro modo no cabrían en absoluto en el dispositivo.
+> La carga por capas (layer streaming) lee del disco las páginas de los pesos bajo demanda (mmap) y aun así pasa capas a Metal en un dispositivo. La velocidad es menor que la de la inferencia con carga completa, pero permite usar modelos que de otro modo no cabrían en absoluto en el dispositivo. Tonamox ahora solo la usa en los Mac: en iPhone y iPad estos modelos se rechazan, así que las cifras de carga por capas en iOS de esta página son solo ilustrativas.
 
 ---
 

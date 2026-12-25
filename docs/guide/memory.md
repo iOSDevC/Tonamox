@@ -21,7 +21,7 @@ description: "How Tonamox manages RAM on iOS and macOS — LRU cache, memory pre
 
 On-device LLMs can consume significant RAM. Tonamox has multiple layers of protection against out-of-memory crashes (jetsam on iOS):
 
-1. **`HardwareAnalyzer`** — flags models that won't fit (pure analysis). Enforcement lives in `ModelManager.load`, which refuses a `.tooLarge` model up front by throwing `TonamoxError.modelTooLarge` **before** downloading it or risking a jetsam kill mid-load.
+1. **`HardwareAnalyzer`** — flags models that won't fit (pure analysis). Enforcement lives in `ModelManager.load`, which refuses a `.tooLarge` model up front by throwing `TonamoxError.modelTooLarge` **before** downloading it or risking a jetsam kill mid-load. On iPhone and iPad it refuses the same way a GGUF that only layer streaming would run, and, with `UnsupportedGGUFChipError`, any GGUF on a chip before the A13 (see [Requirements]({{ '/guide/installation' | relative_url }}#requirements)).
 2. **`ModelManager` LRU cache** — evicts the least-recently-used model when RAM is needed
 3. **`MemoryBudgetManager`** (layer-streaming backend only) — checks available memory every 32 tokens during generation and stops early if RAM becomes critical. When the OS reports *unknown* — which on iOS is exactly what happens once the process is at or over its jetsam limit — this is treated as **pressure**, never as "plenty free". Full-load llama.cpp and MLX do not check memory mid-generation.
 4. **`BackgroundLifecycle`** — when an iOS app enters the background, cancels every running local generation (text and Core ML images) and refuses new ones until it returns. Installed when a model loads. See [Background Lifecycle](#background-lifecycle-ios).
@@ -141,8 +141,8 @@ reported 8142 MiB available.
   (the Model Finder, `tonamox models check`), `HardwareAnalyzer.assess` and the refusal in
   `ModelManager.load` agree, and a verdict does not shrink while a model is loaded.
 - Because the limit does not shrink, `ModelManager.load` takes the estimated memory of the models it keeps
-  cached off it: when the new model would be Too Large beside them, the least recently used are evicted
-  first, and the load is refused only when the model is Too Large on its own.
+  cached off it: when the new model would be Too Large beside them, or would only run by layer streaming, the least
+  recently used are evicted first, and the load is refused only when the model does not fit on its own.
 - What is left right now, `HardwareProfile.availableMemoryBytes()`, still drives the safety checks: the
   layer-streaming pressure check, the `ModelManager` cache size, the Core ML image memory gate, and the
   context window (the KV cache is allocated on top of what the app already holds).
@@ -157,18 +157,20 @@ reported 8142 MiB available.
   not documented and was not measured on a device.
 
 What actually fits depends far more on the **entitlements** than on the device, because they set
-the app's budget. Streaming is offered only while RAM can still cache a third of the weights —
-below that llama.cpp re-reads them from storage every token and decode collapses.
+the app's budget. Both middle columns are refused on iPhone and iPad: layer streaming is a Mac tier. A GGUF is rated
+Streaming only while RAM can still cache a third of the weights — below that llama.cpp re-reads them from storage every
+token and decode collapses.
 
-| App budget | Streams | Refused | Notes |
+| App budget | Rated Streaming | Rated Too Large | Notes |
 |-----------|---------|---------|-------|
-| ~1.5 GB (no entitlement) | up to ~4.5 GB of weights (Qwen3.5 9B at Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B and larger** | the strongest argument for adding both entitlements |
+| ~1.5 GB (no entitlement) | up to ~4.5 GB of weights (Qwen3.5 9B at Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B and larger** | GGUFs up to ~1 GB of weights load fully; the strongest argument for adding both entitlements |
 | ~3 GB (6 GB device, entitled) | up to ~9 GB of weights (8B, 9B, E4B, Muse Glimmer 1.5 30B at IQ2_XXS) | no catalog GGUF; 32B Q4+ | GGUFs up to ~2.5 GB of weights load fully; Inkling 2 Mini loads with its experts on the CPU |
 | ~4.5 GB (8 GB device, entitled) | up to ~13.5 GB (same set) | no catalog GGUF; 32B Q4+ | Qwen3.5 4B and Gemma 4 E2B also load fully |
 
 Computed from the shipping catalog with the current fit rules (streaming needs RAM for a third of
 the weights) — its largest GGUF has 7.4 GB of weights. A 32B Q4 (18 GB of weights, not in the catalog) is
-refused up to a ~6 GB budget; at the ~6.4 GB `iphone-17-pro` estimate it rates Streaming.
+rated Too Large up to a ~6 GB budget and Streaming at the ~6.4 GB `iphone-17-pro` estimate, where the catalog's GGUFs of
+up to ~5.3 GB of weights load fully.
 
 ### macOS
 

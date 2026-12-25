@@ -8,7 +8,7 @@
 
 > TONAMOX was published as AuraLocal until October 2026. On-disk folders keep the `AuraLocal` name (`<Application Support>/AuraLocal/…`, `Caches/AuraLocal/…`) so models, conversations and caches downloaded by earlier builds stay readable.
 
-Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming for memory-constrained devices).
+Lightweight on-device LLM & VLM Swift package for iOS/macOS/visionOS. Run Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 and more — locally and privately by default (no API keys unless you opt into cloud escalation). Supports both MLX (Apple Silicon GPU) and llama.cpp/GGUF (up to 70B, including layer-streaming on a Mac for models that do not fit in memory).
 
 > **This branch does not build from a fresh clone yet:** it needs a LocalLLMClient fork that is not published. See [Installation](#installation).
 
@@ -19,15 +19,15 @@ Research notes, not a shipped feature: [Distributed inference](docs/guide/distri
 
 ## Highlights
 
-- **Dual-backend inference** — MLX for GPU inference (≤4B on most iPhones, 8B at the iPhone 17 Pro budget, up to 35B on a Mac); llama.cpp/GGUF for 1B–70B, with full Metal acceleration or layer-streaming when a model doesn't fit.
-- **Layer-streaming mode** — Loads a GGUF that does not fit in memory. It is meant for Macs: on iPhone and iPad the compatibility checker and the model suggestions report such a model as won't run, although `ModelManager.load` still streams one that you load directly. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free. On an iPhone without both memory entitlements an 8B is refused outright.
+- **Dual-backend inference** — MLX for GPU inference (≤4B on most iPhones, 8B at the iPhone 17 Pro budget, up to 35B on a Mac); llama.cpp/GGUF for 1B–70B, with full Metal acceleration, or layer-streaming on a Mac when a model doesn't fit. On iPhone and iPad, GGUF models need an A13 chip or later.
+- **Layer-streaming mode** — Loads a GGUF that does not fit in memory. Macs only: on iPhone, iPad and Vision Pro the compatibility checker and the model suggestions report such a model as won't run, and `ModelManager.load` refuses it before downloading. The OS pages weights from disk on demand, so the app's own footprint stays small — but mapped pages that are faulted in still count toward the resident size jetsam measures, so they are evictable rather than free.
 - **`InferenceBackend` protocol** — Clean abstraction over all backends; `BackendRouter` selects the optimal engine automatically based on model format and device RAM.
 - **GGUF model catalog** — 19 single-file GGUF entries of 0.2–7.4 GB (among them Qwen3.5 4B, Gemma 4 E2B, Granite 4.2 3B, LFM3 1.7B, LFM3-VL 2B and Inkling 2 Mini, two security models and three uncensored variants; see [the GGUF table](#text-models--gguf-llamacpp)), with automatic download from HuggingFace, resume support, and `@Published` progress. `scripts/verify_catalog.py` checks every catalog entry against Hugging Face ([Verifying the catalog](docs/guide/models.md#verifying-the-catalog)).
 - **GQA-aware memory estimates** — KV cache calculations account for Grouped-Query Attention (Llama 3.1 8B: 256 MB at FP16/2048 ctx vs ~1 GB with naive full-attention assumption). Entries can also declare `kvLayers` (sliding-window and recurrent layers, sized as mlx-swift-lm allocates them) and `experts`: a mixture of experts' decode speed is estimated from the bytes a token reads, an uncalibrated range, while fit still uses the whole download. See [KV cache per layer type](docs/guide/models.md#kv-cache-per-layer-type-and-mixtures-of-experts).
 - **Expert offload for mixtures of experts** — A GGUF MoE that does not fit whole can load with its experts mapped from storage and the rest on the GPU. An experimental expert cache, off by default (`Model.withExpertCache(_:)`), keeps the most used experts in GPU memory. Neither is measured on an iPhone. See [Fit Levels](docs/guide/models.md#fit-levels).
 - **Unified model management** — `ModelManager.shared.load()` provides LRU caching, in-flight deduplication, automatic memory-pressure eviction, and backend-aware GGUF downloading.
 - **Swift 6 concurrency** — All public APIs are `@MainActor`-isolated or `Sendable`, with `actor`-based stores for data-race safety.
-- **OOM prevention that fails safe** — One source of truth (`HardwareProfile.availableMemoryBytes()`) asks the OS and returns `nil` rather than inventing a number. iOS reports "unknown" exactly when the process is at its jetsam limit, so unknown counts as *pressure*: layer-streaming shrinks its context to 512 tokens and stops a reply early (checked every 32 tokens), and the model cache keeps one model. Paired with `DispatchSource` listeners and per-generation checks.
+- **OOM prevention that fails safe** — One source of truth (`HardwareProfile.availableMemoryBytes()`) asks the OS and returns `nil` rather than inventing a number. iOS reports "unknown" exactly when the process is at its jetsam limit, so unknown counts as *pressure*: the model cache keeps one model, and layer-streaming, on a Mac, shrinks its context to 512 tokens and stops a reply early (checked every 32 tokens). Paired with `DispatchSource` listeners and per-generation checks.
 - **Hybrid RAG pipeline** — FTS5 keyword pre-filter + Accelerate cosine re-ranking, stored in SQLite. Zero external dependencies.
 - **Local provider detection** — `Tonamox.detectLocalProviders()` discovers a running Ollama (`:11434`), llama.cpp `llama-server` (`:8080/v1`) or Magnitude (`:10100/inference/v1`) on this machine and the models each exposes, via a dependency-free URLSession probe (never throws — a down server is a normal result).
 - **Token-optimized hybrid inference** — Stay local by default: `Tonamox.stream()` runs on-device models, and `HybridEscalator` sends a request to your own llama-server/Ollama box or a cloud model only when needed, streaming its answer through an `onToken` callback. It **cuts the tokens sent to the remote** via selective-context compression (input-dependent), an in-memory response cache (repeat calls in a session cost **$0**), and PII redaction (on by default for cloud targets on the policy path). Every escalation returns its token counts, and `CostLedger` records its cost, for a receipt. The policy path is off by default and consent-gated. See [Hybrid Inference](#hybrid-inference-local--remote).
@@ -80,7 +80,8 @@ The [example apps](#demo-app-dmg) in the iPhone Simulator, before any model is d
 - **iOS 18+** / **macOS 15+** / **visionOS 2+**
 - **Xcode 16.3+** (Swift 6.1: LocalLLMClient 0.5.0 and mlx-swift-lm 3.31.3 declare tools-version 6.1); **Xcode 27** (iOS 27 / macOS 27 SDK) to build `TonamoxAppleIntelligence` and `TonamoxAgents`, which import FoundationModels and require iOS 27 / macOS 27 / visionOS 27 at run time; **Xcode 26.4+** (26.4 SDKs) to build `TonamoxImageGen` and the `tonamox` CLI, which use `ImagePlaygroundOptions`
 - **Swift 6.1+** (C++ interoperability mode enabled — required by llama.cpp)
-- `Increased Memory Limit` **and** `Extended Virtual Addressing` entitlements (both required for models > 500 MB — the second one is what makes mmap/layer-streaming actually work on iOS)
+- **GGUF models on iPhone and iPad: A13 chip or later, or M1 or later on iPad.** iPhone XS, XS Max and XR (A12) and the iPads with an A10, A12, A12X or A12Z lack the ARM dot-product instruction that this branch's iOS build of llama.cpp uses, so a GGUF is refused there before it is downloaded (not tried on such a device). MLX models, remote models and, where the system offers it, Apple Intelligence do not need the instruction
+- `Increased Memory Limit` **and** `Extended Virtual Addressing` entitlements (both required for models > 500 MB — the second one is what lets iOS map a large model file into memory)
 
 > **Note:** The C++ interoperability requirement means all targets that import `TonamoxCore`, or a module built on it, must enable `.interoperabilityMode(.Cxx)` in their `Package.swift` `swiftSettings`. In an Xcode app target, set the build setting `SWIFT_OBJC_INTEROP_MODE = objcxx` (as `Examples/ModelFinder/project.yml` does).
 
@@ -166,14 +167,18 @@ If your package imports `TonamoxCore`, add the C++ interop setting:
 ```
 model.format == .mlx                      →  MLXBackend             (Apple Silicon GPU; not the Simulator)
 model.format == .gguf + fits in memory    →  LlamaCppBackend        (full Metal offload, macOS or iOS)
-model.format == .gguf + streamingRequired →  LayerStreamingBackend  (mmap)
+model.format == .gguf + streamingRequired →  LayerStreamingBackend  (mmap; macOS only, refused elsewhere)
 ```
+
+On an iPhone or iPad with a chip before the A13, `ModelManager.load` refuses every GGUF with `UnsupportedGGUFChipError`:
+the iOS build of llama.cpp uses ARM's dot-product instruction. MLX and remote models do not need it. The refusal has not
+been tried on such a device.
 
 | Backend | Platform | Model Size | Peak RAM | Tokens/sec |
 |---------|----------|-----------|---------|------------|
 | MLX | iOS + macOS | 0.8B–4B in the catalog (≤4B on most iPhones) | ~1 – 20 GB | 20–45 (≤4B) |
 | llama.cpp (standard) | iOS + macOS, when the model fits | 230M–30B in the catalog (any GGUF up to 70B) | ~1 – 40 GB | 8–20 (Mac) |
-| Layer-streaming | macOS, when it does not fit (iOS only if you load the model directly) | 7B–14B | ~1 GB for a 7B–8B (estimate, iOS context) | 2–6 on iOS (illustrative; not measured on a Mac) |
+| Layer-streaming | macOS, when it does not fit | 7B–14B | ~1 GB for a 7B–8B (estimate, iOS context) | Not measured on a Mac |
 
 The backends differ in what they honour:
 
@@ -191,9 +196,10 @@ import TonamoxCore
 
 let backend = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp       when the whole file fits the device budget
-// → .layerStreaming when only streaming fits
+// → .layerStreaming when only streaming fits (macOS only)
 // → still .llamaCpp when not even streaming fits: recommendedBackend never reports a refusal.
-//   Check HardwareAnalyzer.assess(.qwen35_4b_gguf).fitLevel == .tooLarge (ModelManager.load throws TonamoxError.modelTooLarge)
+//   Check HardwareAnalyzer.assess(.qwen35_4b_gguf).fitLevel.on(.current).isRunnable
+//   (ModelManager.load throws TonamoxError.modelTooLarge when it is false for memory)
 ```
 
 ---
@@ -828,11 +834,11 @@ switch result.fitLevel {
 case .excellent:         break  // runs comfortably
 case .good:              break  // runs well
 case .marginal:          break  // runs but may be slow
-case .streamingRequired: break  // too large for monolithic load; uses layer-streaming
+case .streamingRequired: break  // too large for monolithic load; layer-streaming on a Mac, refused on iOS
 case .tooLarge:          break  // cannot run on this device even with streaming
 }
 
-print(result.fitLevel.isRunnable) // true for all except .tooLarge
+print(result.fitLevel.on(.current).isRunnable) // false for .tooLarge and, on iOS, for .streamingRequired
 
 // Listed models (uncensored ones only if passed in from:): .tooLarge last, then downloaded first, then best fit
 let compatible = HardwareAnalyzer.compatibleModels()
@@ -844,7 +850,8 @@ let results = HardwareAnalyzer.compatibleModels(profile: profile)
 
 ### Memory Budget — Layer-Streaming Mode (7B Q4 on 6 GB iPhone)
 
-An estimate. On iPhone and iPad, Tonamox streams a model only when you load it directly.
+An estimate of the backend's own memory on a phone. Tonamox uses layer streaming on Macs only and refuses this load on
+iPhone and iPad.
 
 | Component | Memory |
 |-----------|--------|
@@ -1245,7 +1252,7 @@ to download without asking, as before. Use the placeholder in your own screens t
 `ModelSection` shows three badge types per model:
 - **MLX** (blue) — GPU inference via mlx-swift
 - **GGUF** (purple) — Full load via llama.cpp
-- **STREAM** (orange) — Layer-streaming via llama.cpp (low RAM mode)
+- **STREAM** (orange) — Layer-streaming via llama.cpp (low RAM mode, macOS)
 
 ---
 
@@ -1274,7 +1281,7 @@ case .failed(let error): print(error)            // download or load error
 
 // Check which backend a model will use
 let backend = manager.recommendedBackend(for: .qwen35_4b_gguf)
-// → .llamaCpp or .layerStreaming depending on device
+// → .llamaCpp, or .layerStreaming on a Mac where the model does not fit
 
 // Manual eviction
 ModelManager.shared.evict(.qwen35_4b_gguf)
@@ -1309,8 +1316,8 @@ at its jetsam limit).
 
 On iOS, `ModelManager.load` judges a model against the app's memory limit (`HardwareProfile.memoryLimitBytes()`:
 available memory plus the app's footprint, capped at 74 % of RAM) and subtracts the estimated memory of the cached
-models from it. Least recently used models are evicted until the new one is no longer Too Large beside them; the
-load throws `TonamoxError.modelTooLarge` only when the model is Too Large on its own. See
+models from it. Least recently used models are evicted until the new one loads whole beside the rest; the load throws
+`TonamoxError.modelTooLarge` only when the model does not fit on its own, also when only layer streaming would run it. See
 [iOS](docs/guide/memory.md#ios).
 
 When the OS sends a memory warning (`DispatchSource.makeMemoryPressureSource` + `UIApplication.didReceiveMemoryWarningNotification`), all models except the most recently used are evicted immediately.

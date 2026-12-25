@@ -3,9 +3,9 @@ layout: docs
 title: Instalación
 description: "Añade Tonamox a tu proyecto de iOS, macOS o visionOS con Swift Package Manager."
 lang: es
-source_rev: 8e2820757518cbdfc34096e61d9f9a74b8dfea1a
-source_hash: 6f3fe546497136ba
-source_date: "2026-12-23"
+source_rev: dd886ba5c4baf3f6088554ed05330cfedb8c861d
+source_hash: 4ab6c2f19d564867
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -33,9 +33,12 @@ search_exclude: true
 | visionOS | 2.0+ |
 | Xcode | 16.3+ (Swift 6.1); Xcode 27 para `TonamoxAppleIntelligence` y `TonamoxAgents`; Xcode 26.4 para `TonamoxImageGen` y la CLI `tonamox` |
 | Swift | Toolchain 6.1 (tu manifiesto puede quedarse en tools-version 6.0) |
+| Chip, para modelos GGUF en iPhone y iPad | A13 o posterior; en el iPad, también M1 o posterior |
 
 {: .important }
 > Tonamox requiere un toolchain de **Swift 6.1**, porque LocalLLMClient 0.5.0 y mlx-swift-lm declaran tools-version 6.1, y el **modo de interoperabilidad con C++**, porque el backend llama.cpp (`LocalLLMClient`) contiene cabeceras de C++. Todo target que importe `TonamoxCore`, o un módulo basado en él, debe activar la interoperabilidad con C++. `TonamoxAppleIntelligence` y `TonamoxAgents` importan FoundationModels, así que solo compilan con el SDK de iOS 27 / macOS 27 (Xcode 27), y sus API requieren iOS 27, macOS 27 o visionOS 27 durante la ejecución. `TonamoxImageGen`, y la CLI `tonamox` basada en él, usan `ImagePlaygroundOptions`, que aparece por primera vez en los SDK 26.4 (Xcode 26.4).
+
+**GGUF y chips más antiguos.** En esta rama, la compilación de llama.cpp para iOS usa la instrucción de producto escalar (dot product) de ARM, que no tienen los chips anteriores al A13, como el A12 del iPhone XS, XS Max y XR y el A10, A12, A12X o A12Z de algunos iPad. En ellos, un modelo GGUF se rechaza antes de descargarlo o cargarlo, con `UnsupportedGGUFChipError`. Los modelos MLX y los modelos remotos no necesitan la instrucción. El rechazo no se ha probado en un dispositivo con uno de esos chips. No afecta a los Mac ni al simulador.
 
 ---
 

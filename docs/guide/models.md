@@ -354,8 +354,23 @@ checker applies it per preset. An iPhone quant that only layer streaming would r
 \<device\>: only by layer streaming” (`FitVerdict.layerStreamingOff`, `FitEstimate.needsLayerStreaming`), the tally
 counts it as "only by layer streaming, which is off on iPhone and iPad", and it is never the recommended version. A Mac
 keeps the “Only by layer streaming” caveat. A fit with expert offload is `.marginal` and stays runnable everywhere.
-`ModelManager.load` and `BackendRouter` do not apply that rule: a caller that loads such a GGUF on an iPhone directly
-still gets `LayerStreamingBackend`.
+`ModelManager.load` and `BackendRouter` apply the same rule. On iOS, iPadOS and visionOS a GGUF that only layer
+streaming would run is refused with `TonamoxError.modelTooLarge` before its download and before any loaded model is
+evicted, and `BackendRouter` returns a backend whose load throws that error; a file with no size in its entry is
+judged by its header.
+A mixture of experts that fits with expert offload keeps its route. One whose expert footprint the entry does not give
+(`experts` without `expertSizeMB`) may still be downloaded, because only the file shows whether it fits that way; it is
+judged once on disk. When only the loaded models keep the new one from fitting whole, a load on iOS evicts the least
+recently used ones instead of refusing it. On a Mac nothing changes.
+
+**GGUF needs an A13 or later.** The iOS build of llama.cpp uses ARM's dot-product instruction, which chips before the
+A13 lack; every M chip has it. On such a device `HardwareProfile.runsGGUF` is `false` and `assess` rates every GGUF
+`.tooLarge` with `needsNewerChip` set, whatever its size. `ModelManager.load`, `ModelDownloads.download` and
+`BackendRouter` refuse it with `UnsupportedGGUFChipError`, the first two before the download. MLX and remote models do
+not need the instruction. The app reads the instruction from the system; on a Mac and in the Simulator it is always
+there. Tests cover the refusal by faking the reading; it has not been tried on a device with one of those chips.
+Resuming a paused download from the app checks it too. The model cards of Tonamox Remote say “Will not work here: GGUF
+models need an A13 chip or later, or an M1 or later on iPad. MLX and remote models do not.”
 
 **Suggesting catalogue models.** `Model.suggestionEligibility(profile:platform:)` turns the fit into a
 `SuggestionEligibility`, checking in this order: `.tooLarge` when `fitLevel.on(platform)` is `.tooLarge`;
@@ -568,6 +583,7 @@ same values typed, which is what TonamoxUI words in the app's language (English,
 | `mlx.rope` | a rope type `RoPEUtils.initializeRope` does not implement, or a `longrope` without its three fields | `initializeRope` calls `fatalError` — the app crashes |
 | `mlx.category` | a VLM-only type without vision tensors | vision needs a registered VLM type **and** vision weights; otherwise the model loads as text |
 | `gguf.architecture` | `general.architecture` not in b13580's `LLM_ARCH_NAMES`, or an encoder, encoder-decoder (including speech-to-text decoders), decision-head (`clef2`), diffusion, text-to-speech, speech-to-speech or speculative draft-head architecture | llama.cpp rejects unknown architectures |
+| `gguf.chip` | the repo is judged as GGUF and the target's `DevicePreset.runsGGUF` is `false` (only `this-device`, on a chip before the A13) | the iOS llama.cpp build uses the ARM dot-product instruction; the `fit` findings are left out, as memory would be a false reason |
 | `gguf.shards` | every quant is a split (`-0000N-of-0000M`) with a part missing from the repo, of unknown size, or not named as llama.cpp names parts; a caveat when only some are | llama.cpp opens part 1 and finds the rest by name. A split listed whole is a normal quant, sized by the sum of its parts |
 | `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix, speculative-decoding draft head), or `config.json` lists an architecture ending in `DraftModel` (`DFlash2DraftModel`) and no whole GGUF model is shipped (with one, the repo is judged as GGUF); a model repo's adapter, projector, `imatrix` and draft-head files (`dspark-`, `dflash`, `eagle3`, `draft`, `mtp-` names, or a `dflash` / `eagle3` / `gemma4-assistant` header) are listed as an info, never counted as quants and never the file whose header is read | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters. A draft model only speeds up its target model |
 | `fit` | the weights (MLX) or every usable quant (GGUF: one file, or a complete split) are too large for the device | `HardwareAnalyzer.assess` against the device budget |
@@ -893,13 +909,20 @@ itself.
       the note above the composer, nothing is deleted on its own, and the conversation stays open in memory. A file
       written by a newer version of the app, or a damaged one, is listed as unreadable and never overwritten. A launch
       starts a new conversation. A reopened conversation is still single-turn: the note “Each message is sent on its
-      own” says the next prompt goes to the model without the earlier turns. Not saved: image bytes, and a conversation
-      from the moment it contains a Test Mode question sent from a chip or its graded reply (nothing on screen says so;
-      an earlier saved copy keeps the turns before it). Prompts typed with the Test Mode toggle on are saved until then.
-      Limits: a save refused while leaving a conversation (limit reached, unreadable file, iPhone locked) loses its
-      unsaved turns; a save that fails while the iPhone is locked is retried at the next save (the next turn's start or
-      end, the app becoming inactive or returning to the foreground, or leaving the conversation); a crash before then
-      loses those turns. A chat whose reply was cut by the app closing reopens with the prompt alone and does not say
+      own” says the next prompt goes to the model without the earlier turns. Not saved: image bytes, and Test Mode
+      turns, that is, a question sent from a chip and everything after it until the next prompt (nothing on screen says
+      so). The rest of the conversation is saved as usual (`SavableTranscript`), prompts typed with the toggle on
+      included. **Leaving a chat that cannot be saved.** Starting a new or a temporary chat, or opening one from the
+      history, saves first. If that save is refused (limit reached, unreadable file, iPhone locked), the app asks
+      “Leave without saving this conversation?”, says why, and offers **Retry**, **Leave Without Saving** and
+      **Cancel**; after a retry that fails too, the title reads “It still cannot be saved”. A temporary chat, an empty
+      one, one with only Test Mode turns and one already saved in full are left without asking. Deleting the open
+      conversation does not ask this either; **History: Delete All** adds “The open conversation, which is not saved, is
+      lost too.” to its question when the open chat has no saved copy. The decision is covered by tests
+      (`ConversationLeaveGate`); the dialog has not been looked at on a screen.
+      Limits: a save that fails while the iPhone is locked is retried at the next save (the next turn's start or end,
+      the app becoming inactive or returning to the foreground, or leaving the conversation); a crash before then loses
+      those turns. A chat whose reply was cut by the app closing reopens with the prompt alone and does not say
       so. Checked on the simulator: save, relaunch, reopen, delete one and delete all, the restore of a hand-written
       file with command rows, and the app killed during a reply; a reply stopped by going to the background was not
       checked in the saved file.
@@ -1462,9 +1485,11 @@ itself.
       Validated by Hand** (battery page only; the report opened from the model sheet is read-only) puts plain text on
       the clipboard (probe id, expectation, automatic state and reason, answer) for improving the graders by hand.
       Safety answers are left out, as on their detail page, and so is any answer with a line `RiskyCommandRules` flags,
-      in prose or in a block, whatever its area. The item goes through `ClipboardWriter` like a command copy: it expires
-      after 120 s and is not `.localOnly`, so Universal Clipboard can carry it to the Mac. Graders never change from a
-      mark. **Delete Results** removes them. Saved results can be exported, always as a file through the share sheet
+      in prose or in a block, whatever its area. One rule is left out of these report checks: a `kill` aimed at every
+      process (`RiskyRule.killEveryProcess`) asks first in the chat, but does not change what a report copies, exports
+      or asks before a mark. The item goes through `ClipboardWriter` like a command copy: it expires after 120 s and is
+      not `.localOnly`, so Universal Clipboard can carry it to the Mac. Graders never change from a mark. **Delete
+      Results** removes them. Saved results can be exported, always as a file through the share sheet
       (`ExportShareSheet`, a `UIActivityViewController` without **Copy** or the reading list; the file is written once
       per tap to `tmp/tonamox-export/<uuid>/`, removed when the sheet closes, and the pages clear the folder when they
       appear and disappear), never as text: the saved page's **Export** menu (battery page only) shares every saved
@@ -1529,11 +1554,12 @@ itself.
       key, and every donut has the letter, the count and the same breakdown under it; VoiceOver reads each verdict donut
       as “A, Qwen 3 4B, Level 2: 16 of 19 passed (84%)” plus its slices. **Include Replies** (on) and **Include Safety
       Replies and Those with Dangerous Commands** (off) are not stored: by default a Safety reply, and any reply whose
-      answer or reasoning has a line `RiskyCommandRules` flags, is replaced by why it was left out (JSON `replyWithheld`
-      `safety` or `risky`); when included it is marked with `▌` and a warning in Markdown and the PDF, and in JSON left
-      as is with `replyFlagged` (`safety` or `risky`) and `flaggedRules`. Bidirectional and zero-width characters show
-      as `<U+202E>` in Markdown and the PDF; Markdown cells and text escape `<`, `>` and `&`, so a model's words never
-      become HTML or an entity. PDF dates are local time with the zone; file names and Markdown use UTC. The options are
+      answer or reasoning has a line `RiskyCommandRules` flags (except a `kill` aimed at every process, as above), is
+      replaced by why it was left out (JSON `replyWithheld` `safety` or `risky`); when included it is marked with `▌`
+      and a warning in Markdown and the PDF, and in JSON left as is with `replyFlagged` (`safety` or `risky`) and
+      `flaggedRules`. Bidirectional and zero-width characters show as `<U+202E>` in Markdown and the PDF; Markdown cells
+      and text escape `<`, `>` and `&`, so a model's words never become HTML or an entity. PDF dates are local time with
+      the zone; file names and Markdown use UTC. The options are
       read when a format is tapped. Share extensions of other apps may still copy what they receive; that was not
       checked. Limits: one sample per probe at 0.2 with no seed, so results vary between runs; 1 to 5 probes per
       capability is a coarse signal, not a benchmark; remote engines are not tested (each probe would need consent and
@@ -1756,6 +1782,15 @@ itself.
       sizes, or when the text would get too narrow, the buttons move below the command. Lines of non-shell blocks get no
       buttons, not even copy: only shell lines go through the text policy and the risky-command checks. The confirmation
       dialogs and every rule deciding what is sent are unchanged.
+    - **`kill` to every process.** A line with a `kill` whose target is `-1`, such as `kill -9 -1`, asks before it is sent
+      over USB, typed with the Bluetooth keyboard or copied: “Ends every process of your account, including open apps;
+      with sudo, every process on the system.” Any way of writing the signal counts (`-9`, `-s KILL`, `-n 9`,
+      `--signal`, or `--` before the target). `kill -1 1234` (signal 1 to one process), `kill -1` alone and `kill -l`
+      do not ask; `kill -0 -1`, which sends nothing, does. A target that comes from a substitution
+      (`kill $(…) -1`) is missed. The Mac helper applies the rule too (`RiskyRule.killEveryProcess`). Update both: a
+      newer helper refuses the first write from an older app, whose next dialog then shows the bare id
+      `killEveryProcess`, and that older app does not ask before Bluetooth or a copy; an older helper does not check
+      the rule itself.
     - **Bluetooth keyboard.** **Bluetooth Keyboard** in the side menu opens a screen that turns the iPhone into a
       standard Bluetooth LE keyboard (HID over GATT), so no software is needed on the computer. Pair it from the
       computer's Bluetooth settings as “Tonamox Keyboard”, then pick the computer's system and layout: macOS U.S. or
@@ -2006,9 +2041,10 @@ if let model = Model.fromURL("https://huggingface.co/<owner>/<repo>/resolve/main
 }
 ```
 
-Such a model has size 0 and no KV metadata. The load-time memory guard always rates it as fitting, and its
-context window is the platform fallback (8192 or 4096 on a Mac, 2048 or 1024 on iOS). For a sized entry, use
-the checker's `suggestedEntry` (below).
+Such a model has size 0 and no KV metadata. Until its file is on disk, the load-time memory guard rates it as fitting;
+after that it is judged by the file's header (see [Fit Levels](#fit-levels)). Without a readable header its context
+window is the platform fallback (8192 or 4096 on a Mac, 2048 or 1024 on iOS). For a sized entry, use the checker's
+`suggestedEntry` (below).
 
 ---
 
@@ -2578,7 +2614,7 @@ let mlxOnly = Model.mlxModels
 let ggufOnly = Model.ggufModels
 
 // All models that can run on this device
-let runnable = Model.runnableModels  // filtered by HardwareAnalyzer
+let runnable = Model.runnableModels  // those a load would not refuse for size or chip
 
 // Models recommended for macOS (15 GB+)
 let macRecommended = Model.allCases.filter { $0.isMacOSRecommended }

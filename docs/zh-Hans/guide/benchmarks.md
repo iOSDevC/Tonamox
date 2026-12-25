@@ -3,9 +3,9 @@ layout: docs
 title: 性能测试
 description: "Tonamox性能测试：在iPhone、iPad和Mac上的每秒token数、RAM用量和首个token延迟。"
 lang: zh-Hans
-source_rev: 65d1afbc6e48f418ca28f066a147c6d56c558e8a
-source_hash: 096aa186cf0d49f8
-source_date: "2026-12-23"
+source_rev: 16960993134a473cdde737f64f8f679b6b4186c6
+source_hash: 70aad23b1f5c66b1
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -91,7 +91,7 @@ search_exclude: true
 | Qwen 2.5 7B | 约2–3 tok/s | 约3–4 tok/s | 约4–5 tok/s |
 
 {: .note }
-> 逐层运行会按需从磁盘分页读取权重（mmap），在设备上仍会将各层交由Metal运行。其速度低于完整加载时的推理，但可以运行原本根本无法放入设备内存的模型。
+> 逐层运行会按需从磁盘分页读取权重（mmap），在设备上仍会将各层交由Metal运行。其速度低于完整加载时的推理，但可以运行原本根本无法放入设备内存的模型。Tonamox现在只在Mac上使用它：在iPhone和iPad上，这些模型会被拒绝，因此本页中iOS逐层运行的数值仅供参考。
 
 ---
 

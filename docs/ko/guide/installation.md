@@ -3,9 +3,9 @@ layout: docs
 title: 설치
 description: "Swift Package Manager로 iOS, macOS 또는 visionOS 프로젝트에 Tonamox를 추가하는 방법입니다."
 lang: ko
-source_rev: 8e2820757518cbdfc34096e61d9f9a74b8dfea1a
-source_hash: 6f3fe546497136ba
-source_date: "2026-12-23"
+source_rev: dd886ba5c4baf3f6088554ed05330cfedb8c861d
+source_hash: 4ab6c2f19d564867
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -33,9 +33,12 @@ search_exclude: true
 | visionOS | 2.0+ |
 | Xcode | 16.3+(Swift 6.1). `TonamoxAppleIntelligence` 및 `TonamoxAgents` 모듈에는 Xcode 27, `TonamoxImageGen` 모듈과 `tonamox` CLI에는 Xcode 26.4 |
 | Swift | 6.1 툴체인(매니페스트는 tools-version 6.0을 유지할 수 있음) |
+| 칩(iPhone과 iPad에서 GGUF 모델을 사용할 때) | A13 이상. iPad에서는 M1 이상도 가능 |
 
 {: .important }
 > Tonamox에는 LocalLLMClient 0.5.0과 mlx-swift-lm 패키지가 tools-version 6.1을 선언하므로 **Swift 6.1** 툴체인이 필요하고, llama.cpp 백엔드(`LocalLLMClient`)에 C++ 헤더가 포함되어 있으므로 **C++ 상호운용성 모드**가 필요합니다. `TonamoxCore` 모듈이나 이를 기반으로 만든 모듈을 가져오는 모든 타깃에서 C++ 상호운용성을 켜야 합니다. `TonamoxAppleIntelligence` 및 `TonamoxAgents` 모듈은 FoundationModels를 가져오므로 iOS 27 / macOS 27 SDK(Xcode 27)에서만 빌드되며, 이 모듈의 API를 실행하려면 iOS 27, macOS 27 또는 visionOS 27이 필요합니다. `TonamoxImageGen` 모듈과 이를 기반으로 만든 `tonamox` CLI는 26.4 SDK(Xcode 26.4)에서 처음 도입된 `ImagePlaygroundOptions` 타입을 사용합니다.
+
+**GGUF와 이전 칩.** 이 브랜치에서 iOS용 llama.cpp 빌드는 ARM 내적(dot product) 명령어를 사용합니다. iPhone XS, XS Max, XR의 A12나 일부 iPad의 A10, A12, A12X, A12Z처럼 A13 이전의 칩에는 이 명령어가 없습니다. 이러한 기기에서는 GGUF 모델을 다운로드하거나 로드하기 전에 `UnsupportedGGUFChipError` 오류로 거부합니다. MLX 모델과 원격 모델에는 이 명령어가 필요하지 않습니다. 이러한 칩이 있는 기기에서 거부 동작을 시험하지는 않았습니다. Mac과 시뮬레이터에는 영향이 없습니다.
 
 ---
 

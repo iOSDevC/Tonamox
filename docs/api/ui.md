@@ -65,8 +65,10 @@ No tab downloads a model until the user asks. When the selected model (or, for `
 `DocsTab.neededModels`) is not on disk, the tab shows TonamoxCore's `ModelDownloadPlaceholder`: the model, what it is
 for, its size, the free space with a warning when it may not fit, and **Download**. Progress and **Cancel
 download** follow, or the error and **Retry download**; when the files are on disk the tab continues on its own and
-loads the model from there. A model already on disk loads as before, on send, run or (`DocsTab`) appearance. On
-their first appearance the pickers start on a downloaded model when there is one; after that they keep the user's
+loads the model from there. A GGUF this chip cannot run, or that only layer streaming would run on iPhone or iPad, shows
+the reason instead of **Download**; one that is only too large keeps the button next to a warning. A model already on
+disk loads as before, on send, run or (`DocsTab`) appearance. On their first appearance the pickers start on a downloaded
+model when there is one; after that they keep the user's
 choice, even a catalog model that is downloading or was deleted. See
 [Download on demand]({{ '/api/core' | relative_url }}#download-on-demand) for the view and `OnDemandDownloads`.
 
@@ -85,13 +87,13 @@ DocsTab(autoDownload: true)                  // downloads Qwen3 1.7B and FastVLM
 
 `ModelSection` rows show per-model badges. (The Text tab's model picker shows none: it lists downloaded models first, then MLX and GGUF sections, and marks the downloaded ones.)
 
-The Text and Vision pickers read `ModelDownloadCenter.shared.revision`, so they redraw when a download finishes or a model is deleted, and a selection that pointed at a deleted model added from search resets. A deleted catalog model stays selected and, like any catalog model that isn't downloaded, shows the download placeholder (with `autoDownload: true`, it downloads again on the next send). In the Text menu's **Downloaded** section a model that can't load now is disabled with the reason: *too large now* (`HardwareAnalyzer` rates it *Too Large*, or *Streaming* for MLX) or *device only* (MLX on the Simulator). The Vision picker leaves out downloaded models rated *Too Large*. Selecting a model never loads it; loading happens on send or run, behind `ModelManager`'s memory guard.
+The Text and Vision pickers read `ModelDownloadCenter.shared.revision`, so they redraw when a download finishes or a model is deleted, and a selection that pointed at a deleted model added from search resets. A deleted catalog model stays selected and, like any catalog model that isn't downloaded, shows the download placeholder (with `autoDownload: true`, it downloads again on the next send). In the Text menu's **Downloaded** section a model that can't load now is disabled with the reason: *needs a newer chip* (a GGUF on an iPhone or iPad chip before the A13), *too large now* (`HardwareAnalyzer` rates it *Too Large*, *Streaming* for MLX, or, on iPhone and iPad, a GGUF that only layer streaming would run) or *device only* (MLX on the Simulator). The Vision picker leaves out the downloaded models that can't load now, for the same reasons. Selecting a model never loads it; loading happens on send or run, behind `ModelManager`'s memory guard.
 
 | Badge | Meaning |
 |-------|---------|
 | <span class="badge badge-mlx">MLX</span> | GPU inference via mlx-swift |
 | <span class="badge badge-gguf">GGUF</span> | Full load via llama.cpp |
-| <span class="badge badge-stream">STREAM</span> | Layer-streaming via llama.cpp (low-RAM mode) |
+| <span class="badge badge-stream">STREAM</span> | Layer-streaming via llama.cpp (low-RAM mode), on macOS only |
 
 Fit level badges show device compatibility (label and SF Symbol from `ModelFitLevel`):
 
@@ -100,8 +102,11 @@ Fit level badges show device compatibility (label and SF Symbol from `ModelFitLe
 | Excellent | `checkmark.seal.fill` | green | >40% RAM headroom |
 | Good | `checkmark.circle.fill` | blue | 20–40% headroom |
 | Marginal | `exclamationmark.triangle.fill` | orange | <20% headroom |
-| Streaming | `arrow.down.circle.fill` | purple | Layer-streaming required |
+| Streaming | `arrow.down.circle.fill` | purple | Layer-streaming required; on macOS only, *Too Large* elsewhere |
 | Too Large | `xmark.octagon.fill` | red | Not runnable on this device; the row is dimmed |
+
+On an iPhone or iPad chip before the A13, a GGUF row has no fit or speed badge: it is dimmed and says **Needs a Newer
+Chip** where the download button would be.
 
 A speed badge follows when the chip's memory bandwidth is known: `~N tok/s`, or `~N–M tok/s` for a mixture of
 experts (an uncalibrated range). It is omitted otherwise, including on iPhone, where Tonamox knows no bandwidth.

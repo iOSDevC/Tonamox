@@ -3,9 +3,9 @@ layout: docs
 title: 安装
 description: "通过Swift Package Manager将Tonamox添加到你的iOS、macOS或visionOS项目。"
 lang: zh-Hans
-source_rev: 8e2820757518cbdfc34096e61d9f9a74b8dfea1a
-source_hash: 6f3fe546497136ba
-source_date: "2026-12-23"
+source_rev: dd886ba5c4baf3f6088554ed05330cfedb8c861d
+source_hash: 4ab6c2f19d564867
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -33,9 +33,12 @@ search_exclude: true
 | visionOS | 2.0+ |
 | Xcode | 16.3+（Swift 6.1）；`TonamoxAppleIntelligence`和`TonamoxAgents`需要Xcode 27；`TonamoxImageGen`和`tonamox` CLI需要Xcode 26.4 |
 | Swift | 6.1工具链（你的清单可以保持tools-version 6.0） |
+| 芯片（在iPhone和iPad上使用GGUF模型时） | A13或更新的芯片；在iPad上也可以是M1或更新的芯片 |
 
 {: .important }
 > Tonamox需要**Swift 6.1**工具链，因为LocalLLMClient 0.5.0和mlx-swift-lm声明的tools-version为6.1；还需要**C++互操作模式**，因为llama.cpp后端（`LocalLLMClient`）包含C++头文件。凡是导入`TonamoxCore`或任何基于它构建的模块的target，都必须启用C++互操作性。`TonamoxAppleIntelligence`和`TonamoxAgents`导入FoundationModels，因此只能使用iOS 27 / macOS 27 SDK（Xcode 27）构建，其API在运行时需要iOS 27、macOS 27或visionOS 27。`TonamoxImageGen`以及基于它构建的`tonamox` CLI使用`ImagePlaygroundOptions`，它最早出现在26.4 SDK（Xcode 26.4）中。
+
+**GGUF与较旧的芯片**。在此分支上，llama.cpp的iOS构建使用ARM的点积（dot product）指令。A13之前的芯片没有该指令，例如iPhone XS、XS Max和XR的A12，以及部分iPad的A10、A12、A12X或A12Z。在这些设备上，GGUF模型会在下载或加载之前被拒绝，并抛出`UnsupportedGGUFChipError`。MLX模型和远程模型不需要该指令。尚未在配备这类芯片的设备上试过这一拒绝行为。Mac和模拟器不受影响。
 
 ---
 

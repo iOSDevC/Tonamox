@@ -3,8 +3,8 @@ layout: docs
 title: 메모리 관리
 description: "iOS와 macOS에서 Tonamox가 RAM을 관리하는 방식입니다. LRU 캐시, 메모리 압력, 메모리 부족 방지를 다룹니다."
 lang: ko
-source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
-source_hash: 5f4078ea0ee27d10
+source_rev: 1699133ff6f64cc45d4ee68eeb62b9ac90353b53
+source_hash: 416758d39509eac9
 source_date: "2026-12-25"
 search_exclude: true
 ---
@@ -25,7 +25,7 @@ search_exclude: true
 
 온디바이스 LLM은 RAM을 많이 사용할 수 있습니다. Tonamox에는 메모리 부족으로 인한 비정상 종료(iOS의 jetsam)를 막는 여러 단계의 보호 장치가 있습니다.
 
-1. **`HardwareAnalyzer`** — 메모리에 맞지 않는 모델을 표시합니다(분석만 수행). 실제로 막는 곳은 `ModelManager.load` 메서드입니다. 이 메서드는 `.tooLarge` 모델을 다운로드하거나 로드 도중 jetsam으로 종료될 위험이 생기기 **전에** `TonamoxError.modelTooLarge` 오류를 발생시켜 먼저 거부합니다.
+1. **`HardwareAnalyzer`** — 메모리에 맞지 않는 모델을 표시합니다(분석만 수행). 실제로 막는 곳은 `ModelManager.load` 메서드입니다. 이 메서드는 `.tooLarge` 모델을 다운로드하거나 로드 도중 jetsam으로 종료될 위험이 생기기 **전에** `TonamoxError.modelTooLarge` 오류를 발생시켜 먼저 거부합니다. iPhone과 iPad에서는 레이어 단위로만 실행할 수 있는 GGUF도 같은 방식으로 거부하고, A13 이전의 칩에서는 모든 GGUF를 `UnsupportedGGUFChipError` 오류로 거부합니다([요구 사항]({{ '/guide/installation' | relative_url }}#requirements) 참고).
 2. **`ModelManager` LRU 캐시** — RAM이 필요할 때 가장 오래전에 사용한 모델을 메모리에서 제거합니다.
 3. **`MemoryBudgetManager`**(레이어 단위 실행 백엔드만 해당) — 생성하는 동안 32토큰마다 사용 가능한 메모리를 확인하고, RAM이 위험한 수준이 되면 일찍 중단합니다. OS가 *알 수 없음*으로 보고하면 ‘여유가 충분함’이 아니라 항상 **메모리 압력** 상태로 처리합니다. iOS에서는 프로세스가 jetsam 한도에 도달했거나 한도를 넘었을 때 바로 이렇게 보고합니다. 전체 로드 방식의 llama.cpp와 MLX는 생성 도중에 메모리를 확인하지 않습니다.
 4. **`BackgroundLifecycle`** — iOS 앱이 백그라운드로 전환되면 실행 중인 모든 로컬 생성(텍스트 및 Core ML 이미지)을 취소하고, 앱이 돌아올 때까지 새 생성을 거부합니다. 모델이 로드될 때 설치됩니다. [백그라운드 수명 주기](#background-lifecycle-ios) 섹션을 참고하십시오.
@@ -130,21 +130,21 @@ let budgetGB = HardwareProfile.current().availableMemoryGB
 실행 중인 iPhone이나 iPad에서 예산은 앱의 메모리 한도이며, `HardwareProfile.memoryLimitBytes()` 메서드로 읽습니다. 이 값은 `os_proc_available_memory()` 값에 앱의 `phys_footprint`(`task_vm_info`) 값을 더한 것이며, 상한은 물리적 RAM의 74 %입니다. `<os/proc.h>` 헤더는 `os_proc_available_memory()` 값을 한도에서 `phys_footprint` 값을 뺀 것으로 정의하므로, 두 값의 합이 바로 한도입니다. 상한을 둔 이유는 8 GB iPad 한 대가 8142 MiB를 사용할 수 있다고 보고했기 때문입니다.
 
 - iOS에서 `HardwareProfile.current().availableMemoryGB` 속성은 이 수치를 담고 있습니다. 따라서 `DevicePreset.thisDevice()`(Model Finder, `tonamox models check`), `HardwareAnalyzer.assess` 메서드, `ModelManager.load` 메서드의 거부 판단이 서로 일치하며, 모델이 로드되어 있어도 판정이 낮아지지 않습니다.
-- 한도가 줄어들지 않으므로 `ModelManager.load` 메서드는 캐시에 유지하는 모델의 추정 메모리를 한도에서 뺍니다. 새 모델이 기존 모델과 함께 있으면 ‘너무 큼’(Too Large) 등급이 되는 경우 가장 오래전에 사용한 모델부터 먼저 제거하고, 새 모델이 단독으로도 ‘너무 큼’ 등급일 때만 로드를 거부합니다.
+- 한도가 줄어들지 않으므로 `ModelManager.load` 메서드는 캐시에 유지하는 모델의 추정 메모리를 한도에서 뺍니다. 새 모델이 기존 모델과 함께 있으면 ‘너무 큼’(Too Large) 등급이 되거나 레이어 단위로만 실행할 수 있게 되는 경우 가장 오래전에 사용한 모델부터 먼저 제거하고, 새 모델이 단독으로도 메모리에 맞지 않을 때만 로드를 거부합니다.
 - 지금 남아 있는 메모리인 `HardwareProfile.availableMemoryBytes()` 값은 여전히 안전 확인의 기준입니다. 레이어 단위 실행의 메모리 압력 확인, `ModelManager` 캐시 크기, Core ML 이미지 메모리 확인, 컨텍스트 창이 이 값을 사용합니다(KV 캐시는 앱이 이미 사용 중인 메모리에 더해 할당됨).
 - iOS가 ‘알 수 없음’으로 보고하면(jetsam 한도에 도달했거나 앱이 아닌 경우) `memoryLimitBytes()` 메서드는 `nil`을 반환하고, `current()` 메서드는 화면 표시용으로 RAM의 60 %를 보여 주며, `thisDevice()` 메서드는 이를 추정값으로 표시합니다. 안전 확인은 이때도 ‘알 수 없음’을 메모리 압력 상태로 처리합니다.
 - 한도에는 앱이 다른 모든 용도로 이미 사용 중인 메모리가 포함되므로, 이 한도를 기준으로 ‘빠듯함’(Marginal) 등급을 받은 모델은 그만큼 한도를 초과할 수 있습니다.
 - Metal 및 Neural Engine 메모리: `<mach/task_info.h>` 헤더는 graphics 및 neural 태그가 붙은 메모리를 footprint 장부(ledger)와 no-footprint 장부로 나눕니다. 따라서 태그가 붙은 GPU 및 ANE 할당은 할당한 쪽에서 no-footprint로 표시하지 않는 한 `phys_footprint` 값에 포함됩니다. 어떤 Metal 및 ANE 할당이 어느 장부에 들어가는지는 문서화되어 있지 않으며 기기에서 측정하지 않았습니다.
 
-실제로 어떤 모델이 맞는지는 기기보다 **권한**(entitlement)에 훨씬 더 크게 좌우됩니다. 권한이 앱의 예산을 정하기 때문입니다. 레이어 단위 실행은 RAM이 가중치의 3분의 1을 캐시할 수 있을 때만 제공됩니다. 그보다 적으면 llama.cpp가 토큰마다 저장 공간에서 가중치를 다시 읽으므로 디코딩 속도가 급격히 떨어집니다.
+실제로 어떤 모델이 맞는지는 기기보다 **권한**(entitlement)에 훨씬 더 크게 좌우됩니다. 권한이 앱의 예산을 정하기 때문입니다. 가운데 두 열의 모델은 iPhone과 iPad에서 모두 거부됩니다. 레이어 단위 실행은 Mac 전용입니다. GGUF는 RAM이 가중치의 3분의 1을 캐시할 수 있을 때만 ‘레이어 단위’(Streaming) 등급을 받습니다. 그보다 적으면 llama.cpp가 토큰마다 저장 공간에서 가중치를 다시 읽으므로 디코딩 속도가 급격히 떨어집니다.
 
-| 앱 예산 | 레이어 단위로 실행 | 거부 | 참고 |
+| 앱 예산 | ‘레이어 단위’ 등급 | ‘너무 큼’ 등급 | 참고 |
 |-----------|---------|---------|-------|
-| ~1.5 GB(권한 없음) | 가중치 ~4.5 GB까지(Qwen3.5 9B, Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B 및 그보다 큰 모델** | 두 권한을 모두 추가해야 하는 가장 강력한 이유 |
+| ~1.5 GB(권한 없음) | 가중치 ~4.5 GB까지(Qwen3.5 9B, Q3_K_M) | **Granite 4.2 8B, Gemma 4 E4B 및 그보다 큰 모델** | 가중치가 ~1 GB 이하인 GGUF는 전체를 로드함. 두 권한을 모두 추가해야 하는 가장 강력한 이유 |
 | ~3 GB(6 GB 기기, 권한 있음) | 가중치 ~9 GB까지(8B, 9B, E4B, Muse Glimmer 1.5 30B IQ2_XXS) | 카탈로그의 GGUF 중에는 없음. 32B Q4 이상 | 가중치가 ~2.5 GB 이하인 GGUF는 전체를 로드함. Inkling 2 Mini는 전문가를 CPU에 두고 로드함 |
 | ~4.5 GB(8 GB 기기, 권한 있음) | ~13.5 GB까지(같은 모델) | 카탈로그의 GGUF 중에는 없음. 32B Q4 이상 | Qwen3.5 4B와 Gemma 4 E2B도 전체를 로드함 |
 
-현재 제공되는 카탈로그와 현재의 적합도 규칙(레이어 단위 실행에는 가중치의 3분의 1에 해당하는 RAM이 필요함)으로 계산한 값입니다. 카탈로그에서 가장 큰 GGUF의 가중치는 7.4 GB입니다. 32B Q4(가중치 18 GB, 카탈로그에 없음)는 ~6 GB 예산까지 거부되며, `iphone-17-pro`의 추정값인 ~6.4 GB에서는 ‘레이어 단위’(Streaming) 등급을 받습니다.
+현재 제공되는 카탈로그와 현재의 적합도 규칙(레이어 단위 실행에는 가중치의 3분의 1에 해당하는 RAM이 필요함)으로 계산한 값입니다. 카탈로그에서 가장 큰 GGUF의 가중치는 7.4 GB입니다. 32B Q4(가중치 18 GB, 카탈로그에 없음)는 ~6 GB 예산까지 ‘너무 큼’ 등급을, `iphone-17-pro`의 추정값인 ~6.4 GB에서는 ‘레이어 단위’ 등급을 받습니다. 이 추정값에서는 카탈로그의 GGUF 중 가중치가 ~5.3 GB 이하인 모델의 전체를 로드합니다.
 
 ### macOS
 {: id="macos" }

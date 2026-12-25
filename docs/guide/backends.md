@@ -25,7 +25,7 @@ Tonamox uses two inference engines internally, selected automatically by `Backen
 |---------|--------|---------|-----------|---------|
 | `MLXBackend` | mlx-swift | `.mlx` | iOS devices + macOS (not the Simulator) | ~1 – 20 GB |
 | `LlamaCppBackend` | llama.cpp | `.gguf` | iOS + macOS, when the model fits in memory | ~1 – 40 GB |
-| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | iOS + macOS, when it does not fit; meant for Macs (on iPhone and iPad only if you load the model directly) | ~1 GB for a 7B–8B |
+| `LayerStreamingBackend` | llama.cpp + mmap | `.gguf` | macOS, when it does not fit; iPhone, iPad and Vision Pro refuse the model | ~1 GB for a 7B–8B |
 
 All three implement the same `InferenceBackend` protocol — your code looks identical regardless of which backend is running.
 After each generation, `Tonamox.lastGenerationStats` reports token counts and timings: MLX passes on its runtime
@@ -61,17 +61,25 @@ model.format == .mlx
       (load throws "MLX models can't run on the iOS Simulator")
 
 model.format == .gguf
+    iPhone or iPad with a chip before the A13
+        → UnavailableBackend  (load throws UnsupportedGGUFChipError; ModelManager.load throws it before the download)
     mixture of experts that fits only with its experts on the CPU
         → LlamaCppBackend  (fitLevel is .marginal; the rest of the weights go to Metal)
     an expert cache is set and the model does not fit even with its experts on the CPU
         → UnavailableBackend  (load throws ExpertCacheError.tooLarge)
     fitLevel == .excellent / .good / .marginal
         → LlamaCppBackend  (full model loaded; Metal on device, CPU in the Simulator)
-    fitLevel == .streamingRequired
-        → LayerStreamingBackend  (mmap; Metal on device, CPU in the Simulator)
+    fitLevel == .streamingRequired, on macOS
+        → LayerStreamingBackend  (mmap; Metal)
+    fitLevel == .streamingRequired, on iOS, iPadOS or visionOS
+        → UnavailableBackend  (load throws TonamoxError.modelTooLarge; ModelManager.load throws it before the download)
     fitLevel == .tooLarge
         → LlamaCppBackend  (ModelManager.load refuses it first with TonamoxError.modelTooLarge)
 ```
+
+Two details of the layer-streaming refusal. A mixture of experts that fits with its experts on the CPU is never refused for
+it, nor is a load with `experts: .cpu` or `.cpuFirstLayers(n)`, which never streams. And on iPhone and iPad a GGUF whose entry has no
+size, such as a `.localFile`, is judged by the size read from its header.
 
 To check which backend a model will use on the current device:
 
@@ -80,10 +88,10 @@ import TonamoxCore
 
 let kind = BackendRouter.recommendedBackend(for: .qwen35_4b_gguf)
 // → .llamaCpp        when the whole file fits the device budget
-// → .layerStreaming  when only streaming fits
+// → .layerStreaming  when only streaming fits (macOS only)
 ```
 
-`recommendedBackend` answers only *which engine*, not *whether it fits*: a `.tooLarge` GGUF still reports `.llamaCpp`. Check `HardwareAnalyzer.assess(model).fitLevel.isRunnable` first.
+`recommendedBackend` answers only *which engine*, not *whether it fits*: a `.tooLarge` GGUF still reports `.llamaCpp`, and so does one that only layer streaming would run on an iPhone or iPad. Check `HardwareAnalyzer.assess(model).fitLevel.on(.current).isRunnable` first.
 
 ---
 
@@ -469,7 +477,7 @@ Memory was not measured for schema grammars; the per-call peak above was measure
 
 ## Layer-Streaming Backend
 
-Used for `.gguf` models that are too large for monolithic loading but pass the streaming gate (`.streamingRequired`). It is meant for Macs: on iPhone and iPad the compatibility checker and the model suggestions report such a model as won't run, and it streams only when you load it directly (see [Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)).
+Used for `.gguf` models that are too large for monolithic loading but pass the streaming gate (`.streamingRequired`). Only a Mac uses it: on iPhone, iPad and Vision Pro the compatibility checker and the model suggestions report such a model as won't run, and `ModelManager.load` refuses it before the download (see [Fit Levels]({{ '/guide/models' | relative_url }}#fit-levels)). The iPhone figures below describe the backend itself; Tonamox does not use it there.
 
 **How it works:**
 
@@ -495,7 +503,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 - About 2–6 tokens/second on the iPhones and iPad in [Benchmarks]({{ '/guide/benchmarks' | relative_url }}) (illustrative; not measured on a Mac)
 - `MemoryBudgetManager` checks the available memory (`os_proc_available_memory()` on iOS, kernel VM stats on macOS) every 32 tokens and stops early if memory becomes critical
 
-**When it's used:** GGUF models that `HardwareAnalyzer` rates `.streamingRequired`, when `ModelManager.load` is called on them.
+**When it's used:** on a Mac, GGUF models that `HardwareAnalyzer` rates `.streamingRequired`, when `ModelManager.load` is called on them.
 
 ### Memory Budget (7B Q4_K_M on 6 GB iPhone)
 
@@ -530,11 +538,11 @@ Modern models use Grouped-Query Attention (GQA), which dramatically reduces KV c
 
 | | macOS | iOS |
 |---|---|---|
-| GGUF backend | By fit: `LlamaCppBackend` if it fits, else `LayerStreamingBackend` | Same rule. At ~3 GB (6 GB iPhone, entitled) catalog GGUFs up to ~2.5 GB of weights load fully and larger ones stream (Inkling 2 Mini loads with its experts on the CPU) |
+| GGUF backend | By fit: `LlamaCppBackend` if it fits, else `LayerStreamingBackend` | `LlamaCppBackend` if it fits, else the load is refused. At ~3 GB (6 GB iPhone, entitled) catalog GGUFs up to ~2.5 GB of weights load fully and larger ones are refused (Inkling 2 Mini loads with its experts on the CPU) |
 | GPU layers | All (llama.cpp default) | All on device; 0 in the Simulator |
-| Context window | Full load: memory-derived, 1024–32768; streaming: 4096, cut to 1024/512 under pressure | Full load: memory-derived, 1024–8192; streaming: 2048, cut to 1024/512 |
-| Threads | ≤8 (full) / ≤6 (streaming) | ≤4 (full) / ≤3 (streaming) |
-| Max viable model | 70B (full load at a 64 GB Mac's ~48 GB budget estimate) | 32B (streaming at the ~6.4 GB `iphone-17-pro` estimate); 14B at ~3 GB |
+| Context window | Full load: memory-derived, 1024–32768; streaming: 4096, cut to 1024/512 under pressure | Memory-derived, 1024–8192 |
+| Threads | ≤8 (full) / ≤6 (streaming) | ≤4 |
+| Max viable model | 70B (full load at a 64 GB Mac's ~48 GB budget estimate) | Catalog GGUFs of up to ~5.3 GB of weights (full load at the ~6.4 GB `iphone-17-pro` estimate); up to ~2.5 GB at ~3 GB. A mixture of experts can be larger, with its experts on the CPU |
 | Background inference | Continues | Cancelled on entering the background; the call throws `GenerationInterrupted` with the text so far |
 
 ---

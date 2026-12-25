@@ -1,4 +1,4 @@
-<!-- source_rev: 7e9ff333272f58749081c353ead5b00612585326 source_hash: 116a61a13f67356d source_date: 2026-12-23 -->
+<!-- source_rev: f77285e970f1cf77078ad85d3b4ea6ef338bcf47 source_hash: d2e7a7c73b96fe45 source_date: 2026-12-25 -->
 
 [English](README.md) · [Español](README.es.md) · [한국어](README.ko.md) · [简体中文](README.zh-Hans.md)
 
@@ -13,7 +13,7 @@
 
 > TONAMOX는 2026년 10월까지 AuraLocal이라는 이름으로 공개되었습니다. 이전 빌드에서 다운로드한 모델, 대화, 캐시를 계속 읽을 수 있도록 디스크의 폴더는 `AuraLocal` 이름을 유지합니다(`<Application Support>/AuraLocal/…`, `Caches/AuraLocal/…`).
 
-iOS/macOS/visionOS용 경량 온디바이스 LLM 및 VLM Swift 패키지입니다. Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 등의 모델을 기본적으로 로컬에서 비공개로 실행합니다(클라우드 에스컬레이션, 즉 클라우드의 더 큰 모델로 보내는 기능을 직접 켜지 않는 한 API 키가 필요 없습니다). MLX(Apple Silicon GPU)와 llama.cpp/GGUF(최대 70B, 메모리가 제한된 기기를 위한 레이어 단위 실행 포함)를 모두 지원합니다.
+iOS/macOS/visionOS용 경량 온디바이스 LLM 및 VLM Swift 패키지입니다. Qwen3.5, Gemma 4, LFM3, Granite 4.2, MiniCPM5 등의 모델을 기본적으로 로컬에서 비공개로 실행합니다(클라우드 에스컬레이션, 즉 클라우드의 더 큰 모델로 보내는 기능을 직접 켜지 않는 한 API 키가 필요 없습니다). MLX(Apple Silicon GPU)와 llama.cpp/GGUF(최대 70B, 메모리에 맞지 않는 모델을 Mac에서 레이어 단위로 실행하는 기능 포함)를 모두 지원합니다.
 
 > **새로 클론한 저장소에서는 이 브랜치가 아직 빌드되지 않습니다.** 공개되지 않은 LocalLLMClient 포크가 필요합니다. [설치](#installation) 섹션을 참고하십시오.
 
@@ -27,7 +27,8 @@ iOS/macOS/visionOS용 경량 온디바이스 LLM 및 VLM Swift 패키지입니�
 - **iOS 18+** / **macOS 15+** / **visionOS 2+**
 - **Xcode 16.3+**(Swift 6.1: LocalLLMClient 0.5.0과 mlx-swift-lm 3.31.3 패키지가 tools-version 6.1을 선언함). `TonamoxAppleIntelligence` 및 `TonamoxAgents` 모듈을 빌드하려면 **Xcode 27**(iOS 27 / macOS 27 SDK)이 필요합니다. 이 두 모듈은 FoundationModels를 가져오며, 실행하려면 iOS 27 / macOS 27 / visionOS 27이 필요합니다. `ImagePlaygroundOptions` 타입을 사용하는 `TonamoxImageGen` 모듈과 `tonamox` CLI를 빌드하려면 **Xcode 26.4+**(26.4 SDK)가 필요합니다.
 - **Swift 6.1+**(C++ 상호운용성 모드 켬: llama.cpp에 필요함)
-- `Increased Memory Limit` **및** `Extended Virtual Addressing` 권한(entitlement). 500 MB를 초과하는 모델에는 둘 다 필요하며, iOS에서 mmap/레이어 단위 실행이 실제로 작동하게 하는 것은 두 번째 권한입니다.
+- **iPhone과 iPad의 GGUF 모델: A13 이상의 칩, iPad에서는 M1 이상도 가능.** 이 브랜치의 iOS용 llama.cpp 빌드는 ARM 내적(dot product) 명령어를 사용하는데 iPhone XS, XS Max, XR(A12)과 A10, A12, A12X, A12Z를 탑재한 iPad에는 이 명령어가 없으므로, 그런 기기에서는 GGUF를 다운로드하기 전에 거부합니다(해당 기기에서 시험하지는 않음). MLX 모델, 원격 모델, 그리고 시스템이 제공하는 경우 Apple Intelligence에는 이 명령어가 필요하지 않습니다.
+- `Increased Memory Limit` **및** `Extended Virtual Addressing` 권한(entitlement). 500 MB를 초과하는 모델에는 둘 다 필요하며, iOS가 큰 모델 파일을 메모리에 매핑할 수 있게 하는 것은 두 번째 권한입니다.
 
 > **참고:** C++ 상호운용성 요구 사항에 따라, `TonamoxCore` 모듈이나 이를 기반으로 만든 모듈을 가져오는 모든 타깃은 `Package.swift` 파일의 `swiftSettings` 항목에서 `.interoperabilityMode(.Cxx)` 설정을 켜야 합니다. Xcode 앱 타깃에서는 `Examples/ModelFinder/project.yml` 파일처럼 빌드 설정 `SWIFT_OBJC_INTEROP_MODE = objcxx` 값을 지정하십시오.
 
