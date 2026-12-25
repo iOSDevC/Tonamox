@@ -3,9 +3,9 @@ layout: docs
 title: 后端
 description: "Tonamox的双后端架构如何针对每个模型和每台设备，在MLX与llama.cpp/GGUF之间作出选择。"
 lang: zh-Hans
-source_rev: 96b98babd52da9393963f2bc168ce501cedbecd7
-source_hash: ac4ddc73ed6023de
-source_date: "2026-12-24"
+source_rev: df53ae49cbb4333cb8e6f61a6fffc0169366dbd4
+source_hash: 95c8f5f2de0f9874
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -104,8 +104,9 @@ let total = try await llm.chat("Coffee 3.50, bagel 2.25. Reply with the total on
 | GGUF（`LlamaCppBackend`、`LayerStreamingBackend`） | 温度0.7，top-p 0.95 | llama.cpp的温度采样器只保留可能性最高的token |
 | MLX | 温度0.7（文本）、0.1（视觉）、0（OCR/文档）；top-p关闭（1） | `GenerateParameters.sampler()`返回`ArgMaxSampler` |
 
-- **为何按实例设置**：llama.cpp在创建上下文时构建其采样器链，而所固定的LocalLLMClient（0.5.0）将该链设为私有，因此已加载的GGUF必须创建新的上下文才能更改温度，而这会重新加载模型。MLX在每次调用时接受参数，但在两个后端上，一个实例都只保留一种设置，因此共享的实例绝不会因其他调用方而改变。
-- **缓存**：`ModelManager`在填入默认值之后，为每个模型和每种设置缓存一个实例：`load(model)`和`load(model, temperature: 0.7, topP: 0.95)`共享同一个GGUF实例。其他每种设置都是单独的实例，会再次加载模型，计入`memoryBudget`，并与其他实例一样会被逐出。`evict(_:)`、`isLoaded(_:)`和`cancelLoad(_:)`作用于该模型的所有设置。
+- **为何按实例设置**：一个实例只保留一种设置，因此共享的实例绝不会因其他调用方而改变。同一个模型的GGUF实例共享一个已加载的上下文，每一轮都会在其第一个token之前在其中设置自己的值。MLX模型则每种设置加载一次。
+- **缓存**：`ModelManager`在填入默认值之后，为每个模型和每种设置缓存一个实例：`load(model)`和`load(model, temperature: 0.7, topP: 0.95)`返回同一个GGUF实例。对于已加载的GGUF，另一种设置是基于同一次加载的新实例：不会再次读取模型，并且只计入`memoryBudget`一次。对于MLX模型，另一种设置会再次加载模型，并计入两次。`evict(_:)`、`isLoaded(_:)`和`cancelLoad(_:)`作用于该模型的所有设置。
+- **共享一个GGUF的实例**也共享其KV缓存，并轮流运行：一个实例会等待另一个实例的回复结束。如果某一轮的设置与上一轮不同，则会对整个提示词进行预填充。对其中一个实例调用`release(_:)`时，只要另一个实例仍在使用模型，模型就会保持加载。如需单独的上下文，请使用`Tonamox.text(_:temperature:topP:onProgress:)`：这是第二次加载，不计入内存预算。
 - **验证**：温度低于0、为无穷大或NaN时，会抛出`ModelConfigurationError.invalidTemperature`；top-p不在`0 < topP <= 1`范围内时，会抛出`.invalidTopP`。两者都会在下载或加载任何内容之前抛出。
 - **约束调用**在专用的客户端上运行，使用该实例的温度和top-p。
 - 在GGUF上，**温度为0时**，重复惩罚（对最近64个token为1.1）不起作用，因为LocalLLMClient在温度采样器之后才应用它。贪心解码可能会重复自身的内容；请据此设定`maxTokens`的上限。
@@ -183,14 +184,13 @@ let llm = try await ModelManager.shared.load(.qwen35_4b_gguf)
 
   约束调用在自己的客户端上运行，不改动缓存。复用缓存的轮次会原样保留回答中采样得到的token，以及llama.cpp逐个计算这些token的结果；完整预填充则会对回答文本重新分词（通常会得到相同的token，但并非总是如此），并在一个批次中计算，因此在温度为0时，复用缓存的轮次偶尔会选择与完整预填充不同的token。在温度为0时实测：在Qwen2.5-0.5B Q4_K_M上，两段10轮对话的回答完全相同；在上下文为1024的一段22轮对话中，17个复用缓存的轮次里有1个回答不同，而两种方式的提示词token是相同的（因此差异来自计算方式）；在SmolLM2-360M上，三段对话的回答全部相同（`GGUFPromptReuseLiveTests`）。
 - **开销**：完整预填充的用时随历史记录线性增长：在M1 Pro上使用Qwen2.5-0.5B Q4_K_M时，3038个token的历史记录用时1.28秒（每个token约0.42毫秒，测量时有其他构建正在运行）；更大的模型用时按比例增加。复用缓存的轮次只解码其新的部分：在约2,400个token的系统提示词之后，10轮中输出首个片段所需的时间保持在48–81毫秒，而不是759–887毫秒，10轮总共用时8.5秒，而不是15.2秒（模型和机器相同，每轮16–20个新token，而不是2,487–2,842个；`GGUFPromptReuseLiveTests`）。
-- **被截断的回答**：因`maxTokens`、取消或App进入后台而结束的回答，不会影响下一轮。解码在单独的任务中运行，因此调用会立即返回；下一轮会等待该解码停止（最多再生成一个token，或等到预填充结束），并清除它留在队列中的token。
+- **被截断的回答**：因`maxTokens`、取消或App进入后台而结束的回答，不会影响下一轮。解码在单独的任务中运行，因此调用会立即返回；下一轮会等待该解码停止（最多再生成一个token，或等到提示词中已交给GPU的部分处理完；使用专家缓存时，则等到提示词的当前分块处理完），并清除它留在队列中的token。
 - **带有工具时**，一轮按**回合**运行。一个回合是一个回答所请求的全部调用：这些调用按模型写出的顺序运行，然后模型根据其结果再次回答。出现以下情况时，该轮结束：回答未请求任何工具；回答被截断；或者在`toolLoop.maxToolRounds`个回合之后（默认为1，回合数与以前相同），回答仍请求工具。最后这些调用不会运行，并以`ToolEvent.roundLimitReached`的形式报告，也会列在`lastToolTurn.skipped`中。所有回合共用该轮的`maxTokens`（请参阅[工具调用]({{ '/api/core' | relative_url }}#tool-calling-gguf-and-mlx)）。由哪段代码读取调用，取决于要求模型以何种方式写出调用：
   - **`<tool_call>`标签**，其中包含JSON（`<tool_call>{"name": …, "arguments": {…}}</tool_call>`）或`<function=name><parameter=key>value</parameter></function>`：适用于不支持工具的模板（它们通过注入的工具指令采用JSON形式），以及以其中任一形式写出调用的模板，例如Qwen2.5的模板（JSON）和Qwen4的模板（`<function=…>`；Qwen3.5和LFM3的模板写出相同的形式，未经测试），加载时会通过渲染一个示例调用来检查。不带`<think>`的`<function=…>`模板（例如Qwen3-Coder的模板）会交给LocalLLMClient的解析器处理（见下一项），因为其模型可能会省略`<tool_call>`标签。该轮与不带工具的轮次一样，在Tonamox自己的上下文上运行，并由Tonamox的解析器读取调用：回答中的每个调用都会运行，包括对同一工具的两次调用；如果某个`<tool_call>`块不是一个完整的调用，则它及其之后的所有内容都会留在可见文本中，且该文本中的任何内容都不会运行，因为它可能是某个参数所引用的调用；参数以键已排序的JSON形式传给工具。在`<function=…>`形式中，工具声明为字符串的参数会保留其确切文本，任何其他值则按JSON读取（`True`、`False`和`None`也是如此），如果不是JSON，则作为字符串传递。`<function=…>`形式尚未在此路径上使用真实模型运行过。该回合会以如下形式加入对话：与模型写出的内容完全一致的回答，包括其`<tool_call>`文本，然后是每个结果对应的一个工具轮次。对于原生渲染工具轮次的模板（Qwen2.5的模板），下一个回答的提示词会从该回答之后的一个特殊token处继续，并延续KV缓存（请参阅**复用KV缓存**）。这仅在可能还有下一个回合时成立：最后一个允许的回合之后的回答（默认值为1时，即第一个回合之后的回答）在发送时不带工具指令，并会重新预填充。对于不支持工具的模板（SmolLM2和Gemma 3的模板），每个回合的结果会在一个换行符（而不是特殊token）之后并入回答的助手轮次，因此没有任何回合能够延续缓存；Qwen4在包含推理过程（reasoning）的回答之后也是如此，因为其模板将推理过程放在不同的位置。包含回合的轮次不会留下任何可供下一轮延续的内容，因为对话只保留其最终回答。这类提示词会重新预填充，除非它们与缓存的共有部分中有带标记的特殊token（请参阅**提示词更改后继续使用缓存**）。`maxTokens`计入模型写出的每个token，包括其调用。被截断的回答会停止其解码，与不带工具时一样。
   - **其他格式**（例如Llama 3.1、Mistral和Gemma 4的格式，以及在`<tool_call>`之外以XML写出参数的模板）在LocalLLMClient的`LlamaClient`及其解析器上运行，渲染方式相同，且每个回合都从干净的状态开始：每个回合都会再次预填充整个对话。在一个回答中，LocalLLMClient对每个工具名称只保留第一个调用（0.5.0中的`LlamaClient.swift:119-124`），并且`maxTokens`只计入可见文本。该客户端在任何人都无法取消的任务中解码，因此被截断的回答会立即返回，但**下一**轮会等待，直到该解码到达生成结束处或填满上下文（在0.5B模型上需要数秒）。调用`unload()`之后（逐出也是如此），模型会保留在内存中，直到该解码结束，因此在此期间重新加载会同时持有两份副本；如果进程在解码结束之前退出，则会在`ggml_metal_device_free`中异常终止。
   - **错误**：抛出错误的工具、无法解码的参数和未知的工具名称，都会以`{"error": "…"}`的形式传给模型，该轮会继续进行。`ToolLoopOptions(toolErrors: .failTurn)`则会让该轮抛出错误：工具自身的错误、LocalLLMClient的`ToolError.argumentDecodingFailed`或`LLMError.invalidParameter`。在工具运行期间取消该轮，会取消工具的任务并抛出`CancellationError`。
   - **模型看到的内容**：工具的输出，形式为键已排序的JSON（如果输出包含JSON无法表示的值，例如`Date`，则为按键排序的`key: value`对）。如果聊天模板提到了`tools`（例如Qwen2.5的模板），则每个结果都是一个采用模板自身格式的`tool`轮次；在LocalLLMClient路径上，回答的调用是一个带有`tool_calls`的助手轮次。其他模板，以及任何在原生渲染时抛出错误的模板，会将每个回合作为一个助手轮次接收：先是以`<tool_call>`文本表示的回答的调用，然后是各个结果，每个都包装在`<tool_response>`中（这是LocalLLMClient对结果采用的包装方式），因此要求用户轮次与助手轮次交替出现的模板（例如Gemma 3的模板）会接受它。LocalLLMClient自身的继续方式只发送结果。在结果之后，只有在可能还有下一个回合时，才会再次发送工具指令（调用格式和工具，键已排序）；对于未提到`tools`的模板，这些指令是其唯一的工具列表，因此调用链可以在之后的回合中转而使用另一个工具。
   - **限制**：每个回合的提示词都像第一个回合一样进行裁剪，但最新的用户轮次及其之后的各个回合始终保留，因此如果工具输出过大，超出上下文，该轮会失败，并抛出`LLMError.failedToDecode`。
-- **不会重置的内容**：采样器的重复惩罚窗口和随机状态会在各轮之间延续（LocalLLMClient 0.5.0中没有公开的重置方法；请参阅`contrib/localllmclient/0003`）。温度为0时，它们不起作用。
 
 ---
 
@@ -226,10 +226,10 @@ let verdict = try await llm.chat(
 ### 为何每次调用都有自己的客户端
 {: id="why-each-call-gets-its-own-client" }
 
-所固定的LocalLLMClient（0.5.0）为每个客户端构建一条采样器链，且从不重置它。第一次约束回答之后，语法停留在其结束状态，因此该客户端之后的每次生成都只能输出生成结束标志或语法末尾的空白：返回的回答为空（对于`.json`，则只有空白）。惩罚的历史记录也会以同样的方式在各次调用之间泄漏。在某个发布版本包含重置功能之前（已准备为`contrib/localllmclient/0003`），`LlamaCppBackend`会在专用的短期客户端上运行每次约束调用，该客户端基于同一个GGUF文件构建：
+llama.cpp在创建上下文时就固定了语法，因此已加载模型的上下文无法强制执行语法。`LlamaCppBackend`会在专用的短期客户端上运行每次约束调用，该客户端基于同一个GGUF文件构建：
 
 - **上下文**：渲染后提示词的UTF-8字节数 + `maxTokens` + 256，向上取整为256的倍数（llama.cpp本来也会补齐到该倍数），并以`HardwareAnalyzer.recommendedContextWindow(for:)`为上限；如果模型使用的是你选择的窗口，或专家留在储存空间（expert offload）时的窗口，则以该窗口为上限。一个token涵盖的内容绝不会少于一个字节，因此低于上限时，提示词始终能够容纳；代价是预留过多，因为英语文本平均每个token有数个字节。上限起作用时，窗口可能会在回答结束之前填满，此时生成会停止且不报错，像`maxTokens`一样截断输出。
-- **采样**：使用已加载模型的温度、top-p和线程数。不带工具。
+- **采样**：使用实例的温度和top-p，以及已加载模型的线程数。不带工具。
 - **调度**：一个后端上的调用，无论是否带有约束，都按到达的顺序依次进行；专用客户端会在调用返回之前释放，已加载模型的上下文绝不会被改动。在轮到自己之前就取消的调用会抛出`CancellationError`，不进行解码。约束调用开始时，被截断的聊天轮次可能仍在完成其最后一个token（带有工具时，则是解码到生成结束）；约束调用会在自己的上下文上与它同时运行。
 
 在M1 Pro（32 GB，macOS 26.7.1）上实测，使用Qwen2.5-0.5B-Instruct Q4_K_M（491 MB）、约150字节的提示词、`maxTokens: 128`，生成约26个token（专用上下文为768个token；主会话以8192运行）。测量时有其他构建占用机器（最后一次运行开始时，1分钟平均负载为146，结束时为182；其他几次运行未记录），因此请将这些延迟视为上限。
@@ -328,7 +328,7 @@ Total peak footprint: small and roughly constant, whatever the model's size
 
 | 模型 | 层数 | KV头数 | 头维度 | KV缓存（上下文2048，FP16） |
 |-------|--------|----------|----------|--------------------------|
-| Qwen3.5 4B (GGUF) | 33 | 4 | 256 | 约264 MB |
+| Qwen3.5 4B (GGUF) | 33（其中8层有KV缓存） | 4 | 256 | 约114 MB（其中50 MB为固定状态） |
 | Granite 4.2 3B (GGUF) | 40 | 8 | 64 | 约160 MB |
 | MiniCPM5 2B | 42 | 2 | 128 | 约84 MB |
 | Security SLM 1.5B | 28 | 2 | 128 | 约56 MB |

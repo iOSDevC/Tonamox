@@ -130,7 +130,7 @@ On a GGUF instance with tools (`ModelManager.load(_:tools:)`, an `TonamoxProfile
 LocalLLMClient's `LlamaClient` (for example Llama 3.1's or Mistral's), stopping cuts the reply and, in history, stores
 it at once, but llama.cpp keeps decoding until the end of generation or a full context window, and the next turn on
 that instance waits for it. With `<tool_call>` templates (Qwen2.5's, Qwen4's, and templates without tool support) the
-decode stops as without tools: after at most one more token, or when a running prefill ends; see
+decode stops as without tools: after at most one more token, or early in a running prefill; see
 [Multi-turn conversations]({{ '/guide/backends' | relative_url }}#multi-turn-conversations-gguf).
 
 ### Constrained Generation
@@ -299,7 +299,8 @@ var lastGenerationStats: GenerationStats? { get }  // the last generation that r
 
 // Opt-in guard checked before and during every generation; nil (default) is off.
 // Instances from ModelManager without tools are shared per model and sampling setting, so this applies to every
-// caller of that cached instance; a tool-enabled instance is never shared.
+// caller of that cached instance and not to the same GGUF at another setting; a tool-enabled instance is never
+// shared.
 var deviceGuard: DeviceConditions?
 
 // Set when the last generation outgrew the MLX KV window (which drops old tokens silently);
@@ -333,7 +334,7 @@ public struct BackendRuntimeReport: Sendable, Hashable {
     var expertCacheInDecodeGraph: Bool?    // from the log too; not proof of use (see ExpertCacheUse)
     var flashAttention, kvCacheType, speculative: String?
     var temperature, topP, minP, typicalP, repeatPenalty: Double?
-    var seed: String?                      // "random" when the engine draws one per load
+    var seed: String?                      // "random" when the engine draws one per reply
     var chatTemplateSource: String?        // "gguf", "tokenizerConfig" or "fallback"
     var chatTemplateSHA256: String?        // first 16 hex digits
     var engineFeatures: String?            // llama_print_system_info()
@@ -440,6 +441,9 @@ Loaded state is queried on `ModelManager`, not on `Tonamox`:
 ```swift
 // Whether a model's weights are currently held in memory.
 ModelManager.shared.isLoaded(_ model: Model) -> Bool
+// Whether they are held at this sampling: any valid one for a GGUF, the same one for MLX. The expert placement is not
+// compared: load(_:temperature:topP:experts:) reuses the weights only at the placement they were loaded with.
+ModelManager.shared.isLoaded(_ model: Model, temperature: Float?, topP: Float? = nil) -> Bool
 ```
 
 ### Engine benchmark
@@ -534,7 +538,8 @@ public final class ModelManager: ObservableObject
 ### Loading
 
 ```swift
-// Load a model — returns cached instance if already loaded with the same sampling
+// Load a model — returns the cached instance if already loaded with the same sampling; a loaded GGUF is not loaded
+// again for another one
 // For GGUF models, downloads the file from HuggingFace first
 func load(
     _ model: Model,
@@ -596,17 +601,17 @@ public struct IncompatibleGGUFError: LocalizedError, Equatable, Sendable {
 ```
 
 `load` checks `tools` and the sampling values first and throws `ModelConfigurationError` before
-downloading anything. `temperature` and `topP` hold for the instance's lifetime: a GGUF builds its sampler when
-the context is created. `nil` keeps the backend default (GGUF 0.7 / 0.95; MLX 0.7 for text, 0.1 for vision,
-0 for OCR, top-p off). Each model and setting is its own cached instance, a separate load of the model; see
+downloading anything. `temperature` and `topP` hold for the instance's lifetime. `nil` keeps the backend default (GGUF
+0.7 / 0.95; MLX 0.7 for text, 0.1 for vision, 0 for OCR, top-p off). Each model and setting is its own cached
+instance. The GGUF instances of a model share one load with its context and KV cache and take turns on it; an MLX
+model is loaded once per setting. See
 [Sampling]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p).
 
 Before downloading, `load` throws `TonamoxError.modelTooLarge` when `HardwareAnalyzer` rates the model
-`.tooLarge` on its own. It keeps at most `memoryBudget` instances loaded (a model at two settings counts twice)
-and evicts the least recently used to make room. On iOS, where `HardwareProfile.current()` reports the app's
-memory limit, it also evicts least-recently-used models until the new one is no longer `.tooLarge` beside the
-ones that stay
-([Memory Management]({{ '/guide/memory' | relative_url }})).
+`.tooLarge` on its own. It keeps at most `memoryBudget` models loaded (a GGUF counts once at any number of settings,
+an MLX model once per setting) and evicts the least recently used to make room. On iOS, where
+`HardwareProfile.current()` reports the app's memory limit, it also evicts least-recently-used models until the new
+one is no longer `.tooLarge` beside the ones that stay ([Memory Management]({{ '/guide/memory' | relative_url }})).
 
 When llama.cpp fails to load a GGUF whose header the `gguf.architecture` rule blocks (other
 than "not a chat model"), `load` throws `IncompatibleGGUFError` instead of LocalLLMClient's `LLMError.failedToLoad`,
@@ -640,9 +645,9 @@ public enum ModelLoadState: Equatable {
 `ModelLoadingOverlay(model:)` is a SwiftUI view that shows a spinner and the progress text while that
 model's state `isActive`, and nothing otherwise.
 
-The state is per model, not per sampling setting. While another temperature or top-p of a loaded model loads,
-the state reports that load, and it returns to `.ready` when that load fails or is cancelled (`cancelLoad`
-included) as long as another setting of the model is still cached.
+The state is per model, not per sampling setting. While a loaded model loads again (an MLX model at another
+temperature or top-p, a GGUF with another expert placement), the state reports that load, and it returns to `.ready`
+when that load fails or is cancelled (`cancelLoad` included) as long as another setting of the model is still cached.
 
 ### Backend Query
 
@@ -666,9 +671,11 @@ public enum BackendKind: String, Sendable {
 func evict(_ model: Model)               // every sampling setting the model is loaded with
 func evictAll()
 func evictAllButMostRecent()             // also runs on every memory pressure signal or memory warning
-func release(_ instance: Tonamox)      // unloads one instance; drops the cache entry only if it is the shared one
-private(set) var memoryBudget: Int       // max instances kept loaded (1–4; one per model and sampling setting),
-                                         // sized once from available memory
+func release(_ instance: Tonamox)        // unloads one instance; a GGUF stays loaded while one at another sampling holds it
+func holds(_ instance: Tonamox) -> Bool  // the cache still serves this instance: false once evicted or released, also
+                                         // when its model was loaded again since, and for an instance the caller owns
+private(set) var memoryBudget: Int       // max models kept loaded (1–4; a GGUF counts once at any sampling, MLX once
+                                         // per setting), sized once from available memory
 
 // Evict like evictAll() / evictAllButMostRecent(), then wait until the evicted models' memory is freed
 @discardableResult func evictAllAndWait(timeout: Duration = .seconds(10)) async -> ModelRelease
@@ -1463,6 +1470,34 @@ extension Array where Element == Model {
     func textCandidates(includeUncensored: Bool, keeping: (Model) -> Bool = { _ in false }) -> [Model]
     func suggestions(profile: HardwareProfile, platform: TargetOS, includeTight: Bool,
                      keeping: (Model) -> Bool = { _ in false }) -> [Model]
+    // One group per Model.baseName, in the place of its first entry; leading: entries that go first in theirs,
+    // after the running one.
+    // Models without a baseName (fine-tunes) and uncensored ones keep their own group.
+    func groupedByBase(leading: (Model) -> Bool = { _ in false },
+                       running: (Model) -> Bool = { _ in false }) -> [SuggestionGroup]
+    // For a report that only memory blocks: same base, else family, else domain, else the first general model.
+    // Only .suggested text models on report.target, never from the same repo; nil otherwise. No network.
+    func alternative(to report: CompatibilityReport, includeUncensored: Bool = false,
+                     allowsMLX: Bool = true) -> FittingAlternative?
+}
+public struct SuggestionGroup: Sendable, Equatable, Identifiable {
+    let id: String                 // the base name, or the file of a model on its own
+    let entries: [Model]           // never empty
+    let runningID: String?         // the version that downloads now
+    let leadingIDs: [String]       // the versions in front, the running one first
+    var leadingID: String?         // the first of them
+    var versions: [Model]          // one entry per download: two entries of one file are one version
+    func entries(sharingDownloadWith version: Model) -> [Model]
+    func domain(of version: Model) -> Model.Domain?   // its own, else the one of another entry of the same file
+    func pick(_ version: Model) -> VersionPick        // lapses when another version starts a download or appears in front
+    func pickFollowingDownload(_ current: VersionPick?) -> VersionPick?  // stays on the running version once it stops
+    func pick(_ current: VersionPick?, afterFilteringBy matching: (Model) -> Bool) -> VersionPick?  // nil when only others match
+    func shownVersion(picked: VersionPick?, matching: (Model) -> Bool = { _ in true }) -> Model
+}
+public struct FittingAlternative: Sendable, Equatable {
+    let entry: Model
+    let likeness: Likeness         // .base .family .domain .general, read from names: a hint
+    var isSimilar: Bool            // .base or .family
 }
 ```
 
@@ -1550,17 +1585,32 @@ public struct CompatibilityReport: Sendable {
     let licenseName: String?
     let gatedMode: String?
     let artifact: ArtifactClassification     // standalone model, adapter (LoRA) or auxiliary files, and the signal
+    let baseModels: [String]                 // the models its card says it derives from; empty when it lists none
 
+    var isBlockedOnlyByMemory: Bool          // it would load, but no version fits target
     var blockers: [CompatibilityFinding]
     var caveats: [CompatibilityFinding]
     var headline: String                     // first blocker or caveat, else how it fits
     var bestFit: FitEstimate?                // weightsFit, or the recommended GGUF quant's fit
     var recommendedQuant: QuantFit?          // the quant suggestedEntry downloads; nil when nothing runs
     var smallestQuant: QuantFit?             // smallest usable quant, for "nothing fits" answers
+    var rateLimitProblem: FetchProblem?      // set when any read got HTTP 429: ask again later, do not keep the report
     // QuantFit.downloadChoices(in:): top-level usable quants not rated too large; withoutSidecars(_:) drops
     // unlabelled files far smaller than every labelled quant
-    // QuantFit.recommended(in:) prefers top-level quants (isTopLevel); QuantFit.isUsable: one file, or a split with every part
+    // QuantFit.recommended(in:): largest of 3+ bits with 20 % headroom, else a tight one of 3+ bits, else 1-2 bits
+    // (caveat .lowBitVersion, rule CompatibilityEvaluator.lowBitRuleID); prefers top-level quants (isTopLevel)
+    // QuantFit.isUsable: one file, or a split with every part
     var huggingFaceURL: URL?
+}
+
+// Why a "compatible only" list hides results: each .notRunnable report counted once, under its main reason.
+public struct HiddenResultReasons: Sendable, Equatable {
+    init(_ reports: some Sequence<CompatibilityReport>)
+    let notChatModels: Int                   // adapters, drafts, image and other non-chat models; wins over the next two
+    let unsupported: Int                     // a format, model type or layout Tonamox cannot load
+    let tooLarge: Int                        // blocked by memory alone
+    let shortfall: MemoryShortfall?          // the smallest need among tooLarge: requiredGB, budgetGB, rounded
+    var total: Int
 }
 
 // Search results grouped by verdict for a list: runs, runs with caveats, still being checked (nil), unknown, won't run.
@@ -1594,6 +1644,7 @@ public enum FitVerdict: Sendable, Equatable {
 public enum FindingFact: Sendable, Equatable {
     case repositoryUnreadable(FetchProblem?)
     case fit(FitSubject, FitEstimate, tally: VersionTally?)
+    case lowBitVersion(bits: Int)            // the recommended GGUF version has 1 or 2 bits per weight
     case noVersionFits(SmallestVersion)
     case unmappedWeightPrefixes([TensorPrefixCount], modelType: String, evidence: String)
     case license(id: String)
@@ -1624,7 +1675,7 @@ sentence needs. `title` and `detail` are `fact.englishTitle(on: target)` / `engl
 stays the SDK's and the CLI's output, and an interface words the fact in its own language instead of parsing
 English (TonamoxUI does, see [ui.md](ui.md#localization)). `FetchProblem.reason` (`FetchProblem.Reason`) names the
 checker's own fetch failures (`noResponse`, `invalidRepositoryID`, `unexpectedListing`, `notSafetensorsHeader`,
-`unreadableSafetensorsHeader`; `other` for an HTTP status or the system's text), and `message` keeps their English
+`unreadableSafetensorsHeader`, `rateLimited(retryAfter:)`; `other` for another HTTP status or the system's text), and `message` keeps their English
 rendering. A few associated values stay English by nature: a `FetchProblem.message` from the system, pinned evidence (`unmappedWeightPrefixes.evidence`,
 `notChatArchitecture.reason`) and a llama.cpp milestone's `change`. `fact` is `nil` for findings built from text,
 such as TonamoxImageGen's Core ML rules. New cases may be added, so a `switch` over `FindingFact` outside Core needs
@@ -1636,7 +1687,10 @@ it before judging any fit. Signals, strongest first (`ArtifactSignal`): `.ggufTy
 `.ggufArchitecture` (`general.architecture` of a draft head; `RepoSnapshot.draftHeadPaths` lists those files),
 `.ggufAdapterKeys` (`adapter.*`), `.loraTensorNames` (`.lora_a` / `.lora_b`), `.huggingFaceTags` (`lora`, `peft`,
 `adapter`, `base_model:adapter:<repo>`), `.adapterFiles` (`adapter_config.json`, `adapter_model.safetensors`) and
-`.nameToken` (a word-bounded `lora` / `adapter` in a file or repo name; `isCertain` is `false`). A header that says
+`.nameToken` (a word-bounded `lora` / `adapter` in a file or repo name; `isCertain` is `false`). Apart from these,
+`.configArchitecture` marks a safetensors repo whose `config.json` lists an architecture ending in `DraftModel` as
+`.auxiliary(.draftHead)`, unless it also ships a whole GGUF model: the repo is then judged as GGUF (`weightFormat`).
+Tags and names never decide that. A header that says
 `general.type` `model`, or carries `<arch>.block_count`, or tensor names without LoRA deltas, outranks tags, files
 and names. The first three describe the sampled GGUF only; with other model GGUFs in the repo, only that file is
 excluded. Without a confirming header, `lora` / `peft` / `adapter` tags, PEFT files and a repo-name word next to
@@ -1712,6 +1766,13 @@ public enum GGUFSetRejection: Error {
     case renamedPart(name: String), unrelatedFiles
 }
 ```
+
+Hugging Face answers HTTP 429 after 500 API requests in 5 minutes from one address. After the first one a snapshot
+makes no further request and carries `rateLimitProblem`; its report is `.unknown`, whatever was read before. The
+listings and `HuggingFaceSearch` throw `HuggingFaceRepo.RepoError.rateLimited(retryAfter:)`. The wait, in seconds, comes
+from `HuggingFaceRateLimit.retryAfter(in:now:)`: `Retry-After`, else the `t=` of `RateLimit`, at most 300; `nil` when
+neither is usable. `HuggingFaceRequestPause` decides when a search may ask again: it waits for that time (300 s without
+one), allows one automatic retry (`resume(now:)`) and, if that is limited too, stops until `restart()`.
 
 To find repos to check, `HuggingFaceSearch.search(_:limit:sort:tag:session:)` queries the Hugging
 Face model search; `tag:` (`"mlx"`, `"gguf"`, …) filters on the server. `HFPipelineFilter` keeps the hits
@@ -1792,6 +1853,8 @@ static func models(in domain: Domain) -> [Model]   // .code .security .finance .
 
 // Metadata
 var displayName: String
+var baseName: String?                  // the general model it is a version of ("Qwen3.5 4B"), the same for its MLX and
+                                       // GGUF entries; nil = fine-tune or not recorded. CatalogEntry.baseName too
 var approximateSizeMB: Int
 var lookupTableSizeMB: Int?            // the part of it llama.cpp reads from storage row by row; nil = none.
                                        // CatalogEntry.lookupTableSizeMB carries it too

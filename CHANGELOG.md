@@ -71,6 +71,43 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### TonamoxTerminal: chat, models and downloads
 
+- **Hugging Face search past the request limit.** Hugging Face allows 500 API requests every 5 minutes from one
+  network address, and a search with its checks spends about 40. After an HTTP 429 the search in Tonamox Remote, the Core
+  ML model finder of Tonamox Image and TonamoxUI's `HFModelSearchList` stop asking, say when they will try again and retry
+  once by themselves; if that is limited too they offer **Try again**. Rows they could not check stay as not checked yet
+  instead of “Could not check”, and nothing from a limited answer is kept. The FLUX search on macOS neither pauses nor
+  retries: it says that requests are limited and checks a row again when it reappears. Tested with stubbed answers, not
+  against the real limit.
+- **Recommended version.** For a GGUF repo the checker now prefers 3 bits per weight or more, even as a tight fit, to a
+  1-2 bit file with room to spare. When only a 1-2 bit version loads fully it is still recommended, with a new caveat
+  that quality drops a lot, so such repos move from “Runs” to “Runs, with caveats” in the search, the detail page and
+  `tonamox models check`. Mixtures of experts that run only with expert offload keep the version they had. The cut at 3
+  bits is a judgement, not a measurement; the bits are read from the last quantization token of the file name, so
+  `Q2.5-Veltha-14B.Q4_K_M.gguf` counts as 4 bits and `MXFP4` is recognized. Checked with the tests; not seen on screen.
+- **Modified models by name.** “Heresy” and “gabliterated” now mark a model as having no safety filters, and the entry
+  suggested for a search result (`isUncensored`) looks for the same words as Tonamox Remote, at word edges: a name glued
+  in lowercase, such as “llamauncensored”, no longer sets that flag.
+- **Fixed: context memory of the two Qwen3.5 4B GGUF entries** (`qwen35_4b_gguf`, `abliterated_qwen35_4b_gguf`). They
+  were sized as if every layer kept a KV cache; only 8 do. The estimate at 2,048 tokens drops from about 260 to 114 MB,
+  and the automatic context window grows accordingly. Computed from llama.cpp's source, not measured.
+- **One card per model.** “Recommended for This iPhone” shows each general model once, with a menu for its versions (MLX
+  or GGUF) and the size and fit of the chosen one. A running download comes first in its card, then paused or failed
+  ones, and the menu says which have a download. MLX versions show the bits when their repository
+  name states them (`4bit`, `q4`). Fine-tunes and models with no filters keep their own card, and once one version is on the iPhone the others stay in the list. The
+  coder entry of Qwen3.5 4B is the same file as the general one, so it is no longer a second card. New in Core:
+  `Model.baseName` in the catalog, and `groupedByBase(leading:running:)`.
+- **A model that fits.** When only memory rules a repo out, its page suggests a catalog model that fits the device chosen
+  in the search: “This one fits and is similar” for the same model or family, “This one fits” otherwise. One with no
+  filters is suggested only with that switch on. Likeness is read from names. New: `alternative(to:)` in Core and
+  `EnvironmentValues.hfSuggestsUncensored` in TonamoxUI. Seen in the Simulator; the version menu of a
+  card with two versions has not been, as MLX models are not listed there.
+- **One size per download.** The verdict card, the version list and `tonamox models check` showed file sizes in binary
+  gigabytes and the download section in decimal ones, so the same file read 12.08 GB and 12.97 GB. File sizes are now
+  decimal everywhere, like on Hugging Face (`CompatibilityReport.gigabytesText`). Memory figures stay binary, so a large
+  file can read higher than the memory it needs.
+- **Why results are hidden.** Under the model search, **Compatible only** now says how many of the hidden results need
+  too much memory (with the smallest need and the device's limit), come in a format or type Tonamox cannot load, or are
+  not chat models. Tonamox Image's own finder still shows only the total.
 - **Low memory with one model loaded.** On a critical memory event Tonamox Remote stops the local reply, keeps its text,
   offers «Continuar» / “Continue” and unloads the model. A capability run stops without grading the test in progress,
   and the web server stays open without a model until «Cargar el modelo» / “Load the Model”. On a warning, a model with
@@ -565,10 +602,10 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   send/stop button. **Archivos y depuración** is its own page in the model sheet.
 - Chat temperature per model: **Añadir al chat** › **Configuración** › **Temperatura** defaults to «Recomendada del
   modelo», the catalogue entry's `recommendedTemperature` and `recommendedTopP` (0,2 and the backend top_p when the
-  model records none), or «Personalizada» on a 0,0–1,2 slider; the row shows the values in use. On-device models load
+  model records none), or «Personalizada» on a 0,0–1,2 slider; the row shows the values in use. On-device MLX models load
   again when they change; Apple Intelligence and remote engines get the temperature only, and a preset that sends none
   shows «no aplica». The capability battery and the web server keep their own values; while the server runs, a chat
-  turn at other values makes it load its own instance again afterwards. `ModelManager.isLoaded(_:temperature:topP:)`
+  turn on an MLX model at other values makes it load its own instance again afterwards. `ModelManager.isLoaded(_:temperature:topP:)`
   takes the top-p (default `nil`, as before). See
   [TonamoxTerminal chat sampling](docs/guide/models.md#tonamoxterminal-chat-sampling).
 - **Explorar modelos** shows grouped cards. Installed cards get a trash button (one confirmation naming the size freed).
@@ -604,6 +641,11 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Breaking changes
 
+- **`LLMError` of the LocalLLMClient fork gains `.cancelled`**: an exhaustive `switch` over it needs the case. TONAMOX
+  turns it into `CancellationError` or a quiet end of the reply.
+- **`HuggingFaceRepo.RepoError`, `FetchProblem.Reason` and `CoreMLDiffusionModelError` gain `.rateLimited(retryAfter:)`,
+  and `ArtifactSignal` gains `.configArchitecture`**: an exhaustive `switch` over one of them needs the case. HTTP 429
+  used to arrive as `.http(429)`, `.other` and `.searchFailed(status: 429)` or `.repositoryUnavailable`.
 - **`GenerationInterrupted.Trigger` gains `.memoryPressure`**: an exhaustive `switch` over it needs the case. It is
   thrown only when the app sets `ModelManager.memoryPressurePolicy` to `.releaseLastModel`.
 - **Bundled catalogue replaced (2026-11-26).** 41 `Model` constants are now unavailable, so code that uses one no
@@ -726,6 +768,10 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Added
 
+- `HuggingFaceRateLimit.retryAfter(in:now:)` reads how long Hugging Face asks to wait after HTTP 429,
+  `HuggingFaceRequestPause` decides when to ask again, `CompatibilityReport.rateLimitProblem` and
+  `RepoSnapshot.rateLimitProblem` mark an answer not to keep, and `HiddenResultReasons` counts why search results cannot
+  run. `FindingFact` gains `.draftModel(architecture:target:)` and `.lowBitVersion(bits:)`.
 - `ModelManager.memoryPressurePolicy`: with `.releaseLastModel` a critical memory signal stops the running generations,
   cancels the loads and unloads every model, and a warning unloads a model that has an expert cache once its replies
   end. The default, `.keepMostRecent`, keeps the last model loaded as before. `memoryPressureHost`
@@ -978,8 +1024,10 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   `z-ai-glm-5-3`, generic symbol, unpriced, no images). Morph LLM, bf16.ai and RouterHub were not added: their official
   pages do not confirm data retention or the key console. Not tried with a real key.
 
-- `ModelManager.isLoaded(_:temperature:)`: whether the model is cached with the sampling `load` resolves for that
-  temperature (default top-p, any expert placement), so a caller can tell another temperature needs its own load.
+- `ModelManager.isLoaded(_:temperature:topP:)`: whether the model is loaded at that sampling: any valid one for a
+  GGUF, only the same one for MLX. It does not compare the expert placement, and `load` at another one reads the weights
+  again.
+- `ModelManager.holds(_:)`: whether the cache still serves a given instance, also when its model has been loaded again.
 
 - `ModelManager.evictAllAndWait(timeout:)` and `evictAllButMostRecentAndWait(timeout:)` evict like `evictAll()` and
   `evictAllButMostRecent()`, then return a `ModelRelease` (`.released`, `.timedOut`, `.cancelled`) once the evicted
@@ -1550,6 +1598,22 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Changed
 
+- **GGUF: a stop takes effect while a prompt is read.** A cancelled turn used to read its whole prompt before the
+  model was free again. It now stops between chunks, and inside one at the next part the CPU computes; with an expert
+  cache only between chunks. With small synthetic models on a Mac the wait was 4 to 250 ms (median), the longest with
+  the whole model on the GPU; not measured on an iPhone.
+- **GGUF: less memory for a loaded model.** llama.cpp reserved logits for every token of a micro-batch and only one row
+  is used. The Metal compute buffer of two synthetic models fell from 149–594 MiB to 3–63 MiB, with the same tokens and
+  logits. The saving on a real model was not measured, and the memory estimates have not changed.
+- **GGUF: one load for every temperature.** `ModelManager.load` at another `temperature` or `topP` returns another
+  instance of the loaded model instead of loading it again, and the model counts once against `memoryBudget`. Those
+  instances share the context and its KV cache and take turns; a turn at other values than the one before prefills its
+  whole prompt. `Tonamox.text(_:temperature:topP:onProgress:)` still builds a separate context, outside the memory
+  budget. MLX does not change. In TonamoxTerminal the chat, the battery and the web server use one load of a GGUF, each
+  with its own values.
+- **GGUF: each reply starts with a clean sampler.** The repetition penalty no longer counts the previous reply, and a
+  reply at a temperature above 0 draws a new random seed. The first reply after a load and replies at temperature 0 do
+  not change.
 - TonamoxTerminal: the model sheet's «Pruebas: N/M» now sums every comparable saved level and names how many
   («Pruebas: 85/99 · 8 niveles»); it used to show level 2 only. Older-battery levels are left out.
 
@@ -1621,8 +1685,8 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   always run again. The start button reads **Ejecutar las que faltan** when rows are kept; with nothing left to run
   the page says so in its place; **Repetir todas** runs every probe again. The temperature now reaches only the
   battery's engine (`ReplyEngines.make(…, temperature:)` replaces the global `ReplyEngines.temperatureOverride`):
-  a local model at another value loads as its own instance, releasing the previous one inside the turnstile
-  (`ModelManager.isLoaded(_:temperature:)`), and the web server reloads its copy at 0,2 after the run.
+  an MLX model at another value loads as its own instance, releasing the previous one inside the turnstile, and the
+  web server reloads its copy at 0,2 after the run; a GGUF stays loaded.
   «Repetir N fallidas a temperatura X» uses the same slider and records its value per row; a report whose rows ran at
   more than one temperature is shown as «Temperatura mixta» on the page, in Markdown (per row), PDF and comparison
   text, `"0.2;0.7"` in the CSV `temperature` column and `mixedTemperatures` plus a per-result `temperature` in the
@@ -1790,6 +1854,16 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
 
 ### Fixed
 
+- **GGUF: a model that can no longer decode is loaded again in the same turn.** After llama.cpp lost its GPU work, as
+  when iOS sends the app to the background, a turn could fail with "batch decode failed" before the model was replaced.
+  The turn now loads it again once and goes on; a second failure is reported. Tested with scripted contexts, not on a
+  device.
+- The compatibility checker rated MLX draft models for speculative decoding (such as the DFlash 2 conversions) as
+  runnable. A repo whose `config.json` lists an architecture ending in `DraftModel` is now **Won't run**, with the
+  model it drafts for when the card names it. Tags and names do not decide it. When the repo also ships a whole GGUF
+  model, that model is judged and offered instead of the draft.
+- A read that got HTTP 429 could pass for a fact about a repo: a missing `config.json`, tensors not counted, or a Core
+  ML folder rated unknown. The checker and `CoreMLDiffusionInspector` now report the limit instead.
 - `scripts/embeddings/convert_e5_coreml.py` writes the schema name that `CoreMLTextEmbeddingTool` accepts. Bundles it
   built since the rename to Tonamox were refused; the converter was not run again.
 - Korean and Chinese text is counted with more tokens per character in prices, `estimatedInputTokens`, the size rule and

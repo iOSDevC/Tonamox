@@ -555,7 +555,8 @@ starts or listens, and an orange one when it is paused or has a problem.
 **Web Server** in the Simulator, with the server stopped.
 
 - **Model.** It serves the chat's selected on-device model (GGUF or MLX) as `LocalServedModel`, using ModelManager's
-  cached tool-free instance at temperature 0.2 and the backend's top-p, whatever the chat uses. At most one model stays
+  cached tool-free instance at temperature 0.2 and the backend's top-p, whatever the chat uses. The chat and the server
+  share one loaded GGUF, each with its own values. At most one model stays
   resident: before a model is loaded, for the server or a chat turn, every other cached instance is unloaded and its
   memory freed (`TerminalBridgeKit`'s `SingleResidentLoad`; the load is refused if that takes over 30 s); a model that
   is already cached is kept and the others are evicted after. Serving Apple Intelligence evicts every cached model. With
@@ -566,8 +567,8 @@ starts or listens, and an orange one when it is paused or has a problem.
   decode stopped), so the phone and a web client never generate at once; a chat turn that finds the queue full says so.
   Remote engines and the DEBUG echo engine are refused with a message pointing to the model selector in the chat's
   title. Changing the model while listening calls `setModels`; back from the background the instance (evicted with the
-  others) is taken again. A chat turn or battery run that loads the same model with other sampling, or after its context
-  window or expert cache changed, unloads the served copy; the server loads its own again afterwards, or on the return
+  others) is taken again. A chat turn or battery run unloads the served copy when it loads another model, the same one
+  after its context window or expert cache changed, or an MLX model with other sampling; the server loads its own again afterwards, or on the return
   to the foreground if the app is in the background. Requests that arrive in between fail.
 - **Served model.** The row under the status (titled **Served Model**, or **Model to Serve** while stopped) opens a
   list of the models this iPhone can serve: GGUF and MLX on disk, and Apple Intelligence only on iOS 27 with the model

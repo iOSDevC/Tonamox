@@ -104,14 +104,18 @@ let total = try await llm.chat("Coffee 3.50, bagel 2.25. Reply with the total on
 | GGUF (`LlamaCppBackend`, `LayerStreamingBackend`) | temperature 0.7, top-p 0.95 | llama.cpp's temperature sampler keeps only the most likely token |
 | MLX | temperature 0.7 (text), 0.1 (vision), 0 (OCR / document); top-p off (1) | `GenerateParameters.sampler()` returns `ArgMaxSampler` |
 
-- **Why per instance:** llama.cpp builds its sampler chain when the context is created, and the pinned
-  LocalLLMClient (0.5.0) keeps the chain private, so a loaded GGUF cannot change its temperature without a new
-  context, which reloads the model. MLX takes its parameters per call, but an instance keeps one setting on both
-  backends so a shared instance never changes under another caller.
+- **Why per instance:** an instance keeps one setting, so a shared one never changes under another caller. The GGUF
+  instances of a model share one loaded context, and each turn sets its own values there before its first token. An
+  MLX model is loaded once per setting.
 - **Cache:** `ModelManager` caches one instance per model and setting, after filling in the defaults: `load(model)`
-  and `load(model, temperature: 0.7, topP: 0.95)` share a GGUF instance. Each other setting is a separate instance
-  that loads the model again, counts against `memoryBudget` and is evicted like any other.
-  `evict(_:)`, `isLoaded(_:)` and `cancelLoad(_:)` act on every setting of the model.
+  and `load(model, temperature: 0.7, topP: 0.95)` return the same GGUF instance. Another setting of a loaded GGUF is
+  a new instance on the same load: the model is not read again and counts once against `memoryBudget`. Another setting
+  of an MLX model loads it again and counts twice. `evict(_:)`, `isLoaded(_:)` and `cancelLoad(_:)` act on every
+  setting of the model.
+- **Instances that share a GGUF** also share its KV cache and take turns: one waits until the other's reply ends. A
+  turn at another setting than the one before prefills its whole prompt. `release(_:)` on one leaves the model loaded
+  while another holds it. For a separate context, use `Tonamox.text(_:temperature:topP:onProgress:)`: a second load,
+  outside the memory budget.
 - **Validation:** a temperature below 0, infinite or NaN throws `ModelConfigurationError.invalidTemperature`; a
   top-p outside `0 < topP <= 1` throws `.invalidTopP`. Both are thrown before anything is downloaded or loaded.
 - **Constrained calls** run on a dedicated client with the instance's temperature and top-p.
@@ -293,7 +297,8 @@ none of it.
   `GGUFPromptReuseLiveTests`).
 - **Cut replies:** a reply ended by `maxTokens`, cancellation or backgrounding leaves the next turn unaffected. The
   decode runs in a task of its own, so the call returns at once; the next turn waits until that decode has stopped
-  (at most one token, or the end of a prefill) and flushes the token it left queued.
+  (at most one token, or the part of a prompt already handed to the GPU; with an expert cache, the current chunk of
+  the prompt) and flushes the token it left queued.
 - **With tools** a turn runs in **rounds**. A round is every call one reply asks for: the calls run in the order the
   model wrote them, then the model replies again with their results. The turn ends at a reply that asks for no
   tools, at a cut reply, or at a reply that asks for tools after `toolLoop.maxToolRounds` rounds (default 1, as many
@@ -349,8 +354,6 @@ none of it.
     another tool in a later round.
   - **Limits:** every round's prompt is trimmed like the first, but the newest user turn and the rounds after it
     always stay, so tool output too large for the context fails the turn with `LLMError.failedToDecode`.
-- **Not reset:** the sampler's repetition-penalty window and random state carry over between turns (no public reset
-  in LocalLLMClient 0.5.0; see `contrib/localllmclient/0003`). At temperature 0 they have no effect.
 
 ---
 
@@ -386,12 +389,8 @@ blank, or that llama.cpp rejects (syntax error, undefined rule, no rule named `r
 
 ### Why each call gets its own client
 
-The pinned LocalLLMClient (0.5.0) builds one sampler chain per client and never resets it. After the first
-constrained answer the grammar sits in its end state, so every later generation on that client can only emit
-end-of-generation or the grammar's trailing whitespace: the replies come back empty (or whitespace-only for
-`.json`). Penalty history leaks across calls the same way. Until a release
-carries the reset (prepared as `contrib/localllmclient/0003`), `LlamaCppBackend` runs each constrained call on a
-dedicated, short-lived client built on the same GGUF file:
+llama.cpp fixes the grammar when a context is created, so the context of the loaded model cannot enforce one.
+`LlamaCppBackend` runs each constrained call on a dedicated, short-lived client built on the same GGUF file:
 
 - **Context:** UTF-8 bytes of the rendered prompt + `maxTokens` + 256, rounded up to a multiple of
   256 (llama.cpp pads to that anyway) and capped at `HardwareAnalyzer.recommendedContextWindow(for:)`, or at the
@@ -399,7 +398,7 @@ dedicated, short-lived client built on the same GGUF file:
   below the cap the prompt always fits; the price is over-reserving, since English text averages several bytes per
   token. When the cap applies, the window can fill before the answer
   ends, and generation then stops without an error, cutting the output as `maxTokens` does.
-- **Sampling:** the loaded model's temperature, top-p and thread count. No tools.
+- **Sampling:** the instance's temperature and top-p, and the loaded model's thread count. No tools.
 - **Scheduling:** calls on one backend, constrained or not, take turns in arrival order; the dedicated client is
   freed before the call returns, and the loaded model's context is never touched. A call cancelled before its turn
   throws `CancellationError` without decoding. A chat turn cut short can still be finishing its last token (with
@@ -518,7 +517,7 @@ Modern models use Grouped-Query Attention (GQA), which dramatically reduces KV c
 
 | Model | Layers | KV heads | Head dim | KV cache (2048 ctx, FP16) |
 |-------|--------|----------|----------|--------------------------|
-| Qwen3.5 4B (GGUF) | 33 | 4 | 256 | ~264 MB |
+| Qwen3.5 4B (GGUF) | 33 (8 with a KV cache) | 4 | 256 | ~114 MB (50 MB of it a fixed state) |
 | Granite 4.2 3B (GGUF) | 40 | 8 | 64 | ~160 MB |
 | MiniCPM5 2B | 42 | 2 | 128 | ~84 MB |
 | Security SLM 1.5B | 28 | 2 | 128 | ~56 MB |

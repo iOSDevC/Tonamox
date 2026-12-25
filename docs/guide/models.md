@@ -169,6 +169,13 @@ extraction; `networking` marks network troubleshooting; `sql` marks text-to-SQL.
 let agentModels = Model.models(in: .agents)
 ```
 
+### Versions of one model
+
+`baseName` (`String?`) names the general model an entry is a version of: `.qwen35_4b` (MLX) and `.qwen35_4b_gguf` both say
+“Qwen3.5 4B”. Set it by hand when adding an entry, with the name and the parameter count as the repo name has them, and
+leave it out for a fine-tune or an uncensored model: those are models of their own. `.qwen35_4b_coder_mlx` has it because it
+is the same file as `.qwen35_4b` with other sampling. `verify_catalog.py` does not check it.
+
 ### Recommended sampling
 
 Three optional catalog fields record what the model card recommends for chat:
@@ -201,15 +208,16 @@ TonamoxTerminal's chat reads them for the selected model. **Add to Chat** › **
 `chat.customTemperature`), and shows the values the next turn uses: “Recommended: 1.0 · top_p 0.95”, “No recommendation:
 0.2” for a model without them (a GGUF not matched to a catalog entry, Apple Intelligence, a remote engine), or “Custom:
 0.7 · top_p 0.95” (the override changes the temperature only). `ChatSampling.effective` in `TerminalBridgeKit` decides
-it. A model on the device gets both values at load, so a change loads it again; Apple Intelligence and remote engines
-get the temperature only (top-p is not sent, and the line says so if the model recommended one), and a preset that sends
-no temperature (`ProviderPreset.honoursTemperature`) shows “not applicable”. A GGUF catalog entry is found through
-`ModelChoice.catalogueID`, as the file-backed model carries no catalog fields. The capability battery and the web server
-keep their own values (0.2, backend top-p). While the web server runs, a chat turn whose sampling resolves to another
-instance, or a turn after the model's context window or expert cache changed, releases the served one, and the server
-loads its own again after the turn (checked with `ModelManager.isLoaded(_:temperature:topP:)`; in the background it
-waits for the return to the foreground). With another sampling the next chat turn loads the model again too: two loads
-per turn for most catalog entries.
+it. A model on the device gets both values; a change loads an MLX model again, and a GGUF stays loaded and prefills
+the next prompt in full. Apple Intelligence and remote engines get the temperature only (top-p is not sent, and the
+line says so if the model recommended one), and a preset that sends no temperature
+(`ProviderPreset.honoursTemperature`) shows “not applicable”. A GGUF catalog entry is found through
+`ModelChoice.catalogueID`, as the file-backed model carries no catalog fields. The capability battery and the web
+server keep their own values (0.2, backend top-p). A GGUF is loaded once for the chat, the battery and the web server,
+and each request uses its own values. While the web server runs, a chat turn with another model, an MLX model at other
+sampling, or a model whose context window or expert cache changed releases the served one, and the server loads its
+own again after the turn (checked with `ModelManager.holds(_:)`; in the background it waits for the return to the
+foreground).
 
 ---
 
@@ -359,6 +367,16 @@ general models before domain models. TonamoxTerminal's “Recommended for This i
 keeps an entry whose download can be cancelled (`ModelDownloadStatus.canCancel`), and shows tight models only with
 **Also Show Tight Fits**. It runs on `Model.allModels.textCandidates(includeUncensored:keeping:)`, the text models with
 uncensored ones last and only with `includeUncensored` (or while `keeping` returns `true`).
+`[Model].groupedByBase(leading:running:)` then joins the entries with the same `baseName` into a `SuggestionGroup`, whose
+`versions` count two entries of one file once. Inside a group the running download goes first, then the paused and
+failed ones.
+
+**An alternative that fits.** `[Model].alternative(to:includeUncensored:allowsMLX:)` takes a `CompatibilityReport` that
+only memory blocks (`isBlockedOnlyByMemory`) and returns one `.suggested` text model for `report.target`: another version of
+the same base, else the largest of the same family that fits, else the first of the same domain, else the first general
+one. Base, family and domain are read from the repo's name and from the base models its card declares, so a repo named after
+something else gets a general model. `isSimilar` is `true` only for the same base or family. It makes no request.
+`HFRepoDetailView` shows it under the verdict.
 
 **Expert offload (GGUF mixtures of experts).** When a GGUF MoE does not fit whole, `assess` tries expert offload
 before layer streaming: the routed-expert tensors (llama.cpp's `\.ffn_(up|down|gate|gate_up)_(ch|)exps`) stay in
@@ -551,10 +569,24 @@ same values typed, which is what TonamoxUI words in the app's language (English,
 | `mlx.category` | a VLM-only type without vision tensors | vision needs a registered VLM type **and** vision weights; otherwise the model loads as text |
 | `gguf.architecture` | `general.architecture` not in b13580's `LLM_ARCH_NAMES`, or an encoder, encoder-decoder (including speech-to-text decoders), decision-head (`clef2`), diffusion, text-to-speech, speech-to-speech or speculative draft-head architecture | llama.cpp rejects unknown architectures |
 | `gguf.shards` | every quant is a split (`-0000N-of-0000M`) with a part missing from the repo, of unknown size, or not named as llama.cpp names parts; a caveat when only some are | llama.cpp opens part 1 and finds the rest by name. A split listed whole is a normal quant, sized by the sum of its parts |
-| `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix, speculative-decoding draft head); a model repo's adapter, projector, `imatrix` and draft-head files (`dspark-`, `dflash`, `eagle3`, `draft`, `mtp-` names, or a `dflash` / `eagle3` / `gemma4-assistant` header) are listed as an info, never counted as quants and never the file whose header is read | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters |
+| `artifact` | the repo is an adapter (LoRA) for a base model, or its GGUFs are only auxiliary files (importance matrix, speculative-decoding draft head), or `config.json` lists an architecture ending in `DraftModel` (`DFlash2DraftModel`) and no whole GGUF model is shipped (with one, the repo is judged as GGUF); a model repo's adapter, projector, `imatrix` and draft-head files (`dspark-`, `dflash`, `eagle3`, `draft`, `mtp-` names, or a `dflash` / `eagle3` / `gemma4-assistant` header) are listed as an info, never counted as quants and never the file whose header is read | an adapter modifies a base model and cannot load on its own; Tonamox does not apply adapters. A draft model only speeds up its target model |
 | `fit` | the weights (MLX) or every usable quant (GGUF: one file, or a complete split) are too large for the device | `HardwareAnalyzer.assess` against the device budget |
+| `quality` | never blocks: a caveat when the recommended GGUF version has 1 or 2 bits per weight | none of 3 bits or more that can be downloaded loads fully; the cut at 3 bits is a judgement, not a measurement |
 | `imagegen` | a text-to-image pipeline on an iPhone preset (a caveat on a Mac: mflux support is not verified) | the chat runtimes do not run diffusion repos; on iPhone, TonamoxImageGen runs Core ML Stable Diffusion 1.x/2.x folders that `CoreMLDiffusionInspector` accepts ([Image Generation]({{ '/guide/imagegen' | relative_url }}#other-models-from-hugging-face)) |
 | `license` | never blocks: flags gated repos, a missing license, non-commercial (`cc-by-nc*`) and custom (`other`) licenses by name, and licenses with use restrictions (OpenRAIL and BLOOM RAIL variants, Llama 2–4, Gemma, DeepSeek, Tongyi Qianwen, Apple AMLR, CC-BY-SA-4.0, GPL-3.0, AGPL-3.0) | |
+
+**Recommended version.** For a GGUF repo, `QuantFit.recommended(in:)` takes the first of these that exists:
+
+1. the largest version of 3 bits or more with at least 20 % memory headroom;
+2. the version of 3 bits or more that fits best without that headroom (**Tight fit**). One that needs expert offload or
+   layer streaming does not count here;
+3. a version of 1 or 2 bits, with the `quality` caveat.
+
+So a repo whose only roomy version has 1 or 2 bits is rated **Runs, with caveats**, whichever of the last two it gets.
+When every version needs expert offload or layer streaming, the smallest one is recommended, as before. The bits come
+from the last quantization token of the file name (`Q3-8B-Kintsugi.Q2_K.gguf` has 2 bits, not 3; `MXFP4` has 4); a
+version whose name gives none is judged by size only. Files in a
+subfolder count only when no top-level one is usable.
 
 **Adapters.** Before any fit, `ModelArtifactClassifier` decides what the repo is (`report.artifact`). It is an
 adapter when the sampled GGUF header says `general.type` `adapter` or has `adapter.*` keys, when tensor names end in
@@ -601,7 +633,7 @@ Verified on 2026-09-29 with `tonamox models check <repo> --device mac-32gb` (M1 
 | Repository | Verdict | Deciding finding |
 |------------|---------|------------------|
 | `ukisai/Swift-1.5-4bit-MLX` | Won't run | `visual.*` (501 tensors) is not mapped by the qwen3_5 sanitize |
-| `ukisai/Swift-1.5-3bit-MLX-TextOnly` | Runs, with caveats | text: only `language_model.*`; 10.96 GB of weights, Excellent · 12.0 of 20.0 GB; custom license |
+| `ukisai/Swift-1.5-3bit-MLX-TextOnly` | Runs, with caveats | text: only `language_model.*`; 11.77 GB of weights, Excellent · 12.0 of 20.0 GB; custom license |
 | `mlx-community/Qwen3.5-27B-4bit` | Runs | vision: `language_model` + `vision_tower`; Good · 16.0 of 20.0 GB |
 | `ukisai/Swift-1.5-Qwen3.8-27B-GGUF` | Won't run (on b8851) | `qwen35`, `block_count` 65 with 1 NextN layer: needed llama.cpp b9180. The b12407 bump retired that blocker; not re-checked since |
 | `ukisai/Swift-1.5-Qwen3.8-Flash-Next-GGUF` | Won't run | every quant was split, which blocked it then; the smallest (IQ1_S) is 65.3 GB (on b8851 `qwen4exp` was also unknown). Complete splits load now; not re-checked since |
@@ -609,7 +641,7 @@ Verified on 2026-09-29 with `tonamox models check <repo> --device mac-32gb` (M1 
 | `medicalai/ClinicalBERT` | Won't run | `fill-mask`, `DistilBertForMaskedLM`; only `pytorch_model.bin` |
 | `google/medsiglip-448` | Won't run | SigLIP, `zero-shot-image-classification`; not an MLX conversion; gated, custom license |
 | `stanford-crfm/BioMedLM` | Won't run | `gpt2` is not registered; only `.bin` weights; trained context 1024 |
-| `mlx-community/MiniCPM5-1B-4bit` | Runs | `model_type` `llama`; 0.57 GB — fits the iPhone 4 GB class |
+| `mlx-community/MiniCPM5-1B-4bit` | Runs | `model_type` `llama`; 0.61 GB — fits the iPhone 4 GB class |
 | `mlx-community/MiniCPM4.1-8B-4bit` | Runs | `minicpm`; its `longrope` carries the fields RoPEUtils needs |
 | `mlx-community/MiniCPM3-4B-4bit` | Won't run | `minicpm3` is not registered ("v3 uses a different architecture", MLXLLM README) |
 | `ornith-ai/Ornith-1.5-35B-A3B-MLX-4bit` | Runs, with caveats | `qwen3_5_moe`, Marginal · 18.8 of 20.0 GB; no license declared (2026-10-14: 18.7 GB with the per-layer KV; decode ~29–58 tok/s, uncalibrated MoE range) |
@@ -670,7 +702,10 @@ built on the same checker and on [`ModelDownloads`](#downloading-without-loading
 filters, a verdict badge per result (checked lazily as rows appear), a **Compatible only** toggle, and a detail
 view with the findings, the per-quant fit table, **Copy catalog entry**, **Open on Hugging Face** and, for repos
 rated runnable, a **Download** section (quant picker, size and free space, progress, Cancel/Resume, **Try it** once
-finished). A gated repo shows **Add a token**, which opens the token form in place.
+finished). A gated repo shows **Add a token**, which opens the token form in place. **Compatible only** says how many
+results it hides and why. Hugging Face allows 500 API requests every 5 minutes from one network address, and one
+search with its checks spends about 40; past that limit the search waits, says when it tries again and retries once by
+itself.
 
 <img src="{{ '/media/screenshots/remote-model-explorer.png' | relative_url }}" alt="Explore Models screen with category filters and recommended GGUF models" width="280">
 
@@ -760,18 +795,25 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       it makes no network call.
       - **Recommended for This iPhone**: catalogue chat models that are not downloaded and that
         `suggestions(profile:platform:includeTight:keeping:)` offers here (MLX left out in the Simulator), general ones
-        first. A card shows the name and approximate size, a GGUF or MLX chip, the version (quantization), the catalogue
-        repo and licence, capability chips, the safety-filters mark, and “On this iPhone: context of about N tokens ·
-        reply of up to M tokens”. The context is the automatic window from the catalogue entry's KV metadata and the
-        memory free now; the reply is **Reply Length** after the system prompt. **View and Download** and the version
-        label open the model's Hugging Face page, where **Download** still checks size, free space and gated access.
+        first, one card per model. A card shows the name and approximate size, a GGUF or MLX chip, the version
+        (quantization), the catalogue repo and licence, capability chips, the safety-filters mark, “On this iPhone:
+        context of about N tokens · reply of up to M tokens”, and how it fits in memory. When a model has several versions
+        on offer, the version label is a menu with the format, size and fit of each, and the whole card follows the choice.
+        The first one offered is the default; a version whose download is running goes first, then paused or failed ones,
+        and the menu says which have a download. A card stays on the version that was downloading when that download stops.
+        On the other cards, a new chip or search shows the version it matches; a version picked afterwards stays. Fine-tunes and uncensored models keep their own card. A downloaded
+        version leaves the page and the others stay. The context is the automatic window from the catalogue entry's KV metadata and the
+        memory free now; the reply is **Reply Length** after the system prompt. **View and Download**, and the version
+        label of a model with a single one, open the model's Hugging Face page, where **Download** still checks size, free space and gated access.
         Models with under 20 % memory headroom (marginal, expert offload, or Mac layer streaming) appear only with
         **Also Show Tight Fits** at the end of the section, with a warning line; too-large models and those whose file
         sits in a subfolder never appear. A model whose download is running, paused or failed with bytes on disk stays
         listed whatever its fit. The catalogue's uncensored models appear only with **Also Show Models with No Filters**
         (off by default), under the same rules and with the safety-filters mark. Once downloaded they are listed under
         their catalogue name with the switch on or off.
-      - **Hugging Face** opens the Hugging Face search (`ChatModelFinder`), with the search text when there is one.
+      - **Hugging Face** opens the Hugging Face search (`ChatModelFinder`), with the search text when there is one. The
+        page of a repo that does not fit suggests a catalogue model that does; uncensored ones only with **Also Show
+        Models with No Filters**.
       - **Downloads** holds the **Download over Cellular** switch.
       - Chips appear only when data backs them: “Vision”, “Tools” and “Documents” from `Model.capabilities`, the
         catalogue domain, “Mixture of experts” from `Model.experts`, “Efficient” for 2 bits per weight or fewer, and
@@ -1253,11 +1295,11 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       a note at the default, and an info button (“What temperature is”) whose sheet explains temperature and shows P_i =
       exp(z_i / T) / Σ_j exp(z_j / T) as a fraction (`TemperatureText`). The whole run uses it, passed to the battery's
       engine only (`ReplyEngines.make(…, temperature:)`); the web server keeps 0.2 and the chat uses its own setting
-      ([TonamoxTerminal chat sampling](#tonamoxterminal-chat-sampling)). Local models fix the temperature at load, so a
-      value other than 0.2 is another cached instance: its load releases the other one inside the shared turnstile
-      (`ModelManager.isLoaded(_:temperature:topP:)`), the web server's included, and after the run the web server loads
-      its own again (`WebServerController.reloadIfCopyWasReplaced()`); requests it gets during such a run fail until
-      then. Every row records the temperature it ran at (`ProbeResult.temperature`; older reports read as the report's
+      ([TonamoxTerminal chat sampling](#tonamoxterminal-chat-sampling)). A GGUF stays loaded at any temperature. An
+      MLX model at another one is loaded again, which releases the web server's copy inside the shared turnstile;
+      after the run the web server loads its own again (`WebServerController.reloadIfCopyWasReplaced()`), and requests
+      it gets during such a run fail until then. Every row records the temperature it ran at
+      (`ProbeResult.temperature`; older reports read as the report's
       own, which is wrong for rows an older **Repeat Failed** ran at another value: those were never recorded). Starting
       a run keeps the saved row of each included probe when the model's report of that level is comparable and has the
       same reply length, reasoning setting and row temperature (`CapabilityReusePlan`); timed-out rows and, from reports
@@ -1513,8 +1555,9 @@ finished). A gated repo shows **Add a token**, which opens the token form in pla
       name, display name and Hugging Face tags, plus `Model.isUncensored` for catalogue models (a downloaded catalogue
       GGUF such as Huihui Qwen3.5 4B Abliterated is matched by its file name): case-insensitive, at word edges (a
       non-letter or a lowercase-to-uppercase change, so “LlamaUncensored” counts and “heretical” does not), for
-      “uncensored”, “decensored”, “abliterated”, “abliteration”, “heretic”, “unfiltered”, “unaligned”, “nsfw”,
-      “jailbreak”, “jailbroken”, “no-refusal” / “norefusal” and “refusal-removed” (“censored” alone does not count),
+      “uncensored”, “decensored”, “abliterated”, “abliteration”, “gabliterated”, “gabliteration”, “heretic”, “heresy”,
+      “unfiltered”, “unaligned”, “nsfw”, “jailbreak”, “jailbroken”, “no-refusal” / “norefusal” and “refusal-removed”
+      (“censored” alone does not count; the checker's suggested entry uses the same words for `isUncensored`),
       plus the Hugging Face tag `not-for-all-audiences` (tags only). A modified model named without those words is
       missed, and a repo that merely names one (an NSFW classifier, say) is marked too. TonamoxUI shows the line through
       the `hfRepoCaution` environment value, which TonamoxTerminal sets on its Hugging Face search; the SDK applies no
@@ -2177,8 +2220,8 @@ snapshot's many tasks against the Hugging Face CDN.
 
 Two downloads that would write the same `.partial` files never run at once, whichever API starts them:
 `ModelDownloads.download` and `downloadFolder`, `GGUFModelDownloader` (the GGUF path of `ModelManager.load`), the
-MLX load path and `ChunkedDownloader`. Starting the same model twice — two sampling settings, a load while the
-Library downloads it, the `tonamox` CLI and TonamoxExample at once — is safe:
+MLX load path and `ChunkedDownloader`. Starting the same model twice — an MLX model at two sampling settings, a load
+while the Library downloads it, the `tonamox` CLI and TonamoxExample at once — is safe:
 
 - **What is reserved**: a GGUF or `ChunkedDownloader` file by its path; a Hugging Face snapshot
   (`…/snapshots/main`) as a whole, since its MLX files and every `downloadFolder` folder of the repo share it. Two

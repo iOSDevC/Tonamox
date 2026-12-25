@@ -3,9 +3,9 @@ layout: docs
 title: 메모리 관리
 description: "iOS와 macOS에서 Tonamox가 RAM을 관리하는 방식입니다. LRU 캐시, 메모리 압력, 메모리 부족 방지를 다룹니다."
 lang: ko
-source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
-source_hash: ba937cec45ef44ff
-source_date: "2026-12-24"
+source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
+source_hash: 5f4078ea0ee27d10
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -37,14 +37,14 @@ search_exclude: true
 ## LRU 모델 캐시
 {: id="lru-model-cache" }
 
-`ModelManager.shared` 인스턴스는 가장 오래전에 사용한 항목부터 제거하는 캐시에 최대 `memoryBudget`개(공개, 읽기 전용)의 인스턴스를 유지합니다. 인스턴스는 모델과 샘플링 설정의 조합마다 하나씩이며, GGUF에서는 전문가의 위치, 선택한 컨텍스트 창, 전문가 캐시가 달라도 별도의 인스턴스입니다. 온도나 top-p 설정 두 가지로 로드한 모델은 캐시 항목 두 개이며, 각각 모델을 따로 로드합니다([샘플링]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p) 참고). 예산은 `ModelManager.shared`를 처음 사용할 때, 기기의 전체 RAM이 아니라 그 시점에 프로세스가 할당할 수 있는 메모리로 한 번만 계산합니다. 계산식은 `min(4, max(1, (available − 2 GB) / 1.5 GB))`이며, OS가 ‘알 수 없음’으로 보고하면 1입니다.
+`ModelManager.shared` 인스턴스는 가장 오래전에 사용한 항목부터 제거하는 캐시에 최대 `memoryBudget`개(공개, 읽기 전용)의 로드된 모델을 유지합니다. GGUF는 전문가의 위치, 선택한 컨텍스트 창, 전문가 캐시의 조합마다 항목 하나를 차지하며, 온도나 top-p 설정이 다른 인스턴스는 컨텍스트 및 KV 캐시와 함께 그 항목을 공유합니다. MLX 모델은 샘플링 설정마다 항목 하나를 차지하며, 각각 모델을 따로 로드합니다([샘플링]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p) 참고). 예산은 `ModelManager.shared`를 처음 사용할 때, 기기의 전체 RAM이 아니라 그 시점에 프로세스가 할당할 수 있는 메모리로 한 번만 계산합니다. 계산식은 `min(4, max(1, (available − 2 GB) / 1.5 GB))`이며, OS가 ‘알 수 없음’으로 보고하면 1입니다.
 
 | 처음 사용할 때 사용 가능한 메모리 | 캐시 크기 |
 |-----------|------------|
-| ~4.9 GB 미만 또는 알 수 없음 | 인스턴스 1개(모델을 전환할 때마다 메모리에서 제거) |
-| ~4.9–6.4 GB | 인스턴스 2개 |
-| ~6.4–7.9 GB | 인스턴스 3개 |
-| ~7.9 GB 이상 | 인스턴스 4개(상한) |
+| ~4.9 GB 미만 또는 알 수 없음 | 모델 1개(모델을 전환할 때마다 메모리에서 제거) |
+| ~4.9–6.4 GB | 모델 2개 |
+| ~6.4–7.9 GB | 모델 3개 |
+| ~7.9 GB 이상 | 모델 4개(상한) |
 
 예산을 초과하게 되는 모델을 로드하면, 새 모델을 로드하기 전에 가장 오래전에 사용한 모델에 `unload()` 메서드가 자동으로 호출됩니다. iOS에서는 더 많은 모델이 제거될 수 있습니다. 새 모델이 기존 모델과 함께 앱의 메모리 한도에 들어가지 않는 동안에도 모델을 메모리에서 제거합니다([iOS](#ios) 참고).
 

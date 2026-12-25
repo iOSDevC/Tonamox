@@ -3,8 +3,8 @@ layout: docs
 title: 이미지 생성
 description: "iPhone과 Mac에서 Core ML Stable Diffusion으로 텍스트나 이미지에서 이미지를 생성하고, 동의를 거쳐 Apple Image Playground를 사용하고, macOS에서 mflux로 FLUX + lora.safetensors를 실행하는 방법입니다."
 lang: ko
-source_rev: d9879e1d451429aacccb612a8efc9de136e4f29d
-source_hash: 8279d4e01e37fe5e
+source_rev: edf25bfc2944d47be876866d8067fa38eef51191
+source_hash: cb61a760ce5f2a38
 source_date: "2026-12-24"
 search_exclude: true
 ---
@@ -117,7 +117,7 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
 - **아직 지원하지 않음.** SDXL(별도의 실행기와 iPhone에서 측정한 메모리 추정값이 필요함), 저장소 루트에 있는 폴더, `.zip` 압축 파일이나 컴파일하지 않은 `.mlpackage`만 제공하는 저장소, Core AI `.aimodel`입니다. 저장소의 `SafetyChecker`는 다운로드하지 않으므로 이미지는 필터링되지 않습니다. 런타임의 DPM-Solver++에서 LCM 및 turbo의 품질은 보장되지 않습니다.
 - **iPhone에서 확인 안 됨.** 처음부터 끝까지 실행해 본 것은 Apple의 SD 1.5 6비트 폴더뿐이며, 시작 이미지 기능이 추가되기 전의 버전으로 Mac에서 실행했습니다. 그 밖의 모델에 대해서는 첫 Neural Engine 컴파일, 지연 시간, 최대 메모리, jetsam을 iPhone에서 측정하지 않았습니다.
 
-오류는 `CoreMLDiffusionModelError` 타입이며 `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable`(401, 403, 404처럼 2xx가 아닌 파일 목록 응답, 또는 읽을 수 없거나 전체 커밋 sha가 없는 파일 목록), `.network`, `.notRunnable`이 있습니다. Hugging Face는 익명 요청에 대해 존재하지 않는 저장소에도 401로 응답하므로, id를 잘못 입력하면 ‘not found, or private’로 표시됩니다. 접근이 제한된 저장소는 파일 목록을 정상적으로 반환하며, 대신 R17 결과를 받습니다.
+오류는 `CoreMLDiffusionModelError` 타입이며 `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable`(401, 403, 404처럼 2xx가 아닌 파일 목록 응답, 또는 읽을 수 없거나 전체 커밋 sha가 없는 파일 목록), `.rateLimited`(HTTP 429. Hugging Face가 보내면 대기 시간(초)이 포함되며, 이때 Image 탭은 자동으로 한 번 다시 시도합니다), `.network`, `.notRunnable`이 있습니다. Hugging Face는 익명 요청에 대해 존재하지 않는 저장소에도 401로 응답하므로, id를 잘못 입력하면 ‘not found, or private’로 표시됩니다. 접근이 제한된 저장소는 파일 목록을 정상적으로 반환하며, 대신 R17 결과를 받습니다.
 
 ### 요청, 메모리 및 취소
 {: id="requests-memory-and-cancellation" }

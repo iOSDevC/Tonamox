@@ -210,8 +210,9 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
   each other model are unmeasured on iPhone.
 
 Errors are `CoreMLDiffusionModelError`: `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable` (a non-2xx
-listing, such as 401, 403 or 404, or a listing that is unreadable or has no full commit sha), `.network` and
-`.notRunnable`. Anonymous Hugging Face answers 401 for a repo that does not exist, so a mistyped id reads "not
+listing, such as 401, 403 or 404, or a listing that is unreadable or has no full commit sha), `.rateLimited`
+(HTTP 429, with the seconds to wait when Hugging Face sends them; the Image tab then retries once by itself), `.network`
+and `.notRunnable`. Anonymous Hugging Face answers 401 for a repo that does not exist, so a mistyped id reads "not
 found, or private"; a gated repo lists fine and gets the R17 finding instead.
 
 ### Requests, memory and cancellation

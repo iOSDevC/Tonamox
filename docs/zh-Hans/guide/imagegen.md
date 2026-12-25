@@ -3,8 +3,8 @@ layout: docs
 title: 图像生成
 description: "在iPhone和Mac上使用Core ML Stable Diffusion从文本或图片生成图像，经同意后使用Apple的图乐园（Image Playground），并在macOS上通过mflux使用FLUX + lora.safetensors。"
 lang: zh-Hans
-source_rev: d9879e1d451429aacccb612a8efc9de136e4f29d
-source_hash: 8279d4e01e37fe5e
+source_rev: edf25bfc2944d47be876866d8067fa38eef51191
+source_hash: cb61a760ce5f2a38
 source_date: "2026-12-24"
 search_exclude: true
 ---
@@ -117,7 +117,7 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
 - **尚不支持**。SDXL（需要单独的运行程序，以及在手机上实测的内存估算）、位于仓库根目录的文件夹、只提供`.zip`归档或未编译`.mlpackage`的仓库，以及Core AI的`.aimodel`。仓库的`SafetyChecker`不会被下载，因此图像不经过滤。LCM和turbo在运行时的DPM-Solver++下的质量不作保证。
 - **未在iPhone上验证**。端到端运行过的只有Apple的SD 1.5 6位文件夹，而且是在Mac上，使用的是加入起始图像之前的版本。对于其他每个模型，神经网络引擎的首次编译、延迟、内存峰值和jetsam均未在iPhone上实测。
 
-错误类型为`CoreMLDiffusionModelError`：`.invalidRepoID`、`.searchFailed`、`.repositoryUnavailable`（文件列表返回非2xx状态，例如401、403或404，或者列表无法读取或没有完整的提交sha）、`.network`和`.notRunnable`。对于不存在的仓库，Hugging Face会对匿名请求返回401，因此输错的id会显示“not found, or private”；访问受限的仓库可以正常列出，得到的则是R17检查结果。
+错误类型为`CoreMLDiffusionModelError`：`.invalidRepoID`、`.searchFailed`、`.repositoryUnavailable`（文件列表返回非2xx状态，例如401、403或404，或者列表无法读取或没有完整的提交sha）、`.rateLimited`（HTTP 429；Hugging Face提供等待时间时会附带秒数，此时Image标签页会自动重试一次）、`.network`和`.notRunnable`。对于不存在的仓库，Hugging Face会对匿名请求返回401，因此输错的id会显示“not found, or private”；访问受限的仓库可以正常列出，得到的则是R17检查结果。
 
 ### 请求、内存和取消
 {: id="requests-memory-and-cancellation" }

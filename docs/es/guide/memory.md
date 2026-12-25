@@ -3,9 +3,9 @@ layout: docs
 title: Gestión de la memoria
 description: "Cómo gestiona Tonamox la RAM en iOS y macOS: caché LRU, presión de memoria y prevención de cierres por falta de memoria."
 lang: es
-source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
-source_hash: ba937cec45ef44ff
-source_date: "2026-12-24"
+source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
+source_hash: 5f4078ea0ee27d10
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -37,14 +37,14 @@ Los LLM en el dispositivo pueden consumir mucha RAM. Tonamox tiene varias capas 
 ## Caché LRU de modelos
 {: id="lru-model-cache" }
 
-`ModelManager.shared` mantiene una caché de tipo LRU (se expulsa lo que lleva más tiempo sin usarse) con un máximo de `memoryBudget` instancias (propiedad pública, de solo lectura): una por modelo, ajuste de muestreo y, en GGUF, ubicación de los expertos, ventana de contexto elegida y caché de expertos. Un modelo cargado con dos ajustes de temperatura o top-p son dos entradas de la caché, y cada una es una carga aparte del modelo (consulta [Muestreo]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)). El presupuesto se calcula una sola vez, cuando se usa `ModelManager.shared` por primera vez, a partir de la memoria que el proceso podía reservar en ese momento (no de la RAM total del dispositivo): `min(4, max(1, (available − 2 GB) / 1.5 GB))`, o 1 cuando el sistema operativo responde que el dato es desconocido.
+`ModelManager.shared` mantiene una caché de tipo LRU (se expulsa lo que lleva más tiempo sin usarse) con un máximo de `memoryBudget` modelos cargados (propiedad pública, de solo lectura). Un GGUF ocupa una entrada por ubicación de los expertos, ventana de contexto elegida y caché de expertos: sus instancias con distintos ajustes de temperatura o top-p comparten esa entrada, con su contexto y su caché KV. Un modelo MLX ocupa una entrada por ajuste de muestreo, y cada una es una carga aparte del modelo (consulta [Muestreo]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)). El presupuesto se calcula una sola vez, cuando se usa `ModelManager.shared` por primera vez, a partir de la memoria que el proceso podía reservar en ese momento (no de la RAM total del dispositivo): `min(4, max(1, (available − 2 GB) / 1.5 GB))`, o 1 cuando el sistema operativo responde que el dato es desconocido.
 
 | Memoria disponible en el primer uso | Tamaño de la caché |
 |-----------|------------|
-| menos de ~4.9 GB, o desconocida | 1 instancia (expulsa en cada cambio de modelo) |
-| ~4.9–6.4 GB | 2 instancias |
-| ~6.4–7.9 GB | 3 instancias |
-| ~7.9 GB o más | 4 instancias (el tope) |
+| menos de ~4.9 GB, o desconocida | 1 modelo (expulsa en cada cambio de modelo) |
+| ~4.9–6.4 GB | 2 modelos |
+| ~6.4–7.9 GB | 3 modelos |
+| ~7.9 GB o más | 4 modelos (el tope) |
 
 Cuando cargas un modelo que superaría el presupuesto, se llama automáticamente a `unload()` en el modelo que lleva más tiempo sin usarse antes de cargar el nuevo. En iOS se pueden expulsar más: también salen modelos mientras el nuevo no quepa junto a ellos en el límite de memoria de la app (consulta [iOS](#ios)).
 

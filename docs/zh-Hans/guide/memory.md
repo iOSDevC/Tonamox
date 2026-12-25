@@ -3,9 +3,9 @@ layout: docs
 title: 内存管理
 description: "Tonamox如何在iOS和macOS上管理RAM：LRU缓存、内存压力，以及防止内存不足（OOM）。"
 lang: zh-Hans
-source_rev: dd78e1c0d0ed620c87240d43c6160bc1c0894bb8
-source_hash: ba937cec45ef44ff
-source_date: "2026-12-24"
+source_rev: d4eef4951c32c162c37b26a54f2e576f7dac8841
+source_hash: 5f4078ea0ee27d10
+source_date: "2026-12-25"
 search_exclude: true
 ---
 
@@ -37,14 +37,14 @@ search_exclude: true
 ## LRU模型缓存
 {: id="lru-model-cache" }
 
-`ModelManager.shared`维护一个LRU（最近最少使用）缓存，最多包含`memoryBudget`个实例（公开，只读）。每个模型和每种采样设置对应一个实例，对于GGUF，还要区分专家的放置位置、所选的上下文窗口和专家缓存：以两种温度或top-p设置加载的同一个模型是两个缓存条目，每个都会单独加载一次模型（请参阅[采样]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)）。预算只在首次使用`ModelManager.shared`时计算一次，依据的是进程在那一刻能够分配的内存（而不是设备的RAM总量）：`min(4, max(1, (available − 2 GB) / 1.5 GB))`；如果操作系统报告为未知，则为1。
+`ModelManager.shared`维护一个LRU（最近最少使用）缓存，最多包含`memoryBudget`个已加载的模型（公开，只读）。GGUF按专家的放置位置、所选的上下文窗口和专家缓存各占一个条目：温度或top-p设置不同的实例共享该条目，包括其上下文和KV缓存。MLX模型每种采样设置占一个条目，每个都会单独加载一次模型（请参阅[采样]({{ '/guide/backends' | relative_url }}#sampling-temperature-and-top-p)）。预算只在首次使用`ModelManager.shared`时计算一次，依据的是进程在那一刻能够分配的内存（而不是设备的RAM总量）：`min(4, max(1, (available − 2 GB) / 1.5 GB))`；如果操作系统报告为未知，则为1。
 
 | 首次使用时的可用内存 | 缓存大小 |
 |-----------|------------|
-| 低于约4.9 GB，或未知 | 1个实例（每次切换都会逐出） |
-| 约4.9–6.4 GB | 2个实例 |
-| 约6.4–7.9 GB | 3个实例 |
-| 约7.9 GB或更多 | 4个实例（上限） |
+| 低于约4.9 GB，或未知 | 1个模型（每次切换都会逐出） |
+| 约4.9–6.4 GB | 2个模型 |
+| 约6.4–7.9 GB | 3个模型 |
+| 约7.9 GB或更多 | 4个模型（上限） |
 
 如果你加载的模型会超出预算，则在加载新模型之前，会自动对最久未使用的模型调用`unload()`。在iOS上，移除的可能更多：只要新模型与这些模型一起放不进App的内存上限，就会继续逐出它们（请参阅[iOS](#ios)）。
 

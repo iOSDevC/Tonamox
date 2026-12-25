@@ -180,7 +180,7 @@ The backends differ in what they honour:
 | | MLX | GGUF (llama.cpp) |
 |---|---|---|
 | Tools (`ModelManager.load(_:tools:)`, `TonamoxProfile.tools`) | Text models run the tool-calling loop (`toolLoop.maxToolRounds` rounds per turn, default 1); vision and document models throw `ModelConfigurationError.toolsUnsupported(.mlx)` before loading | Runs the tool-calling loop (`toolLoop.maxToolRounds` rounds per turn, default 1) |
-| `temperature` / `topP` | Fixed per instance | Fixed per instance (the sampler is built with the context); each setting is its own cached instance |
+| `temperature` / `topP` | Fixed per instance; each setting loads the model again | Fixed per instance; the instances `ModelManager` returns for a model share one load |
 | `constraint:` (JSON / GBNF) | Throws `GenerationConstraintError.unsupportedBackend` | Enforced when loaded in full; layer-streaming throws |
 | Images | Vision models | Ignored (text only) |
 

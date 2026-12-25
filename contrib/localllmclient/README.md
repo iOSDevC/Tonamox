@@ -100,9 +100,9 @@ Reproduced on one client with Qwen2.5-0.5B-Instruct Q4_K_M, two different prompt
 
 Answer quality is the 0.5B model's; what matters is that the second answer exists and is valid.
 
-What it unlocks: a constrained client can be kept and reused. Until a release carries the reset,
-TONAMOX has to build a dedicated client (model load plus context allocation) for every
-constrained call. Unconstrained sessions also stop carrying penalty history between turns.
+What it unlocks: a constrained client can be kept and reused for the same grammar, and unconstrained sessions stop
+carrying penalty history between turns. TONAMOX still builds a dedicated client (model load plus context allocation)
+for every constrained call, because the grammar is fixed when a context is created.
 
 **Behaviour change to flag when submitting:** with a fixed `Parameter.seed`, the same input on
 the same client now gives the same output on every call (before, repeated calls drew different
@@ -228,6 +228,10 @@ with the same procedure.
 
 **Update 2026-12-21.** The fork moved to llama.cpp b13580 (5e6424ef), after a step at b12974 (2026-12-03) for the
 `qwen4` pre-tokenizer that Qwen4 GGUFs need.
+
+**Update 2026-12-24.** The fork carries `0003` as a public `Context.resetSampling()`, which TONAMOX calls once per
+reply; the `clear()` part of `0004`; and a prefill that stops when its task is cancelled (`LLMError.cancelled`), one of
+the candidates listed above. Its changes are in the fork's `TONAMOX-FORK.md`.
 
 ### MLX conversions of that family: check the weight prefix first
 

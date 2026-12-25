@@ -3,8 +3,8 @@ layout: docs
 title: Generación de imágenes
 description: "De texto a imagen y de imagen a imagen en iPhone y Mac con Stable Diffusion en Core ML, Image Playground de Apple con consentimiento previo, y FLUX + lora.safetensors en macOS mediante mflux."
 lang: es
-source_rev: d9879e1d451429aacccb612a8efc9de136e4f29d
-source_hash: 8279d4e01e37fe5e
+source_rev: edf25bfc2944d47be876866d8067fa38eef51191
+source_hash: cb61a760ce5f2a38
 source_date: "2026-12-24"
 search_exclude: true
 ---
@@ -117,7 +117,7 @@ let output = try await engine.generate(DiffusionRequest(prompt: "a lighthouse at
 - **Todavía no compatible.** SDXL (hacen falta un ejecutor aparte y una estimación de memoria medida en el teléfono), las carpetas en la raíz del repositorio, los repositorios que solo distribuyen archivos `.zip` o `.mlpackage` sin compilar, y los `.aimodel` de Core AI. El `SafetyChecker` del repositorio no se descarga, así que las imágenes no se filtran. No se garantiza la calidad de LCM y turbo con el DPM-Solver++ del runtime.
 - **Sin verificar en iPhone.** Solo se ejecutó de principio a fin la carpeta de SD 1.5 de 6 bits de Apple, en un Mac y con la versión anterior a las imágenes de partida. Para todos los demás modelos no se han medido en iPhone la primera compilación para el Neural Engine, la latencia, la memoria máxima ni los cierres por falta de memoria (jetsam).
 
-Los errores son `CoreMLDiffusionModelError`: `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable` (una lista con un código que no es 2xx, como 401, 403 o 404, o una lista que no se puede leer o que no tiene un sha de commit completo), `.network` y `.notRunnable`. Hugging Face responde 401 a las peticiones anónimas por un repositorio que no existe, así que un id mal escrito aparece como «not found, or private»; un repositorio de acceso restringido se lista sin problema y recibe en cambio el hallazgo R17.
+Los errores son `CoreMLDiffusionModelError`: `.invalidRepoID`, `.searchFailed`, `.repositoryUnavailable` (una lista con un código que no es 2xx, como 401, 403 o 404, o una lista que no se puede leer o que no tiene un sha de commit completo), `.rateLimited` (HTTP 429, con los segundos de espera cuando Hugging Face los envía; la pestaña Image reintenta entonces una vez por sí sola), `.network` y `.notRunnable`. Hugging Face responde 401 a las peticiones anónimas por un repositorio que no existe, así que un id mal escrito aparece como «not found, or private»; un repositorio de acceso restringido se lista sin problema y recibe en cambio el hallazgo R17.
 
 ### Peticiones, memoria y cancelación
 {: id="requests-memory-and-cancellation" }
