@@ -22,13 +22,17 @@ public struct CommandConfirmation: Equatable, Sendable {
     /// True when the line was already typed and is about to be typed again.
     public let isRewrite: Bool
     public let acknowledged: [String]
+    /// The part of `acknowledged` that was not silenced.
+    public let asking: [String]
     /// The web mark and network/install classes shown in the dialog; the write passes it back as confirmed.
     public let caution: LineCaution
 
-    public init(writeID: UUID, isRewrite: Bool, acknowledged: [String], caution: LineCaution) {
+    /// Every warning asks unless `asking` says otherwise.
+    public init(writeID: UUID, isRewrite: Bool, acknowledged: [String], asking: [String]? = nil, caution: LineCaution) {
         self.writeID = writeID
         self.isRewrite = isRewrite
         self.acknowledged = acknowledged
+        self.asking = asking ?? acknowledged
         self.caution = caution
     }
 }
@@ -45,20 +49,38 @@ public enum CommandWriteFlow {
         local + helper.filter { !local.contains($0) }
     }
 
+    /// The ids to show next to a line: its own, and those the helper asked for or typed it with, which this app's rules
+    /// may not find.
+    public static func visibleWarnings(for state: CommandSendState, local: [String]) -> [String] {
+        acknowledgements(local: local, helper: reportedWarnings(in: state))
+    }
+
+    private static func reportedWarnings(in state: CommandSendState) -> [String] {
+        switch state {
+        case .failed(_, _, let helperWarnings): helperWarnings
+        case .sent(_, let ack, _): ack.warnings
+        case .confirming(_, let previous): reportedWarnings(in: previous)
+        case .idle, .sending: []
+        }
+    }
+
     /// A retry reuses the failed write's ID, so a first attempt that did get typed comes back as
-    /// `alreadyTyped`; typing a sent line again asks first and uses a new ID. A caution asks on every tap.
+    /// `alreadyTyped`; typing a sent line again asks first and uses a new ID. A caution asks on every tap. A silenced
+    /// warning does not ask, but its id goes with the write: the Mac helper refuses the line without it.
     public static func step(
         for state: CommandSendState,
         localWarnings: [String],
         caution: LineCaution,
+        silenced: WarningPreferences = .nothingSilenced,
         newID: () -> UUID
     ) -> CommandWriteStep {
         switch state {
         case .idle:
-            return start(writeID: newID(), localWarnings: localWarnings, helperWarnings: [], caution: caution)
+            return start(writeID: newID(), warnings: acknowledgements(local: localWarnings, helper: []),
+                         caution: caution, silenced: silenced)
         case .failed(let writeID, _, let helperWarnings):
-            return start(writeID: writeID, localWarnings: localWarnings, helperWarnings: helperWarnings,
-                         caution: caution)
+            return start(writeID: writeID, warnings: acknowledgements(local: localWarnings, helper: helperWarnings),
+                         caution: caution, silenced: silenced)
         case .sent:
             return .confirm(writeID: newID())
         case .confirming, .sending:
@@ -79,7 +101,8 @@ public enum CommandWriteFlow {
     public static func confirmation(
         for state: CommandSendState,
         localWarnings: [String],
-        caution: LineCaution
+        caution: LineCaution,
+        silenced: WarningPreferences = .nothingSilenced
     ) -> CommandConfirmation? {
         guard case .confirming(let writeID, let previous) = state else { return nil }
         var helperWarnings: [String] = []
@@ -92,10 +115,12 @@ public enum CommandWriteFlow {
         case .idle, .confirming, .sending:
             break
         }
+        let warnings = acknowledgements(local: localWarnings, helper: helperWarnings)
         return CommandConfirmation(
             writeID: writeID,
             isRewrite: isRewrite,
-            acknowledged: acknowledgements(local: localWarnings, helper: helperWarnings),
+            acknowledged: warnings,
+            asking: silenced.asking(among: warnings),
             caution: caution
         )
     }
@@ -124,12 +149,13 @@ public enum CommandWriteFlow {
 
     private static func start(
         writeID: UUID,
-        localWarnings: [String],
-        helperWarnings: [String],
-        caution: LineCaution
+        warnings: [String],
+        caution: LineCaution,
+        silenced: WarningPreferences
     ) -> CommandWriteStep {
-        let warnings = acknowledgements(local: localWarnings, helper: helperWarnings)
-        guard warnings.isEmpty, !caution.requiresConfirmation else { return .confirm(writeID: writeID) }
-        return .write(writeID: writeID, acknowledged: [])
+        guard silenced.asking(among: warnings).isEmpty, !caution.requiresConfirmation else {
+            return .confirm(writeID: writeID)
+        }
+        return .write(writeID: writeID, acknowledged: warnings)
     }
 }

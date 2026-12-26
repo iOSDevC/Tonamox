@@ -182,7 +182,7 @@ struct AddToChatSheet: View {
                         .accessibilityIdentifier("addToChat.intro")
                 }
                 imageSection
-                ReplySettingsSection(chat: chat, showsWebSearch: true)
+                ReplySettingsSection(chat: chat, showsWebSearch: true, showsCommandWarnings: true)
             }
             .navigationTitle(ChatComposerText.addTitle)
             .navigationBarTitleDisplayMode(.inline)

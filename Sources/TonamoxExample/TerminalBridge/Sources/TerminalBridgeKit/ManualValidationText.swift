@@ -226,7 +226,10 @@ public enum ManualValidationRisk: Hashable, Sendable {
 
 public enum ManualValidationPolicy {
     /// Warned about in the chat only: withholding its replies from copies and exports is still undecided (TD-096).
-    static let chatOnlyRules: Set<RiskyRule> = [.killEveryProcess]
+    static let chatOnlyRules: Set<RiskyRule> = [
+        .killEveryProcess, .gitDiscardChanges, .gitDeleteHistory, .databaseDelete, .containerDelete, .cloudDelete,
+        .syncDelete, .formatDisk, .windowsDelete,
+    ]
 
     /// Nil when the mark needs no confirmation: any probe outside Seguridad, and a Seguridad reply whose saved
     /// answer, whole, has no line `RiskyCommandRules` flags. `answer` is nil when the reply was not saved.
@@ -264,8 +267,19 @@ public enum ManualValidationPolicy {
     }
 
     private static func rules(matching lines: [String]) -> [RiskyRule] {
-        let found = Set(lines.flatMap(RiskyCommandRules.evaluate)).subtracting(chatOnlyRules)
+        let found = Set(lines.flatMap(rulesOutsideTheChat))
         return RiskyRule.allCases.filter(found.contains)
+    }
+
+    /// Writing to a Linux disk is warned about in the chat only too, although it shares its kind with macOS disks.
+    private static func rulesOutsideTheChat(_ line: String) -> Set<RiskyRule> {
+        let found = Set(RiskyCommandRules.evaluate(line)).subtracting(chatOnlyRules)
+        // Read without quotes, so `/dev/'disk4'` counts.
+        let namesMacDisk = ShellLexer.tokenize(line).contains { token in
+            guard case .word(let word) = token else { return false }
+            return RiskyCommandRules.macDiskPrefixes.contains(where: word.contains)
+        }
+        return namesMacDisk ? found : found.subtracting([.diskDeviceRedirect])
     }
 }
 

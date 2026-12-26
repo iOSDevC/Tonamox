@@ -83,9 +83,9 @@ public enum CommandBatchGate {
         return .confirm(writeID: writeID)
     }
 
-    /// The dialog has nothing else to ask: no warning, no caution and no earlier send of the line.
+    /// The dialog has nothing else to ask: no warning that asks, no caution and no earlier send of the line.
     public static func isOnlyReason(_ pending: CommandConfirmation) -> Bool {
-        !pending.isRewrite && pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
+        !pending.isRewrite && pending.asking.isEmpty && !pending.caution.requiresConfirmation
     }
 
     private static func isWriteOnly(_ command: ShellCommand) -> Bool {

@@ -101,6 +101,7 @@ struct CommandLineRow: View {
     let webServer: WebServerController
     @AppStorage(KeyboardLayoutPreference.hostOSKey) private var hostOSRaw = KeyboardLayoutPreference.defaultHostOS
     @AppStorage(KeyboardLayoutPreference.layoutKey) private var layoutRaw = ""
+    @AppStorage(WarningPreferences.defaultsKey) private var silenced = WarningPreferences.nothingSilenced
 
     static var networkNote: String {
         String(localized: "El ordenador envía a este iPhone la salida y los errores (de la última orden si hay una tubería) por http sin cifrar. La orden se ejecuta dentro de una tubería, por eso cd, export y similares no se permiten. Nada llega al modelo hasta que lo revises.")
@@ -138,7 +139,7 @@ struct CommandLineRow: View {
             ) {
                 keyboardControls(.status)
             }
-            ClipboardLineControls(candidate: candidate, position: position, chat: chat)
+            ClipboardLineControls(candidate: candidate, position: position, chat: chat, silenced: $silenced)
             if isTypeable, let reason = channelOffer.unavailableReason {
                 Text(verbatim: reason)
                     .font(.caption)
@@ -156,9 +157,10 @@ struct CommandLineRow: View {
 
     // MARK: Pieces
 
-    /// The original's rules, then any the capture wrapper adds (none today, pinned by a kit test).
+    /// The original's rules, any the capture wrapper adds (none today, pinned by a kit test), and those the helper
+    /// reports.
     private var warningRules: [RiskyRule] {
-        localWarnings.compactMap { RiskyRule(rawValue: $0) }
+        CommandWriteFlow.visibleWarnings(for: sendState, local: localWarnings).compactMap(RiskyRule.init(rawValue:))
     }
 
     private var lineCaution: LineCaution {
@@ -203,12 +205,15 @@ struct CommandLineRow: View {
 
     private var warningChips: some View {
         ForEach(warningRules, id: \.self) { rule in
-            Label(rule.title, systemImage: "exclamationmark.triangle.fill")
+            let asks = silenced.asks(about: rule)
+            Label(rule.title, systemImage: asks ? "exclamationmark.triangle.fill" : CommandWarningText.silencedSymbol)
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .foregroundStyle(.orange)
                 .background(.orange.opacity(0.15), in: Capsule())
+                .accessibilityLabel(Text(verbatim: asks
+                    ? rule.title : CommandWarningText.silencedChipAccessibility(rule)))
                 .accessibilityIdentifier("command.warning.\(position).\(rule.id)")
         }
     }
@@ -326,7 +331,7 @@ struct CommandLineRow: View {
     @ViewBuilder
     private var networkPhaseText: some View {
         if let phase = chat.networkPhases[candidate.id] {
-            TimelineView(.explicit(Self.phaseChanges(phase))) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(verbatim: phase.text(now: context.date, time: WebServerView.timeFormatter.string(from:)))
                     .font(.caption)
                     .foregroundStyle(Self.phaseTint(phase, now: context.date))
@@ -334,11 +339,6 @@ struct CommandLineRow: View {
                     .accessibilityIdentifier("command.networkState.\(position)")
             }
         }
-    }
-
-    private static func phaseChanges(_ phase: NetworkTicketPhase) -> [Date] {
-        guard case .open(let expiresAt) = phase else { return [] }
-        return [expiresAt]
     }
 
     private static func phaseTint(_ phase: NetworkTicketPhase, now: Date) -> Color {
@@ -430,7 +430,7 @@ struct CommandLineRow: View {
             successID: CommandRowActions.successID(clipboard: copyState),
             announcement: CommandRowActions.copiedAnnouncement
         ) {
-            chat.requestCopy(for: candidate)
+            chat.requestCopy(for: candidate, silenced: silenced)
         }
         .disabled(!canCopy)
         .accessibilityIdentifier("command.copy.\(position)")
@@ -445,7 +445,8 @@ struct CommandLineRow: View {
             layout: layout,
             section: section,
             chat: chat,
-            keyboard: keyboard
+            keyboard: keyboard,
+            silenced: $silenced
         )
     }
 
@@ -601,7 +602,7 @@ struct CommandLineRow: View {
 
     private func primaryAction() {
         let step = CommandWriteFlow.step(for: sendState, localWarnings: localWarnings, caution: lineCaution,
-                                         newID: UUID.init)
+                                         silenced: silenced, newID: UUID.init)
         switch CommandBatchGate.step(step, afterNoChange: repeatsWithoutChange) {
         case .write(let writeID, let acknowledged):
             chat.write(candidate, writeID: writeID, acknowledged: acknowledged, confirmedCaution: nil, bridge: bridge)
@@ -615,7 +616,8 @@ struct CommandLineRow: View {
     // MARK: Confirmation
 
     private var pending: CommandConfirmation? {
-        CommandWriteFlow.confirmation(for: sendState, localWarnings: localWarnings, caution: lineCaution)
+        CommandWriteFlow.confirmation(for: sendState, localWarnings: localWarnings, caution: lineCaution,
+                                      silenced: silenced)
     }
 
     private var confirmationBinding: Binding<Bool> {
@@ -627,34 +629,43 @@ struct CommandLineRow: View {
         )
     }
 
-    private var asksOnlyForNoChange: Bool {
-        repeatsWithoutChange && pending.map(CommandBatchGate.isOnlyReason) == true
+    private var mainReason: CommandConfirmation.Headline {
+        pending?.mainReason(repeatsWithoutChange: repeatsWithoutChange) ?? .caution
     }
 
     private var confirmationTitle: String {
-        if asksOnlyForNoChange { return CommandBatchGate.noChangeTitle }
-        if pending?.isRewrite == true { return String(localized: "¿Escribir de nuevo?") }
-        if pending?.acknowledged.isEmpty == false { return String(localized: "Esta orden tiene avisos") }
-        return LineCautionText.title(pending?.caution ?? .none)
+        switch mainReason {
+        case .noChange: CommandBatchGate.noChangeTitle
+        case .rewrite: String(localized: "¿Escribir de nuevo?")
+        case .warnings: String(localized: "Esta orden tiene avisos")
+        case .caution: LineCautionText.title(pending?.caution ?? .none)
+        }
     }
 
     private var confirmationMessage: String {
-        let warnings = (pending?.acknowledged ?? []).map { Self.warningLine($0) }
-        let lead = asksOnlyForNoChange ? CommandBatchGate.noChangeMessage
-            : pending?.isRewrite == true ? String(localized: "Se escribirá otra vez en la terminal.") : ""
-        let cautions = LineCautionText.lines(pending?.caution ?? .none)
+        let lead: String? = switch mainReason {
+        case .noChange: CommandBatchGate.noChangeMessage
+        case .rewrite: String(localized: "Se escribirá otra vez en la terminal.")
+        case .warnings, .caution: nil
+        }
         let tail = String(localized: "Se escribe sin pulsar Enter: revísala en la Mac antes de ejecutarla.")
-        return ([lead] + cautions + warnings + [tail]).filter { !$0.isEmpty }.joined(separator: "\n")
+        let cautions = LineCautionText.lines(pending?.caution ?? .none)
+        let lines = [lead].compactMap { $0 } + cautions + (pending?.warningLines ?? []) + [tail]
+        return (lines + [pending?.silencingNote].compactMap { $0 }).joined(separator: "\n")
     }
 
     @ViewBuilder
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
-            Button(plain ? "Escribir" : "Escribir igualmente", role: plain ? nil : .destructive) {
-                chat.write(candidate, writeID: pending.writeID, acknowledged: pending.acknowledged,
-                           confirmedCaution: pending.caution, bridge: bridge)
+            Button(pending.isPlain ? "Escribir" : "Escribir igualmente", role: pending.isPlain ? nil : .destructive) {
+                write(pending)
+            }
+            if !pending.kindsToSilence.isEmpty {
+                Button(CommandWarningText.writeAndSilence, role: .destructive) {
+                    write(pending)
+                    silenced.silence(pending.kindsToSilence)
+                }
             }
         }
         Button("Cancelar", role: .cancel) {
@@ -662,9 +673,9 @@ struct CommandLineRow: View {
         }
     }
 
-    static func warningLine(_ id: String) -> String {
-        guard let rule = RiskyRule(rawValue: id) else { return "• " + id }
-        return "• " + AppLanguage.current.labelled(rule.title, rule.explanation)
+    private func write(_ confirmed: CommandConfirmation) {
+        chat.write(candidate, writeID: confirmed.writeID, acknowledged: confirmed.acknowledged,
+                   confirmedCaution: confirmed.caution, bridge: bridge)
     }
 }
 
@@ -684,6 +695,7 @@ struct KeyboardLineControls: View {
     let section: Part
     @ObservedObject var chat: TerminalChatViewModel
     @ObservedObject var keyboard: BluetoothKeyboard
+    @Binding var silenced: WarningPreferences
 
     static var optionNotice: String {
         String(localized: "Esta orden usa la tecla Opción. Si Terminal tiene «Usar Opción como tecla Meta», llegará como Escape más una tecla y puede alterar o enviar la línea.")
@@ -829,6 +841,7 @@ struct KeyboardLineControls: View {
             localWarnings: localWarnings,
             caution: lineCaution,
             needsOptionNotice: needsOptionNotice,
+            silenced: silenced,
             newID: UUID.init
         )
         switch step {
@@ -849,7 +862,7 @@ struct KeyboardLineControls: View {
     private var pending: KeyboardConfirmation? {
         KeyboardWriteFlow.confirmation(
             for: sendState, helper: helper, localWarnings: localWarnings, caution: lineCaution,
-            needsOptionNotice: needsOptionNotice
+            needsOptionNotice: needsOptionNotice, silenced: silenced
         )
     }
 
@@ -863,25 +876,22 @@ struct KeyboardLineControls: View {
     }
 
     private var confirmationTitle: String {
-        let causes = pending?.causes ?? []
-        if causes.contains(.warnings) { return String(localized: "Esta orden tiene avisos") }
-        if causes.contains(.webOrigin) || causes.contains(.egress) {
-            return LineCautionText.title(pending?.caution ?? .none)
+        switch pending?.mainReason ?? .optionChords {
+        case .warnings: String(localized: "Esta orden tiene avisos")
+        case .caution: LineCautionText.title(pending?.caution ?? .none)
+        case .afterPartialTyping: String(localized: "¿Teclear otra vez tras un corte?")
+        case .retype: String(localized: "¿Teclear de nuevo?")
+        case .optionChords: String(localized: "Esta orden usa la tecla Opción")
         }
-        if causes.contains(.afterPartialTyping) { return String(localized: "¿Teclear otra vez tras un corte?") }
-        if causes.contains(.retype) || causes.contains(.helperAlreadyTyped) || causes.contains(.helperMayHaveTyped) {
-            return String(localized: "¿Teclear de nuevo?")
-        }
-        return String(localized: "Esta orden usa la tecla Opción")
     }
 
     private var confirmationMessage: String {
         guard let pending else { return "" }
         let leads = LineCautionText.lines(pending.caution) + pending.causes.compactMap { Self.lead($0) }
-        let warnings = pending.acknowledged.map { CommandLineRow.warningLine($0) }
         let confirmed = HostKeyboardLayout.layout(pending.layoutID)
         let target = String(localized: "Se teclea con la distribución «\(confirmed.title)» de \(confirmed.host.title), en la ventana que tenga el foco en el ordenador y sin pulsar Enter: revísala allí antes de ejecutarla.")
-        return (leads + warnings + [target]).joined(separator: "\n")
+        return (leads + pending.warningLines + [target] + [pending.silencingNote].compactMap { $0 })
+            .joined(separator: "\n")
     }
 
     private static func lead(_ cause: KeyboardConfirmation.Prompt) -> String? {
@@ -902,19 +912,28 @@ struct KeyboardLineControls: View {
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
-            Button(plain ? "Teclear" : "Teclear igualmente", role: plain ? nil : .destructive) {
-                if pending.causes.contains(.optionChords) { chat.acceptOptionNotice(keyboard: keyboard) }
-                chat.typeOverBluetooth(
-                    candidate, jobID: pending.jobID, acknowledged: pending.acknowledged,
-                    confirmedCaution: pending.caution,
-                    expectedLayout: pending.layoutID, layout: layout, keyboard: keyboard
-                )
+            Button(pending.isPlain ? "Teclear" : "Teclear igualmente", role: pending.isPlain ? nil : .destructive) {
+                type(pending)
+            }
+            if !pending.kindsToSilence.isEmpty {
+                Button(CommandWarningText.typeAndSilence, role: .destructive) {
+                    type(pending)
+                    silenced.silence(pending.kindsToSilence)
+                }
             }
         }
         Button("Cancelar", role: .cancel) {
             chat.cancelKeyboardConfirmation(for: candidate)
         }
+    }
+
+    private func type(_ confirmed: KeyboardConfirmation) {
+        if confirmed.causes.contains(.optionChords) { chat.acceptOptionNotice(keyboard: keyboard) }
+        chat.typeOverBluetooth(
+            candidate, jobID: confirmed.jobID, acknowledged: confirmed.acknowledged,
+            confirmedCaution: confirmed.caution,
+            expectedLayout: confirmed.layoutID, layout: layout, keyboard: keyboard
+        )
     }
 }
 
@@ -923,6 +942,7 @@ struct ClipboardLineControls: View {
     let candidate: CommandCandidate
     let position: String
     @ObservedObject var chat: TerminalChatViewModel
+    @Binding var silenced: WarningPreferences
 
     static var exposureNote: String {
         String(localized: "Reemplazó lo que tenías en el portapapeles, y cualquier app de la Mac puede leerla o cambiarla.")
@@ -950,7 +970,8 @@ struct ClipboardLineControls: View {
     private var statusText: some View {
         switch copyState {
         case .copied(_, let text, let expiresAt):
-            TimelineView(.explicit([expiresAt])) { context in
+            // Not `.explicit([expiresAt])`: before that date it already reports it, so the copy reads as expired.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
                 if ClipboardCopyFlow.isExpired(copyState, now: context.date) {
                     Text("La copia caducó en el iPhone a las \(expiresAt, style: .time). Cópiala otra vez si la necesitas.")
                         .font(.caption)
@@ -1002,7 +1023,8 @@ struct ClipboardLineControls: View {
             helper: chat.helperActivity(for: candidate),
             keyboard: chat.keyboardActivity(for: candidate),
             localWarnings: localWarnings,
-            caution: chat.caution(for: candidate)
+            caution: chat.caution(for: candidate),
+            silenced: silenced
         )
     }
 
@@ -1016,18 +1038,19 @@ struct ClipboardLineControls: View {
     }
 
     private var confirmationTitle: String {
-        guard let pending else { return String(localized: "¿Copiar para pegar?") }
-        if pending.causes.contains(.warnings) { return String(localized: "Esta orden tiene avisos") }
-        if pending.caution.requiresConfirmation { return LineCautionText.title(pending.caution) }
-        return String(localized: "¿Copiar para pegar?")
+        switch pending?.mainReason ?? .copy {
+        case .warnings: String(localized: "Esta orden tiene avisos")
+        case .caution: LineCautionText.title(pending?.caution ?? .none)
+        case .copy: String(localized: "¿Copiar para pegar?")
+        }
     }
 
     private var confirmationMessage: String {
         guard let pending else { return "" }
         let leads = LineCautionText.lines(pending.caution) + pending.causes.compactMap { Self.lead($0) }
-        let warnings = pending.acknowledged.map { CommandLineRow.warningLine($0) }
         let tail = String(localized: "Se copia al portapapeles para pegarla en la Mac: revísala allí antes de pulsar Enter.")
-        return (leads + warnings + [tail]).joined(separator: "\n")
+        return (leads + pending.warningLines + [tail] + [pending.silencingNote].compactMap { $0 })
+            .joined(separator: "\n")
     }
 
     private static func lead(_ cause: ClipboardConfirmation.Prompt) -> String? {
@@ -1049,15 +1072,24 @@ struct ClipboardLineControls: View {
     private var confirmationButtons: some View {
         // Values are captured now: the alert may reset the state before the button action runs.
         if let pending {
-            let plain = pending.acknowledged.isEmpty && !pending.caution.requiresConfirmation
-            Button(plain ? "Copiar" : "Copiar igualmente", role: plain ? nil : .destructive) {
-                chat.copy(candidate, copyID: pending.copyID, acknowledged: pending.acknowledged,
-                          confirmedCaution: pending.caution)
+            Button(pending.isPlain ? "Copiar" : "Copiar igualmente", role: pending.isPlain ? nil : .destructive) {
+                copy(pending)
+            }
+            if !pending.kindsToSilence.isEmpty {
+                Button(CommandWarningText.copyAndSilence, role: .destructive) {
+                    copy(pending)
+                    silenced.silence(pending.kindsToSilence)
+                }
             }
         }
         Button("Cancelar", role: .cancel) {
             chat.cancelCopyConfirmation(for: candidate)
         }
+    }
+
+    private func copy(_ confirmed: ClipboardConfirmation) {
+        chat.copy(candidate, copyID: confirmed.copyID, acknowledged: confirmed.acknowledged,
+                  confirmedCaution: confirmed.caution)
     }
 }
 

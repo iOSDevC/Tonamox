@@ -13,6 +13,8 @@ struct ReplySettingsSection: View {
     var showsChatTemperature = true
     /// On only in «Añadir al chat»; the toggle also needs a web search source, which release builds have only while a Brave key is saved.
     var showsWebSearch = false
+    /// On only in «Añadir al chat»: the capability tests send no line.
+    var showsCommandWarnings = false
     @AppStorage(TerminalSystemPrompt.defaultsKey) private var terminalContext = false
     @AppStorage(ReasoningSetting.defaultsKey) private var reasoning: ReasoningSetting = .medium
     @AppStorage(ReplyLength.defaultsKey) private var length: ReplyLength = .short
@@ -93,6 +95,9 @@ struct ReplySettingsSection: View {
                 ChatTemperatureControls(mode: $temperatureMode, customValue: $customTemperature,
                                         sampling: chat.selectedChoice.map(ReplyEngines.chatSampling(for:)))
                     .disabled(chat.isRunningCapabilityTests)
+            }
+            if showsCommandWarnings {
+                CommandWarningsRow()
             }
         } header: {
             Text("Configuración")

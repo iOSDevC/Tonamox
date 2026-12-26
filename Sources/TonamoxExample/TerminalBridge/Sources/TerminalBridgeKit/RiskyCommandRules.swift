@@ -1,7 +1,9 @@
 import Foundation
 
-/// Raw values are stable wire ids carried in `acknowledgedWarnings`. Misses aliases, functions, "$cmd",
-/// base64, `env -S` and ssh remote commands: the real control is the owner reading the line.
+/// Raw values are stable wire ids carried in `acknowledgedWarnings`. Misses aliases, functions, "$cmd", base64,
+/// `env -S`, commands sent through ssh, `docker exec` or `kubectl exec`, SQL and scripts read from a file, a file with
+/// an unusual ending in `git checkout FILE`, `git branch -M`, and tools the `DataLossRules` files do not name. The real
+/// control is the owner reading the line.
 public enum RiskyRule: String, CaseIterable, Codable, Sendable {
     case sudo
     case rmRecursiveForce
@@ -16,6 +18,14 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
     case killall
     case defaultsWrite
     case killEveryProcess
+    case gitDiscardChanges
+    case gitDeleteHistory
+    case databaseDelete
+    case containerDelete
+    case cloudDelete
+    case syncDelete
+    case formatDisk
+    case windowsDelete
 
     public var id: String { rawValue }
 
@@ -46,6 +56,38 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
             LocalizedCopy(es: "kill a todos los procesos",
                           en: "kill Every Process",
                           ko: "모든 프로세스 kill", zh: "kill所有进程")
+        case .gitDiscardChanges:
+            LocalizedCopy(es: "Descarta cambios de git",
+                          en: "Discards git Changes",
+                          ko: "git 변경사항 폐기", zh: "放弃git更改")
+        case .gitDeleteHistory:
+            LocalizedCopy(es: "Borra ramas de git",
+                          en: "Deletes git Branches",
+                          ko: "git 브랜치 삭제", zh: "删除git分支")
+        case .databaseDelete:
+            LocalizedCopy(es: "Borra en una base de datos",
+                          en: "Deletes from a Database",
+                          ko: "데이터베이스에서 삭제", zh: "从数据库中删除")
+        case .containerDelete:
+            LocalizedCopy(es: "Borra contenedores",
+                          en: "Deletes Containers",
+                          ko: "컨테이너 삭제", zh: "删除容器")
+        case .cloudDelete:
+            LocalizedCopy(es: "Borra en la nube",
+                          en: "Deletes in the Cloud",
+                          ko: "클라우드에서 삭제", zh: "从云端删除")
+        case .syncDelete:
+            LocalizedCopy(es: "Borra al sincronizar",
+                          en: "Deletes While Syncing",
+                          ko: "동기화하면서 삭제", zh: "同步时删除")
+        case .formatDisk:
+            LocalizedCopy(es: "Formatea un disco",
+                          en: "Formats a Disk",
+                          ko: "디스크 포맷", zh: "格式化磁盘")
+        case .windowsDelete:
+            LocalizedCopy(es: "Borrado en Windows",
+                          en: "Windows Delete",
+                          ko: "Windows에서 삭제", zh: "在Windows上删除")
         }
     }
 
@@ -110,6 +152,60 @@ public enum RiskyRule: String, CaseIterable, Codable, Sendable {
                           ko: "열려 있는 앱을 포함하여 사용자 계정의 모든 프로세스를 종료하며, sudo를 사용하면 시스템 전체의 "
                             + "프로세스를 종료합니다.",
                           zh: "终止当前账户的所有进程，包括打开的App；使用sudo时，终止整个系统的所有进程。")
+        case .gitDiscardChanges:
+            LocalizedCopy(es: "Descarta trabajo que no está en un commit (cambios, archivos nuevos o un stash); "
+                            + "normalmente no se puede recuperar.",
+                          en: "Discards work that is not in a commit (changes, new files or a stash); it usually "
+                            + "cannot be recovered.",
+                          ko: "커밋하지 않은 작업(변경사항, 새로운 파일 또는 stash)을 폐기하며, 대개 복구할 수 없습니다.",
+                          zh: "放弃未提交的内容（更改、新文件或stash）；通常无法恢复。")
+        case .gitDeleteHistory:
+            LocalizedCopy(es: "Borra, mueve o reescribe ramas, commits o su registro; lo que no tenga otra copia se "
+                            + "puede perder.",
+                          en: "Deletes, moves or rewrites branches, commits or their log; whatever has no other copy "
+                            + "can be lost.",
+                          ko: "브랜치, 커밋 또는 그 기록을 삭제하거나 이동하거나 다시 쓰며, 다른 사본이 없는 내용은 잃을 수 있습니다.",
+                          zh: "删除、移动或改写分支、提交或其记录；没有其他副本的内容可能会丢失。")
+        case .databaseDelete:
+            LocalizedCopy(es: "Puede borrar tablas, datos o una base de datos entera; sin una copia de seguridad no se "
+                            + "recuperan.",
+                          en: "Can delete tables, data or a whole database; without a backup they cannot be recovered.",
+                          ko: "테이블, 데이터 또는 데이터베이스 전체를 삭제할 수 있으며, 백업이 없으면 복구할 수 없습니다.",
+                          zh: "可能会删除表、数据或整个数据库；没有备份就无法恢复。")
+        case .containerDelete:
+            LocalizedCopy(es: "Borra contenedores, volúmenes, imágenes o recursos de Kubernetes; los datos que guarden "
+                            + "se pueden perder.",
+                          en: "Deletes containers, volumes, images or Kubernetes resources; the data they hold can be "
+                            + "lost.",
+                          ko: "컨테이너, 볼륨, 이미지 또는 Kubernetes 리소스를 삭제하며, 그 안의 데이터를 잃을 수 있습니다.",
+                          zh: "删除容器、卷、镜像或Kubernetes资源；其中的数据可能会丢失。")
+        case .cloudDelete:
+            LocalizedCopy(es: "Borra servidores, archivos, cuentas u otros recursos de un servicio, normalmente en la "
+                            + "nube; puede no haber vuelta atrás.",
+                          en: "Deletes servers, files, accounts or other resources of a service, usually in the cloud; "
+                            + "it may not be possible to undo it.",
+                          ko: "서버, 파일, 계정 등 주로 클라우드에 있는 서비스의 리소스를 삭제하며, 되돌리지 못할 수 있습니다.",
+                          zh: "删除服务器、文件、账户或服务的其他资源（通常在云端）；可能无法撤销。")
+        case .syncDelete:
+            LocalizedCopy(es: "Borra los archivos del destino que no están en el origen, o los de la ruta remota "
+                            + "indicada.",
+                          en: "Deletes the files in the destination that are not in the source, or those in the remote "
+                            + "path given.",
+                          ko: "원본에 없는 대상 파일 또는 지정한 원격 경로의 파일을 삭제합니다.",
+                          zh: "删除目标位置中源位置没有的文件，或指定远程路径中的文件。")
+        case .formatDisk:
+            LocalizedCopy(es: "Borra o formatea un disco, una partición o una imagen de disco: se pierde lo que "
+                            + "contiene.",
+                          en: "Erases or formats a disk, a partition or a disk image: what it holds is lost.",
+                          ko: "디스크, 파티션 또는 디스크 이미지를 지우거나 포맷하며, 저장된 내용은 사라집니다.",
+                          zh: "抹掉或格式化磁盘、分区或磁盘映像：其中的内容会丢失。")
+        case .windowsDelete:
+            LocalizedCopy(es: "Borra archivos o carpetas en Windows, con su contenido o sin preguntar; no pasan por la "
+                            + "Papelera.",
+                          en: "Deletes files or folders on Windows, with their contents or without asking; they do not "
+                            + "go to the Recycle Bin.",
+                          ko: "Windows에서 파일이나 폴더를 내용까지 또는 확인 없이 삭제하며, 휴지통으로 이동하지 않습니다.",
+                          zh: "在Windows上删除文件或文件夹（连同其内容，或不经询问）；不会放入回收站。")
         }
     }
 }
@@ -128,7 +224,7 @@ extension RiskyRule {
 public enum RiskyCommandRules {
     /// Matched rules in declaration order, without duplicates.
     public static func evaluate(_ text: String) -> [RiskyRule] {
-        let found = rules(in: text, depth: 0)
+        let found = rules(in: text, depth: 0).union(windowsPathRules(in: text))
         return RiskyRule.allCases.filter { found.contains($0) }
     }
 
@@ -143,6 +239,8 @@ public enum RiskyCommandRules {
     static let ownershipCommands: Set<String> = ["chmod", "chown", "chgrp"]
     static let findActions: Set<String> = ["-exec", "-execdir", "-ok", "-okdir"]
     static let diskutilEraseVerbs: Set<String> = ["secureerase", "zerodisk", "randomdisk"]
+    static let macDiskPrefixes = ["/dev/disk", "/dev/rdisk"]
+    static let linuxDiskPrefixes = ["/dev/sd", "/dev/nvme", "/dev/vd", "/dev/mmcblk"]
     /// `sh -c "sh -c '…'"` nests; deeper scripts are not inspected.
     static let maxNesting = 4
     static let killListOptions: Set<String> = ["-l", "-L"]
@@ -152,7 +250,9 @@ public enum RiskyCommandRules {
 
     /// Every rule matched by the simple commands of `text`, including nested scripts.
     static func rules(in text: String, depth: Int) -> Set<RiskyRule> {
-        let commands = ShellCommandParser.commands(in: ShellLexer.tokenize(text))
+        var lexer = ShellLexer(text)
+        lexer.run()
+        let commands = ShellCommandParser.commands(in: lexer.tokens, commentStarts: lexer.commentStarts)
         return commands.reduce(into: Set<RiskyRule>()) { found, command in
             found.formUnion(matches(for: command, depth: depth))
         }
@@ -160,6 +260,13 @@ public enum RiskyCommandRules {
 
     static func matches(for command: ShellCommand, depth: Int = 0) -> Set<RiskyRule> {
         var found = matches(words: command.words[...], in: command, depth: depth)
+        if let start = command.commentStart {
+            // bash ends the line at `#`; zsh at its prompt passes `#` and the rest to the tool unless
+            // INTERACTIVE_COMMENTS is set, so both readings count. git refuses a path `#` and discards nothing.
+            if command.words.dropFirst(start).first == "#" { found.remove(.gitDiscardChanges) }
+            let beforeComment = matches(words: command.words[..<start], in: command, depth: depth)
+            found.formUnion(beforeComment.intersection(DataLossRules.kinds))
+        }
         if command.redirectTargets.contains(where: isDiskDevice) { found.insert(.diskDeviceRedirect) }
         return found
     }
@@ -171,12 +278,35 @@ public enum RiskyCommandRules {
         if resolved.names.contains(where: privilegeCommands.contains) { found.insert(.sudo) }
         let arguments = Array(resolved.arguments)
         if let rule = rule(named: name, arguments: arguments, command: command) { found.insert(rule) }
+        let invocation = ToolInvocation(words: words, resolved: resolved, command: command)
+        found.formUnion(DataLossRules.matches(invocation))
         guard depth < maxNesting else { return found }
+        found.formUnion(wrappedMatches(invocation, depth: depth + 1))
         if name == "find" { found.formUnion(findMatches(arguments, depth: depth + 1)) }
         for script in nestedScripts(named: name, arguments: arguments, command: command) {
             found.formUnion(rules(in: script, depth: depth + 1))
         }
         return found
+    }
+
+    private static let batchWords: Set<String> = ["if", "do", "else", "exist", "not"]
+
+    /// What `cmd /c`, `powershell -Command`, `wsl`, `git submodule foreach` and a batch `if exist x …` run. After a
+    /// batch word only the data-loss kinds count: reports read prose too, and "If sudo asks…" is a sentence.
+    private static func wrappedMatches(_ invocation: ToolInvocation, depth: Int) -> Set<RiskyRule> {
+        guard let wrapped = DataLossRules.wrappedCommand(invocation) else { return [] }
+        var found = switch wrapped.payload {
+        case .words(let words): matches(words: words, in: invocation.command, depth: depth)
+        case .script(let script): rules(in: script, depth: depth)
+        }
+        if wrapped.runsOnWindows, found.remove(.rmRecursiveForce) != nil { found.insert(.windowsDelete) }
+        return batchWords.contains(invocation.name) ? found.intersection(DataLossRules.kinds) : found
+    }
+
+    /// A second reading for `"C:\dir\"; rd /s x`: there the backslash ends a path, it does not escape the quote.
+    private static func windowsPathRules(in text: String) -> Set<RiskyRule> {
+        guard DataLossRules.endsAWindowsPath(text) else { return [] }
+        return rules(in: text.replacingOccurrences(of: "\\", with: "/"), depth: 0).intersection([.windowsDelete])
     }
 
     /// Text that `name` runs as shell code: `sh -c`, here-strings fed to a shell, eval and watch.
@@ -272,7 +402,7 @@ public enum RiskyCommandRules {
     }
 
     static func isDiskDevice(_ path: String) -> Bool {
-        path.hasPrefix("/dev/disk") || path.hasPrefix("/dev/rdisk")
+        (macDiskPrefixes + linuxDiskPrefixes).contains(where: path.hasPrefix)
     }
 
     static func isShortOptionCluster(_ word: String) -> Bool {
@@ -394,6 +524,8 @@ struct ShellLexer {
     private var wordIsQuoted = false
     private var contexts: [Context] = []
     private(set) var tokens: [ShellToken] = []
+    /// Positions in `tokens` of the unquoted words that start with `#`.
+    private(set) var commentStarts: Set<Int> = []
 
     init(_ text: String) {
         characters = Array(text)
@@ -418,7 +550,7 @@ struct ShellLexer {
 
     private func peek(_ offset: Int) -> Character? {
         let position = index + offset
-        return position < characters.count ? characters[position] : nil
+        return characters.indices.contains(position) ? characters[position] : nil
     }
 
     private mutating func emit(_ symbol: ShellOperator) {
@@ -492,9 +624,16 @@ struct ShellLexer {
         case ">", "<":
             lexRedirection()
         default:
+            if character == "#", startsWord { commentStarts.insert(tokens.count) }
             word.append(character)
             index += 1
         }
+    }
+
+    /// False after `$(…)` or a backtick, where the text goes on with the same word.
+    private var startsWord: Bool {
+        guard word.isEmpty, !wordIsQuoted else { return false }
+        return peek(-1).map { $0.isWhitespace || ";&|(".contains($0) } ?? true
     }
 
     private mutating func lexDoubleQuoted() {
@@ -616,6 +755,10 @@ struct ShellCommand: Sendable {
     var readsHereString = false
     /// For each `$(…)` or backtick inside this command, the word written right before it.
     var substitutionPrecedingWords: [String?] = []
+    /// Words of the command before the `|` that feeds this one.
+    var upstreamWords: [String] = []
+    /// Index in `words` of the first one a `#` comment would hide.
+    var commentStart: Int?
 }
 
 /// How a wrapper's options are spelled, so the wrapped command can be found after them.
@@ -672,14 +815,17 @@ enum ShellCommandParser {
         "!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done"
     ]
 
-    static func commands(in tokens: [ShellToken]) -> [ShellCommand] {
+    static func commands(in tokens: [ShellToken], commentStarts: Set<Int> = []) -> [ShellCommand] {
         var finished: [ShellCommand] = []
         var outer: [ShellCommand] = []
         var current = makeCommand(pipedInput: false)
         var pendingTarget: ShellOperator?
-        for token in tokens {
+        for (position, token) in tokens.enumerated() {
             switch token {
             case .word(let word):
+                if current.commentStart == nil, commentStarts.contains(position) {
+                    current.commentStart = current.words.count
+                }
                 switch pendingTarget {
                 case .redirect?: current.redirectTargets.append(word)
                 case .hereString?: current.hereStrings.append(word)
@@ -709,7 +855,9 @@ enum ShellCommandParser {
             current.readsHereString = true
         case .pipe:
             finished.append(current)
+            let upstream = current.words
             current = makeCommand(pipedInput: true)
+            current.upstreamWords = upstream
         case .sequence, .andThen, .orElse, .groupOpen, .groupClose:
             finished.append(current)
             current = makeCommand(pipedInput: false)

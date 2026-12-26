@@ -97,20 +97,25 @@ public struct KeyboardConfirmation: Hashable, Sendable {
     public let causes: [Prompt]
     /// RiskyRule wire ids, as for the helper.
     public let acknowledged: [String]
+    /// The part of `acknowledged` that was not silenced.
+    public let asking: [String]
     /// Passed back to the typing plan as confirmed.
     public let caution: LineCaution
 
+    /// Every warning asks unless `asking` says otherwise.
     public init(
         jobID: UUID,
         layoutID: HostKeyboardLayoutID,
         causes: [Prompt],
         acknowledged: [String],
+        asking: [String]? = nil,
         caution: LineCaution
     ) {
         self.jobID = jobID
         self.layoutID = layoutID
         self.causes = causes
         self.acknowledged = acknowledged
+        self.asking = asking ?? acknowledged
         self.caution = caution
     }
 }
@@ -156,16 +161,17 @@ public enum KeyboardWriteFlow {
         return reason.map { AppLanguage.current.sentences([$0, KeyboardTypingRefusal.nothingSentNote]) }
     }
 
-    /// Asks when any of these hold: unacknowledged local warnings; the line was typed by keyboard before or
+    /// Asks when any of these hold: local warnings that are not silenced; the line was typed by keyboard before or
     /// failed after a partial typing; the helper typed it or its write failed; the plan uses Option chords on macOS and
     /// the notice was not accepted since the keyboard was activated; a caution (every tap). confirming/typing, or
-    /// helper inProgress: nothing.
+    /// helper inProgress: nothing. A direct write carries the silenced ids: the plan refuses the line without them.
     public static func step(
         for state: KeyboardSendState,
         helper: HelperLineActivity,
         localWarnings: [String],
         caution: LineCaution,
         needsOptionNotice: Bool,
+        silenced: WarningPreferences = .nothingSilenced,
         newID: () -> UUID
     ) -> CommandWriteStep {
         guard helper != .inProgress else { return .nothing }
@@ -174,11 +180,11 @@ public enum KeyboardWriteFlow {
             return .nothing
         case .idle, .typed, .failed:
             let causes = causes(
-                previous: state, helper: helper, localWarnings: localWarnings, caution: caution,
+                previous: state, helper: helper, asking: silenced.asking(among: localWarnings), caution: caution,
                 needsOptionNotice: needsOptionNotice
             )
             let jobID = newID()
-            return causes.isEmpty ? .write(writeID: jobID, acknowledged: []) : .confirm(writeID: jobID)
+            return causes.isEmpty ? .write(writeID: jobID, acknowledged: localWarnings) : .confirm(writeID: jobID)
         }
     }
 
@@ -201,17 +207,20 @@ public enum KeyboardWriteFlow {
         helper: HelperLineActivity,
         localWarnings: [String],
         caution: LineCaution,
-        needsOptionNotice: Bool
+        needsOptionNotice: Bool,
+        silenced: WarningPreferences = .nothingSilenced
     ) -> KeyboardConfirmation? {
         guard case .confirming(let jobID, let layoutID, let previous) = state else { return nil }
+        let asking = silenced.asking(among: localWarnings)
         return KeyboardConfirmation(
             jobID: jobID,
             layoutID: layoutID,
             causes: causes(
-                previous: previous, helper: helper, localWarnings: localWarnings, caution: caution,
+                previous: previous, helper: helper, asking: asking, caution: caution,
                 needsOptionNotice: needsOptionNotice
             ),
             acknowledged: CommandWriteFlow.acknowledgements(local: localWarnings, helper: []),
+            asking: asking,
             caution: caution
         )
     }
@@ -249,14 +258,14 @@ public enum KeyboardWriteFlow {
     private static func causes(
         previous: KeyboardSendState,
         helper: HelperLineActivity,
-        localWarnings: [String],
+        asking: [String],
         caution: LineCaution,
         needsOptionNotice: Bool
     ) -> [KeyboardConfirmation.Prompt] {
         var causes: [KeyboardConfirmation.Prompt] = []
         if caution.fromWebTurn { causes.append(.webOrigin) }
         if !caution.egress.isEmpty { causes.append(.egress) }
-        if !localWarnings.isEmpty { causes.append(.warnings) }
+        if !asking.isEmpty { causes.append(.warnings) }
         switch previous {
         case .typed:
             causes.append(.retype)

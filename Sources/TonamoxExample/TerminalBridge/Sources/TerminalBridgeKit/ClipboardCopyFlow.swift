@@ -55,13 +55,17 @@ public struct ClipboardConfirmation: Hashable, Sendable {
     public let causes: [Prompt]
     /// RiskyRule wire ids.
     public let acknowledged: [String]
+    /// The part of `acknowledged` that was not silenced.
+    public let asking: [String]
     /// Passed back to the copy plan as confirmed.
     public let caution: LineCaution
 
-    public init(copyID: UUID, causes: [Prompt], acknowledged: [String], caution: LineCaution) {
+    /// Every warning asks unless `asking` says otherwise.
+    public init(copyID: UUID, causes: [Prompt], acknowledged: [String], asking: [String]? = nil, caution: LineCaution) {
         self.copyID = copyID
         self.causes = causes
         self.acknowledged = acknowledged
+        self.asking = asking ?? acknowledged
         self.caution = caution
     }
 }
@@ -140,14 +144,16 @@ public enum ClipboardCopyFlow {
                                  zh: "此行正在通过其他方式输入；请等待完成。")
     }
 
-    /// Asks on: unacknowledged local warnings or a caution (every copy, a copy re-arms the line), the helper or the
-    /// keyboard typed or may have typed it. Copying again after a copy does not ask by itself. Busy channel: nothing.
+    /// Asks on: local warnings that are not silenced or a caution (every copy, a copy re-arms the line), the helper or
+    /// the keyboard typed or may have typed it. Copying again after a copy does not ask by itself. Busy channel:
+    /// nothing. A direct copy carries the silenced ids: the plan refuses the line without them.
     public static func step(
         for state: ClipboardCopyState,
         helper: LineChannelActivity,
         keyboard: LineChannelActivity,
         localWarnings: [String],
         caution: LineCaution,
+        silenced: WarningPreferences = .nothingSilenced,
         newID: () -> UUID
     ) -> CommandWriteStep {
         guard helper != .inProgress, keyboard != .inProgress else { return .nothing }
@@ -156,8 +162,9 @@ public enum ClipboardCopyFlow {
             return .nothing
         case .idle, .copied, .failed:
             let copyID = newID()
-            let causes = causes(helper: helper, keyboard: keyboard, localWarnings: localWarnings, caution: caution)
-            return causes.isEmpty ? .write(writeID: copyID, acknowledged: []) : .confirm(writeID: copyID)
+            let causes = causes(helper: helper, keyboard: keyboard, asking: silenced.asking(among: localWarnings),
+                                caution: caution)
+            return causes.isEmpty ? .write(writeID: copyID, acknowledged: localWarnings) : .confirm(writeID: copyID)
         }
     }
 
@@ -176,13 +183,16 @@ public enum ClipboardCopyFlow {
         helper: LineChannelActivity,
         keyboard: LineChannelActivity,
         localWarnings: [String],
-        caution: LineCaution
+        caution: LineCaution,
+        silenced: WarningPreferences = .nothingSilenced
     ) -> ClipboardConfirmation? {
         guard case .confirming(let copyID, _) = state else { return nil }
+        let asking = silenced.asking(among: localWarnings)
         return ClipboardConfirmation(
             copyID: copyID,
-            causes: causes(helper: helper, keyboard: keyboard, localWarnings: localWarnings, caution: caution),
+            causes: causes(helper: helper, keyboard: keyboard, asking: asking, caution: caution),
             acknowledged: CommandWriteFlow.acknowledgements(local: localWarnings, helper: []),
+            asking: asking,
             caution: caution
         )
     }
@@ -223,13 +233,13 @@ public enum ClipboardCopyFlow {
     private static func causes(
         helper: LineChannelActivity,
         keyboard: LineChannelActivity,
-        localWarnings: [String],
+        asking: [String],
         caution: LineCaution
     ) -> [ClipboardConfirmation.Prompt] {
         var causes: [ClipboardConfirmation.Prompt] = []
         if caution.fromWebTurn { causes.append(.webOrigin) }
         if !caution.egress.isEmpty { causes.append(.egress) }
-        if !localWarnings.isEmpty { causes.append(.warnings) }
+        if !asking.isEmpty { causes.append(.warnings) }
         switch helper {
         case .typed: causes.append(.helperTyped)
         case .mayHaveTyped: causes.append(.helperMayHaveTyped)

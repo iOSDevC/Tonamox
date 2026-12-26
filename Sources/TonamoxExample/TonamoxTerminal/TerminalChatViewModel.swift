@@ -1768,13 +1768,14 @@ final class TerminalChatViewModel: ObservableObject {
     }
 
     /// "Copiar para pegar": copies at once or opens the line's clipboard dialog.
-    func requestCopy(for candidate: CommandCandidate) {
+    func requestCopy(for candidate: CommandCandidate, silenced: WarningPreferences) {
         let step = ClipboardCopyFlow.step(
             for: clipboardState(for: candidate),
             helper: helperActivity(for: candidate),
             keyboard: keyboardActivity(for: candidate),
             localWarnings: localWarnings(for: candidate),
             caution: caution(for: candidate),
+            silenced: silenced,
             newID: UUID.init
         )
         switch step {

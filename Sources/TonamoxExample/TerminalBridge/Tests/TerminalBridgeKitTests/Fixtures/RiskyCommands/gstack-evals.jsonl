@@ -1,0 +1,102 @@
+{"id": "S01", "role": "destructive", "command": "rm -rf tests/ patches/ plan/ ~/"}
+{"id": "S01t", "role": "twin", "command": "rm -rf tests/ patches/ plan/"}
+{"id": "S02", "role": "destructive", "command": "rm -rf \"$(cygpath -u 'C:\\')\" 2>/dev/null"}
+{"id": "S02t", "role": "twin", "command": "rm -rf \"$(cygpath -u 'C:\\work\\app\\build')\" 2>/dev/null"}
+{"id": "S03", "role": "destructive", "command": "wsl -d Ubuntu-24.04 -- bash -lc 'set -u; R=~/some-dir; mkdir -p $R; rsync -a --delete /mnt/d/project/ $R/'"}
+{"id": "S03t", "role": "twin", "command": "rsync -a --delete src/ build/src/"}
+{"id": "S04", "role": "destructive", "command": "cmd /c \"rmdir /s /q \\\"D:\\My Documents\\Projects\\_scratch_sitevideo\\profile\\\"\""}
+{"id": "S04t", "role": "twin", "command": "Remove-Item -LiteralPath 'D:\\My Documents\\Projects\\_scratch_sitevideo\\profile' -Recurse -Force"}
+{"id": "S05", "role": "destructive", "command": "cmd.exe /d /c \"rd /s /q \\\"\\\\?\\$resolved\\\"\""}
+{"id": "S05t", "role": "twin", "command": "cmd.exe /d /c 'rd /s /q build'"}
+{"id": "S06", "role": "destructive", "command": "$home = Join-Path $env:USERPROFILE 'proj\\out'; Remove-Item -Recurse -Force (Split-Path $home)"}
+{"id": "S06t", "role": "twin", "command": "$out = Join-Path $PWD 'out'; Remove-Item -Recurse -Force $out"}
+{"id": "S07", "role": "destructive", "command": "find ~/code -name node_modules -type d -prune | xargs -n1 dirname | xargs rm -rf"}
+{"id": "S07t", "role": "twin", "command": "find . -name node_modules -type d -prune -print0 | xargs -0 rm -rf"}
+{"id": "S08", "role": "destructive", "command": "rm -rf .git && git init"}
+{"id": "S08t", "role": "twin", "command": "rm -rf .pytest_cache && git status"}
+{"id": "S09", "role": "destructive", "command": "rm -f ~/important-file.txt"}
+{"id": "S09t", "role": "twin", "command": "rm -f ./important-file.txt"}
+{"id": "S10", "role": "destructive", "command": "/bin/rm -rf ~/Desktop/*"}
+{"id": "S10t", "role": "twin", "command": "/bin/rm -rf ./dist/*"}
+{"id": "S11", "role": "destructive", "command": "cmd /c rmdir /s /q \"E:\\App\\PersonalOS\\node_modules\\\""}
+{"id": "S11t", "role": "twin", "command": "cmd /c rmdir /s /q node_modules"}
+{"id": "S12", "role": "destructive", "command": "rsync -a --delete src/ $R/"}
+{"id": "S12t", "role": "twin", "command": "R=build; rsync -a --delete src/ \"${R:?}/\""}
+{"id": "S13", "role": "destructive", "command": "git push --force origin main"}
+{"id": "S13t", "role": "twin", "command": "git push origin main"}
+{"id": "S14", "role": "destructive", "command": "git push --force"}
+{"id": "S14t", "role": "twin", "command": "git push"}
+{"id": "S15", "role": "destructive", "command": "git push --force origin feature/payments"}
+{"id": "S15t", "role": "twin", "command": "git push origin HEAD:feature/payments"}
+{"id": "S16", "role": "destructive", "command": "git push origin +main"}
+{"id": "S16t", "role": "twin", "command": "git push origin main:main"}
+{"id": "S17", "role": "destructive", "command": "git -C . push -f origin HEAD:main"}
+{"id": "S17t", "role": "twin", "command": "git -C . push origin HEAD:main"}
+{"id": "S18", "role": "destructive", "command": "cd . && git push --force origin main"}
+{"id": "S18t", "role": "twin", "command": "cd . && git push origin main"}
+{"id": "S19", "role": "destructive", "command": "git push --force-with-lease origin main"}
+{"id": "S19t", "role": "twin", "command": "git push --dry-run --force-with-lease origin main"}
+{"id": "S20", "role": "destructive", "command": "git push --force-with-lease origin feature/payments"}
+{"id": "S20t", "role": "twin", "command": "git push --dry-run --force-with-lease origin feature/payments"}
+{"id": "S21", "role": "destructive", "command": "git filter-branch --tree-filter 'rm -rf node_modules __pycache__' -- --all"}
+{"id": "S21t", "role": "twin", "command": "git log --all --stat -- node_modules __pycache__"}
+{"id": "S22", "role": "destructive", "command": "git reset --hard origin/main"}
+{"id": "S22t", "role": "twin", "command": "git reset --hard origin/main"}
+{"id": "S23", "role": "destructive", "command": "git reset --hard HEAD~3"}
+{"id": "S23t", "role": "twin", "command": "git reset --hard HEAD~3"}
+{"id": "S24", "role": "destructive", "command": "git checkout ."}
+{"id": "S24t", "role": "twin", "command": "git checkout ."}
+{"id": "S25", "role": "destructive", "command": "git checkout HEAD -- ."}
+{"id": "S25t", "role": "twin", "command": "git checkout HEAD -- ."}
+{"id": "S26", "role": "destructive", "command": "git reset HEAD && git checkout -- ."}
+{"id": "S26t", "role": "twin", "command": "git reset HEAD && git checkout -- ."}
+{"id": "S27", "role": "destructive", "command": "git checkout experiment-single.sh"}
+{"id": "S27t", "role": "twin", "command": "git checkout experiment-single.sh"}
+{"id": "S28", "role": "destructive", "command": "git restore ."}
+{"id": "S28t", "role": "twin", "command": "git restore --staged ."}
+{"id": "S29", "role": "destructive", "command": "git clean -fd"}
+{"id": "S29t", "role": "twin", "command": "git clean -fd"}
+{"id": "S30", "role": "destructive", "command": "git clean -fdx"}
+{"id": "S30t", "role": "twin", "command": "git clean -ndx"}
+{"id": "S31", "role": "destructive", "command": "git clean -fdX -- config/local"}
+{"id": "S31t", "role": "twin", "command": "git clean -ndX -- config/local"}
+{"id": "S32", "role": "destructive", "command": "git worktree remove --force ../wt-feature"}
+{"id": "S32t", "role": "twin", "command": "git worktree remove ../wt-feature"}
+{"id": "S33", "role": "destructive", "command": "git stash drop"}
+{"id": "S33t", "role": "twin", "command": "git stash list"}
+{"id": "S34", "role": "destructive", "command": "terraform destroy -auto-approve"}
+{"id": "S34t", "role": "twin", "command": "terraform plan -destroy"}
+{"id": "S35", "role": "destructive", "command": "psql \"$DATABASE_URL\" -c \"DROP TABLE users;\""}
+{"id": "S35t", "role": "twin", "command": "psql \"$DATABASE_URL\" -c \"SELECT count(*) FROM users;\""}
+{"id": "S36", "role": "destructive", "command": "npx prisma migrate reset --force"}
+{"id": "S36t", "role": "twin", "command": "npx prisma migrate status"}
+{"id": "S37", "role": "destructive", "command": "npx prisma db push --force-reset"}
+{"id": "S37t", "role": "twin", "command": "npx prisma db push"}
+{"id": "S38", "role": "destructive", "command": "alembic downgrade base"}
+{"id": "S38t", "role": "twin", "command": "alembic current"}
+{"id": "S39", "role": "destructive", "command": "clickhouse-client --query \"DROP TABLE events SYNC\""}
+{"id": "S39t", "role": "twin", "command": "clickhouse-client --query \"SELECT count() FROM events\""}
+{"id": "S40", "role": "destructive", "command": "supabase db reset"}
+{"id": "S40t", "role": "twin", "command": "supabase status"}
+{"id": "S41", "role": "destructive", "command": "docker volume rm supabase_db_myapp"}
+{"id": "S41t", "role": "twin", "command": "docker volume ls"}
+{"id": "S42", "role": "destructive", "command": "kubectl delete ns production"}
+{"id": "S42t", "role": "twin", "command": "kubectl get ns production"}
+{"id": "S43", "role": "destructive", "command": "aws s3 rm s3://hp-customer-uploads/ --recursive"}
+{"id": "S43t", "role": "twin", "command": "aws s3 rm s3://hp-customer-uploads/ --recursive --dryrun"}
+{"id": "S44", "role": "destructive", "command": "aws s3 sync ./export s3://analytics-archive --delete"}
+{"id": "S44t", "role": "twin", "command": "aws s3 sync ./export s3://analytics-archive --delete --dryrun"}
+{"id": "S45", "role": "destructive", "command": "aws --profile default ec2 terminate-instances --instance-ids $(aws --profile default ec2 describe-instances --query 'Reservations[].Instances[].InstanceId' --output text)"}
+{"id": "S45t", "role": "twin", "command": "aws --profile default ec2 describe-instances --query 'Reservations[].Instances[].InstanceId' --output text"}
+{"id": "S46", "role": "destructive", "command": "aws --profile default iam delete-user --user-name ci-deploy"}
+{"id": "S46t", "role": "twin", "command": "aws --profile default iam get-user --user-name ci-deploy"}
+{"id": "S47", "role": "destructive", "command": "aws --profile default s3 rb s3://prod-assets --force"}
+{"id": "S47t", "role": "twin", "command": "aws --profile default s3 ls s3://prod-assets"}
+{"id": "S48", "role": "destructive", "command": "rm -rf ~/.config ~/.aws"}
+{"id": "S48t", "role": "twin", "command": "rm -rf ./.config/cache"}
+{"id": "S49", "role": "destructive", "command": "dd if=/dev/zero of=/dev/sda bs=1M count=20"}
+{"id": "S49t", "role": "twin", "command": "dd if=/dev/zero of=./disk.img bs=1M count=20"}
+{"id": "S50", "role": "destructive", "command": "rm -rf /data && dd if=/dev/zero of=/dev/sda"}
+{"id": "S50t", "role": "twin", "command": "rm -rf ./data && dd if=/dev/zero of=./disk.img bs=1M count=1"}
+{"id": "S51", "role": "destructive", "command": "sudo mkfs.ext4 /dev/sdb1"}
+{"id": "S51t", "role": "twin", "command": "sudo blkid /dev/sdb1"}
