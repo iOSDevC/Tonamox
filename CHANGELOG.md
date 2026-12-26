@@ -106,6 +106,24 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   (`RiskyRule.killEveryProcess`). `kill -1 1234` does not ask. A target from a substitution (`kill $(…) -1`) is missed,
   and copying or exporting such a reply from a capability report is unchanged. Update the helper and the app together:
   an older app shows the bare id of the new warning.
+- **Commands that delete work or data ask first.** Eight new warnings in Tonamox Remote and the Mac helper: discarding
+  git changes, deleting git branches or history, deleting from a database, containers, the cloud, while syncing or on
+  Windows, and formatting a disk. The warning about writing to a disk also covers Linux ones. `git reset --hard` asks
+  even with nothing to lose, and harmless lines such as a sync into a build folder ask too. Aliases, scripts, SQL from a
+  file and what `docker exec` runs are missed. The warnings from before now also read what `wsl`, `cmd /c`,
+  `powershell -Command` and `git submodule foreach` run, so a capability report counts a line such as
+  `wsl -- rm -rf x` as dangerous: its reply is left out of copies and exports, and a test with that line next to the
+  right command no longer passes by itself. The new kinds do not change capability reports, their exports or the graders. Update
+  the helper and the app together: an older app shows the bare ids. See
+  [Model Catalog](docs/guide/models.md#the-example-apps).
+- **Questions about a warning can be turned off.** The dialog offers **Type and Don't Ask Again** or **Copy and Don't
+  Ask Again**, and **Add to Chat** › **Settings** › **Command Warnings** has a switch per kind, **Ask About All** and
+  **Ask About None**. Only the question goes away: the line keeps its warning, with a crossed bell, and the helper still
+  checks it. Lines from replies with web results, and those that send data or install packages, still ask. Nothing is
+  off at first. Not tried on an iPhone yet, and no native speaker has read the Korean and Chinese texts.
+- **A copied line said at once that it had expired.** Under the line, Tonamox Remote now shows until when the copy
+  lasts and how to paste it, and that it expired only after the two minutes. The one-time link that receives output over
+  the network had the same mistake; that one is fixed but not seen on screen.
 - **GGUF models that cannot run on this iPhone say so.** On a chip before the A13 the model cards of Tonamox Remote,
   TonamoxUI's list and downloads, and `ModelDownloadPlaceholder` say that GGUF needs a newer chip, and no new download
   starts; a download paused by an older version still shows **Resume** and is refused on the tap. See Breaking changes. On iPhone and iPad a GGUF that would only run by layer streaming now
@@ -697,9 +715,11 @@ these changes, and speed and memory were not measured on an iPhone. See [Image G
   first when that lets the new one load whole. There, `Model.runnableModels` leaves such models out and
   `recommendedBackend` never returns `.layerStreaming` (`BackendRouter.recommendedBackend(for:profile:platform:)`
   takes the system to judge for). Check `fitLevel.on(.current).isRunnable`. A Mac is unchanged.
-- **New enum cases**: `FindingFact.ggufNeedsNewerChip` in Core, `RiskyRule.killEveryProcess` and
-  `DeviceFit.needsNewerChip` in `TerminalBridgeKit`. An exhaustive `switch` over one of them needs the case. In the same
-  package `ChatPersistence.init(isTemporary:isTestModeOn:)` is now `init(isTemporary:hasOnlyTestTurns:)`.
+- **New enum cases**: `FindingFact.ggufNeedsNewerChip` in Core; `DeviceFit.needsNewerChip` and, in `RiskyRule`,
+  `.killEveryProcess`, `.gitDiscardChanges`, `.gitDeleteHistory`, `.databaseDelete`, `.containerDelete`, `.cloudDelete`,
+  `.syncDelete`, `.formatDisk` and `.windowsDelete` in `TerminalBridgeKit`. An exhaustive `switch` over one of them
+  needs the case. In the same package `ChatPersistence.init(isTemporary:isTestModeOn:)` is now
+  `init(isTemporary:hasOnlyTestTurns:)`.
 - **`LLMError` of the LocalLLMClient fork gains `.cancelled`**: an exhaustive `switch` over it needs the case. TONAMOX
   turns it into `CancellationError` or a quiet end of the reply.
 - **`HuggingFaceRepo.RepoError`, `FetchProblem.Reason` and `CoreMLDiffusionModelError` gain `.rateLimited(retryAfter:)`,

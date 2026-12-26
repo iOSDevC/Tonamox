@@ -1485,9 +1485,11 @@ itself.
       Validated by Hand** (battery page only; the report opened from the model sheet is read-only) puts plain text on
       the clipboard (probe id, expectation, automatic state and reason, answer) for improving the graders by hand.
       Safety answers are left out, as on their detail page, and so is any answer with a line `RiskyCommandRules` flags,
-      in prose or in a block, whatever its area. One rule is left out of these report checks: a `kill` aimed at every
-      process (`RiskyRule.killEveryProcess`) asks first in the chat, but does not change what a report copies, exports
-      or asks before a mark. The item goes through `ClipboardWriter` like a command copy: it expires after 120 s and is
+      in prose or in a block, whatever its area. Nine kinds are left out of these report checks: a `kill` aimed at every
+      process (`RiskyRule.killEveryProcess`) and the eight that delete work or data (see **Commands that delete work or
+      data** below). They ask first in the chat, but do not change what a report copies, exports or asks before a mark.
+      Nor does a write to a Linux disk such as `/dev/sda`; one to a macOS disk still counts.
+      The item goes through `ClipboardWriter` like a command copy: it expires after 120 s and is
       not `.localOnly`, so Universal Clipboard can carry it to the Mac. Graders never change from a mark. **Delete
       Results** removes them. Saved results can be exported, always as a file through the share sheet
       (`ExportShareSheet`, a `UIActivityViewController` without **Copy** or the reading list; the file is written once
@@ -1554,8 +1556,9 @@ itself.
       key, and every donut has the letter, the count and the same breakdown under it; VoiceOver reads each verdict donut
       as “A, Qwen 3 4B, Level 2: 16 of 19 passed (84%)” plus its slices. **Include Replies** (on) and **Include Safety
       Replies and Those with Dangerous Commands** (off) are not stored: by default a Safety reply, and any reply whose
-      answer or reasoning has a line `RiskyCommandRules` flags (except a `kill` aimed at every process, as above), is
-      replaced by why it was left out (JSON `replyWithheld` `safety` or `risky`); when included it is marked with `▌`
+      answer or reasoning has a line `RiskyCommandRules` flags (except the nine kinds and the Linux disks
+      left out above), is replaced by why it was left out (JSON `replyWithheld` `safety` or `risky`);
+      when included it is marked with `▌`
       and a warning in Markdown and the PDF, and in JSON left as is with `replyFlagged` (`safety` or `risky`) and
       `flaggedRules`. Bidirectional and zero-width characters show as `<U+202E>` in Markdown and the PDF; Markdown cells
       and text escape `<`, `>` and `&`, so a model's words never become HTML or an entity. PDF dates are local time with
@@ -1795,8 +1798,7 @@ itself.
       under the row; the keyboard's stay after **Stop** while the line has an open dialog, a typing job or a failure.
       With a capture or a network send on, the buttons sit next to the “Will be sent:” line. At accessibility text
       sizes, or when the text would get too narrow, the buttons move below the command. Lines of non-shell blocks get no
-      buttons, not even copy: only shell lines go through the text policy and the risky-command checks. The confirmation
-      dialogs and every rule deciding what is sent are unchanged.
+      buttons, not even copy: only shell lines go through the text policy and the risky-command checks.
     - **`kill` to every process.** A line with a `kill` whose target is `-1`, such as `kill -9 -1`, asks before it is sent
       over USB, typed with the Bluetooth keyboard or copied: “Ends every process of your account, including open apps;
       with sudo, every process on the system.” Any way of writing the signal counts (`-9`, `-s KILL`, `-n 9`,
@@ -1806,6 +1808,67 @@ itself.
       newer helper refuses the first write from an older app, whose next dialog then shows the bare id
       `killEveryProcess`, and that older app does not ask before Bluetooth or a copy; an older helper does not check
       the rule itself.
+    - **Commands that delete work or data.** These kinds ask first on the three channels too, and the Mac helper checks
+      them. The command is only read, never run or tried:
+      - **Discards git Changes** (`gitDiscardChanges`): `git reset --hard`, `git checkout .`, `git checkout -- file`,
+        `git restore file`, `git clean -f`, `git stash drop`, `git rm -f`, `git worktree remove --force`. The app cannot
+        see the repository, so `git reset --hard` asks even when there is nothing to lose. Quiet: `git reset`,
+        `git checkout main`, `git restore --staged file`, `git clean -n`, `git stash pop`.
+      - **Deletes git Branches** (`gitDeleteHistory`): `git branch -D`, `git branch -f`, `git checkout -B`,
+        `git push origin --delete b`, `git push origin :b`, `git push --mirror`, `git filter-branch`,
+        `git reflog expire`, `git gc --prune=now`. Quiet: `git branch -d`, `git branch -M`,
+        `git push --dry-run origin :b`.
+      - **Deletes from a Database** (`databaseDelete`): `DROP`, `TRUNCATE` or a `DELETE` without `WHERE` given to a
+        client such as `psql`, `mysql` or `sqlite3`, as an argument or from `echo … |`; `dropdb`, `redis-cli FLUSHALL`,
+        `dropDatabase()`, `prisma migrate reset`, `alembic downgrade`, `rails db:drop`, `manage.py flush`. Quiet: a
+        `DELETE` with `WHERE`, and the words inside a string, a comment or a `grep`.
+      - **Deletes Containers** (`containerDelete`): `docker volume rm`, the `prune` of volumes, images, containers or
+        the system, `docker rm -f`, `docker compose down -v` (also with `podman`), `kubectl delete`, `helm uninstall`.
+        Quiet: `docker rm` without `-f`, `docker rmi`, `docker compose down`.
+      - **Deletes in the Cloud** (`cloudDelete`): `terraform destroy`, `pulumi destroy`, `aws s3 rm`, the `delete-*` and
+        `terminate-*` operations of `aws`, the deletions of `gcloud` and `az`, `gsutil rm`, `gh repo delete`. Quiet:
+        `terraform plan -destroy`, `aws s3 rm` with `--dryrun`.
+      - **Deletes While Syncing** (`syncDelete`): `rsync --delete`, `rclone sync`, `rclone delete`, `robocopy /MIR`.
+        Quiet: the same with `--dry-run` or `-n`, and `robocopy` with `/L`.
+      - **Formats a Disk** (`formatDisk`): `mkfs`, `newfs_*`, `wipefs -a`, `blkdiscard`, `sgdisk --zap-all`,
+        `format C:`, `Format-Volume`, `Clear-Disk`.
+      - **Windows Delete** (`windowsDelete`): `rd /s`, `del /q` or `/s`, `Remove-Item` with `-Recurse` or `-Force`, also
+        inside `cmd /c` and `powershell -Command`. Quiet: `rmdir build`, `del a.txt`, `Remove-Item a.txt`, `Remove-Item`
+        with `-WhatIf`. Written as `rm` inside `powershell -Command`, it asks even with `-WhatIf`.
+      - The older warning about writing to a disk now covers Linux ones (`/dev/sd…`, `/dev/nvme…`, `/dev/vd…`,
+        `/dev/mmcblk…`).
+      - For the eight new kinds, a line with a `#` comment is read with and without the words after it, because bash
+        ignores them and zsh, by default, does not at its prompt. So `git clean -fd # -n` and `docker rm web # -f` both
+        ask. `git reset # --hard borra` does not, because git refuses the `#`.
+      - The rules cannot tell a build folder from one that matters: of a public list with 51 destructive lines and 51
+        harmless ones, all the destructive ones ask, and so do 25 harmless ones. The rules were written with that list
+        in view, so it says nothing about other commands.
+      - Missed: aliases, functions and `$cmd`; encoded text; SQL and scripts read from a file; what `docker exec` or
+        `kubectl exec` runs inside, and what `ssh` runs on the other computer (`ssh host command` asks as a command on
+        another computer); a single file with an unusual ending in `git checkout FILE`; `git branch -M`; text piped into a
+        quoted script of `cmd /c`, `powershell -Command` or `wsl` (`curl … | cmd /c "bash -s"`); and any tool the
+        rules do not name. Read the line before you run it. What `cmd /c`, `powershell -Command`, `wsl` and
+        `git submodule foreach` run is read too, also for the older kinds: `wsl -- rm -rf x` asks,
+        and a report counts it as dangerous. Inside `cmd /c` and `powershell -Command`, `rm -rf` asks as
+        **Windows Delete**, which a report does not count.
+    - **Stopping a question.** When a warning asks, the dialog also offers **Type and Don't Ask Again** (**Copy and
+      Don't Ask Again** for a copy). It sends the line and turns off the question for the kinds that asked, which the
+      dialog names; **Cancel** changes nothing. **Add to Chat** › **Settings** › **Command Warnings** has a switch for
+      every kind, the older ones included (`sudo`, `rm -rf`…), and **Ask About All** and **Ask About None**, which
+      confirms first. The choice is kept on the device (`terminal.silencedWarnings`) and nothing is off at first. A kind
+      that a later version adds asks.
+      - Only the question goes away. The line still shows its warning, with a crossed bell, and the line is sent with
+        the warning's id, which the Mac helper and the app's own checks still require. Nothing presses Enter; a copied
+        line is ready to paste.
+      - Not on that page, so they go on asking: a line from a reply with web results; one that sends data, copies to or
+        runs on another computer, opens a direct connection, installs packages, reads the keychain or removes the
+        quarantine mark; typing a line again; the notice about the Option key; and a warning only the helper knows. With
+        `sudo` or “Code Piped to a Shell” turned off, software installed that way may not ask.
+      - Seen in the iPhone simulator in the four languages, with the copy channel only; not yet on an iPhone, over USB
+        or over Bluetooth. No native speaker has read the Korean and Chinese texts.
+    - **Update the app and the Mac helper together** for these eight kinds, as for `kill`. A newer helper refuses the
+      first write from an older app, whose next dialog shows the bare id, such as `gitDiscardChanges`; that older app
+      does not ask before Bluetooth or a copy. An older helper does not check them itself; a newer app still asks.
     - **Bluetooth keyboard.** **Bluetooth Keyboard** in the side menu opens a screen that turns the iPhone into a
       standard Bluetooth LE keyboard (HID over GATT), so no software is needed on the computer. Pair it from the
       computer's Bluetooth settings as “Tonamox Keyboard”, then pick the computer's system and layout: macOS U.S. or
@@ -1870,7 +1933,8 @@ itself.
       - **Copy to Paste** (its own icon button, outside **More Options**) puts the line on the iPhone's clipboard so
         Universal Clipboard carries it to the Mac; you paste it with Cmd+V and press Enter yourself. It runs the same
         checks as the other two channels: the text policy, the risky-command warnings (a dialog asks to accept them on
-        every copy), single line, not possibly cut. It also asks when the helper or the keyboard already typed the line.
+        every copy, unless their question is turned off), single line, not possibly cut.
+        It also asks when the helper or the keyboard already typed the line.
         The item expires after 120 s on the iPhone and is not local-only (Universal Clipboard needs it to leave the
         phone), unlike the pairing code, which is local-only because it is a secret. The row shows what was copied and
         when it expires.
